@@ -1,0 +1,294 @@
+#!/usr/bin/env node
+import { join } from "node:path";
+import type { RoomAction } from "../src/modules/activity/control-room.ts";
+import type { TaskActivity } from "../src/modules/activity/collect.ts";
+import type { Ledger } from "../src/modules/usage/ledger.ts";
+import type { ThemeLike } from "../src/modules/usage/render.ts";
+import type { UsageStore } from "../src/modules/usage/store.ts";
+import type { DashboardState } from "../src/modules/usage/view.ts";
+
+// Repair must remain usable even when the normal dashboard/runtime imports are broken.
+if (process.argv[2] === "repair") {
+	const { repairCommand } = await import("../src/modules/repair/index.ts");
+	process.exitCode = await repairCommand(process.argv.slice(3));
+} else {
+	process.exitCode = await dashboardMain();
+}
+
+async function dashboardMain(): Promise<number> {
+const [
+	{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator },
+	{ renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath },
+	{ createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore },
+	{ buildDashboard, quotaLines }, { Herdr }, { errorLines, Screen }, { FreezeDetector, freezeSummary },
+	{ doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics },
+	{ ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser },
+	{ extensionDataDir, resolveAgentDir },
+] = await Promise.all([
+	import("../src/hub/hub.ts"), import("../src/modules/activity/collect.ts"),
+	import("../src/modules/activity/control-room.ts"), import("../src/modules/activity/detail.ts"),
+	import("../src/modules/activity/render.ts"), import("../src/modules/activity/section.ts"),
+	import("../src/modules/control/timer.ts"), import("../src/modules/manager/section.ts"),
+	import("../src/modules/usage/ledger.ts"), import("../src/modules/usage/render.ts"),
+	import("../src/modules/usage/store.ts"), import("../src/modules/usage/view.ts"),
+	import("../src/shared/herdr.ts"), import("../src/shared/screen.ts"),
+	import("../src/modules/herdr/freeze.ts"), import("../src/modules/herdr/index.ts"),
+	import("../src/modules/herdr/runtime.ts"), import("../src/modules/usage/analytics.ts"),
+	import("../src/modules/usage/external.ts"), import("../src/modules/usage/insights.ts"),
+	import("../src/modules/usage/util.ts"), import("../src/shared/open.ts"), import("../src/shared/paths.ts"),
+]);
+
+const HELP = `omo-extension - add-ons for OmO
+
+  omo-extension web [usage|skills|mcp|extensions|activity]   Open the dashboard in your browser
+  omo-extension usage [status|json]                          Usage, quota and token stats from stored data
+  omo-extension usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
+  omo-extension activity [--watch]                           Background tasks and Herdr agents
+  omo-extension timer [--watch]                              The running OmO timer
+  omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
+
+Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
+
+const color: ThemeLike = {
+	fg: (c, text) => {
+		const codes: Record<string, string> = { accent: "38;5;141", success: "32", warning: "33", error: "31", muted: "90", dim: "2", borderMuted: "90" };
+		const code = codes[c];
+		return code && process.stdout.isTTY ? `\x1b[${code}m${text}\x1b[0m` : text;
+	},
+	bold: (text) => (process.stdout.isTTY ? `\x1b[1m${text}\x1b[0m` : text),
+};
+
+function usageState(store: UsageStore, ledger: Ledger, agentDir: string = resolveAgentDir()): DashboardState {
+	ledger.scan();
+	const analytics = new Analytics(join(agentDir, "sessions"), store.path("analytics.json"));
+	analytics.scan();
+	const external = new ExternalUsage(store.path("external.json"));
+	external.scan();
+	return buildDashboard({ store, ledgerDays: ledger.days(), steeringAvailable: false, analytics: analytics.data(), externalDays: external.days(), now: Date.now() });
+}
+
+async function watch(
+	render: (width: number, frame: number) => Promise<string[]> | string[],
+	shouldExit: () => boolean = () => false,
+	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
+): Promise<void> {
+	const out = process.stdout;
+	const screen = new Screen(out);
+	let frame = 0;
+	let stopped = false;
+	const stop = (): void => {
+		if (stopped) return;
+		stopped = true;
+		try {
+			if (process.stdin.isTTY) process.stdin.setRawMode(false);
+			screen.leave();
+		} catch {
+			// The pane is already gone; there is no terminal left to restore.
+		}
+		process.exit(0);
+	};
+	screen.enter();
+	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
+	out.on("error", stop);
+	out.on("resize", () => screen.invalidate());
+	if (process.stdin.isTTY) {
+		process.stdin.setRawMode(true);
+		process.stdin.on("data", (data) => {
+			if (onKey(data.toString()) === "quit") stop();
+		});
+		process.stdin.on("end", stop);
+	}
+	for (;;) {
+		if (shouldExit()) stop();
+		const width = Math.max(40, (out.columns || 80) - 1);
+		try {
+			screen.draw(await render(width, frame++));
+		} catch (error) {
+			screen.draw(errorLines(error, width));
+		}
+		await new Promise((resolve) => setTimeout(resolve, 250));
+	}
+}
+
+function controlRoom(store: UsageStore, agentDir: string): { render: (width: number, frame: number) => Promise<string[]>; onKey: (key: string) => "quit" | undefined } {
+	const room = new ControlRoom();
+	const herdr = new Herdr();
+	const locator = new SessionLocator(join(agentDir, "sessions"));
+	const live = {
+		locator,
+		contextWindow: (key: string | undefined): number | undefined => {
+			if (!key) return undefined;
+			const model = Object.values(store.models()).find((m) => `${m.provider}/${m.id}` === key);
+			return model?.contextWindow;
+		},
+	};
+	const visibleTasks = (): TaskActivity[] => (snapshot?.tasks ?? []).filter((task) => task.state !== "stale");
+
+	async function askOwner(action: { kind: "task-stop" | "task-resume"; task: TaskActivity }): Promise<void> {
+		const { task } = action;
+		const pane = task.hostPid ? await herdr.paneOfProcess(task.hostPid) : undefined;
+		if (!pane) {
+			room.flash = `the session that owns ${task.name} is not in a Herdr pane; ask it there`;
+			return;
+		}
+		await herdr.promptAgent(pane, taskRequest(action.kind, task));
+		room.flash = `asked the owning session (${pane}) to ${action.kind === "task-stop" ? "stop" : "resume"} ${task.name}`;
+	}
+	let snapshot: Awaited<ReturnType<typeof collectActivity>> | undefined;
+	let lastCollect = 0;
+	let quota: string[] = [];
+	let lastQuota = 0;
+
+	async function perform(action: Exclude<RoomAction, { kind: "quit" }>): Promise<void> {
+		if (action.kind === "task-stop" || action.kind === "task-resume") {
+			try {
+				await askOwner(action);
+			} catch (error) {
+				room.flash = `could not reach the owning session: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`;
+			}
+			lastCollect = 0;
+			return;
+		}
+		const agent = snapshot?.agents.find((a) => a.paneId === action.paneId);
+		const name = agent?.title || agent?.agent || action.paneId;
+		try {
+			if (action.kind === "focus") await herdr.focusAgent(action.paneId);
+			else if (action.kind === "prompt") await herdr.promptAgent(action.paneId, action.text);
+			else await herdr.interruptAgent(action.paneId);
+			room.flash = action.kind === "focus" ? `jumped to ${name}` : action.kind === "prompt" ? `steered ${name}` : `interrupted ${name}`;
+		} catch (error) {
+			room.flash = `could not reach ${name}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`;
+		}
+		lastCollect = 0;
+	}
+
+	return {
+		render: async (width, frame) => {
+			if (!snapshot || Date.now() - lastCollect >= 2_000) {
+				snapshot = await collectActivity(Date.now(), live);
+				lastCollect = Date.now();
+			}
+			if (Date.now() - lastQuota >= 10_000) {
+				quota = quotaLines(buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, now: Date.now() }));
+				lastQuota = Date.now();
+			}
+			const selected = room.mode === "agents" ? room.selectedAgent(snapshot.agents) : undefined;
+			const selectedTask = room.mode === "tasks" ? room.selectedTaskOf(visibleTasks()) : undefined;
+			return renderActivity({ ...snapshot, at: Date.now() }, width, frame, [`\x1b[38;5;244m ${room.hint()}\x1b[0m`], {
+				...(selected ? { selectedPane: selected.paneId } : {}),
+				...(selectedTask ? { selectedTask: selectedTask.id } : {}),
+				quota,
+			});
+		},
+		onKey: (key) => {
+			const action = room.mode === "tasks" && room.draft === undefined ? room.keyInTasks(key, visibleTasks()) : room.key(key, snapshot?.agents ?? []);
+			if (action?.kind === "quit") return "quit";
+			if (action) void perform(action);
+			return undefined;
+		},
+	};
+}
+
+async function main(argv: string[]): Promise<number> {
+	const [command, arg] = argv;
+	const agentDir = resolveAgentDir();
+	const store = new UsageStore(agentDir);
+	const ledger = new Ledger(join(agentDir, "sessions"), store.path("ledger.json"));
+	switch (command) {
+		case "usage": {
+			const state = usageState(store, ledger, agentDir);
+			if (arg === "snapshot") {
+				const accounts = state.providers.flatMap((provider) => provider.accounts);
+				const snapshot = publicSnapshot({ accounts, config: state.config, spend: state.spend, ...(state.insights ? { insights: state.insights } : {}), now: state.generatedAt });
+				const target = argv[2] === "--write" ? (argv[3] ?? store.path("state.json")) : undefined;
+				if (target) writeJsonAtomic(target, snapshot);
+				else process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
+				return snapshot.exitCode;
+			}
+			if (arg === "json") process.stdout.write(`${JSON.stringify(state, null, 2)}\n`);
+			else process.stdout.write(`${renderDashboard(state, process.stdout.columns || 110, color, { keyHints: false, steeringNote: false }).join("\n")}\n`);
+			return 0;
+		}
+		case "activity":
+			if (arg === "--watch" || arg === "-w") {
+				const room = controlRoom(store, agentDir);
+				await watch(room.render, undefined, room.onKey);
+				return 0;
+			}
+			process.stdout.write(`${renderActivity(await collectActivity(), process.stdout.columns || 100).join("\n")}\n`);
+			return 0;
+		case "timer": {
+			const path = timerPath(extensionDataDir(agentDir));
+			if (arg === "--watch" || arg === "-w") {
+				let seen = false;
+				await watch(
+					(width) => renderTimer(readTimer(path), Date.now(), width),
+					() => {
+						const timer = readTimer(path);
+						seen ||= timer !== undefined;
+						return seen && timer === undefined;
+					},
+				);
+				return 0;
+			}
+			process.stdout.write(`${renderTimer(readTimer(path), Date.now(), process.stdout.columns || 80).join("\n")}\n`);
+			return 0;
+		}
+		case "herdr": {
+			const dataDir = extensionDataDir(agentDir);
+			if (arg === "doctor" || arg === undefined) {
+				process.stdout.write(`${await doctorReport()}\n`);
+				return 0;
+			}
+			if (arg === "recover" || arg === "watch") {
+				const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now, spotCheckMs: arg === "recover" ? 0 : 120_000 });
+				const rounds = arg === "recover" ? 2 : Number.POSITIVE_INFINITY;
+				let found = 0;
+				for (let round = 0; round < rounds; round++) {
+					for (const event of await detector.step()) {
+						found++;
+						const handled = await handleFreeze(dataDir, event, arg === "recover" ? "recover" : readHerdrConfig(dataDir).freeze);
+						process.stdout.write(`${freezeSummary(event)}\n  ${handled.freed ? "freed (stuck notification helper ended; window kept)" : handled.reattached ? "re-attached" : handled.ended ? "ended; run herdr to re-attach" : "left running"} · evidence: ${handled.evidence}\n`);
+					}
+					if (round + 1 < rounds) await new Promise((resolve) => setTimeout(resolve, arg === "recover" ? 2_000 : 10_000));
+				}
+				if (arg === "recover" && found === 0) process.stdout.write("No frozen Herdr window found.\n");
+				return 0;
+			}
+			process.stdout.write(`${HELP}\n`);
+			return 1;
+		}
+		case "web": {
+			const dataDir = extensionDataDir(agentDir);
+			const hub = new Hub();
+			hub.configure(dataDir);
+			hub.register({
+				id: "usage",
+				title: "Usage",
+				state: async () => usageState(store, ledger),
+				action: async (name, body) => {
+					if (name === "paid") store.saveConfig({ paidPolicy: body.value === "never" ? "never" : "last-resort" });
+					else if (name !== "refresh") throw new Error("account routing changes need a running OmO session: use /usage there");
+					return usageState(store, ledger);
+				},
+			});
+			const managers = createManagers(agentDir, process.cwd());
+			for (const section of managerSections(() => managers)) hub.register(section);
+			hub.register(activitySection(() => dataDir));
+			const url = await hub.open(arg ?? "usage");
+			openInBrowser(url);
+			process.stdout.write(`OmO Extension dashboard: ${url}\n(ctrl+c to stop)\n`);
+			setInterval(() => undefined, 60_000);
+			await new Promise<void>((resolve) => process.once("SIGINT", () => resolve()));
+			await hub.close();
+			return 0;
+		}
+		default:
+			process.stdout.write(`${HELP}\n`);
+			return command === undefined || command === "help" || command === "--help" ? 0 : 1;
+	}
+}
+
+return main(process.argv.slice(2));
+}
