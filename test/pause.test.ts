@@ -1,0 +1,50 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Hub } from "../src/hub/hub.ts";
+import { TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
+
+mock.module("@earendil-works/pi-tui", () => ({ matchesKey: () => false }));
+const { default: usageModule } = await import("../src/modules/usage/index.ts");
+
+type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function harness() {
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-ext-pause-"));
+	dirs.push(agentDir);
+	const handlers = new Map<string, Handler>();
+	const pi = { on: (name: string, fn: Handler) => handlers.set(name, fn), registerCommand: () => undefined };
+	usageModule(pi as never, new Hub(0));
+	const notices: string[] = [];
+	const ctx = { agentDir, cwd: agentDir, mode: "print", hasUI: true, ui: { notify: (m: string) => notices.push(m), setStatus: () => undefined } };
+	const messageEnd = handlers.get("message_end");
+	if (!messageEnd) throw new Error("message_end not registered");
+	return { run: (message: Record<string, unknown>) => messageEnd({ type: "message_end", message }, ctx), notices };
+}
+
+const assistant = (errorMessage: string) => ({ role: "assistant", stopReason: "error", errorMessage, provider: "chatgpt-subscription", content: [] });
+
+describe("server-error pause", () => {
+	test("marks a server-side failure so the engine neither retries nor falls back", async () => {
+		const { run, notices } = harness();
+		const result = (await run(assistant("529 overloaded_error: Overloaded"))) as { message: { errorMessage: string } };
+		expect(result.message.errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX)).toBe(true);
+		expect(result.message.errorMessage).toContain("529 overloaded_error");
+		expect(notices[0]).toContain("Paused");
+	});
+
+	test("leaves quota, auth and context failures to native rotation and fallback", async () => {
+		const { run } = harness();
+		expect(await run(assistant("429 You've hit your usage limit"))).toBeUndefined();
+		expect(await run(assistant("401 Unauthorized"))).toBeUndefined();
+		expect(await run(assistant("prompt is too long: 300000 tokens"))).toBeUndefined();
+		expect(await run({ role: "assistant", stopReason: "stop", content: [] })).toBeUndefined();
+		expect(await run(assistant(`${TURN_RETRY_SUPPRESSION_PREFIX} already marked 502`))).toBeUndefined();
+	});
+});
