@@ -80,6 +80,7 @@
     "fn:getMessageRevision",
     "fn:getPromptCacheGoalBackstopMaxSeconds",
     "fn:getPromptCacheKeepAliveSettings",
+    "fn:getPromptCachePrefixRequest",
     "fn:getPromptCacheSafeWaitSeconds",
     "fn:getRegisteredMcpServers",
     "fn:getRetryFallbackSettings",
