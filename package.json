@@ -1,0 +1,66 @@
+{
+  "name": "omo-extension",
+  "version": "0.3.0",
+  "description": "Add-ons that make OmO more powerful: quota-aware account routing with forecasts, a web and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause/timer with laptop power safety, and an update guard that keeps it safe across OmO releases.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "omo",
+    "omo-ai",
+    "senpi",
+    "pi-package",
+    "extension",
+    "quota",
+    "usage",
+    "codex",
+    "claude"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts",
+      "./src/herdr-omo-reporter.ts"
+    ]
+  },
+  "bin": {
+    "omo-extension": "./bin/omo-extension.ts"
+  },
+  "files": [
+    "src",
+    "bin",
+    "skills",
+    "docs/runtime-repairs.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "link-host": "node scripts/link-host.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test",
+    "check": "npm run typecheck && bun test",
+    "compat": "bun scripts/compat.ts",
+    "prepublishOnly": "npm run check && bun scripts/compat.ts latest"
+  },
+  "omoExtension": {
+    "testedWith": [
+      "2026.9.23",
+      "2026.9.23-4",
+      "2026.9.23-5"
+    ]
+  },
+  "peerDependencies": {
+    "@code-yeongyu/senpi": "*"
+  },
+  "peerDependenciesMeta": {
+    "@code-yeongyu/senpi": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^26.6.2",
+    "typescript": "^7.0.2"
+  }
+}
