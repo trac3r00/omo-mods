@@ -1,0 +1,225 @@
+import type { SlotView, SteeringAction } from "./types.ts";
+import { isRecord } from "./util.ts";
+
+export const CODEX_PROVIDER = "chatgpt-subscription";
+export const ANTHROPIC_PROVIDER = "anthropic-subscription";
+export const ROUTED_PROVIDERS = [CODEX_PROVIDER, ANTHROPIC_PROVIDER] as const;
+
+interface SlotState {
+	stateVersion?: number;
+	blockedUntil?: number;
+	blockReason?: string;
+	failureCount?: number;
+	lastSuccessAt?: number;
+	credentialRevision?: string;
+	lease?: unknown;
+}
+
+interface RawRotationSlot {
+	name: string;
+	lane: string;
+	pinned?: boolean;
+	storedRevision?: string;
+	blockedUntil?: number;
+	blockReason?: string;
+}
+
+interface PoolModules {
+	repository: {
+		mutateSlotState(
+			provider: string,
+			lane: string,
+			slot: string,
+			fn: (current: SlotState | undefined) => Omit<SlotState, "stateVersion"> | undefined,
+		): Promise<unknown>;
+	};
+	rotation: {
+		listRotationSlots(sources: Record<string, unknown>, options?: { acquireLeases?: boolean }): Promise<RawRotationSlot[]>;
+	};
+}
+
+interface StoredAccount {
+	name: string;
+	displayName?: unknown;
+	access?: string;
+	expires?: number;
+	blockedUntil?: number;
+	blockReason?: string;
+}
+
+interface StoredCredential {
+	type?: string;
+	pinned?: string;
+	accounts?: StoredAccount[];
+}
+
+interface RuntimeSurface {
+	loadCredentialPool(): Promise<PoolModules>;
+	credentials: { read(provider: string, options?: Record<string, unknown>): Promise<unknown> };
+	config?: { getProvider?(provider: string): { credentials?: unknown } | undefined };
+	getAuth(provider: string, overrides?: { slotName?: string }): Promise<unknown>;
+}
+
+interface AuthStorageSurface {
+	modify(provider: string, fn: (current: unknown) => Promise<unknown>): Promise<unknown>;
+	read?(provider: string): Promise<unknown>;
+}
+
+export interface RegistryLike {
+	modelRuntime?: unknown;
+	authStorage?: unknown;
+	getApiKeyForProvider?(provider: string): Promise<string | undefined>;
+}
+
+function asRuntime(value: unknown): RuntimeSurface | undefined {
+	if (!isRecord(value)) return undefined;
+	if (typeof value.loadCredentialPool !== "function" || typeof value.getAuth !== "function") return undefined;
+	if (!isRecord(value.credentials) || typeof value.credentials.read !== "function") return undefined;
+	return value as unknown as RuntimeSurface;
+}
+
+function asAuthStorage(value: unknown): AuthStorageSurface | undefined {
+	return isRecord(value) && typeof value.modify === "function" ? (value as unknown as AuthStorageSurface) : undefined;
+}
+
+function asCredential(value: unknown): StoredCredential | undefined {
+	return isRecord(value) ? (value as StoredCredential) : undefined;
+}
+
+function withoutBlock(state: SlotState | undefined): Omit<SlotState, "stateVersion"> | undefined {
+	if (!state) return undefined;
+	const { stateVersion: _version, blockedUntil: _until, blockReason: _reason, ...rest } = state;
+	return Object.keys(rest).length === 0 ? undefined : rest;
+}
+
+/**
+ * The seam into the running engine. Everything here goes through the engine's own
+ * pool repository and auth storage (file-locked, revision-aware), so every OmO
+ * process - main session, subagents, title/compaction/memory runs - sees the same
+ * steering on its next request. Missing seams degrade to observe-only.
+ */
+export class PoolAdapter {
+	private readonly runtime: RuntimeSurface;
+	private readonly auth: AuthStorageSurface;
+	private readonly registry: RegistryLike;
+
+	private constructor(runtime: RuntimeSurface, auth: AuthStorageSurface, registry: RegistryLike) {
+		this.runtime = runtime;
+		this.auth = auth;
+		this.registry = registry;
+	}
+
+	static from(registry: RegistryLike | undefined): PoolAdapter | { unavailable: string } {
+		if (!registry) return { unavailable: "no model registry in this context" };
+		const runtime = asRuntime(registry.modelRuntime);
+		if (!runtime) return { unavailable: "this OmO build does not expose the credential pool runtime" };
+		const auth = asAuthStorage(registry.authStorage);
+		if (!auth) return { unavailable: "this OmO build does not expose auth storage" };
+		return new PoolAdapter(runtime, auth, registry);
+	}
+
+	/** Auth storage re-reads auth.json when it changes; the runtime's view can hold a merged in-memory pool that misses a token rotated by another process. */
+	private async credential(provider: string): Promise<StoredCredential | undefined> {
+		const fresh = typeof this.auth.read === "function" ? await this.auth.read(provider) : undefined;
+		return asCredential(fresh ?? (await this.runtime.credentials.read(provider)));
+	}
+
+	async slots(provider: string): Promise<SlotView[]> {
+		const credential = await this.credential(provider);
+		if (!credential) return [];
+		if (provider === ANTHROPIC_PROVIDER) {
+			return (credential.accounts ?? []).map((account) => ({
+				provider,
+				lane: "stored",
+				name: account.name,
+				...(account.blockedUntil === undefined ? {} : { blockedUntil: account.blockedUntil }),
+				...(account.blockReason === undefined ? {} : { blockReason: account.blockReason }),
+				pinned: credential.pinned === account.name,
+			}));
+		}
+		const pool = await this.runtime.loadCredentialPool();
+		const raw = await pool.rotation.listRotationSlots(
+			{
+				providerId: provider,
+				credential,
+				env: (name: string) => process.env[name],
+				repository: pool.repository,
+				policy: this.runtime.config?.getProvider?.(provider)?.credentials,
+				now: Date.now,
+			},
+			{ acquireLeases: false },
+		);
+		return raw
+			.filter((slot) => slot.lane === "stored")
+			.map((slot) => ({
+				provider,
+				lane: slot.lane,
+				name: slot.name,
+				...(slot.blockedUntil === undefined ? {} : { blockedUntil: slot.blockedUntil }),
+				...(slot.blockReason === undefined ? {} : { blockReason: slot.blockReason }),
+				...(slot.storedRevision === undefined ? {} : { revision: slot.storedRevision }),
+				pinned: slot.pinned === true,
+			}));
+	}
+
+
+
+	/**
+	 * Codex tokens come from the runtime's refresh-safe accessor. The Claude lane is
+	 * served by a built-in extension the core runtime cannot resolve, so its usage
+	 * read uses the account's stored access token only while it is still valid;
+	 * the Claude lane refreshes it on its next real request.
+	 */
+	async token(provider: string, slotName: string): Promise<string | undefined> {
+		if (provider === ANTHROPIC_PROVIDER) {
+			const account = (await this.credential(provider))?.accounts?.find((a) => a.name === slotName);
+			if (!account?.access) return undefined;
+			if (typeof account.expires === "number" && account.expires < Date.now() + 60_000) throw new Error("token expired; it refreshes on the next Claude request");
+			return account.access;
+		}
+		const result = await this.runtime.getAuth(provider, { slotName });
+		if (!isRecord(result)) return undefined;
+		if (isRecord(result.auth) && typeof result.auth.apiKey === "string") return result.auth.apiKey;
+		return typeof result.apiKey === "string" ? result.apiKey : undefined;
+	}
+
+	async apiKey(provider: string): Promise<string | undefined> {
+		return this.registry.getApiKeyForProvider?.(provider);
+	}
+
+	async setPin(provider: string, name: string): Promise<void> {
+		await this.auth.modify(provider, async (current) => {
+			const credential = asCredential(current);
+			if (!credential || !(credential.accounts ?? []).some((account) => account.name === name)) return current;
+			return { ...credential, pinned: name };
+		});
+	}
+
+
+	async apply(action: SteeringAction): Promise<void> {
+		if (action.provider === ANTHROPIC_PROVIDER) {
+			await this.auth.modify(action.provider, async (current) => {
+				const credential = asCredential(current);
+				if (!credential?.accounts) return current;
+				const accounts = credential.accounts.map((account) => {
+					if (account.name !== action.name) return account;
+					const { blockedUntil: _until, blockReason: _reason, ...rest } = account;
+					return action.kind === "block" ? { ...rest, blockedUntil: action.blockedUntil, blockReason: "rate_limit" } : rest;
+				});
+				return { ...credential, accounts };
+			});
+			return;
+		}
+		const pool = await this.runtime.loadCredentialPool();
+		await pool.repository.mutateSlotState(action.provider, action.lane, action.name, (current) => {
+			if (action.kind === "clear") return withoutBlock(current);
+			const { stateVersion: _version, ...rest } = current ?? {};
+			return {
+				...rest,
+				blockedUntil: action.blockedUntil,
+				blockReason: "rate_limit",
+				...(action.revision === undefined ? {} : { credentialRevision: action.revision }),
+			};
+		});
+	}
+}

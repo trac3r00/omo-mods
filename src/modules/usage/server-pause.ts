@@ -1,0 +1,92 @@
+import type { ExtensionAPI, ExtensionContext, MessageEndEvent } from "@code-yeongyu/senpi";
+import { emitAlert } from "../../shared/alerts.ts";
+import { health } from "../../shared/health.ts";
+import { Herdr, inHerdr } from "../../shared/herdr.ts";
+import { safeTimeout } from "../../shared/timers.ts";
+import { RESUME_NUDGE } from "../control/pause-gate.ts";
+import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "./classify.ts";
+import { operational, STATUS_PAGES, StatusCache, type StatusPage, statusPageFor, statusSummary } from "./providers/status.ts";
+import type { UsageRuntime } from "./runtime.ts";
+import { isRecord } from "./util.ts";
+
+const INCIDENT_RECHECK_MS = 60_000;
+
+export interface IncidentWatch {
+	check(): Promise<void>;
+}
+
+/**
+ * Rewrites a server-side failure so OmO neither retries it nor falls back to another
+ * model: the engine skips both for errors carrying the no-turn-retry prefix. When the
+ * provider's status page declares an incident, the paused session continues by itself
+ * once the page reports it resolved.
+ */
+export function registerServerErrorPause(pi: ExtensionAPI, rt: UsageRuntime): IncidentWatch {
+	let pending: { page: StatusPage; since: number; ctx: ExtensionContext } | undefined;
+	const cache = (): StatusCache => new StatusCache(rt.ready().store.path("status.json"));
+
+	async function lookUpIncident(page: StatusPage, ctx: ExtensionContext): Promise<void> {
+		const status = (await cache().refresh([page], Date.now(), 0))[page];
+		if (!status) return;
+		if (status.error) {
+			if (ctx.hasUI) ctx.ui.notify(`${statusSummary(status)} · send a message to retry.`, "info");
+			return;
+		}
+		if (operational(status)) {
+			if (ctx.hasUI) ctx.ui.notify(`${STATUS_PAGES[page].title} reports no incident right now · send a message to retry.`, "info");
+			return;
+		}
+		pending = { page, since: Date.now(), ctx };
+		const autoResume = rt.ready().store.config().autoResumeAfterIncident;
+		const body = `${statusSummary(status)}.${autoResume ? " OmO continues by itself once it is resolved." : ""}`;
+		if (ctx.hasUI) ctx.ui.notify(body, "warning");
+		emitAlert({ kind: "incident", title: `${STATUS_PAGES[page].title} incident`, body });
+	}
+
+	pi.on("message_end", async (event, ctx) => {
+		const message = event.message as unknown;
+		if (!isRecord(message) || message.role !== "assistant" || message.stopReason !== "error") return undefined;
+		const errorMessage = typeof message.errorMessage === "string" ? message.errorMessage : undefined;
+		if (!errorMessage || errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX)) return undefined;
+		const { store } = rt.init(ctx).parts;
+		if (!health.enabled("server-pause") || !store.config().pauseOnServerError || classifyFailure(errorMessage, store.config().errorPatterns) !== "server") return undefined;
+		const provider = typeof message.provider === "string" ? message.provider : undefined;
+		store.appendEvent({
+			at: Date.now(),
+			kind: "pause",
+			...(provider ? { provider } : {}),
+			reason: errorMessage.replace(/\s+/g, " ").slice(0, 160),
+		});
+		if (ctx.hasUI) ctx.ui.notify("Paused: provider server error. Not switching account or model. Send a message to retry.", "warning");
+		if (inHerdr()) void new Herdr().notify("OmO paused on a server error", "The provider had an outage-type error. Send a message to retry.", "request");
+		emitAlert({ kind: "paused", title: "OmO paused on a server error", body: "The provider had an outage-type error. Not switching account or model; send a message to retry.", urgent: true });
+		const page = statusPageFor(provider);
+		if (page) safeTimeout("incident lookup", () => lookUpIncident(page, ctx), 0);
+		const replacement = { ...message, errorMessage: pausedErrorMessage(errorMessage) } as unknown as MessageEndEvent["message"];
+		return { message: replacement };
+	});
+
+	pi.on("agent_start", async () => {
+		pending = undefined;
+	});
+
+	return {
+		async check(): Promise<void> {
+			const watch = pending;
+			if (!watch) return;
+			const status = (await cache().refresh([watch.page], Date.now(), INCIDENT_RECHECK_MS))[watch.page];
+			if (!operational(status) || pending !== watch) return;
+			pending = undefined;
+			const title = STATUS_PAGES[watch.page].title;
+			if (!rt.ready().store.config().autoResumeAfterIncident) {
+				if (watch.ctx.hasUI) watch.ctx.ui.notify(`${title} reports the incident resolved · send a message to continue.`, "info");
+				emitAlert({ kind: "incident", title: `${title} incident resolved`, body: "Send a message to continue." });
+				return;
+			}
+			if (!watch.ctx.isIdle()) return;
+			if (watch.ctx.hasUI) watch.ctx.ui.notify(`${title} reports the incident resolved · continuing`, "info");
+			emitAlert({ kind: "incident", title: `${title} incident resolved`, body: "OmO is continuing where it paused." });
+			pi.sendUserMessage(RESUME_NUDGE);
+		},
+	};
+}

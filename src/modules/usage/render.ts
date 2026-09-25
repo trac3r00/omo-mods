@@ -1,0 +1,215 @@
+import { pad, truncateToWidth } from "../../shared/ansi.ts";
+import { cacheHitRate } from "./ledger.ts";
+import { operational, STATUS_PAGES, statusSummary } from "./providers/status.ts";
+import type { AccountUsage, UsageWindow } from "./types.ts";
+import { formatDuration, formatMoney, formatTokens } from "./util.ts";
+import type { AccountView, DashboardState, ProviderView } from "./view.ts";
+
+export type Color = "accent" | "border" | "borderAccent" | "borderMuted" | "success" | "error" | "warning" | "muted" | "dim" | "text";
+
+export interface ThemeLike {
+	fg(color: Color, text: string): string;
+	bold(text: string): string;
+}
+
+
+function bar(percent: number, width: number, theme: ThemeLike): string {
+	const clamped = Math.max(0, Math.min(100, percent));
+	const filled = Math.round((clamped / 100) * width);
+	const color: Color = clamped >= 100 ? "error" : clamped >= 85 ? "warning" : "success";
+	return theme.fg(color, "█".repeat(filled)) + theme.fg("borderMuted", "░".repeat(width - filled));
+}
+
+function tierBadge(account: AccountUsage, theme: ThemeLike): string {
+	switch (account.tier) {
+		case "included":
+			return theme.fg("success", "included");
+		case "paid":
+			return theme.fg("warning", "paid");
+		case "exhausted":
+			return theme.fg("error", "exhausted");
+		default:
+			return theme.fg("muted", account.error ? "error" : "unknown");
+	}
+}
+
+function windowLine(window: UsageWindow, now: number, theme: ThemeLike, indent: string): string {
+	const reset = window.resetsAt ? theme.fg("dim", ` resets ${formatDuration(window.resetsAt - now)}`) : "";
+	return `${indent}${pad(window.label, 22)} ${bar(window.usedPercent, 16, theme)} ${pad(`${Math.round(window.usedPercent)}%`, 4)}${reset}`;
+}
+
+function accountLines(account: AccountView, provider: ProviderView, now: number, theme: ThemeLike): string[] {
+	const marker = account.active ? theme.fg("accent", "▸") : " ";
+	const name = account.active ? theme.bold(theme.fg("accent", account.label)) : account.label;
+	const plan = account.plan ? theme.fg("dim", account.plan) : "";
+	const left = account.headroom === undefined ? "" : theme.fg("muted", `${Math.round(account.headroom)}% left`);
+	const source = account.provenance === "official" ? theme.fg("dim", " · official") : account.provenance === "stale" ? theme.fg("warning", " · stale") : theme.fg("error", " · unavailable");
+	const lines = [` ${marker} ${pad(name, 14)} ${pad(plan, 8)} ${pad(tierBadge(account, theme), 10)} ${left}${source}`];
+	if (account.error) lines.push(theme.fg("error", `      ${account.error}`));
+	if (account.refreshError) lines.push(theme.fg("dim", `      refresh failed (${account.refreshError}) · showing the reading from ${formatDuration(now - account.fetchedAt)} ago`));
+	for (const window of account.windows) lines.push(windowLine(window, now, theme, "      "));
+	if (account.forecastNote) lines.push(theme.fg(account.forecast?.runsOutAt === undefined ? "dim" : "warning", `      ${account.forecastNote} (est.)`));
+	for (const window of account.subLimits) lines.push(windowLine(window, now, theme, "        ").replace(window.label, theme.fg("dim", window.label)));
+	if (account.credits) {
+		const c = account.credits;
+		const kind = c.kind === "extra-usage" ? "extra usage" : "credits";
+		let state: string;
+		if (!c.enabled) state = "off";
+		else if (c.unlimited) state = "unlimited";
+		else if (c.balance !== undefined) state = `${formatMoney(c.balance, c.currency)} left`;
+		else if (c.used !== undefined) state = `${formatMoney(c.used, c.currency)} used`;
+		else state = "on";
+		lines.push(theme.fg("dim", `      ${kind}: ${state}${c.enabled && !c.usable ? " (not spendable)" : ""}`));
+	}
+	if (account.resetCredits) lines.push(theme.fg("dim", `      limit-reset credits: ${account.resetCredits}`));
+	const blocked = account.models.filter((m) => !m.available);
+	if (blocked.length > 0) {
+		lines.push(
+			theme.fg(
+				"dim",
+				`      unavailable: ${blocked.map((m) => `${m.model}${m.availableAt ? ` until ${formatDuration(m.availableAt - now)}` : ""}`).join(", ")}`,
+			),
+		);
+	}
+	if (account.blockedByUs && account.blockedUntil) {
+		lines.push(theme.fg("warning", `      held back ${formatDuration(account.blockedUntil - now)}: ${account.blockReason ?? ""}`));
+	}
+	if (provider.manualPin === account.account) lines.push(theme.fg("warning", "      pinned manually (routing paused for this provider; /usage auto to resume)"));
+	return lines;
+}
+
+function pct(value: number | undefined): string {
+	return value === undefined ? "-" : `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`;
+}
+
+function seconds(ms: number | undefined): string {
+	return ms === undefined ? "-" : `${(ms / 1000).toFixed(1)}s`;
+}
+
+export function insightLines(state: DashboardState, theme: ThemeLike): string[] {
+	const lines: string[] = [];
+	const spend = state.spend;
+	const cap = [spend.cap.dailyUsd !== undefined ? `cap $${spend.cap.dailyUsd}/day` : "", spend.cap.monthlyUsd !== undefined ? `cap $${spend.cap.monthlyUsd}/30d` : ""].filter(Boolean).join(" · ");
+	if (spend.month > 0 || cap) {
+		lines.push(` ${theme.bold("API spend")}  ${theme.fg("dim", `today ${formatMoney(spend.today)} · 30d ${formatMoney(spend.month)}${cap ? ` · ${cap}` : " · no cap (/usage cap)"}`)}`);
+		if (spend.capReached) lines.push(theme.fg("error", `   ${spend.capReached} · API-billed turns are held`));
+		lines.push("");
+	}
+	const insights = state.insights;
+	if (!insights) return lines;
+	const est = theme.fg("dim", "est.");
+	lines.push(` ${theme.bold("Performance")}  ${theme.fg("dim", "today · 7d · 30d")}`);
+	const row = (label: string, values: string[], note = ""): string => `   ${pad(label, 16)}${values.map((v) => pad(v, 9)).join("")}${note}`;
+	const periods = [insights.today, insights.week, insights.month];
+	lines.push(row("requests", periods.map((p) => String(p.requests))));
+	lines.push(row("error rate", periods.map((p) => pct(p.errorRate))));
+	lines.push(row("response time", periods.map((p) => seconds(p.responseMs)), ` ${est}`));
+	lines.push(row("tokens/s", periods.map((p) => (p.tokensPerSecond === undefined ? "-" : Math.round(p.tokensPerSecond).toString())), ` ${est}`));
+	lines.push(row("cache saved", periods.map((p) => (p.cacheSavings === undefined ? "-" : formatMoney(p.cacheSavings))), ` ${est}`));
+	lines.push(theme.fg("dim", "   time to first token: not recorded by OmO"));
+	for (const model of insights.byModel.slice(0, 4)) {
+		lines.push(theme.fg("dim", `   ${pad(model.bucket, 40)} ${pad(formatMoney(model.summary.cost), 9)} ${pad(seconds(model.summary.responseMs), 7)} err ${pct(model.summary.errorRate)}`));
+	}
+	lines.push("");
+	if (insights.byProject.length) {
+		lines.push(` ${theme.bold("Projects")}  ${theme.fg("dim", "30d")}`);
+		for (const project of insights.byProject.slice(0, 5)) lines.push(`   ${pad(project.project, 44)} ${pad(formatMoney(project.summary.cost), 9)} ${project.summary.requests} req`);
+		lines.push("");
+	}
+	if (insights.sessions.length) {
+		lines.push(` ${theme.bold("Recent sessions")}`);
+		for (const session of insights.sessions.slice(0, 5)) {
+			const name = session.title ?? session.sessionId.slice(0, 8);
+			lines.push(`   ${pad(name, 38)} ${pad(formatMoney(session.summary.cost), 9)} ${pad(`${session.summary.requests} req`, 9)} ${theme.fg("dim", formatDuration(state.generatedAt - session.last))} ago`);
+		}
+		lines.push("");
+	}
+	if (insights.blocks.length) {
+		lines.push(` ${theme.bold("5-hour blocks")}`);
+		for (const block of insights.blocks.slice(0, 4)) {
+			const when = new Date(block.start).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+			const tag = block.active ? theme.fg("accent", ` active, ${formatDuration(block.end - state.generatedAt)} left`) : "";
+			lines.push(`   ${pad(block.provider, 24)} ${pad(when, 14)} ${pad(formatMoney(block.perf.cost), 9)} ${block.perf.requests} req${tag}`);
+		}
+		lines.push("");
+	}
+	if (insights.external.length) {
+		lines.push(` ${theme.bold("Other tools")}  ${theme.fg("dim", "tokens · today · 7d · 30d (cost not recorded)")}`);
+		for (const tool of insights.external) {
+			lines.push(`   ${pad(tool.title, 16)}${pad(formatTokens(tool.today.total), 9)}${pad(formatTokens(tool.week.total), 9)}${formatTokens(tool.month.total)}${theme.fg("dim", `  ${tool.month.sessions} session${tool.month.sessions === 1 ? "" : "s"}`)}`);
+		}
+		lines.push("");
+	}
+	return lines;
+}
+
+export function renderDashboard(
+	state: DashboardState,
+	width: number,
+	theme: ThemeLike,
+	options: { keyHints: boolean; steeringNote: boolean } = { keyHints: true, steeringNote: true },
+): string[] {
+	const now = state.generatedAt;
+	const rule = theme.fg("borderMuted", "─".repeat(Math.max(10, width - 2)));
+	const age = state.updatedAt ? `updated ${formatDuration(now - state.updatedAt)} ago` : "no data yet";
+	const mode = state.config.steering ? `routing: ${state.config.routing}` : "routing: observe only";
+	const lines: string[] = [
+		` ${theme.bold(theme.fg("accent", "◆ OmO Usage"))}  ${theme.fg("dim", `${age} · ${mode} · paid: ${state.config.paidPolicy}`)}`,
+		rule,
+	];
+	if (options.steeringNote && !state.steeringAvailable) lines.push(theme.fg("warning", " steering unavailable in this OmO build; showing usage only"));
+	if (state.providerStatus.length > 0) {
+		const troubled = state.providerStatus.filter((s) => !operational(s));
+		lines.push(
+			...(troubled.length
+				? troubled.map((s) => theme.fg(s.error ? "dim" : "warning", ` ⚠ ${statusSummary(s)}`))
+				: [theme.fg("dim", ` provider status: ${state.providerStatus.map((s) => `${STATUS_PAGES[s.page].title} ✓`).join(" · ")}`)]),
+		);
+	}
+	for (const provider of state.providers) {
+		const need = provider.needPercent === undefined ? "" : theme.fg("dim", `  next run needs ≥${provider.needPercent.toFixed(1)}%`);
+		lines.push(` ${theme.bold(provider.title)}${need}`);
+		for (const account of provider.accounts) lines.push(...accountLines(account, provider, now, theme));
+		if (provider.pinReason) lines.push(theme.fg("dim", `    ↳ ${provider.pinReason}`));
+		for (const note of provider.notes) lines.push(theme.fg("warning", `    ! ${note}`));
+		lines.push("");
+	}
+	if (state.api.length > 0) {
+		lines.push(` ${theme.bold("API credits")}`);
+		for (const api of state.api) {
+			const c = api.credits;
+			const balance = c?.balance !== undefined ? `${formatMoney(c.balance, c.currency)} left` : "";
+			const month = api.spend?.monthly !== undefined ? ` · 30d ${formatMoney(api.spend.monthly)}` : "";
+			const status = api.error ? theme.fg("error", api.error) : `${balance}${month}`;
+			lines.push(`   ${pad(api.label, 20)} ${status}`);
+		}
+		lines.push("");
+	}
+	const t = state.tokens;
+	const hit = (v: number | undefined): string => (v === undefined ? "-" : `${Math.round(v * 100)}%`);
+	lines.push(` ${theme.bold("Tokens")}  ${theme.fg("dim", "today · 7d · 30d")}`);
+	lines.push(`   total   ${pad(formatTokens(t.today.total), 9)}${pad(formatTokens(t.week.total), 9)}${formatTokens(t.month.total)}`);
+	lines.push(`   cache   ${pad(hit(t.cacheHit.today), 9)}${pad(hit(t.cacheHit.week), 9)}${hit(t.cacheHit.month)}`);
+	lines.push(`   cost    ${pad(formatMoney(t.today.cost), 9)}${pad(formatMoney(t.week.cost), 9)}${formatMoney(t.month.cost)}`);
+	for (const row of t.byModel.slice(0, 5)) {
+		lines.push(theme.fg("dim", `   ${pad(row.bucket, 44)} ${pad(formatTokens(row.month.total), 8)} cache ${hit(cacheHitRate(row.month))}`));
+	}
+	lines.push("");
+	lines.push(...insightLines(state, theme));
+	const recent = state.models.recent.map((m) => `${m.provider}/${m.id}`).slice(0, 4);
+	lines.push(` ${theme.bold("Models")}  ${state.models.available} available of ${state.models.total} known${recent.length ? theme.fg("dim", ` · new: ${recent.join(", ")}`) : ""}`);
+	const events = state.events.slice(0, 4);
+	if (events.length > 0) {
+		lines.push("");
+		lines.push(` ${theme.bold("Recent")}`);
+		for (const event of events) {
+			const when = new Date(event.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+			const route = event.from && event.to ? `${event.from}→${event.to}` : (event.to ?? "");
+			lines.push(theme.fg("dim", `   ${when} ${event.kind} ${event.provider ?? ""} ${route} · ${event.reason}`));
+		}
+	}
+	lines.push(rule);
+	if (options.keyHints) lines.push(theme.fg("dim", " r refresh · p paid policy · s steering on/off · w open web dashboard · ↑↓ scroll · esc close"));
+	return lines.map((line) => truncateToWidth(line, width));
+}
+

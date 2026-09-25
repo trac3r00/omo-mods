@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PoolAdapter } from "../src/modules/usage/pool.ts";
+
+const HOST = join(import.meta.dir, "..", ".host", "senpi", "dist", "core", "credential-pool");
+if (!existsSync(HOST)) throw new Error("run `npm run link-host` first: the pool integration test drives the installed OmO engine");
+
+const { CredentialSlotRepository } = await import(join(HOST, "state-store.js"));
+const rotation = await import(join(HOST, "rotation-stream.js"));
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function fakeCredential(): Record<string, unknown> {
+	const account = (name: string) => ({ name, access: `access-${name}`, refresh: `refresh-${name}`, expires: Date.now() + 3_600_000, source: "oauth" });
+	return {
+		type: "oauth",
+		access: "access-default",
+		refresh: "refresh-default",
+		expires: Date.now() + 3_600_000,
+		accounts: [account("default"), account("login-2"), account("login-3")],
+	};
+}
+
+function harness() {
+	const dir = mkdtempSync(join(tmpdir(), "omo-ext-pool-"));
+	dirs.push(dir);
+	const repository = new CredentialSlotRepository(join(dir, "credential-pool-state.json"));
+	let credential = fakeCredential();
+	const runtime = {
+		loadCredentialPool: async () => ({ repository, rotation }),
+		credentials: { read: async () => credential },
+		config: { getProvider: () => undefined },
+		getAuth: async (_provider: string, overrides?: { slotName?: string }) => ({ auth: { apiKey: `access-${overrides?.slotName}` } }),
+	};
+	const authStorage = {
+		read: async () => credential,
+		modify: async (_provider: string, fn: (current: unknown) => Promise<unknown>) => {
+			credential = (await fn(credential)) as Record<string, unknown>;
+			return credential;
+		},
+	};
+	const adapter = PoolAdapter.from({ modelRuntime: runtime, authStorage });
+	if (!(adapter instanceof PoolAdapter)) throw new Error(adapter.unavailable);
+	return { adapter, repository, credential: () => credential };
+}
+
+describe("PoolAdapter against the installed engine's credential pool", () => {
+	test("a block written by the extension is honored by the engine's own slot listing, and clears cleanly", async () => {
+		const { adapter, repository, credential } = harness();
+		const slots = await adapter.slots("chatgpt-subscription");
+		expect(slots.map((s) => s.name)).toEqual(["default", "login-2", "login-3"]);
+		const target = slots.find((s) => s.name === "login-2");
+		expect(target?.revision).toBeString();
+
+		const until = Date.now() + 3_600_000;
+		await adapter.apply({ kind: "block", provider: "chatgpt-subscription", lane: "stored", name: "login-2", blockedUntil: until, revision: target?.revision, reason: "test" });
+
+		const native = await rotation.listRotationSlots(
+			{ providerId: "chatgpt-subscription", credential: credential(), env: () => undefined, repository, now: Date.now },
+			{ acquireLeases: false },
+		);
+		expect(native.find((s: { name: string }) => s.name === "login-2")).toMatchObject({ blockedUntil: until, blockReason: "rate_limit" });
+
+		await adapter.apply({ kind: "clear", provider: "chatgpt-subscription", lane: "stored", name: "login-2", reason: "test" });
+		const cleared = await rotation.listRotationSlots(
+			{ providerId: "chatgpt-subscription", credential: credential(), env: () => undefined, repository, now: Date.now },
+			{ acquireLeases: false },
+		);
+		expect(cleared.find((s: { name: string }) => s.name === "login-2")?.blockedUntil).toBeUndefined();
+	});
+
+	test("a block bound to stale token material is ignored by the engine", async () => {
+		const { adapter, repository, credential } = harness();
+		await adapter.apply({ kind: "block", provider: "chatgpt-subscription", lane: "stored", name: "login-3", blockedUntil: Date.now() + 60_000, revision: "not-the-real-revision", reason: "test" });
+		const native = await rotation.listRotationSlots(
+			{ providerId: "chatgpt-subscription", credential: credential(), env: () => undefined, repository, now: Date.now },
+			{ acquireLeases: false },
+		);
+		expect(native.find((s: { name: string }) => s.name === "login-3")?.blockedUntil).toBeUndefined();
+	});
+
+	test("pinning edits only the pinned field and the engine reports the pin", async () => {
+		const { adapter, credential } = harness();
+		const before = JSON.stringify({ ...credential(), pinned: undefined });
+		await adapter.setPin("chatgpt-subscription", "login-3");
+		expect(credential().pinned).toBe("login-3");
+		expect(JSON.stringify({ ...credential(), pinned: undefined })).toBe(before);
+		expect((await adapter.slots("chatgpt-subscription")).find((s) => s.pinned)?.name).toBe("login-3");
+		await adapter.setPin("chatgpt-subscription", "no-such-account");
+		expect(credential().pinned).toBe("login-3");
+	});
+
+	test("anthropic accounts carry the block inline, the way the Claude lane reads it", async () => {
+		const { adapter, credential } = harness();
+		await adapter.apply({ kind: "block", provider: "anthropic-subscription", lane: "stored", name: "login-2", blockedUntil: 42, reason: "test" });
+		const accounts = credential().accounts as Array<Record<string, unknown>>;
+		expect(accounts.find((a) => a.name === "login-2")).toMatchObject({ blockedUntil: 42, blockReason: "rate_limit", access: "access-login-2" });
+		await adapter.apply({ kind: "clear", provider: "anthropic-subscription", lane: "stored", name: "login-2", reason: "test" });
+		expect((credential().accounts as Array<Record<string, unknown>>).find((a) => a.name === "login-2")?.blockedUntil).toBeUndefined();
+	});
+
+	test("tokens come from the runtime's refresh-safe accessor", async () => {
+		const { adapter } = harness();
+		expect(await adapter.token("chatgpt-subscription", "login-2")).toBe("access-login-2");
+	});
+});
