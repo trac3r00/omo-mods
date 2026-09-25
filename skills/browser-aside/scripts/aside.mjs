@@ -7,8 +7,12 @@
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+// The `omo` helpers (see repl-helpers.js) ride along with every REPL call: Aside resets the REPL
+// scope when a session closes its last tab, and a guarded prelude is cheaper than detecting that.
+const HELPERS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "repl-helpers.js"), "utf8")
 
 export class AsideError extends Error {
   constructor(code, message) {
@@ -48,7 +52,7 @@ function asideRunning() {
  * Starts one `aside mcp` process and keeps it: its REPL scope (variables, attached tabs, `page`)
  * lives as long as this connection, so keep the returned object in the eval kernel across steps.
  */
-export async function connectAside({ bin = asideBin(), startTimeoutMs = 30_000 } = {}) {
+export async function connectAside({ bin = asideBin(), startTimeoutMs = 30_000, helpers = true } = {}) {
   if (!bin) throw new AsideError("no-cli", REMEDY["no-cli"])
   if (!asideRunning()) throw new AsideError("not-running", REMEDY["not-running"])
   const child = spawn(bin, ["mcp"], { stdio: ["pipe", "pipe", "pipe"] })
@@ -118,10 +122,12 @@ export async function connectAside({ bin = asideBin(), startTimeoutMs = 30_000 }
        * passed to display(). With `imagesDir`, images are also written there and their paths returned.
        */
       async run(code, { title = "OmO step", timeoutMs = 130_000, imagesDir } = {}) {
-        const result = await request("tools/call", { name: "repl", arguments: { title, code } }, timeoutMs)
+        const startedAt = performance.now()
+        const source = helpers ? `${HELPERS}\n${code}` : code
+        const result = await request("tools/call", { name: "repl", arguments: { title, code: source } }, timeoutMs)
         const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
         const images = result.content.filter((part) => part.type === "image").map((part) => ({ mimeType: part.mimeType, data: part.data }))
-        const out = { ok: !result.isError, text, images }
+        const out = { ok: !result.isError, text, images, ms: Math.round(performance.now() - startedAt) }
         if (imagesDir && images.length) {
           mkdirSync(imagesDir, { recursive: true })
           out.imagePaths = images.map((image, index) => {
