@@ -46,7 +46,32 @@ export interface ParsedUsageLine {
 	aggregate: TokenAggregate;
 }
 
+/** One model call an Aside handoff served on the session's model, as recorded in its handoff log. */
+function parseHandoffMetric(line: string): ParsedUsageLine | undefined {
+	let entry: unknown;
+	try {
+		entry = JSON.parse(line);
+	} catch {
+		return undefined;
+	}
+	if (!isRecord(entry) || entry.type !== "metric" || typeof entry.model !== "string" || !entry.model.includes("/")) return undefined;
+	const input = num(entry.input) ?? 0;
+	const output = num(entry.output) ?? 0;
+	const cacheRead = num(entry.cacheRead) ?? 0;
+	const cacheWrite = num(entry.cacheWrite) ?? 0;
+	const total = input + output + cacheRead + cacheWrite;
+	const at = num(entry.at);
+	if (total === 0 || at === undefined) return undefined;
+	return {
+		key: `aside:${at}:${entry.model}:${total}:${output}`,
+		day: localDay(at),
+		bucket: entry.model,
+		aggregate: { messages: 1, input, output, cacheRead, cacheWrite, total, cost: num(entry.cost) ?? 0 },
+	};
+}
+
 export function parseUsageLine(line: string): ParsedUsageLine | undefined {
+	if (line.includes('"type":"metric"')) return parseHandoffMetric(line);
 	if (!line.includes('"usage"') || !line.includes('"assistant"')) return undefined;
 	let entry: unknown;
 	try {
@@ -108,10 +133,13 @@ export class Ledger {
 	private doc: LedgerDoc;
 	private readonly sessionsDir: string;
 	private readonly statePath: string;
+	private readonly handoffDirs: readonly string[];
 
-	constructor(sessionsDir: string, statePath: string) {
+	/** `handoffDirs` hold Aside handoff logs: model calls served for Aside on OmO accounts, never also in a session file. */
+	constructor(sessionsDir: string, statePath: string, handoffDirs: readonly string[] = []) {
 		this.sessionsDir = sessionsDir;
 		this.statePath = statePath;
+		this.handoffDirs = handoffDirs;
 		this.doc = readJson<LedgerDoc>(statePath, { version: 1, files: {} });
 	}
 
@@ -121,8 +149,11 @@ export class Ledger {
 		for (const state of Object.values(this.doc.files)) for (const key of state.keys) seen.add(key);
 		let newMessages = 0;
 		const present = new Set<string>();
-		for (const path of listJsonl(this.sessionsDir)) {
-			const rel = relative(this.sessionsDir, path);
+		const sources = [
+			...listJsonl(this.sessionsDir).map((path) => ({ path, rel: relative(this.sessionsDir, path) })),
+			...this.handoffDirs.flatMap((dir, index) => listJsonl(dir).map((path) => ({ path, rel: `handoff-${index}:${relative(dir, path)}` }))),
+		];
+		for (const { path, rel } of sources) {
 			present.add(rel);
 			let size: number;
 			try {

@@ -44,4 +44,25 @@ describe("Ledger", () => {
 		expect(total.total).toBe(3050);
 		expect(cacheHitRate(total)).toBeCloseTo(1800 / 2000, 5);
 	});
+
+	test("counts model calls an Aside handoff served, under the responding model, incrementally", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-ext-ledger-"));
+		dirs.push(root);
+		mkdirSync(join(root, "sessions"), { recursive: true });
+		const handoffs = join(root, "aside");
+		mkdirSync(handoffs, { recursive: true });
+		const at = Date.now();
+		const metric = (offset: number, fields: Record<string, unknown>) =>
+			JSON.stringify({ type: "metric", at: at + offset, kind: "chat", model: "anthropic-subscription/claude-opus-5-5", ms: 10, outcome: "done", input: 2, output: 100, cacheRead: 20000, cacheWrite: 500, ...fields });
+		const log = join(handoffs, "handoff-1.jsonl");
+		writeFileSync(log, [JSON.stringify({ type: "line", at, role: "user", text: "hi" }), metric(0, { cost: 0.02 }), metric(1, { kind: "dream", outcome: "deferred", model: "none", input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })].join("\n") + "\n");
+
+		const ledger = new Ledger(join(root, "sessions"), join(root, "ledger.json"), [handoffs]);
+		expect(ledger.scan().newMessages).toBe(1);
+		appendFileSync(log, `${metric(2, { output: 50 })}\n`);
+		expect(ledger.scan().newMessages).toBe(1);
+
+		const month = summarize(ledger.days(), at);
+		expect(month.byModel).toEqual([{ bucket: "anthropic-subscription/claude-opus-5-5", month: { messages: 2, input: 4, output: 150, cacheRead: 40000, cacheWrite: 1000, total: 41154, cost: 0.02 } }]);
+	});
 });

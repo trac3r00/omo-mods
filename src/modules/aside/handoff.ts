@@ -79,6 +79,7 @@ export interface RequestMetric {
 	/** How the provider continued the conversation, when it reports it (e.g. "incremental" or "cold-seed"). */
 	continuity?: string;
 	error?: string;
+	cost?: number;
 }
 
 export interface HandoffStats {
@@ -240,6 +241,7 @@ function metricFrom(kind: RequestKind, startedAt: number, outcome: RequestMetric
 	return {
 		...(continuity ? { continuity } : {}),
 		...(outcome === "error" && message?.errorMessage ? { error: message.errorMessage.slice(0, 500) } : {}),
+		...(usage.cost.total > 0 ? { cost: usage.cost.total } : {}),
 		at: startedAt,
 		kind,
 		model: message ? `${message.provider}/${message.model}` : "none",

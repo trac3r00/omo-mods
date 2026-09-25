@@ -3,6 +3,7 @@ import type { ExtensionContext } from "@code-yeongyu/senpi";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr } from "../../shared/herdr.ts";
+import { extensionDataDir } from "../../shared/paths.ts";
 import { UsageEngine } from "./engine.ts";
 import { Ledger } from "./ledger.ts";
 import { Analytics } from "./analytics.ts";
@@ -47,7 +48,7 @@ export class UsageRuntime {
 		this.parts = {
 			store,
 			engine: new UsageEngine(store, pool),
-			ledger: new Ledger(join(ctx.agentDir, "sessions"), store.path("ledger.json")),
+			ledger: new Ledger(join(ctx.agentDir, "sessions"), store.path("ledger.json"), [join(extensionDataDir(ctx.agentDir), "aside")]),
 			analytics: new Analytics(join(ctx.agentDir, "sessions"), store.path("analytics.json")),
 			external: new ExternalUsage(store.path("external.json")),
 		};
