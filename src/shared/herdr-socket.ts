@@ -1,0 +1,44 @@
+import { createConnection } from "node:net";
+import { isRecord } from "../modules/usage/util.ts";
+
+export type HerdrResponse = Record<string, unknown>;
+export type HerdrSend = (method: string, params: Record<string, unknown>) => Promise<HerdrResponse | undefined>;
+
+let requestCounter = 0;
+
+/**
+ * One request over Herdr's API socket. Resolves to the `result` object, or undefined on any
+ * failure or timeout; it never rejects, so callers on OmO's event loop can fire and forget.
+ */
+export function socketSend(socketPath: string, timeoutMs = 1_500): HerdrSend {
+	return (method, params) =>
+		new Promise((resolve) => {
+			const id = `omo-extension:${process.pid}:${++requestCounter}`;
+			let buffer = "";
+			let settled = false;
+			const socket = createConnection(socketPath);
+			const finish = (value: HerdrResponse | undefined): void => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				socket.destroy();
+				resolve(value);
+			};
+			const timer = setTimeout(() => finish(undefined), timeoutMs);
+			timer.unref?.();
+			socket.on("error", () => finish(undefined));
+			socket.on("end", () => finish(undefined));
+			socket.on("connect", () => socket.write(`${JSON.stringify({ id, method, params })}\n`));
+			socket.on("data", (chunk) => {
+				buffer += chunk.toString("utf8");
+				const newline = buffer.indexOf("\n");
+				if (newline === -1) return;
+				try {
+					const parsed: unknown = JSON.parse(buffer.slice(0, newline));
+					finish(isRecord(parsed) && isRecord(parsed.result) ? parsed.result : undefined);
+				} catch {
+					finish(undefined);
+				}
+			});
+		});
+}
