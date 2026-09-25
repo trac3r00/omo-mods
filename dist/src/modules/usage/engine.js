@@ -1,0 +1,205 @@
+import { neededPercent, noteRunStart, noteUsageReading, tightestUsed } from "./burn.js";
+import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
+import { fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.js";
+import { API_CREDIT_READERS } from "./providers/api-credits.js";
+import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
+import { routeProviders } from "./routing.js";
+import { errorText, readJson, writeJsonAtomic } from "./util.js";
+const FETCH_TIMEOUT_MS = 8_000;
+function processAlive(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+export function compareVersions(a, b) {
+    return a.localeCompare(b, undefined, { numeric: true });
+}
+export class UsageEngine {
+    inflight;
+    lastProviderRefresh = new Map();
+    lastFull = 0;
+    store;
+    pool;
+    now;
+    constructor(store, pool, now = Date.now) {
+        this.store = store;
+        this.pool = pool;
+        this.now = now;
+    }
+    /**
+     * One poller per machine. A live, unexpired holder keeps the lease unless the
+     * challenger is a human-facing TUI and the holder is not, or the challenger runs a
+     * newer extension version - so long-lived background hosts never pin stale code
+     * or starve the session the user is looking at.
+     */
+    holdPollLease(ttlMs, me) {
+        const path = this.store.path("poll-lease.json");
+        const now = this.now();
+        const lease = readJson(path, {});
+        const heldElsewhere = lease.pid !== undefined && lease.pid !== process.pid && (lease.until ?? 0) > now && processAlive(lease.pid);
+        if (heldElsewhere) {
+            const outranks = (me.mode === "tui" && lease.mode !== "tui") || compareVersions(me.version, lease.version ?? "0") > 0;
+            if (!outranks)
+                return false;
+        }
+        writeJsonAtomic(path, { pid: process.pid, until: now + ttlMs, mode: me.mode, version: me.version });
+        return readJson(path, {}).pid === process.pid;
+    }
+    refresh(options = {}) {
+        this.inflight ??= this.doRefresh(options).finally(() => {
+            this.inflight = undefined;
+        });
+        return this.inflight;
+    }
+    async doRefresh(options) {
+        const pool = this.pool;
+        if (!pool)
+            return this.store.snapshot();
+        const providers = options.providers ?? ROUTED_PROVIDERS;
+        const results = await Promise.all(providers.map((provider) => this.readSubscription(pool, provider)));
+        const accounts = results.flat();
+        if (options.includeApi ?? true)
+            accounts.push(...(await this.readApiCredits(pool)));
+        const now = this.now();
+        for (const provider of providers)
+            this.lastProviderRefresh.set(provider, now);
+        if (!options.providers && (options.includeApi ?? true))
+            this.lastFull = now;
+        const snapshot = this.store.mergeAccounts(accounts, now);
+        const fresh = accounts.filter((account) => !account.refreshError);
+        this.store.appendHistory(fresh);
+        let burn = this.store.burn();
+        for (const account of fresh) {
+            if (account.source === "subscription" && !account.error) {
+                burn = noteUsageReading(burn, `${account.provider}/${account.account}`, tightestUsed(account.windows));
+            }
+        }
+        this.store.saveBurn(burn);
+        return snapshot;
+    }
+    async readSubscription(pool, provider) {
+        const previous = new Map(this.store.snapshot().accounts.filter((a) => a.provider === provider && !a.error).map((a) => [a.account, a]));
+        let slots;
+        try {
+            slots = await pool.slots(provider);
+        }
+        catch {
+            return [];
+        }
+        return Promise.all(slots.map(async (slot) => {
+            const now = this.now();
+            const label = slot.name;
+            try {
+                const token = await pool.token(provider, slot.name);
+                if (!token)
+                    throw new Error("no token for this account");
+                const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+                if (provider === CODEX_PROVIDER)
+                    return parseWhamUsage(await fetchWhamUsage(token, signal), slot.name, label, now);
+                return parseAnthropicUsage(await fetchAnthropicUsage(token, signal), slot.name, label, now);
+            }
+            catch (error) {
+                const lastGood = previous.get(slot.name);
+                if (lastGood)
+                    return { ...lastGood, refreshError: errorText(error) };
+                return {
+                    provider,
+                    account: slot.name,
+                    label,
+                    source: "subscription",
+                    windows: [],
+                    subLimits: [],
+                    models: [],
+                    tier: "unknown",
+                    fetchedAt: now,
+                    error: errorText(error),
+                };
+            }
+        }));
+    }
+    async readApiCredits(pool) {
+        const out = [];
+        await Promise.all(API_CREDIT_READERS.map(async (reader) => {
+            let key;
+            try {
+                key = await pool.apiKey(reader.provider);
+            }
+            catch {
+                return;
+            }
+            if (!key)
+                return;
+            const base = { provider: reader.provider, account: "default", label: reader.label, source: reader.source ?? "api" };
+            try {
+                const parsed = await reader.read(key, AbortSignal.timeout(FETCH_TIMEOUT_MS));
+                out.push({ ...base, ...parsed, fetchedAt: this.now() });
+            }
+            catch (error) {
+                out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
+            }
+        }));
+        return out;
+    }
+    neededPercent(provider, account) {
+        return neededPercent(this.store.burn(), provider, account, this.store.config().reservePercent);
+    }
+    async route(options) {
+        if (!this.pool)
+            return [];
+        return routeProviders({ store: this.store, pool: this.pool, now: this.now, neededPercent: (provider, account) => this.neededPercent(provider, account) }, options);
+    }
+    async boundary(provider, options) {
+        if (provider !== CODEX_PROVIDER && provider !== ANTHROPIC_PROVIDER)
+            return undefined;
+        const snapshot = this.store.snapshot();
+        const newest = Math.max(0, ...snapshot.accounts.filter((a) => a.provider === provider).map((a) => a.fetchedAt));
+        if (options.mayFetch && this.now() - newest > options.freshnessMs) {
+            await Promise.race([
+                this.refresh({ providers: [provider], includeApi: false }),
+                new Promise((resolve) => setTimeout(resolve, FETCH_TIMEOUT_MS).unref?.()),
+            ]);
+        }
+        const report = (await this.route({ allowPinChange: true })).find((r) => r.provider === provider);
+        if (report?.pin) {
+            const account = this.store.snapshot().accounts.find((a) => a.provider === provider && a.account === report.pin);
+            if (account)
+                this.store.saveBurn(noteRunStart(this.store.burn(), `${provider}/${report.pin}`, tightestUsed(account.windows)));
+        }
+        return report;
+    }
+    async releaseAll() {
+        const pool = this.pool;
+        if (!pool)
+            return 0;
+        let released = 0;
+        for (const block of this.store.owned()) {
+            try {
+                await pool.apply({ kind: "clear", provider: block.provider, lane: block.lane, name: block.name, reason: "steering turned off" });
+                released++;
+            }
+            catch (error) {
+                this.store.appendEvent({ at: this.now(), kind: "error", provider: block.provider, to: block.name, reason: `could not clear: ${errorText(error)}` });
+            }
+        }
+        this.store.saveOwned([]);
+        return released;
+    }
+    clearManualOverride(provider) {
+        const routing = this.store.routing();
+        delete routing.manualOverride[provider];
+        delete routing.pins[provider];
+        this.store.saveRouting(routing);
+    }
+    lastRefreshed(provider) {
+        return this.lastProviderRefresh.get(provider) ?? 0;
+    }
+    fullRefreshDue(pollMs, now = this.now()) {
+        const readings = this.store.snapshot().accounts.map((a) => a.fetchedAt);
+        const oldest = readings.length ? Math.min(...readings) : 0;
+        return now - Math.max(this.lastFull, oldest) >= pollMs;
+    }
+}

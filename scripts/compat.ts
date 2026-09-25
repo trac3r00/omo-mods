@@ -71,7 +71,7 @@ function runChecks(engineDir: string): { checks: Check[]; members: string[] } {
 	checks.push({ name: "typecheck", ok: tsc.ok, detail: tsc.ok ? "clean" : tsc.out.trim().split("\n").slice(0, 8).join("\n") });
 	const tests = sh(process.execPath, ["test"]);
 	const summary = /(\d+) pass[\s\S]*?(\d+) fail/.exec(tests.out);
-	checks.push({ name: "tests", ok: tests.ok, detail: summary ? `${summary[1]} pass, ${summary[2]} fail` : tests.out.slice(-800) });
+	checks.push({ name: "tests", ok: tests.ok, detail: tests.ok && summary ? `${summary[1]} pass, ${summary[2]} fail` : tests.out });
 	return { checks, members };
 }
 

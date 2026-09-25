@@ -22,11 +22,12 @@
     ]
   },
   "bin": {
-    "omo-extension": "./bin/omo-extension.ts"
+    "omo-extension": "./dist/bin/omo-extension.js"
   },
   "files": [
     "src",
     "bin",
+    "dist",
     "skills",
     "docs/runtime-repairs.md",
     "README.md",
@@ -38,8 +39,10 @@
   "scripts": {
     "link-host": "node scripts/link-host.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
+    "prepack": "npm run build",
     "test": "bun test",
-    "check": "npm run typecheck && bun test",
+    "check": "npm run typecheck && npm run build && bun test",
     "compat": "bun scripts/compat.ts",
     "prepublishOnly": "npm run check && bun scripts/compat.ts latest"
   },

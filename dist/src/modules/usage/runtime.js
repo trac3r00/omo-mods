@@ -1,0 +1,115 @@
+import { join } from "node:path";
+import { emitAlert } from "../../shared/alerts.js";
+import { health } from "../../shared/health.js";
+import { Herdr, inHerdr } from "../../shared/herdr.js";
+import { extensionDataDir } from "../../shared/paths.js";
+import { UsageEngine } from "./engine.js";
+import { Ledger } from "./ledger.js";
+import { Analytics } from "./analytics.js";
+import { ExternalUsage } from "./external.js";
+import { publicSnapshot } from "./insights.js";
+import { writeJsonAtomic } from "./util.js";
+import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter } from "./pool.js";
+import { renderDashboard } from "./render.js";
+import { UsageStore } from "./store.js";
+import { buildDashboard, statusLine } from "./view.js";
+const STATUS_KEY = "omo-extension.usage";
+export function shortProvider(provider) {
+    return provider === CODEX_PROVIDER ? "codex" : provider === ANTHROPIC_PROVIDER ? "claude" : provider;
+}
+export class UsageRuntime {
+    parts;
+    steeringAvailable = false;
+    steeringUnavailableReason;
+    interactive = false;
+    lastCtx;
+    init(ctx) {
+        this.lastCtx = ctx;
+        if (this.parts)
+            return { parts: this.parts, created: false };
+        const store = new UsageStore(ctx.agentDir);
+        const found = PoolAdapter.from(ctx.modelRegistry);
+        const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
+        this.steeringAvailable = pool !== undefined;
+        this.steeringUnavailableReason = found instanceof PoolAdapter ? (pool ? undefined : "an OmO update changed the credential pool; routing is observe-only") : found.unavailable;
+        this.parts = {
+            store,
+            engine: new UsageEngine(store, pool),
+            ledger: new Ledger(join(ctx.agentDir, "sessions"), store.path("ledger.json"), [join(extensionDataDir(ctx.agentDir), "aside")]),
+            analytics: new Analytics(join(ctx.agentDir, "sessions"), store.path("analytics.json")),
+            external: new ExternalUsage(store.path("external.json")),
+        };
+        return { parts: this.parts, created: true };
+    }
+    ready() {
+        if (!this.parts)
+            throw new Error("usage module not initialized");
+        return this.parts;
+    }
+    fallbackChains(ctx = this.lastCtx) {
+        try {
+            const chains = ctx?.sessionSettings?.getRetryFallbackSettings().chains ?? {};
+            return Object.fromEntries(Object.entries(chains).map(([key, entries]) => [key, [...entries]]));
+        }
+        catch {
+            return {};
+        }
+    }
+    dashboard() {
+        const { store, ledger, analytics, external } = this.ready();
+        return buildDashboard({
+            store,
+            ledgerDays: ledger.days(),
+            steeringAvailable: this.steeringAvailable,
+            fallbackChains: this.fallbackChains(),
+            analytics: analytics.data(),
+            externalDays: external.days(),
+            now: Date.now(),
+        });
+    }
+    /** Budgeted so a first catch-up over months of logs never stalls the UI; the rest continues on the next poll. */
+    scanAnalytics(budgetMs = 150) {
+        const { analytics, external } = this.ready();
+        analytics.scan(Date.now(), budgetMs);
+        external.scan(budgetMs);
+    }
+    writePublicSnapshot() {
+        const state = this.dashboard();
+        const accounts = state.providers.flatMap((provider) => provider.accounts);
+        const snapshot = publicSnapshot({ accounts, config: state.config, spend: state.spend, ...(state.insights ? { insights: state.insights } : {}), now: state.generatedAt });
+        writeJsonAtomic(this.ready().store.path("state.json"), snapshot);
+    }
+    updateStatus(ctx = this.lastCtx) {
+        if (!ctx?.hasUI || !this.parts)
+            return;
+        if (!this.parts.store.config().statusLine) {
+            ctx.ui.setStatus(STATUS_KEY, undefined);
+            return;
+        }
+        try {
+            ctx.ui.setStatus(STATUS_KEY, statusLine(this.dashboard()));
+        }
+        catch {
+            ctx.ui.setStatus(STATUS_KEY, undefined);
+        }
+    }
+    announce(reports, ctx = this.lastCtx) {
+        for (const report of reports) {
+            if (!report.switched || !report.pin)
+                continue;
+            const from = report.switchedFrom ? `${report.switchedFrom} → ` : "";
+            const text = `${shortProvider(report.provider)}: ${from}${report.pin} · ${report.pinReason ?? "priority routing"}`;
+            ctx?.ui.notify(text, "info");
+            if (inHerdr())
+                void new Herdr().notify("OmO switched account", text);
+            emitAlert({ kind: "switch", title: "OmO switched account", body: text });
+        }
+    }
+    renderPlain() {
+        const plainTheme = { fg: (_c, text) => text, bold: (text) => text };
+        const lines = renderDashboard(this.dashboard(), 110, plainTheme, { keyHints: false, steeringNote: true });
+        if (this.steeringUnavailableReason)
+            lines.unshift(`note: ${this.steeringUnavailableReason}`);
+        return lines.join("\n");
+    }
+}
