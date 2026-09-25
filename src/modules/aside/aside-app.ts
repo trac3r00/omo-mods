@@ -163,6 +163,47 @@ export async function restoreAsideModels(repl: AsideRepl, saved: SavedModels): P
 	);
 }
 
+export interface McpServerEntry {
+	enabled: boolean;
+	transport: "stdio";
+	command: string;
+	args: string[];
+	env: Record<string, string>;
+}
+
+export interface CachedMcpTool {
+	name: string;
+	description?: string;
+	inputSchema: unknown;
+}
+
+/**
+ * Adds, replaces or removes OmO's server in Aside's MCP settings, keeping every other server.
+ * Aside's agent only offers tools from the cached inventory, which Aside otherwise fills when the
+ * user presses Connect in its settings, so the inventory is written alongside the server.
+ */
+export async function setAsideMcpServer(repl: AsideRepl, name: string, server: { entry: McpServerEntry; tools: CachedMcpTool[] } | undefined): Promise<unknown> {
+	const inventory = server ? { tools: server.tools, refreshedAt: new Date().toISOString() } : null;
+	const printed = await repl.run(
+		`{ const cur = aside.settings.get('mcp') ?? {};
+  const servers = { ...(cur.servers ?? {}) };
+  const inventories = { ...(cur.inventories ?? {}) };
+  const entry = ${JSON.stringify(server?.entry ?? null)};
+  const inventory = ${JSON.stringify(inventory)};
+  if (entry) { servers[${JSON.stringify(name)}] = entry; inventories[${JSON.stringify(name)}] = inventory; }
+  else { delete servers[${JSON.stringify(name)}]; delete inventories[${JSON.stringify(name)}]; }
+  aside.settings.set('mcp', { ...cur, servers, inventories });
+  console.log(JSON.stringify(aside.settings.get('mcp')?.servers?.[${JSON.stringify(name)}] ?? null)) }`,
+		server ? "Sharing OmO sessions with Aside" : "Removing OmO from Aside's MCP servers",
+	);
+	return JSON.parse(printed.trim().split("\n").at(-1) ?? "null");
+}
+
+export async function asideMcpServer(repl: AsideRepl, name: string): Promise<unknown> {
+	const printed = await repl.run(`console.log(JSON.stringify(aside.settings.get('mcp')?.servers?.[${JSON.stringify(name)}] ?? null))`, "Checking Aside's MCP servers");
+	return JSON.parse(printed.trim().split("\n").at(-1) ?? "null");
+}
+
 export function bringAsideForward(): void {
 	execFile("open", ["-a", "Aside"], () => undefined);
 }

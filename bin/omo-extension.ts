@@ -11,6 +11,9 @@ import type { DashboardState } from "../src/modules/usage/view.ts";
 if (process.argv[2] === "repair") {
 	const { repairCommand } = await import("../src/modules/repair/index.ts");
 	process.exitCode = await repairCommand(process.argv.slice(3));
+} else if (process.argv[2] === "aside-mcp") {
+	const { serveAsideMcp } = await import("../src/modules/aside/mcp.ts");
+	await serveAsideMcp();
 } else {
 	process.exitCode = await dashboardMain();
 }
@@ -47,6 +50,7 @@ const HELP = `omo-extension - add-ons for OmO
   omo-extension timer [--watch]                              The running OmO timer
   omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
   omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
+  omo-extension aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
 Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
 

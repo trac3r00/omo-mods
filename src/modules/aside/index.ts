@@ -1,17 +1,19 @@
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
-import { extensionDataDir, isSessionHost } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.ts";
 import { safeTimeout } from "../../shared/timers.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
-import { AsideRepl, asideAccountDir, bringAsideForward, ensureProvider, pointAsideAtOmo, restoreAsideModels, type SavedModels } from "./aside-app.ts";
+import { AsideRepl, asideAccountDir, asideMcpServer, bringAsideForward, ensureProvider, type McpServerEntry, pointAsideAtOmo, restoreAsideModels, type SavedModels, setAsideMcpServer } from "./aside-app.ts";
 import { asideCompat, describeCompat } from "./compat.ts";
+import { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } from "./mcp.ts";
 import { decideDream, type DreamLedger, type EngineAccess, HandoffSession, type HandoffStats } from "./handoff.ts";
 import { AssistantCache } from "./openai.ts";
 import { type ProviderServer, startProviderServer } from "./server.ts";
@@ -112,6 +114,38 @@ async function withRepl<T>(fn: (repl: AsideRepl) => Promise<T>): Promise<T> {
 	} finally {
 		repl.close();
 	}
+}
+
+async function mcpCommand(words: readonly string[], ctx: ExtensionContext): Promise<string> {
+	const dataDir = extensionDataDir(ctx.agentDir);
+	const [action = "status", ...rest] = words;
+	if (action === "install") {
+		const folders = (rest.length ? rest : [ctx.cwd]).map((f) => resolve(ctx.cwd, f.replace(/^~(?=\/|$)/, homedir())));
+		const missing = folders.filter((f) => !existsSync(f) || !statSync(f).isDirectory());
+		if (missing.length) throw new Error(`not a folder: ${missing.join(", ")}`);
+		const shared = [...new Set([...readMcpConfig(dataDir).folders, ...folders.map((f) => realpathSync(f))])];
+		writeMcpConfig(dataDir, { folders: shared });
+		const entry: McpServerEntry = {
+			enabled: true,
+			transport: "stdio",
+			command: process.execPath,
+			args: [join(extensionPackageRoot(), "bin", "omo-extension.ts"), "aside-mcp"],
+			env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir },
+		};
+		const tools = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+		await withRepl((repl) => setAsideMcpServer(repl, SERVER_NAME, { entry, tools }));
+		return `Aside's agent can now read (not run or change) OmO sessions in: ${shared.join(", ")}. Its tools: omo_folders, omo_sessions, omo_session_read. /aside mcp remove takes it back.`;
+	}
+	if (action === "remove") {
+		await withRepl((repl) => setAsideMcpServer(repl, SERVER_NAME, undefined));
+		writeMcpConfig(dataDir, { folders: [] });
+		return "Removed OmO from Aside's MCP servers and stopped sharing every folder.";
+	}
+	if (action !== "status") throw new Error("use /aside mcp install [folders], /aside mcp status or /aside mcp remove");
+	const { folders } = readMcpConfig(dataDir);
+	const registered = await withRepl((repl) => asideMcpServer(repl, SERVER_NAME));
+	const where = isRecord(registered) ? (registered.enabled === false ? "registered in Aside but turned off" : "registered in Aside") : "not registered in Aside";
+	return `OmO MCP server: ${where}. Shared folders (read-only): ${folders.length ? folders.join(", ") : "none"}.`;
 }
 
 export default function asideModule(pi: ExtensionAPI): void {
@@ -295,9 +329,18 @@ export default function asideModule(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("aside", {
-		description: "Aside handoff: show whether Aside is connected to this session, or end it and come back (/aside end)",
-		argumentHint: "[status|end]",
+		description: "Aside handoff: show whether Aside is connected to this session, or end it and come back (/aside end). /aside mcp install [folders] lets Aside's agent read OmO sessions in those folders (read-only).",
+		argumentHint: "[status|end|mcp install [folders]|mcp status|mcp remove]",
 		handler: async (args, ctx) => {
+			const [sub, ...words] = args.trim().split(/\s+/).filter(Boolean);
+			if (sub === "mcp") {
+				try {
+					ctx.ui.notify(await mcpCommand(words, ctx), "info");
+				} catch (error) {
+					ctx.ui.notify(`Aside MCP: ${errorText(error)}`, "error");
+				}
+				return;
+			}
 			if (args.trim() === "end") {
 				if (!active) return ctx.ui.notify("Aside is not connected to this session.", "info");
 				ctx.ui.setStatus("aside", undefined);
