@@ -7,15 +7,18 @@ import type { TSchema } from "typebox";
 import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir, isSessionHost } from "../../shared/paths.ts";
+import { safeTimeout } from "../../shared/timers.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { AsideRepl, asideAccountDir, bringAsideForward, ensureProvider, pointAsideAtOmo, restoreAsideModels, type SavedModels } from "./aside-app.ts";
+import { asideCompat, describeCompat } from "./compat.ts";
 import { decideDream, type DreamLedger, type EngineAccess, HandoffSession, type HandoffStats } from "./handoff.ts";
 import { AssistantCache } from "./openai.ts";
 import { type ProviderServer, startProviderServer } from "./server.ts";
 
 const DEFAULT_PORT = 47_951;
 const CLOSE_GRACE_MS = 30_000;
+const COMPAT_DELAY_MS = 5_000;
 const RECENT_MESSAGES = 8;
 const RECENT_CHARS = 600;
 
@@ -166,6 +169,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 		if (starting) return "Aside is still connecting; wait for it.";
 		if (!dataDir) throw new Error("the session has not started yet");
 		if (!ctx.model) throw new Error("select a model first; Aside will use this session's model");
+		if (!health.enabled("aside")) throw new Error(`this OmO build lacks what the handoff needs (${health.all().find((c) => c.feature === "aside")?.detail}); see /ext health`);
 		starting = true;
 		try {
 			mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -236,7 +240,9 @@ export default function asideModule(pi: ExtensionAPI): void {
 			writeJsonAtomic(stateFile(), { pid: process.pid, startedAt, saved, log } satisfies HandoffState);
 			ctx.ui.setStatus("aside", "Aside \u21c4 OmO (/aside end)");
 			bringAsideForward();
+			const compat = checkAsideApp(ctx.model.id);
 			return [
+				...(compat?.notes.length ? [`Aside compatibility: ${compat.notes.join("; ")}.`] : []),
 				`Aside is now connected to this OmO session. Every Aside chat, and Aside's background calls, run on ${ctx.model.provider}/${ctx.model.id} through OmO (with this session's fallbacks), with Aside's own tools, computer use and memory.`,
 				"Tell the user, in one or two lines: switch to Aside and start a new chat there (New chat, or Ask Aside with Option+Shift+B); when they are done, say so in that chat and it sends them back here with a summary. /aside end also returns.",
 				"Do not start the handed-over task in the terminal.",
@@ -246,10 +252,20 @@ export default function asideModule(pi: ExtensionAPI): void {
 		}
 	};
 
+	const checkAsideApp = (modelId?: string): ReturnType<typeof describeCompat> | undefined => {
+		if (!dataDir) return undefined;
+		const report = asideCompat(dataDir);
+		if (!report) return undefined;
+		const verdict = describeCompat(report, modelId);
+		health.set("aside-app", verdict.ok, verdict.detail);
+		return verdict;
+	};
+
 	pi.on("session_start", async (_event, ctx) => {
 		dataDir = join(extensionDataDir(ctx.agentDir), "aside");
 		if (isSessionHost()) return;
 		recover().catch((error: unknown) => health.recordError("aside recovery", error));
+		safeTimeout("aside compatibility check", () => checkAsideApp(), COMPAT_DELAY_MS);
 	});
 
 	pi.on("session_shutdown", async () => {
@@ -288,10 +304,12 @@ export default function asideModule(pi: ExtensionAPI): void {
 				await finish("ended");
 				return;
 			}
+			const compat = checkAsideApp(ctx.model?.id);
+			const compatLine = compat ? ` Aside compatibility: ${compat.notes.length ? compat.notes.join("; ") : compat.detail}.` : "";
 			ctx.ui.notify(
-				active
+				(active
 					? `Aside is connected since ${new Date(active.startedAt).toLocaleTimeString()}: ${formatStats(active.session.stats())}. Record: ${active.log}. /aside end brings it back.`
-					: "Aside is not connected. Invoke $browser-aside to hand this session over.",
+					: "Aside is not connected. Invoke $browser-aside to hand this session over.") + compatLine,
 				"info",
 			);
 		},

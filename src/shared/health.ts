@@ -1,6 +1,6 @@
 import { errorText } from "../modules/usage/util.ts";
 
-export type Feature = "steering" | "server-pause" | "control" | "herdr";
+export type Feature = "steering" | "server-pause" | "control" | "herdr" | "aside" | "aside-app";
 
 export interface FeatureCheck {
 	feature: Feature;

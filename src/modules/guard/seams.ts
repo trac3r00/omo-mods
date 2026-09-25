@@ -23,6 +23,9 @@ export const SEAMS: readonly Seam[] = [
 	{ feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider" },
 	{ feature: "control", name: "input events carry their source", file: "core/extensions/types.d.ts", needle: 'export type InputSource = "interactive" | "rpc" | "extension"' },
 	{ feature: "control", name: "steer and follow-up delivery", file: "core/extensions/types.d.ts", needle: 'deliverAs?: "steer" | "followUp"' },
+	{ feature: "aside", name: "model registry streams with request-time auth", file: "core/model-registry.d.ts", needle: "streamSimple(model" },
+	{ feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(" },
+	{ feature: "aside", name: "session branch reads", file: "core/session-manager.d.ts", needle: '"getBranch"' },
 ];
 
 export interface SeamResult extends Seam {

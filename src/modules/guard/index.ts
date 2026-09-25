@@ -33,6 +33,7 @@ export function applyChecks(target: Health, input: GuardInput): void {
 	verdict("server-pause", []);
 	verdict("steering", input.poolReady ? [] : ["engine does not expose the credential pool to extensions"]);
 	verdict("control", input.contextReady ? [] : ["session context lacks abort/isIdle"]);
+	verdict("aside", []);
 }
 
 export function testedWith(): string[] {
