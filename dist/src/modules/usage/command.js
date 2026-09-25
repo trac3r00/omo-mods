@@ -1,0 +1,163 @@
+import { openInBrowser } from "../../shared/open.js";
+import { classifyFailure, compilePattern } from "./classify.js";
+import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
+import { shortProvider } from "./runtime.js";
+import { DashboardPanel } from "./tui.js";
+import { statusLine } from "./view.js";
+const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "pin", "auto", "priority", "status", "cap", "snapshot", "errors"];
+export function parseCap(words, current) {
+    const [period, amount] = words;
+    if (period === "off")
+        return {};
+    if (period !== "daily" && period !== "monthly")
+        throw new Error("usage: /usage cap daily <usd> | monthly <usd> | off");
+    const key = period === "daily" ? "dailyUsd" : "monthlyUsd";
+    if (amount === "off") {
+        const { [key]: _removed, ...rest } = current;
+        return rest;
+    }
+    const value = Number((amount ?? "").replace(/^\$/, ""));
+    if (!Number.isFinite(value) || value <= 0)
+        throw new Error(`usage: /usage cap ${period} <usd>  (a positive amount, e.g. 5 or $12.50)`);
+    return { ...current, [key]: value };
+}
+async function openWeb(hub, ctx) {
+    const url = await hub.open("usage");
+    openInBrowser(url);
+    ctx.ui.notify(`Dashboard: ${url}`, "info");
+}
+async function openOverlay(ctx, rt, run, hub) {
+    const onAction = async (action) => {
+        const current = rt.ready().store.config();
+        if (action === "refresh")
+            return run("refresh", {});
+        if (action === "toggle-paid")
+            return run("paid", { value: current.paidPolicy === "never" ? "last-resort" : "never" });
+        if (action === "toggle-steering")
+            return run("steering", { value: !current.steering });
+        if (action === "web")
+            await openWeb(hub, ctx);
+        return rt.dashboard();
+    };
+    const state = rt.dashboard();
+    await ctx.ui.custom((tui, theme, _keybindings, done) => new DashboardPanel(tui, theme, state, onAction, done), {
+        overlay: true,
+        overlayOptions: { width: "90%", maxHeight: "90%", anchor: "center" },
+    });
+}
+async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
+    const { store } = rt.ready();
+    const modelProvider = ctx.model?.provider;
+    const provider = modelProvider && ROUTED_PROVIDERS.includes(modelProvider) ? modelProvider : CODEX_PROVIDER;
+    switch (sub) {
+        case "":
+            if (ctx.mode !== "tui")
+                return ctx.ui.notify(rt.renderPlain(), "info");
+            if (Date.now() - store.snapshot().updatedAt > 60_000)
+                await run("refresh", {});
+            return openOverlay(ctx, rt, run, hub);
+        case "status":
+            return ctx.ui.notify(rt.renderPlain(), "info");
+        case "refresh":
+            await run("refresh", {});
+            return ctx.ui.notify(statusLine(rt.dashboard()) ?? "usage refreshed", "info");
+        case "web":
+            return openWeb(hub, ctx);
+        case "paid":
+            await run("paid", { value: rest[0] });
+            return ctx.ui.notify(`Paid credits / extra usage: ${store.config().paidPolicy}`, "info");
+        case "steering":
+            await run("steering", { value: rest[0] !== "off" });
+            return ctx.ui.notify(`Steering ${store.config().steering ? "on" : "off (observe only)"}`, "info");
+        case "routing":
+            await run("routing", { value: rest[0] });
+            return ctx.ui.notify(`Routing: ${store.config().routing}`, "info");
+        case "pin": {
+            const [target, targetProvider = provider] = rest;
+            if (!target)
+                throw new Error("usage: /usage pin <account> [provider]");
+            await run("pin", { provider: targetProvider, name: target });
+            return ctx.ui.notify(`${shortProvider(targetProvider)}: ${target} is now first in priority`, "info");
+        }
+        case "auto":
+            await run("auto", { provider: rest[0] ?? provider });
+            return ctx.ui.notify("Priority routing resumed", "info");
+        case "priority": {
+            const order = (rest[0] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+            await run("priority", { provider: rest[1] ?? provider, order });
+            return ctx.ui.notify(`Priority: ${order.join(" → ")}`, "info");
+        }
+        case "cap": {
+            if (rest.length === 0) {
+                const spend = rt.dashboard().spend;
+                const cap = spend.cap;
+                const limits = [cap.dailyUsd !== undefined ? `daily $${cap.dailyUsd}` : "", cap.monthlyUsd !== undefined ? `30-day $${cap.monthlyUsd}` : ""].filter(Boolean).join(" · ") || "none";
+                return ctx.ui.notify(`API spend cap: ${limits}\nAPI spend: today $${spend.today.toFixed(2)} · 30 days $${spend.month.toFixed(2)}${spend.capReached ? `\n${spend.capReached}` : ""}`, "info");
+            }
+            const next = parseCap(rest, store.config().spendCap ?? {});
+            store.saveConfig({ spendCap: next });
+            const text = [next.dailyUsd !== undefined ? `daily $${next.dailyUsd}` : "", next.monthlyUsd !== undefined ? `30-day $${next.monthlyUsd}` : ""].filter(Boolean).join(" · ");
+            return ctx.ui.notify(text ? `API spend cap set: ${text}. Subscriptions are never capped.` : "API spend cap off", "info");
+        }
+        case "errors": {
+            const patterns = store.config().errorPatterns ?? { server: [], account: [] };
+            const [kind, verb, ...value] = rest;
+            if (!kind) {
+                const list = (name) => (patterns[name].length ? patterns[name].map((p, i) => `  ${i + 1}. ${p}`).join("\n") : "  (none)");
+                return ctx.ui.notify(`Your error patterns (checked before the built-in lists)\nserver → pause:\n${list("server")}\naccount → switch account/model:\n${list("account")}\n/usage errors <server|account> add <regex> · remove <n> · /usage errors test <message>`, "info");
+            }
+            if (kind === "test") {
+                const message = [verb, ...value].filter(Boolean).join(" ");
+                if (!message)
+                    throw new Error("usage: /usage errors test <error message>");
+                const verdict = classifyFailure(message, patterns);
+                const effect = verdict === "server" ? "pause (no account or model switch)" : verdict === "account" ? "switch account, then fallback chain" : verdict === "context" ? "context handling" : "left to OmO";
+                return ctx.ui.notify(`${verdict} → ${effect}`, "info");
+            }
+            if (kind !== "server" && kind !== "account")
+                throw new Error("usage: /usage errors <server|account> add <regex> | remove <n> | test <message>");
+            let next;
+            if (verb === "add") {
+                const source = value.join(" ");
+                if (!source)
+                    throw new Error(`usage: /usage errors ${kind} add <regex>`);
+                compilePattern(source);
+                next = [...patterns[kind], source];
+            }
+            else if (verb === "remove") {
+                const index = Number(value[0]) - 1;
+                if (!Number.isInteger(index) || index < 0 || index >= patterns[kind].length)
+                    throw new Error(`usage: /usage errors ${kind} remove <1-${patterns[kind].length}>`);
+                next = patterns[kind].filter((_, i) => i !== index);
+            }
+            else {
+                throw new Error(`usage: /usage errors ${kind} add <regex> | remove <n>`);
+            }
+            store.saveConfig({ errorPatterns: { ...patterns, [kind]: next } });
+            return ctx.ui.notify(`${kind} patterns: ${next.length ? next.join(" | ") : "none"}`, "info");
+        }
+        case "snapshot": {
+            rt.writePublicSnapshot();
+            return ctx.ui.notify(`Wrote ${store.path("state.json")} (schema omo-extension.usage/v1)`, "info");
+        }
+        default:
+            return ctx.ui.notify(`Unknown subcommand "${sub}". Try: ${SUBCOMMANDS.join(", ")}`, "warning");
+    }
+}
+export function registerUsageCommand(pi, rt, run, hub) {
+    pi.registerCommand("usage", {
+        description: "Quota, usage and account routing dashboard (omo-extension)",
+        argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot]",
+        getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
+        handler: async (args, ctx) => {
+            rt.init(ctx);
+            const [sub = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
+            try {
+                await runSubcommand(sub, rest, ctx, rt, run, hub, pi);
+            }
+            catch (error) {
+                ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+            }
+        },
+    });
+}

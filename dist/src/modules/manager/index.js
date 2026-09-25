@@ -1,0 +1,139 @@
+import { openInBrowser } from "../../shared/open.js";
+import { createManagers, managerSections } from "./section.js";
+const ORIGIN = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
+function skillLabel(skill) {
+    const flags = [skill.enabled ? "" : "off", skill.imported ? "imported" : "", skill.shadowedBy ? "shadowed" : ""].filter(Boolean).join(", ");
+    return `${skill.name}  [${ORIGIN[skill.origin] ?? skill.origin}]${flags ? `  (${flags})` : ""}`;
+}
+export default function managerModule(pi, hub) {
+    let managers;
+    let registered = false;
+    const ensure = (agentDir, cwd) => {
+        managers ??= createManagers(agentDir, cwd);
+        if (!registered) {
+            for (const section of managerSections(() => managers))
+                hub.register(section);
+            registered = true;
+        }
+        return managers;
+    };
+    pi.on("session_start", async (_event, ctx) => {
+        const m = ensure(ctx.agentDir, ctx.cwd);
+        if (ctx.mode !== "tui")
+            return;
+        try {
+            const installed = m.skills.installBundled();
+            if (installed.length > 0)
+                ctx.ui.notify(`omo-extension installed ${installed.join(", ")} into ~/.agents/skills · /reload to use them`, "info");
+        }
+        catch (error) {
+            ctx.ui.notify(`Could not install bundled skills: ${error instanceof Error ? error.message : String(error)}`, "warning");
+        }
+    });
+    async function manageSkill(skill, ctx, m) {
+        const actions = skill.writable
+            ? ["Edit SKILL.md", skill.enabled ? "Disable" : "Enable", "Delete (to trash)", ...(skill.imported ? ["Update from source"] : [])]
+            : ["View SKILL.md", "Fork to Custom and edit"];
+        const choice = await ctx.ui.select(`${skill.name} · ${skill.rootLabel}`, actions);
+        if (!choice)
+            return;
+        if (choice.startsWith("Edit") || choice.startsWith("View")) {
+            const edited = await ctx.ui.editor(`${skill.name}/SKILL.md${skill.writable ? "" : " (read-only)"}`, m.skills.read(skill.path));
+            if (edited !== undefined && skill.writable && edited !== m.skills.read(skill.path)) {
+                m.skills.save(skill.path, edited);
+                ctx.ui.notify(`${skill.name} saved · /reload to use the new version`, "info");
+            }
+        }
+        else if (choice.startsWith("Fork")) {
+            const path = m.skills.fork(skill.path);
+            const edited = await ctx.ui.editor(`${skill.name}/SKILL.md (custom copy)`, m.skills.read(path));
+            if (edited !== undefined)
+                m.skills.save(path, edited);
+            ctx.ui.notify(`Forked ${skill.name} to ~/.agents/skills · the custom copy shadows the default`, "info");
+        }
+        else if (choice === "Disable" || choice === "Enable") {
+            m.skills.setEnabled(skill.path, choice === "Enable");
+            ctx.ui.notify(`${skill.name} ${choice === "Enable" ? "enabled" : "disabled"} · applies to new sessions`, "info");
+        }
+        else if (choice.startsWith("Delete")) {
+            if (!(await ctx.ui.confirm(`Delete ${skill.name}?`, "It moves to the omo-extension trash; /skills restore brings it back.")))
+                return;
+            const { trashId } = m.skills.remove(skill.path);
+            ctx.ui.notify(`${skill.name} deleted · undo with /skills restore ${trashId}`, "info");
+        }
+        else if (choice.startsWith("Update") && skill.imported) {
+            await m.skills.import(skill.imported.source, { names: [skill.name], overwrite: true, origin: skill.origin });
+            ctx.ui.notify(`${skill.name} updated from ${skill.imported.source}`, "info");
+        }
+    }
+    pi.registerCommand("skills", {
+        description: "Browse, edit, import and remove skills (omo-extension)",
+        argumentHint: "[import <github|url|path>|new <name>|restore <id>|web]",
+        getArgumentCompletions: (prefix) => ["import", "new", "restore", "web"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
+        handler: async (args, ctx) => {
+            const m = ensure(ctx.agentDir, ctx.cwd);
+            const [sub = "", ...rest] = args.trim().split(/\s+/);
+            try {
+                if (sub === "web") {
+                    const url = await hub.open("skills");
+                    openInBrowser(url);
+                    ctx.ui.notify(`Skills dashboard: ${url}`, "info");
+                    return;
+                }
+                if (sub === "import") {
+                    const source = rest.join(" ");
+                    if (!source)
+                        throw new Error("usage: /skills import <owner/repo | github url | https://…/SKILL.md | path>");
+                    ctx.ui.notify(`Looking inside ${source}…`, "info");
+                    const candidates = await m.skills.inspect(source);
+                    if (candidates.length === 0)
+                        throw new Error("no SKILL.md found there");
+                    let names = candidates.map((c) => c.name);
+                    if (candidates.length > 1) {
+                        const all = `All ${candidates.length} skills`;
+                        const pick = await ctx.ui.select("Import which skill?", [all, ...candidates.map((c) => `${c.name}${c.exists ? " (installed)" : ""}${c.hasScripts ? " · has scripts" : ""}`)]);
+                        if (!pick)
+                            return;
+                        if (pick !== all)
+                            names = [pick.split(" ")[0] ?? ""];
+                    }
+                    const overwrite = candidates.some((c) => names.includes(c.name) && c.exists)
+                        ? await ctx.ui.confirm("Replace existing skills?", "The current copies move to the trash first.")
+                        : false;
+                    const imported = await m.skills.import(source, { names, overwrite });
+                    ctx.ui.notify(`Imported ${imported.join(", ")} into ~/.agents/skills · /reload to load`, "info");
+                    return;
+                }
+                if (sub === "new") {
+                    const name = rest[0] ?? (await ctx.ui.input("Skill name", "lowercase, e.g. release-notes"));
+                    if (!name)
+                        return;
+                    const description = await ctx.ui.input("When should the agent use it?", "one sentence");
+                    const path = m.skills.create(name, description ?? "");
+                    const edited = await ctx.ui.editor(`${name}/SKILL.md`, m.skills.read(path));
+                    if (edited !== undefined)
+                        m.skills.save(path, edited);
+                    ctx.ui.notify(`Created ${name} in ~/.agents/skills · /reload to load`, "info");
+                    return;
+                }
+                if (sub === "restore") {
+                    if (!rest[0])
+                        throw new Error("usage: /skills restore <trash id>");
+                    ctx.ui.notify(`Restored to ${m.skills.restore(rest[0])}`, "info");
+                    return;
+                }
+                const skills = m.skills.list().sort((a, b) => Number(!a.writable) - Number(!b.writable) || a.name.localeCompare(b.name));
+                const labels = skills.map(skillLabel);
+                const pick = await ctx.ui.select(`Skills (${skills.filter((s) => s.enabled).length} active) - pick one to manage`, labels);
+                if (!pick)
+                    return;
+                const skill = skills[labels.indexOf(pick)];
+                if (skill)
+                    await manageSkill(skill, ctx, m);
+            }
+            catch (error) {
+                ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+            }
+        },
+    });
+}

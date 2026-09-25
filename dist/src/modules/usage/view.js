@@ -1,0 +1,156 @@
+import { effectivePriority, forecastAccount } from "./forecast.js";
+import { apiSpend, buildInsights, capBreach, readingProvenance } from "./insights.js";
+import { cacheHitRate, summarize } from "./ledger.js";
+import { headroomPercent } from "./policy.js";
+import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
+import { StatusCache } from "./providers/status.js";
+const TITLES = {
+    [CODEX_PROVIDER]: "ChatGPT / Codex",
+    [ANTHROPIC_PROVIDER]: "Claude",
+    "opencode-go": "OpenCode Go",
+};
+const SHORT = { [CODEX_PROVIDER]: "codex", [ANTHROPIC_PROVIDER]: "claude", "opencode-go": "go" };
+export function buildDashboard(input) {
+    const { store, now } = input;
+    const config = store.config();
+    const snapshot = store.snapshot();
+    const owned = store.owned();
+    const reports = new Map(snapshot.steering.map((r) => [r.provider, r]));
+    const history = store.history(now - 6 * 3_600_000);
+    const providers = [];
+    const otherSubscriptions = [...new Set(snapshot.accounts.filter((a) => a.source === "subscription" && a.provider !== CODEX_PROVIDER && a.provider !== ANTHROPIC_PROVIDER).map((a) => a.provider))];
+    for (const id of [CODEX_PROVIDER, ANTHROPIC_PROVIDER, ...otherSubscriptions]) {
+        const accounts = snapshot.accounts.filter((a) => a.provider === id);
+        if (accounts.length === 0)
+            continue;
+        const report = reports.get(id);
+        const priority = effectivePriority(config.accountPriority[id] ?? [], accounts, config.autopilot);
+        const rank = (name) => {
+            const index = priority.indexOf(name);
+            return index === -1 ? priority.length + accounts.findIndex((a) => a.account === name) : index;
+        };
+        const views = accounts
+            .map((account) => {
+            const ours = owned.find((b) => b.provider === id && b.name === account.account && b.blockedUntil > now);
+            const headroom = headroomPercent(account);
+            const forecast = account.error ? undefined : forecastAccount(account, history, now);
+            const note = forecastNote(forecast, now);
+            return {
+                ...account,
+                ...(forecast ? { forecast } : {}),
+                ...(note ? { forecastNote: note } : {}),
+                active: report?.pin === account.account,
+                ...(headroom === undefined ? {} : { headroom }),
+                ...(ours ? { blockedUntil: ours.blockedUntil, blockReason: ours.reason } : {}),
+                blockedByUs: ours !== undefined,
+                priorityRank: rank(account.account),
+                provenance: readingProvenance(account, now, config.pollSeconds),
+            };
+        })
+            .sort((a, b) => a.priorityRank - b.priorityRank);
+        providers.push({
+            id,
+            title: TITLES[id] ?? id,
+            ...(report?.pin === undefined ? {} : { pin: report.pin }),
+            ...(report?.manualPin === undefined ? {} : { manualPin: report.manualPin }),
+            ...(report?.pinReason === undefined ? {} : { pinReason: report.pinReason }),
+            ...(report?.needPercent === undefined ? {} : { needPercent: report.needPercent }),
+            notes: report?.notes ?? [],
+            accounts: views,
+        });
+    }
+    const summary = summarize(input.ledgerDays, now);
+    const models = Object.values(store.models());
+    const byProvider = new Map();
+    for (const model of models) {
+        const entry = byProvider.get(model.provider) ?? { available: 0, total: 0 };
+        entry.total++;
+        if (model.available)
+            entry.available++;
+        byProvider.set(model.provider, entry);
+    }
+    const weekAgo = now - 7 * 86_400_000;
+    const firstSeenFloor = Math.min(...models.map((m) => m.firstSeen));
+    return {
+        generatedAt: now,
+        updatedAt: snapshot.updatedAt,
+        config,
+        steeringAvailable: input.steeringAvailable,
+        providers,
+        api: snapshot.accounts.filter((a) => a.source === "api"),
+        tokens: {
+            ...summary,
+            cacheHit: {
+                ...optional("today", cacheHitRate(summary.today)),
+                ...optional("week", cacheHitRate(summary.week)),
+                ...optional("month", cacheHitRate(summary.month)),
+            },
+        },
+        models: {
+            total: models.length,
+            available: models.filter((m) => m.available).length,
+            recent: models
+                .filter((m) => m.firstSeen >= weekAgo && m.firstSeen > firstSeenFloor)
+                .sort((a, b) => b.firstSeen - a.firstSeen)
+                .slice(0, 12),
+            byProvider: [...byProvider.entries()]
+                .map(([provider, counts]) => ({ provider, ...counts }))
+                .sort((a, b) => b.available - a.available),
+        },
+        fallbackChains: input.fallbackChains ?? {},
+        events: store.events(30).reverse(),
+        ...(input.analytics ? { insights: buildInsights(input.analytics, input.externalDays ?? {}, now) } : {}),
+        spend: spendState(input.analytics, config, now),
+        providerStatus: Object.values(new StatusCache(store.path("status.json")).all()).filter((s) => !!s),
+    };
+}
+function spendState(analytics, config, now) {
+    const spend = analytics ? apiSpend(analytics.models, now) : { today: 0, month: 0, byProvider: {} };
+    const capReached = capBreach(config.spendCap, spend);
+    return { ...spend, cap: config.spendCap ?? {}, ...(capReached ? { capReached } : {}) };
+}
+function optional(key, value) {
+    return value === undefined ? {} : { [key]: value };
+}
+export function clock(at, now) {
+    const time = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return new Date(at).toDateString() === new Date(now).toDateString() ? time : `${new Date(at).toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+export function forecastNote(forecast, now) {
+    if (!forecast)
+        return undefined;
+    if (forecast.runsOutAt !== undefined) {
+        const reset = forecast.resetsAt === undefined ? "" : `, resets ${clock(forecast.resetsAt, now)}`;
+        return `at this pace ${forecast.windowLabel} runs out ~${clock(forecast.runsOutAt, now)}${reset}`;
+    }
+    if (forecast.unusedAtReset !== undefined && forecast.resetsAt !== undefined) {
+        return `~${forecast.unusedAtReset}% of ${forecast.windowLabel} will reset unused at ${clock(forecast.resetsAt, now)}`;
+    }
+    return undefined;
+}
+export function quotaLines(state) {
+    return state.providers.flatMap((provider) => {
+        const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
+        if (!active)
+            return [];
+        const usable = provider.accounts.filter((a) => a.tier === "included").length;
+        const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}% left`;
+        return [`${provider.title}: ${active.label} ${left} · ${usable}/${provider.accounts.length} usable${active.forecastNote ? ` · ${active.forecastNote}` : ""}`];
+    });
+}
+export function statusLine(state) {
+    const parts = state.providers.map((provider) => {
+        const short = SHORT[provider.id] ?? provider.id;
+        const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
+        if (!active)
+            return undefined;
+        const usable = provider.accounts.filter((a) => a.tier === "included").length;
+        const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}%`;
+        const tail = provider.accounts.length > 1 ? ` ${usable}/${provider.accounts.length}` : "";
+        const runsOut = active.forecast?.runsOutAt;
+        const pace = runsOut !== undefined && runsOut - state.generatedAt < 12 * 3_600_000 ? ` → out ~${clock(runsOut, state.generatedAt)}` : "";
+        return `${short} ${active.label} ${left}${tail}${pace}`;
+    });
+    const text = parts.filter(Boolean).join(" · ");
+    return text ? `⛁ ${text}` : undefined;
+}

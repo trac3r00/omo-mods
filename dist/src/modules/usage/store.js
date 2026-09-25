@@ -1,0 +1,114 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveAgentDir } from "../../shared/paths.js";
+import { EMPTY_BURN } from "./burn.js";
+import { DEFAULT_CONFIG } from "./types.js";
+import { readJson, writeJsonAtomic } from "./util.js";
+export class UsageStore {
+    dir;
+    agentDir;
+    constructor(agentDir = resolveAgentDir()) {
+        this.agentDir = agentDir;
+        this.dir = join(agentDir, "omo-extension", "usage");
+        mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    }
+    path(name) {
+        return join(this.dir, name);
+    }
+    config() {
+        const stored = readJson(this.path("config.json"), {});
+        return { ...DEFAULT_CONFIG, ...stored, accountPriority: { ...(stored.accountPriority ?? {}) } };
+    }
+    saveConfig(patch) {
+        const next = { ...this.config(), ...patch };
+        writeJsonAtomic(this.path("config.json"), next);
+        return next;
+    }
+    snapshot() {
+        return readJson(this.path("snapshot.json"), { version: 1, updatedAt: 0, accounts: [], steering: [] });
+    }
+    saveSnapshot(snapshot) {
+        writeJsonAtomic(this.path("snapshot.json"), snapshot);
+    }
+    mergeAccounts(accounts, now) {
+        const current = this.snapshot();
+        const key = (a) => `${a.provider}\u0000${a.account}`;
+        const merged = new Map(current.accounts.map((a) => [key(a), a]));
+        for (const account of accounts)
+            merged.set(key(account), account);
+        const next = { ...current, updatedAt: now, accounts: [...merged.values()] };
+        this.saveSnapshot(next);
+        return next;
+    }
+    owned() {
+        return readJson(this.path("owned-blocks.json"), []);
+    }
+    saveOwned(blocks) {
+        writeJsonAtomic(this.path("owned-blocks.json"), blocks);
+    }
+    routing() {
+        return { pins: {}, manualOverride: {}, cooled: {}, ...readJson(this.path("routing.json"), {}) };
+    }
+    saveRouting(state) {
+        writeJsonAtomic(this.path("routing.json"), state);
+    }
+    burn() {
+        return { ...EMPTY_BURN, ...readJson(this.path("burn.json"), {}) };
+    }
+    saveBurn(state) {
+        writeJsonAtomic(this.path("burn.json"), state);
+    }
+    appendEvent(event) {
+        appendFileSync(this.path("events.jsonl"), `${JSON.stringify(event)}\n`, { mode: 0o600 });
+        this.trim("events.jsonl", 512 * 1024, 1000);
+    }
+    events(limit = 50) {
+        return this.tail("events.jsonl", limit);
+    }
+    appendHistory(accounts) {
+        const lines = accounts
+            .filter((a) => !a.error)
+            .map((a) => JSON.stringify({
+            t: a.fetchedAt,
+            p: a.provider,
+            a: a.account,
+            tier: a.tier,
+            w: a.windows.map((w) => [w.id, w.kind, Math.round(w.usedPercent * 10) / 10]),
+            ...(a.credits?.balance === undefined ? {} : { bal: a.credits.balance }),
+        }));
+        if (lines.length === 0)
+            return;
+        appendFileSync(this.path("history.jsonl"), `${lines.join("\n")}\n`, { mode: 0o600 });
+        this.trim("history.jsonl", 8 * 1024 * 1024, 40_000);
+    }
+    history(sinceMs) {
+        return this.tail("history.jsonl", 40_000).filter((row) => row.t >= sinceMs);
+    }
+    models() {
+        return readJson(this.path("models.json"), {});
+    }
+    saveModels(models) {
+        writeJsonAtomic(this.path("models.json"), models);
+    }
+    tail(name, limit) {
+        const file = this.path(name);
+        if (!existsSync(file))
+            return [];
+        const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+        return lines.slice(-limit).flatMap((line) => {
+            try {
+                return [JSON.parse(line)];
+            }
+            catch {
+                return [];
+            }
+        });
+    }
+    trim(name, maxBytes, keepLines) {
+        const file = this.path(name);
+        if (statSync(file).size <= maxBytes)
+            return;
+        const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+        writeFileSync(file, `${lines.slice(-keepLines).join("\n")}\n`, { mode: 0o600 });
+    }
+}
