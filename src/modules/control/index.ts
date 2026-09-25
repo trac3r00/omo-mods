@@ -7,6 +7,7 @@ import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
+import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { DEFAULT_STALL, parseStallArgs, type StallConfig, StallWatch } from "./stall.ts";
@@ -203,7 +204,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	const blockWhileHalted = async (_event: unknown, ctx: ExtensionContext): Promise<void> => {
 		if (gate.blockAgentStart()) ctx.abort("system");
 	};
-	pi.on("before_agent_start", blockWhileHalted);
+	onBeforeAgentStart(pi, (ctx) => blockWhileHalted(undefined, ctx));
 	pi.on("turn_start", blockWhileHalted);
 
 

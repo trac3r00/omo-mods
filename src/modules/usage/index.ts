@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { extensionPackageRoot } from "../../shared/paths.ts";
+import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { createUsageActions } from "./actions.ts";
 import { registerUsageCommand } from "./command.ts";
@@ -114,7 +115,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		emitAlert({ kind: "cap", title: "OmO hit the API spend cap", body: `${breach}. The running turn was stopped; subscription models still work.` });
 	});
 
-	pi.on("before_agent_start", async (_event, ctx) => {
+	onBeforeAgentStart(pi, async (ctx) => {
 		const { engine, store } = rt.init(ctx).parts;
 		const provider = ctx.model?.provider;
 		const config = store.config();
