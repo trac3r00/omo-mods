@@ -172,6 +172,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		hudActive = false;
 		await applyHud(ctx);
 		hideTodoWidget(ctx);
+		// The strip is part of the session's layout from the first frame; ensure() reuses one left open by a reload.
+		if (usable(ctx) && readDashboardConfig(dataDir).todoPane) guarded("dashboard strip at start", () => openTodo(ctx, true))();
 		if (watcher) return;
 		watcher = safeInterval("dashboard agent panes", async () => {
 			if (!dataDir || !usable(ctx)) return;
@@ -207,7 +209,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	const describe = (config: DashboardConfig): string =>
 		[
-			`Bottom strip (todo | session | quota): ${config.todoPane ? "on - opens when a todo list is created" : "off"}`,
+			`Bottom strip (todo | session | quota): ${config.todoPane ? "on - opens when OmO starts in Herdr" : "off"}`,
 			`Agent column (right, roster + one live pane per subagent, stays for the session): ${config.subagentPane ? `on - up to ${config.maxAgentPanes} at once` : "off"}`,
 			`Sizes: strip ${config.stripHeight === "auto" ? "auto (follows the window)" : `${config.stripHeight} rows`} · agent column ${config.columnWidth === "auto" ? "auto (follows the window)" : `${config.columnWidth} cols`} (/dashboard size strip|column auto|N)`,
 			`Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,

@@ -5,7 +5,7 @@ import type { PaneSpec } from "../../shared/herdr.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 
 export interface DashboardConfig {
-	/** Bottom strip with the todo list, session figures and quota, opened when the session creates a todo list. */
+	/** Bottom strip with the todo list, session figures and quota, opened as soon as OmO starts in Herdr. */
 	todoPane: boolean;
 	/** A right column (roster on top, one pane per running subagent below) that stays for the session once opened. */
 	subagentPane: boolean;

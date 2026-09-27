@@ -220,7 +220,7 @@ Orphaned task records from dead sessions are counted as stale instead of clutter
 
 Inside [Herdr](https://herdr.dev), OmO lays out two things around your session. Both follow the session through `/new` and `/resume`.
 
-**The bottom strip** spans the full width. It opens when a todo list is created, and has three columns:
+**The bottom strip** spans the full width. It opens as soon as OmO starts inside Herdr, and has three columns:
 
 - **Todo:** the list with live progress. Finished phases fold up, and the task in progress stays in view.
 - **Session:** this session's usage, context and cache, as OmO's own footer computes them (cost to three decimals, context as `549K/1M (54.9%)`, `CH` as the last request's cache hit). Below that:
