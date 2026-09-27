@@ -137,10 +137,10 @@ export interface MemoryInfo {
 }
 
 /** One line: the memory status, then the latest save when it fits. */
-function memoryLines(memory: MemoryInfo | undefined, width: number, now: number): string[] {
+function memoryLines(memory: MemoryInfo | undefined, width: number, now: number, reporting: boolean): string[] {
 	const status = (memory?.status ?? "").replace(/^mem:/, "").trim();
 	const save = memory?.saves[0];
-	if (!status && !save) return [truncateToWidth(`${c.bold("mem")} ${c.faint("not active in this session")}`, width)];
+	if (!status && !save) return [truncateToWidth(`${c.bold("mem")} ${c.faint(reporting ? "not active in this session" : "waiting for OmO to report (/reload)")}`, width)];
 	const tail = save ? c.faint(` · ${formatDuration(now - save.at)} ${save.subject}`) : "";
 	return [truncateToWidth(`${c.bold("mem")} ${c.dim(status)}${tail}`, width)];
 }
@@ -403,7 +403,7 @@ export function renderStrip(input: StripInput, width: number, height: number, fr
 	const sessionColumn = (w: number): string[] => [
 		...pwdLine(input.cwd, input.hud?.branch, w),
 		...sessionLines(view.usage, w, input.hud, input.contextWindow),
-		...memoryLines(input.memory, w, input.now),
+		...memoryLines(input.memory, w, input.now, input.hud !== undefined),
 		...watchdogLines(input.watchdog, w, input.now),
 		...statusLines(input.hud, w),
 	];

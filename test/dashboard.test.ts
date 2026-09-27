@@ -549,7 +549,8 @@ describe("HUD in the Todo pane", () => {
 		expect(text).toContain("pwd ~/Developer/omo-extension main");
 		expect(text).toMatch(/Status OmO · repair patched/);
 		expect(text).not.toContain("Q Kim");
-		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ended: false, now: 0 }, 240, 12))).toContain("mem not active in this session");
+		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ended: false, now: 0 }, 240, 12))).toContain("mem waiting for OmO to report");
+		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { statuses: {}, updatedAt: 0 }, ended: false, now: 0 }, 240, 12))).toContain("mem not active in this session");
 		expect(text).toContain("$23.883");
 		expect(text).toContain("CH 99.5% last");
 		expect(text).toContain("ctx 549K/1M (54.9%) · claude-opus-5-5:high");
