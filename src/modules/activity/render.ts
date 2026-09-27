@@ -18,6 +18,8 @@ function taskIcon(state: TaskState, frame: number): string {
 			return c.bad("✗");
 		case "cancelled":
 			return c.dim("⊘");
+		case "interrupted":
+			return c.warn("⏸");
 		default:
 			return c.faint("…");
 	}

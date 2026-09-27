@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { errorLines, Screen } from "../src/shared/screen.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 function fakeOut() {
 	const chunks: string[] = [];
@@ -33,5 +35,22 @@ describe("Screen", () => {
 
 	test("errors render as a readable line instead of ending the view", () => {
 		expect(errorLines(new Error("herdr: socket closed\nstack"), 40)[2]).toBe(" herdr: socket closed");
+	});
+
+	test("narrow panes clip ANSI and wide text before the terminal can wrap it", () => {
+		const { out, chunks } = fakeOut();
+		out.columns = 12;
+		const screen = new Screen(out);
+		screen.draw(["\x1b[32m한글한글한글한글한글\x1b[0m", "a".repeat(40)]);
+		const plain = (chunks[0] ?? "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+		expect(plain.split("\n").every((line) => Bun.stringWidth(line) <= 11)).toBe(true);
+	});
+
+	test("the Node CLI also measures graphemes as terminal cells", async () => {
+		const source = new URL("../src/shared/ansi.ts", import.meta.url).href;
+		const { stdout } = await promisify(execFile)("node", ["--input-type=module", "-e",
+			`import {visibleWidth,truncateToWidth} from ${JSON.stringify(source)}; console.log(JSON.stringify([visibleWidth("한글"),visibleWidth("e\\u0301"),visibleWidth("👩‍💻"),visibleWidth(truncateToWidth("한글한글한글",7))]));`,
+		], { timeout: 5_000 });
+		expect(JSON.parse(stdout)).toEqual([4, 1, 2, 7]);
 	});
 });

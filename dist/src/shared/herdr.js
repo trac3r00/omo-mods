@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../modules/usage/util.js";
 import { isSessionHost } from "./paths.js";
 const execFileAsync = promisify(execFile);
-export const defaultRunner = async (args) => (await execFileAsync("herdr", args, { timeout: 8_000 })).stdout;
+export const defaultRunner = async (args) => (await execFileAsync(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 8_000 })).stdout;
 export function inHerdr(env = process.env, argv = process.argv) {
     return !isSessionHost(argv) && env.HERDR_ENV === "1" && typeof env.HERDR_PANE_ID === "string" && env.HERDR_PANE_ID !== "";
 }
@@ -74,17 +74,19 @@ export class Herdr {
                 rects[pane.pane_id] = { width: pane.rect.width, height: pane.rect.height };
         }
         const area = isRecord(layout) && isRecord(layout.area) && typeof layout.area.width === "number" && typeof layout.area.height === "number" ? { width: layout.area.width, height: layout.area.height } : { width: 0, height: 0 };
-        return { area, rects };
+        return { area, rects, zoomed: isRecord(layout) && layout.zoomed === true, ...(isRecord(layout) && typeof layout.focused_pane_id === "string" ? { focusedPane: layout.focused_pane_id } : {}) };
     }
     async rects(paneId) {
         return (await this.tabLayout(paneId)).rects;
     }
     /**
-     * Sizes a pane whose movable border is on its left (width) or top (height), as the dashboard's
-     * right column and bottom row are. Herdr's resize amount is a share of the tab, so the step is
-     * measured, applied, and corrected once for rounding. Returns the size reached.
+     * Sizes a pane through its movable border: on its left or top (`start`), as for the dashboard's
+     * right column and bottom row, or on its right or bottom (`end`), as for the leftmost pane of a row.
+     * Herdr moves the border on the named side when a pane is there, else the opposite one. Its resize
+     * amount is a share of the tab, so the step is measured, applied, and corrected once for rounding.
+     * Returns the size reached.
      */
-    async resizeTo(paneId, axis, cells) {
+    async resizeTo(paneId, axis, cells, edge = "start") {
         let reached;
         for (let attempt = 0; attempt < 3; attempt++) {
             const { area, rects } = await this.tabLayout(paneId);
@@ -96,7 +98,8 @@ export class Herdr {
             const delta = reached - cells;
             if (Math.abs(delta) < 1 || total <= 0 || attempt === 2)
                 return reached;
-            const direction = axis === "width" ? (delta > 0 ? "right" : "left") : delta > 0 ? "down" : "up";
+            const shrink = (delta > 0) === (edge === "start");
+            const direction = axis === "width" ? (shrink ? "right" : "left") : shrink ? "down" : "up";
             await this.run(["pane", "resize", "--pane", paneId, "--direction", direction, "--amount", (Math.abs(delta) / total).toFixed(4)]);
         }
         return reached;
@@ -149,6 +152,9 @@ export class Herdr {
     }
     async close(paneId) {
         await this.run(["pane", "close", paneId]);
+    }
+    async zoom(paneId, mode = "toggle") {
+        await this.run(["pane", "zoom", paneId, `--${mode}`]);
     }
     async focusAgent(paneId) {
         await this.run(["agent", "focus", paneId]);

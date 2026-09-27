@@ -3,7 +3,7 @@ import { extensionDataDir } from "../../shared/paths.js";
 import { openInBrowser } from "../../shared/open.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { readDashboardConfig } from "../dashboard/config.js";
-import { collectActivity, collectTasks } from "./collect.js";
+import { collectActivity, collectTasks, sessionTasks, taskDirs } from "./collect.js";
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
 import { safeInterval } from "../../shared/timers.js";
@@ -32,8 +32,9 @@ export default function activityModule(pi, hub) {
         watcher = safeInterval("activity auto-pane", () => {
             if (!config().autoPane || !health.enabled("herdr") || readDashboardConfig(dataDir ?? "").subagentPane)
                 return;
-            const fresh = collectTasks(Date.now())
-                .filter((task) => task.state === "running" && task.sessions.includes(sessionId) && !announced.has(task.id))
+            const dirs = taskDirs(ctx.cwd);
+            const fresh = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs)
+                .filter((task) => task.state === "running" && !announced.has(task.id))
                 .map((task) => task.id);
             if (fresh.length === 0)
                 return;

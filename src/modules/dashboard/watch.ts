@@ -1,18 +1,18 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { collectTasks, taskDirs, taskFromRecord } from "../activity/collect.ts";
+import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../activity/collect.ts";
 import { SessionLocator } from "../activity/detail.ts";
 import { processAlive } from "../herdr/runtime.ts";
-import { type HerdrRunner, defaultRunner, Herdr } from "../../shared/herdr.ts";
+import { type HerdrRunner, defaultRunner, Herdr, ManagedPane } from "../../shared/herdr.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.ts";
 import { closeAgentPanes, showAgentPane } from "./agents.ts";
-import { AutoSizer, wantedColumnCols, wantedStripRows } from "./autosize.ts";
-import { type DashboardConfig, readDashboardConfig, readOwner, readSlots, type OwnerPointer } from "./config.ts";
-import { todoProgress, SessionLogFollower } from "./log.ts";
-import { agentLabel, type MemoryInfo, type QuotaData, renderAgentPane, renderRoster, renderStrip, type SubagentView } from "./render.ts";
+import { AutoSizer, dashboardSize } from "./autosize.ts";
+import { CLOCK_ROWS, clockPaneStatePath, type DashboardConfig, type HudPart, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, type OwnerPointer, SIZE_LIMITS } from "./config.ts";
+import { emptyView, todoProgress, SessionLogFollower } from "./log.ts";
+import { agentLabel, type MemoryInfo, renderClock, type QuotaData, renderAgentPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, type StripInput, stripRowsWanted, type SubagentView, todoColumnLines } from "./render.ts";
 
 const gitLog = async (repo: string): Promise<string> => (await promisify(execFile)("git", ["-C", repo, "log", "-3", "--format=%ct%x09%s"], { timeout: 4_000 })).stdout;
 
@@ -41,6 +41,12 @@ export interface PaneRenderer {
 /** Left-button presses in an SGR mouse report, as 0-based screen rows. */
 export function clickedRows(input: string): number[] {
 	return [...input.matchAll(/\x1b\[<(\d+);\d+;(\d+)M/g)].filter((m) => Number(m[1]) === 0).map((m) => Number(m[2]) - 1);
+}
+
+export function clickedCells(input: string): Array<{ x: number; row: number }> {
+	return [...input.matchAll(/\x1b\[<(\d+);(\d+);(\d+)M/g)]
+		.filter((m) => Number(m[1]) === 0)
+		.map((m) => ({ x: Number(m[2]) - 1, row: Number(m[3]) - 1 }));
 }
 
 function owners(options: PaneWatchOptions): () => { owner: OwnerPointer | undefined; ended: boolean } {
@@ -120,8 +126,8 @@ class Subagents {
 
 	of(sessionId: string, now: number, cwd?: string): SubagentView[] {
 		const roots = this.roots(cwd);
-		return collectTasks(now, roots)
-			.filter((task) => task.state !== "stale" && task.sessions.includes(sessionId))
+		return sessionTasks(collectTasks(now, roots), sessionId, roots)
+			.filter((task) => task.state !== "stale")
 			.map((task) => this.enrich(task, roots));
 	}
 
@@ -154,10 +160,33 @@ function throttle<T>(ms: number, now: () => number, read: () => T): () => T {
 	};
 }
 
+/**
+ * Whether the pane `statePath` tracks for this OmO session is alive, checked in the background every
+ * few seconds. A pane that sizes itself through a border it shares with that pane must wait for it:
+ * before it exists, the same border belongs to an outer split, and resizing would move that instead
+ * (the clock pane shrinking before the roster is below it squeezed the whole chat).
+ */
+function paneAlive(options: PaneWatchOptions, statePath: string, clock: () => number): () => boolean {
+	let alive = false;
+	let checkedAt = Number.NEGATIVE_INFINITY;
+	return () => {
+		if (clock() - checkedAt >= 3_000) {
+			checkedAt = clock();
+			new ManagedPane(new Herdr(options.run ?? defaultRunner, options.ownerPane), statePath)
+				.current()
+				.then((paneId) => {
+					alive = paneId !== undefined;
+				})
+				.catch(() => undefined);
+		}
+		return alive;
+	};
+}
+
 /** A pane's own sizer; sizing is cosmetic, so a failed Herdr call just waits for the next interval. */
-function sizerFor(options: PaneWatchOptions, axis: "width" | "height"): ((now: number, wantFor: (area: { width: number; height: number }) => number, setting: string) => void) | undefined {
+function sizerFor(options: PaneWatchOptions, axis: "width" | "height", edge: "start" | "end" = "start"): ((now: number, wantFor: (area: { width: number; height: number }) => number, setting: string) => void) | undefined {
 	if (!options.selfPane) return undefined;
-	const sizer = new AutoSizer(new Herdr(options.run ?? defaultRunner, options.selfPane), options.selfPane, axis);
+	const sizer = new AutoSizer(new Herdr(options.run ?? defaultRunner, options.selfPane), options.selfPane, axis, 3_000, edge);
 	return (now, wantFor, setting) => {
 		sizer.tick(now, wantFor, setting).catch(() => undefined);
 	};
@@ -176,13 +205,23 @@ function sessionFollower(options: PaneWatchOptions): () => { current: OwnerPoint
 	};
 }
 
-/** The bottom strip: Todo | Session | Quota. It keeps its own height (its top border) and nothing else. */
-export function sessionPaneRenderer(options: PaneWatchOptions): PaneRenderer {
+const HUD_TITLES: Record<"strip" | HudPart, string> = { strip: "OmO Dashboard", todo: "OmO Todo", stats: "OmO Session", quota: "OmO Quota" };
+
+/**
+ * The bottom row. `strip` draws Todo | Session | Quota in one pane (earlier versions' layout); `todo`,
+ * `stats` and `quota` each draw one of them in its own pane. The strip and the Todo pane keep the
+ * row's height (their top border); the Session and Quota panes keep their own width (their left border),
+ * so the Todo pane gets what the other two leave.
+ */
+export function sessionPaneRenderer(options: PaneWatchOptions, part: "strip" | HudPart = "strip"): PaneRenderer {
 	const clock = (): number => options.now?.() ?? Date.now();
 	const session = sessionFollower(options);
 	const title = titler(options);
 	const config = throttle<DashboardConfig>(2_000, clock, () => readDashboardConfig(options.dataDir));
-	const size = sizerFor(options, "height");
+	const size = part === "stats" ? undefined : sizerFor(options, part === "quota" ? "width" : "height");
+	// The Todo pane is the row's leftmost: it sets its width through its right border; Quota, the rightmost, through its left.
+	const todoWidth = part === "todo" ? sizerFor(options, "width", "end") : undefined;
+	const sessionBeside = paneAlive(options, hudPaneStatePath(options.dataDir, "stats"), clock);
 	let sessionId = "";
 	const watchdog = throttle(1_000, clock, () => (sessionId ? readWatchdogState(options.dataDir, sessionId) : undefined));
 	const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
@@ -208,32 +247,72 @@ export function sessionPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		render(width, frame) {
 			const now = clock();
 			const { current, ended, view } = session();
-			const progress = view ? todoProgress(view.todos) : { done: 0, total: 0 };
-			title(progress.total ? `OmO Todo ${progress.done}/${progress.total}` : "OmO Dashboard");
-			if (!current || !view) return [" OmO Dashboard", "", " waiting for the OmO session in this Herdr pane to report in…"];
-			sessionId = current.sessionId;
 			const settings = config();
-			size?.(now, (area) => (settings.stripHeight === "auto" ? wantedStripRows(area.height) : settings.stripHeight), String(settings.stripHeight));
+			// Auto height fits the content (plus the pane's two border rows), never beyond the window-based size.
+			const resize = (contentRows?: number): void =>
+				size?.(now, (area) => {
+					const cap = dashboardSize(area, settings.stripHeight, "height");
+					return settings.stripHeight === "auto" && contentRows !== undefined ? Math.min(cap, Math.max(SIZE_LIMITS.stripHeight[0], contentRows + 2)) : cap;
+				}, String(settings.stripHeight));
+			const progress = view ? todoProgress(view.todos) : { done: 0, total: 0 };
+			const rows = options.rows?.() ?? 15;
+			title(progress.total && (part === "strip" || part === "todo") ? `OmO Todo ${progress.done}/${progress.total}` : HUD_TITLES[part]);
+			if (!current) {
+				if (part === "strip" || part === "todo") resize();
+				return [` ${HUD_TITLES[part]}`, "", " waiting for the OmO session in this Herdr pane to report in…"];
+			}
+			sessionId = current.sessionId;
 			const state = watchdog();
 			const snapshot = hud();
 			refreshMemory(snapshot?.statuses.memory);
-			return renderStrip(
-				{
-					view,
-					quota: options.quota(),
-					quotaMode: settings.quotaMode,
-					...(state ? { watchdog: state } : {}),
-					...(snapshot ? { hud: snapshot } : {}),
-					memory,
-					...(current.cwd ? { cwd: current.cwd } : {}),
-					...(current.contextWindow ? { contextWindow: current.contextWindow } : {}),
-					ended,
-					now,
-				},
-				width,
-				options.rows?.() ?? 15,
-				frame,
-			);
+			const input: StripInput = {
+				view: view ?? emptyView(),
+				quota: options.quota(),
+				quotaMode: settings.quotaMode,
+				...(state ? { watchdog: state } : {}),
+				...(snapshot ? { hud: snapshot } : {}),
+				memory,
+				...(current.cwd ? { cwd: current.cwd } : {}),
+				...(current.contextWindow ? { contextWindow: current.contextWindow } : {}),
+				ended,
+				now,
+			};
+			if (part === "strip") {
+				resize(stripRowsWanted(input, width));
+				return renderStrip(input, width, rows, frame);
+			}
+			// Widths are shared out across the row as the one-pane strip does, plus each pane's two border cells; Session gets the rest.
+			if (part === "todo") {
+				resize(hudRowsWanted(input));
+				if (sessionBeside()) todoWidth?.(now, (area) => hudColumnWidths(input, area.width, rows).todo + 2, "auto");
+				return fit(todoColumnLines(input, width, rows, frame), width, rows);
+			}
+			if (part === "quota") size?.(now, (area) => hudColumnWidths(input, area.width, rows).quota + 2, "auto");
+			return fit(part === "stats" ? sessionColumnLines(input, width) : quotaColumnLines(input, width, rows), width, rows);
+		},
+		onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
+	};
+}
+
+/**
+ * The small pane on top of the agent column: time, date, zone and the main session's model. It
+ * keeps its own height through its bottom border (the roster is below it).
+ */
+export function clockPaneRenderer(options: PaneWatchOptions): PaneRenderer {
+	const clock = (): number => options.now?.() ?? Date.now();
+	const session = sessionFollower(options);
+	const title = titler(options);
+	const size = sizerFor(options, "height", "end");
+	const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
+	const rosterBelow = paneAlive(options, rosterPaneStatePath(options.dataDir), clock);
+	return {
+		render(width) {
+			const now = clock();
+			const { view } = session();
+			const model = hud()?.model ?? view?.usage.model;
+			title("OmO Clock");
+			if (rosterBelow()) size?.(now, () => CLOCK_ROWS, "auto");
+			return renderClock({ now, ...(model ? { model } : {}) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
 		},
 		onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
 	};
@@ -273,11 +352,12 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		render(width, frame) {
 			const now = clock();
 			const { current, ended } = session();
+			const settings = config();
+			size?.(now, (area) => dashboardSize(area, settings.columnWidth, "width"), String(settings.columnWidth));
 			if (!current) return [" OmO Agents", "", " waiting for the OmO session in this Herdr pane to report in…"];
+
 			sessionId = current.sessionId;
 			cwd = current.cwd;
-			const settings = config();
-			size?.(now, (area) => (settings.columnWidth === "auto" ? wantedColumnCols(area.width) : settings.columnWidth), String(settings.columnWidth));
 			listed = agents();
 			const running = listed.filter((task) => task.state === "running").length;
 			title(running ? `OmO Agents ${running} running` : "OmO Agents");
@@ -287,9 +367,11 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		},
 		onKey(key) {
 			if (key === "q") {
-				// q closes the column: its agent panes and this roster; the session gets its width back once.
+				// q closes the column: its agent panes, the clock pane and this roster; the session gets its width back once.
 				void closeAgentPanes({ herdr: herdr(), dataDir: options.dataDir, ownerPane: options.ownerPane })
 					.catch(() => 0)
+					.then(() => new ManagedPane(herdr(), clockPaneStatePath(options.dataDir)).close())
+					.catch(() => false)
 					.then(() => (options.selfPane ? herdr().close(options.selfPane) : undefined))
 					.catch(() => undefined);
 				return "quit";
@@ -319,6 +401,27 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	let scroll = 0;
 	let maxScroll = 0;
 	let shownTask = "";
+	const herdr = new Herdr(options.run ?? defaultRunner, options.selfPane);
+	let savedHeight: number | undefined;
+	let minimizing = false;
+	const minimize = async (): Promise<void> => {
+		if (!options.selfPane || minimizing) return;
+		minimizing = true;
+		try {
+			const layout = await herdr.tabLayout(options.selfPane);
+			if (layout.zoomed) {
+				await herdr.zoom(options.selfPane, "off");
+				return;
+			}
+			const rect = layout.rects[options.selfPane];
+			if (!rect) return;
+			const target = savedHeight ?? 3;
+			await herdr.resizeTo(options.selfPane, "height", target);
+			savedHeight = savedHeight === undefined ? rect.height : undefined;
+		} finally {
+			minimizing = false;
+		}
+	};
 	const page = (): number => Math.max(1, Math.floor((options.rows?.() ?? 14) / 2));
 	return {
 		render(width, frame) {
@@ -341,7 +444,19 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 				if (options.selfPane) void new Herdr(options.run ?? defaultRunner, options.selfPane).close(options.selfPane).catch(() => undefined);
 				return "quit";
 			}
+			if (key === "z" || key === "f") {
+				if (options.selfPane) void new Herdr(options.run ?? defaultRunner, options.selfPane).zoom(options.selfPane).catch(() => undefined);
+				return undefined;
+			}
 			if (key === "\u0003") return "quit";
+			for (const { x, row } of clickedCells(key)) {
+				if (row !== (options.rows?.() ?? 14) - 1) continue;
+				if (x >= 2 && x < 8) {
+					void minimize().catch(() => undefined);
+					continue;
+				}
+				if (x >= 11 && x < 17 && options.selfPane) void herdr.zoom(options.selfPane).catch(() => undefined);
+			}
 			if (key === "k" || key === "\x1b[A") scroll = Math.min(maxScroll, scroll + 1);
 			else if (key === "j" || key === "\x1b[B") scroll = Math.max(0, scroll - 1);
 			else if (key === PAGE_UP || key === "b") scroll = Math.min(maxScroll, scroll + page());
@@ -350,5 +465,6 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			else if (key === "g" || key === "\x1b[H") scroll = maxScroll;
 			return undefined;
 		},
+		mouse: true,
 	};
 }

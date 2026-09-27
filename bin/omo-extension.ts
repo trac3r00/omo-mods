@@ -57,7 +57,7 @@ const HELP = `omo-extension - add-ons for OmO
   omo-extension usage [status|json]                          Usage, quota and token stats from stored data
   omo-extension usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
   omo-extension activity [--watch]                           Background tasks and Herdr agents
-  omo-extension dashboard session|roster|agent --owner PANE  Herdr pane views: bottom strip, agent roster, or one subagent's live work (opened by /dashboard)
+  omo-extension dashboard todo|stats|quota|clock|roster|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
   omo-extension timer [--watch]                              The running OmO timer
   omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
   omo-extension setup                                        Register this npm install with OmO (once, after npm i -g omo-extension)
@@ -123,7 +123,7 @@ async function watch(
 	}
 	for (;;) {
 		if (shouldExit()) stop();
-		const width = Math.max(40, (out.columns || 80) - 1);
+		const width = Math.max(1, (out.columns || 80) - 1);
 		try {
 			screen.draw(await render(width, frame++));
 		} catch (error) {
@@ -214,7 +214,8 @@ function controlRoom(store: UsageStore, agentDir: string): { render: (width: num
 
 async function main(argv: string[]): Promise<number> {
 	const [command, arg] = argv;
-	const agentDir = resolveAgentDir();
+	const agentDirFlag = command === "dashboard" ? argv.indexOf("--agent-dir") : -1;
+	const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
 	const store = new UsageStore(agentDir);
 	const ledger = new Ledger(join(agentDir, "sessions"), store.path("ledger.json"));
 	switch (command) {
@@ -243,11 +244,13 @@ async function main(argv: string[]): Promise<number> {
 		case "dashboard": {
 			const ownerIndex = argv.indexOf("--owner");
 			const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : process.env.HERDR_PANE_ID;
-			if ((arg !== "session" && arg !== "roster" && arg !== "agent") || !ownerPane) {
-				process.stdout.write("usage: omo-extension dashboard session|roster|agent --owner <herdr pane id of the OmO session>\n");
+			const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent"] as const;
+			const view = views.find((name) => name === arg);
+			if (!view || !ownerPane) {
+				process.stdout.write("usage: omo-extension dashboard todo|stats|quota|clock|session|roster|agent --owner <herdr pane id of the OmO session>\n");
 				return 1;
 			}
-			const { sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.ts");
+			const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.ts");
 			let quota: { providers: DashboardState["providers"]; api: DashboardState["api"] } = { providers: [], api: [] };
 			let quotaAt = 0;
 			const options = {
@@ -266,7 +269,11 @@ async function main(argv: string[]): Promise<number> {
 				rows: () => process.stdout.rows || 40,
 				...(process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {}),
 			};
-			const pane = arg === "session" ? sessionPaneRenderer(options) : arg === "roster" ? rosterPaneRenderer(options) : agentPaneRenderer(options);
+			const pane =
+				view === "clock" ? clockPaneRenderer(options)
+				: view === "roster" ? rosterPaneRenderer(options)
+				: view === "agent" ? agentPaneRenderer(options)
+				: sessionPaneRenderer(options, view === "session" ? "strip" : view);
 			await watch(pane.render, undefined, pane.onKey, pane.mouse ?? false);
 			return 0;
 		}

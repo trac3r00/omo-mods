@@ -13,11 +13,15 @@ async function openPane(deps, slots) {
         if (!roster)
             return (await deps.herdr.split({ ...spec, direction: "right" })).paneId;
         const height = (await deps.herdr.rects(roster))[roster]?.height ?? 40;
+        if (height < ROSTER_ROWS + 8)
+            return undefined;
         const share = Math.min(0.9, Math.max(0.5, (height - ROSTER_ROWS) / height));
         return (await deps.herdr.split({ ...spec, from: roster, ratio: share })).paneId;
     }
     const rects = await deps.herdr.rects(slots[0]?.paneId ?? "");
     const tallest = [...slots].sort((a, b) => (rects[b.paneId]?.height ?? 0) - (rects[a.paneId]?.height ?? 0))[0];
+    if (!tallest || (rects[tallest.paneId]?.height ?? 0) < 16)
+        return undefined;
     return (await deps.herdr.split({ ...spec, from: tallest?.paneId, ratio: 0.5 })).paneId;
 }
 async function living(deps, slots) {
@@ -53,6 +57,8 @@ export async function syncAgentPanes(deps, tasks, max) {
             if (slots.length >= max)
                 break;
             const paneId = await openPane(deps, slots);
+            if (!paneId)
+                break;
             slots.push({ paneId, taskId, assignedAt: now });
             opened.push(paneId);
             assigned.push(taskId);
@@ -79,6 +85,8 @@ export async function showAgentPane(deps, task, max) {
         }
         if (slots.length < max) {
             const paneId = await openPane(deps, slots);
+            if (!paneId)
+                throw new Error("not enough vertical space for another agent pane; enlarge the window or minimize an open view");
             slots.push({ paneId, taskId: task.id, assignedAt: now, ...(pinned ? { pinned: true } : {}) });
             writeSlots(deps.dataDir, deps.ownerPane, slots);
             return { paneId, opened: true };

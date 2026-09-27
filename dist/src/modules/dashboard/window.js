@@ -1,0 +1,123 @@
+import { socketSend } from "../../shared/herdr-socket.js";
+import { isRecord } from "../usage/util.js";
+import { compactViewport } from "./autosize.js";
+/** Native widget mouse coordinates keep the controls usable as the editor/HUD changes height. */
+export class ChatWindow {
+    zoomed = false;
+    maximized = false;
+    compact = false;
+    summary = "";
+    area = { width: 0, height: 0 };
+    autoCompact = false;
+    compactOverride = false;
+    busy = false;
+    reading = false;
+    width = 0;
+    readSocket;
+    options;
+    constructor(options) {
+        this.options = options;
+        this.readSocket = options.socketPath ? socketSend(options.socketPath) : undefined;
+    }
+    async refresh() {
+        if (this.reading)
+            return;
+        this.reading = true;
+        try {
+            let zoomed;
+            let focused;
+            let area;
+            let paneCount;
+            if (this.readSocket) {
+                const result = await this.readSocket("pane.layout", { pane_id: this.options.paneId });
+                if (!result || !isRecord(result.layout))
+                    return;
+                zoomed = result.layout.zoomed === true;
+                focused = typeof result.layout.focused_pane_id === "string" ? result.layout.focused_pane_id : undefined;
+                if (!isRecord(result.layout.area) || typeof result.layout.area.width !== "number" || typeof result.layout.area.height !== "number")
+                    return;
+                area = { width: result.layout.area.width, height: result.layout.area.height };
+                paneCount = Array.isArray(result.layout.panes) ? result.layout.panes.length : 0;
+            }
+            else {
+                const layout = await this.options.herdr.tabLayout(this.options.paneId);
+                zoomed = layout.zoomed;
+                focused = layout.focusedPane;
+                area = layout.area;
+                paneCount = Object.keys(layout.rects).length;
+            }
+            if (area.width <= 0 || area.height <= 0)
+                return;
+            const resized = area.width !== this.area.width || area.height !== this.area.height;
+            this.area = area;
+            const compact = compactViewport(area) && (this.options.compactEnabled?.() ?? true);
+            const wasCompact = this.compact;
+            this.compact = compact;
+            if (this.autoCompact && (!zoomed || focused !== this.options.paneId)) {
+                this.autoCompact = false;
+                this.compactOverride = compact;
+            }
+            if (!compact)
+                this.compactOverride = false;
+            if (compact && paneCount > 1 && !zoomed && !this.compactOverride && !this.busy) {
+                await this.options.herdr.zoom(this.options.paneId, "on");
+                this.autoCompact = true;
+                zoomed = true;
+                focused = this.options.paneId;
+            }
+            else if (!compact && this.autoCompact && !this.busy) {
+                await this.options.herdr.zoom(this.options.paneId, "off");
+                this.autoCompact = false;
+                zoomed = false;
+            }
+            const maximized = zoomed && focused === this.options.paneId;
+            if (this.zoomed === zoomed && this.maximized === maximized && wasCompact === compact) {
+                if (resized)
+                    this.options.redraw();
+                return;
+            }
+            this.zoomed = zoomed;
+            this.maximized = maximized;
+            await this.options.changed();
+            this.options.redraw();
+        }
+        finally {
+            this.reading = false;
+        }
+    }
+    async action(mode) {
+        if (this.busy)
+            return;
+        this.busy = true;
+        try {
+            this.autoCompact = false;
+            this.compactOverride = compactViewport(this.area);
+            await this.options.herdr.zoom(this.options.paneId, mode);
+            await this.refresh();
+        }
+        catch (error) {
+            this.options.error(error instanceof Error ? error.message : String(error));
+        }
+        finally {
+            this.busy = false;
+        }
+    }
+    render(width) {
+        this.width = width;
+        const label = this.compact ? `compact ${this.area.width}×${this.area.height}` : this.maximized ? "main chat maximized" : "main chat";
+        return [` [−] [□] ${label}${(this.maximized || this.compact) && this.summary ? ` · ${this.summary}` : ""}`.slice(0, width)];
+    }
+    handleMouse(event) {
+        if (event.button !== "left" || event.y !== 0 || event.x >= this.width)
+            return;
+        const mode = event.x >= 1 && event.x <= 3 ? "off" : event.x >= 5 && event.x <= 7 ? "toggle" : undefined;
+        if (!mode)
+            return;
+        if (event.type === "click")
+            void this.action(mode);
+        if (event.type === "press" || event.type === "release" || event.type === "click")
+            return { handled: true, render: false };
+        return;
+    }
+    invalidate() { }
+}

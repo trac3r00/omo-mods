@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { taskDirs } from "./modules/activity/collect.js";
 import { countRunningChildren, HerdrReporter } from "./modules/herdr/reporter.js";
 import { inHerdr } from "./shared/herdr.js";
 import { socketSend } from "./shared/herdr-socket.js";
@@ -27,8 +26,7 @@ export default function herdrOmoReporter(pi) {
     let poll;
     const unsubscribe = [];
     const refreshChildren = (ctx) => {
-        const dirs = [join(ctx.cwd, ".omo", "senpi-task", "tasks"), join(homedir(), ".omo", "senpi-task", "tasks")];
-        reporter?.setChildren(countRunningChildren(dirs, ctx.sessionManager.getSessionId()));
+        reporter?.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
     };
     pi.on("session_start", async (event, ctx) => {
         if (ctx.mode !== "tui" || reporter)

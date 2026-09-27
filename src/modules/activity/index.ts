@@ -5,7 +5,7 @@ import { extensionDataDir } from "../../shared/paths.ts";
 import { openInBrowser } from "../../shared/open.ts";
 import { readJson, writeJsonAtomic } from "../usage/util.ts";
 import { readDashboardConfig } from "../dashboard/config.ts";
-import { collectActivity, collectTasks } from "./collect.ts";
+import { collectActivity, collectTasks, sessionTasks, taskDirs } from "./collect.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
 import { safeInterval } from "../../shared/timers.ts";
@@ -39,8 +39,9 @@ export default function activityModule(pi: ExtensionAPI, hub: Hub): void {
 		const sessionId = ctx.sessionManager.getSessionId();
 		watcher = safeInterval("activity auto-pane", () => {
 			if (!config().autoPane || !health.enabled("herdr") || readDashboardConfig(dataDir ?? "").subagentPane) return;
-			const fresh = collectTasks(Date.now())
-				.filter((task) => task.state === "running" && task.sessions.includes(sessionId) && !announced.has(task.id))
+			const dirs = taskDirs(ctx.cwd);
+			const fresh = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs)
+				.filter((task) => task.state === "running" && !announced.has(task.id))
 				.map((task) => task.id);
 			if (fresh.length === 0) return;
 			for (const id of fresh) announced.add(id);

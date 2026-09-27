@@ -1,6 +1,5 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
+import { taskDirs } from "./modules/activity/collect.ts";
 import { countRunningChildren, HerdrReporter, type SessionRef } from "./modules/herdr/reporter.ts";
 import { inHerdr } from "./shared/herdr.ts";
 import { socketSend } from "./shared/herdr-socket.ts";
@@ -33,8 +32,7 @@ export default function herdrOmoReporter(pi: ExtensionAPI): void {
 	const unsubscribe: Array<() => void> = [];
 
 	const refreshChildren = (ctx: ExtensionContext): void => {
-		const dirs = [join(ctx.cwd, ".omo", "senpi-task", "tasks"), join(homedir(), ".omo", "senpi-task", "tasks")];
-		reporter?.setChildren(countRunningChildren(dirs, ctx.sessionManager.getSessionId()));
+		reporter?.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
 	};
 
 	pi.on("session_start", async (event, ctx) => {

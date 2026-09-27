@@ -1,3 +1,4 @@
+import { truncateToWidth } from "./ansi.js";
 export class Screen {
     out;
     last;
@@ -16,7 +17,8 @@ export class Screen {
         this.last = undefined;
     }
     draw(lines) {
-        const frame = `\x1b[H${lines.slice(0, this.out.rows || 40).map((line) => `${line}\x1b[K`).join("\n")}\x1b[J`;
+        const width = Math.max(1, (this.out.columns || 80) - 1);
+        const frame = `\x1b[H${lines.slice(0, this.out.rows || 40).map((line) => `${truncateToWidth(line, width)}\x1b[K`).join("\n")}\x1b[J`;
         if (frame === this.last)
             return false;
         this.last = frame;

@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { collectTasks, taskDirs } from "../src/modules/activity/collect.ts";
+import { dirname, join } from "node:path";
+import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../src/modules/activity/collect.ts";
 import { closeAgentPanes, showAgentPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
 import type { WatchdogState } from "../src/modules/control/watch-state.ts";
-import { type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
+import { agentPaneCommand, clockPaneSpec, hudPaneSpec, rosterPaneSpec, todoPaneSpec, type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
-import { emptyView, hitRate, SessionLogFollower, todoProgress, toolPreview } from "../src/modules/dashboard/log.ts";
+import { emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { mergeAliases, pooledWindows, type QuotaData, quotaLines, renderAgentPane, renderRoster, renderStrip, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { hudColumnWidths, mergeAliases, pooledWindows, type QuotaData, quotaLines, quotaSummaryLines, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
-import { agentPaneRenderer, clickedRows, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
+import { agentPaneRenderer, clickedCells, clickedRows, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 
@@ -176,6 +176,22 @@ describe("bottom strip", () => {
 		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
 	});
 
+	test("session and quota columns take their content's width and Todo the rest, giving way before Todo gets narrow", () => {
+		const widths = (w: number): number[] => strip(renderStrip({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, w, 8)).split("\n")[0]!.split(" │ ").map((s) => s.length);
+		const [todo, session, quota] = widths(220);
+		expect(quota).toBeLessThan(84);
+		expect(session).toBeLessThan(60);
+		expect(todo).toBe(220 - 6 - session! - quota!);
+		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 220, 8))).not.toContain("…");
+		const narrow = widths(150);
+		expect(narrow).toHaveLength(3);
+		expect(narrow[0]).toBeGreaterThanOrEqual(50);
+		expect(widths(128)).toHaveLength(3);
+		const shared = hudColumnWidths({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, 220, 8);
+		expect(shared.todo + shared.session + shared.quota).toBe(214);
+		expect([shared.session, shared.quota]).toEqual([session!, quota!]);
+	});
+
 	test("narrower windows fold the strip to two columns, then one", () => {
 		const two = renderStrip({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, 110, 12);
 		expect(two.every((line) => strip([line]).split(" │ ").length === 2)).toBe(true);
@@ -207,6 +223,29 @@ describe("bottom strip", () => {
 		expect(pools).toEqual([{ kind: "weekly", label: "Weekly", usedPercent: 17, accounts: 3, resetsAt: 1 }]);
 	});
 
+	test("pooled windows weight each account by its plan: a 5x at 100% and two 20x at 12% and 44% are 36% used", () => {
+		const base = PROVIDERS[0]?.accounts[0] as ProviderView["accounts"][number];
+		const account = (label: string, plan: string, usedPercent: number): ProviderView["accounts"][number] => ({ ...base, label, plan, windows: [{ id: "primary", label: "Weekly", kind: "weekly", usedPercent, resetsAt: 1 }] });
+		const pools = pooledWindows([account("default", "prolite", 100), account("login-2", "pro", 12), account("login-3", "pro", 44)]);
+		expect(pools.map((p) => [p.kind, Math.round(p.usedPercent), p.accounts])).toEqual([["weekly", 36, 3]]);
+	});
+
+	test("the one-line quota summary shows a provider's weekly budget, not a 5-hour window that happens to be fuller", () => {
+		const claude = provider("anthropic-subscription", "Claude", [{ label: "default", active: true, windows: [["Session (5h)", "5h", 7], ["Weekly", "weekly", 0]] }]);
+		const only5h = provider("x", "Only5h", [{ label: "a", windows: [["5-hour", "5h", 40]] }]);
+		const text = strip(quotaSummaryLines({ providers: [claude, only5h], api: [] }, 100, 0));
+		expect(text).toMatch(/Claude\s+week\s+░+ 0%/);
+		expect(text).toMatch(/Only5h\s+5h\s+█+░+ 40%/);
+	});
+
+	test("the strip asks only for the rows its tallest column needs, with finished phases collapsed", () => {
+		const view = { ...emptyView(), todos: [{ name: "Done", tasks: [{ content: "a", status: "completed" as const }, { content: "b", status: "completed" as const }] }, { name: "Now", tasks: [{ content: "c", status: "in_progress" as const }] }] };
+		const input = { view, quota: QUOTA, ended: false, now: 0 };
+		expect(stripRowsWanted(input, 200)).toBe(1 + quotaSummaryLines(QUOTA, 200, 0).length);
+		expect(stripRowsWanted({ ...input, view: bigTodo() }, 200)).toBe(32);
+		expect(stripRowsWanted({ ...input, quota: { providers: [], api: [] } }, 200)).toBe(4);
+	});
+
 	test("a second login of the same subscription is shown once, as an alias", () => {
 		const text = strip(quotaLines(QUOTA, 90, 0));
 		expect(text).toContain("login-4=default · 2/2 usable");
@@ -233,6 +272,20 @@ describe("bottom strip", () => {
 		expect(text).not.toContain("alpha");
 		expect(text).toContain("three");
 	});
+
+	test("a scrolled list spends a row on a more-marker only where something is hidden", () => {
+		const long = [{ name: "Big", tasks: Array.from({ length: 12 }, (_, i) => ({ content: `task ${i + 1}`, status: i === 0 ? ("in_progress" as const) : ("pending" as const) })) }];
+		const top = strip(todoLines(long, 40, 6)).split("\n");
+		expect(top).toHaveLength(6);
+		expect(top[0]).toContain("Big");
+		expect(top.every((line) => line.trim() !== "")).toBe(true);
+		expect(top.at(-1)).toContain("↓ 8 more");
+		const middle = [{ name: "Big", tasks: long[0]!.tasks.map((t, i) => ({ ...t, status: i === 6 ? ("in_progress" as const) : ("pending" as const) })) }];
+		const mid = strip(todoLines(middle, 40, 6)).split("\n");
+		expect(mid[0]).toMatch(/↑ \d+ more/);
+		expect(mid.at(-1)).toMatch(/↓ \d+ more/);
+		expect(mid.join("\n")).toContain("task 7");
+	});
 });
 
 function subagent(id: string, state: SubagentView["state"], extra: Partial<SubagentView> = {}): SubagentView {
@@ -257,6 +310,8 @@ describe("agent pane", () => {
 		expect(text).toContain("hit 90%");
 		expect(text).toContain("step one");
 		expect(text).toContain("bash bun test");
+		expect(text).toContain("q close");
+		expect(live.lines).toHaveLength(12);
 		expect(text).not.toContain("thought 0");
 		const back = strip(renderAgentPane({ task, now: 120_000, scroll: live.maxScroll }, 80, 12).lines);
 		expect(back).toContain("thought 0");
@@ -311,6 +366,47 @@ function fakeHerdr(selfPane = "w1:p1") {
 }
 
 describe("pane sizing", () => {
+	test("minimize in an unfolded subagent restores zoom instead of resizing hidden tiles", async () => {
+		const restored = Promise.withResolvers<string[]>();
+		const calls: string[][] = [];
+		const pane = agentPaneRenderer({
+			dataDir: box(), ownerPane: "owner", selfPane: "view", sessionsDir: box(),
+			quota: () => ({ providers: [], api: [] }), rows: () => 40,
+			run: async (args) => {
+				calls.push(args);
+				if (args[1] === "zoom") restored.resolve(args);
+				return JSON.stringify({ result: { layout: { zoomed: true, area: { width: 80, height: 40 }, panes: [] } } });
+			},
+		});
+		pane.render(80, 0);
+		pane.onKey("\x1b[<0;3;40M");
+		expect(await restored.promise).toEqual(["pane", "zoom", "view", "--off"]);
+		expect(calls.some((args) => args[1] === "resize" || args[1] === "close")).toBe(false);
+	}, 5_000);
+
+	test("clicking minimize resizes only the view pane without closing the agent", async () => {
+		const resized = Promise.withResolvers<string[]>();
+		let height = 20;
+		const calls: string[][] = [];
+		const pane = agentPaneRenderer({
+			dataDir: box(), ownerPane: "owner", selfPane: "view", sessionsDir: box(),
+			quota: () => ({ providers: [], api: [] }), rows: () => height,
+			run: async (args) => {
+				calls.push(args);
+				if (args[1] === "resize") {
+					height = 3;
+					resized.resolve(args);
+				}
+				return JSON.stringify({ result: { layout: { area: { width: 80, height: 40 }, panes: [{ pane_id: "view", rect: { width: 80, height } }] } } });
+			},
+		});
+		pane.render(80, 0);
+		pane.onKey("\x1b[<0;3;20M");
+		expect(await resized.promise).toEqual(["pane", "resize", "--pane", "view", "--direction", "down", "--amount", "0.4250"]);
+		expect(calls.some((args) => args[1] === "close")).toBe(false);
+		expect(pane.render(80, 1)).toHaveLength(3);
+	}, 5_000);
+
 	test("a new pane asks Herdr for its size in cells, and resizeTo converts cells to Herdr's tab-share amount", async () => {
 		const fake = fakeHerdr();
 		const { paneId } = await fake.herdr.split({ title: "t", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 50 });
@@ -320,16 +416,21 @@ describe("pane sizing", () => {
 		expect(await fake.herdr.resizeTo(paneId, "width", 62)).toBe(62);
 		const resize = fake.calls.find((c) => c[1] === "resize") ?? [];
 		expect(resize).toEqual(["pane", "resize", "--pane", paneId, "--direction", "right", "--amount", "0.0900"]);
+		// A row's leftmost pane shrinks by moving its right border left.
+		fake.calls.length = 0;
+		fake.widths.set(paneId, 80);
+		await fake.herdr.resizeTo(paneId, "width", 62, "end");
+		expect((fake.calls.find((c) => c[1] === "resize") ?? []).slice(4, 6)).toEqual(["--direction", "left"]);
 	});
 });
 
 describe("dynamic sizing", () => {
 	test("the strip follows the window's height and the agent column its width, within bounds", () => {
 		expect(wantedStripRows(85)).toBe(15);
-		expect(wantedStripRows(30)).toBe(10);
-		expect(wantedStripRows(200)).toBe(18);
+		expect(wantedStripRows(30)).toBe(4);
+		expect(wantedStripRows(200)).toBe(20);
 		expect(wantedColumnCols(322)).toBe(97);
-		expect(wantedColumnCols(120)).toBe(56);
+		expect(wantedColumnCols(120)).toBe(38);
 		expect(wantedColumnCols(500)).toBe(110);
 	});
 
@@ -366,6 +467,18 @@ describe("dynamic sizing", () => {
 });
 
 describe("agent column", () => {
+	test("a short column defers automatic views and refuses an unreadable manual split", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
+		fake.heights.set(roster, 12);
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster };
+		const splits = fake.calls.filter((args) => args[1] === "split").length;
+		expect(await syncAgentPanes(deps, [subagent("a", "running")], 4)).toEqual({ opened: [], assigned: [], closed: [] });
+		await expect(showAgentPane(deps, subagent("a", "running"), 4)).rejects.toThrow("not enough vertical space");
+		expect(fake.calls.filter((args) => args[1] === "split")).toHaveLength(splits);
+	});
+
 	test("the first agent splits off below the roster, later ones halve the tallest agent pane, up to the limit", async () => {
 		const dataDir = box();
 		const fake = fakeHerdr();
@@ -418,6 +531,7 @@ describe("agent column", () => {
 describe("roster and watchdog", () => {
 	test("the roster lists every agent, marks the ones with a pane, and maps clicks to rows", () => {
 		expect(clickedRows("\x1b[<0;10;7M\x1b[<0;10;7m\x1b[<2;4;9M")).toEqual([6]);
+		expect(clickedCells("\x1b[<0;10;7M\x1b[<2;4;9M")).toEqual([{ x: 9, row: 6 }]);
 		const rows = new Map<number, string>();
 		const tasks = [subagent("a", "running", { stats: { totalTokens: 1000, costUsd: 0.5 } }), subagent("b", "done")];
 		const lines = renderRoster({ tasks, paneByTask: { a: "w1:p5" }, limit: 4, rows, now: 0 }, 70, 12);
@@ -486,6 +600,38 @@ describe("pane processes", () => {
 		expect(renames.filter((args) => args[1] === "rename")).toEqual([["pane", "rename", "w1:p2", "OmO Todo 0/1"]]);
 	});
 
+	test("the Todo, Session and Quota HUDs each draw only their own column and title their pane", () => {
+		const { base, renames } = fixture();
+		const todo = strip(sessionPaneRenderer({ ...base, rows: () => 10, selfPane: "w1:p4" }, "todo").render(70, 0));
+		const stats = strip(sessionPaneRenderer({ ...base, rows: () => 10, selfPane: "w1:p5" }, "stats").render(60, 0));
+		const quota = strip(sessionPaneRenderer({ ...base, rows: () => 10, selfPane: "w1:p6" }, "quota").render(80, 0));
+		expect(todo).toContain("Todo 0/1");
+		expect(todo).not.toContain("ChatGPT");
+		expect(stats).toContain("Usage");
+		expect(stats).not.toContain("Todo");
+		expect(quota).toContain("ChatGPT / Codex");
+		expect(quota).not.toContain("Usage");
+		expect(renames.filter((args) => args[1] === "rename").map((args) => args.slice(2))).toEqual([["w1:p4", "OmO Todo 0/1"], ["w1:p5", "OmO Session"], ["w1:p6", "OmO Quota"]]);
+	});
+
+	test("the clock pane on top of the agent column shows the time with seconds and its zone, the date and the model badge", () => {
+		const at = Date.parse("2026-09-27T17:25:42Z");
+		const lines = strip(renderClock({ model: "claude-opus-5-5:high", now: at, timeZone: "UTC" }, 70, 3)).split("\n");
+		expect(lines).toHaveLength(3);
+		expect(lines[0]).toContain(new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "UTC" }).format(at));
+		expect(lines[0]).toContain(":42");
+		expect(lines[0]).toContain("UTC");
+		expect(lines[1]).toContain(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(at));
+		expect(lines[2]).toContain("◉ claude-opus-5-5:high");
+		expect(lines.join("\n")).not.toMatch(/[█▀▄]/);
+		const tall = strip(renderClock({ model: "m", now: at, timeZone: "UTC" }, 70, 7)).split("\n");
+		expect(tall).toHaveLength(7);
+		expect(tall.slice(0, 2).every((line) => line.trim() === "")).toBe(true);
+		expect(tall[2]).toContain(":42");
+		expect(tall[4]).toContain("◉ m");
+		expect(strip(renderRoster({ tasks: [], paneByTask: {}, limit: 4, now: at }, 90, 6)).split("\n")[0]).toContain("Agents");
+	});
+
 	test("the roster lists only this session's subagents and titles itself with the running count", () => {
 		const { base, renames } = fixture();
 		const text = strip(rosterPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p3" }).render(80, 0));
@@ -496,7 +642,7 @@ describe("pane processes", () => {
 		expect(renames.filter((args) => args[1] === "rename")).toEqual([["pane", "rename", "w1:p3", "OmO Agents 2 running"]]);
 	});
 
-	test("an agent pane shows the subagent its slot names and follows reassignment", () => {
+	test("an agent pane shows the subagent its slot names and follows reassignment", async () => {
 		const { base, dataDir, renames } = fixture();
 		const pane = agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" });
 		expect(strip(pane.render(90, 0))).toContain("waiting for the next subagent");
@@ -508,6 +654,13 @@ describe("pane processes", () => {
 		expect(text).toContain("hit 75%");
 		expect(renames.filter((args) => args[1] === "rename").at(-1)).toEqual(["pane", "rename", "w1:p9", "▶ do mine"]);
 		expect(later.onKey("q")).toBe("quit");
+		later.onKey("z");
+		await Promise.resolve();
+		expect(renames).toContainEqual(["pane", "zoom", "w1:p9", "--toggle"]);
+		later.onKey("\x1b[<0;12;12M");
+		await Promise.resolve();
+		expect(renames.filter((args) => args[1] === "zoom")).toHaveLength(2);
+		expect(later.onKey("\x1b[<0;3;12M")).toBeUndefined();
 		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", taskId: "anon", assignedAt: 2 }]);
 		const anon = strip(agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" }).render(90, 0));
 		expect(anon).toContain("resumed run");
@@ -531,9 +684,72 @@ describe("task stores", () => {
 		expect(taskDirs(join(root, "project"))[0]).toBe(local);
 		expect(collectTasks(now, [local, legacy]).map((t) => `${t.id}:${t.summary}`).sort()).toEqual(["st_1:local copy", "st_2:old engine task"]);
 	});
+
+	test("a configured task.state_dir is followed like OmO: the project's config over the user's, JSONC allowed", () => {
+		const root = box();
+		const home = join(root, "home");
+		const project = join(home, "code", "app");
+		mkdirSync(join(home, ".omo"), { recursive: true });
+		mkdirSync(join(project, ".omo"), { recursive: true });
+		const previous = { home: process.env.HOME, dir: process.env.OMO_TASK_DIR };
+		process.env.HOME = home;
+		delete process.env.OMO_TASK_DIR;
+		try {
+			expect(taskDirs(project)[0]).toBe(join(project, ".omo", "senpi-task", "tasks"));
+			writeFileSync(join(home, ".omo", "omo.jsonc"), `{ "task": { "state_dir": "${join(root, "user-store")}" } }`);
+			expect(taskDirs(project)[0]).toBe(join(root, "user-store", "tasks"));
+			writeFileSync(join(project, ".omo", "omo.jsonc"), `{\n  // tasks next to the code\n  "task": { "state_dir": "var/tasks", /* relative */ },\n}`);
+			expect(taskDirs(project)[0]).toBe(join(project, "var", "tasks", "tasks"));
+			expect(taskDirs(project)[1]).toBe(join(home, ".omo", "senpi-task", "tasks"));
+		} finally {
+			process.env.HOME = previous.home;
+			if (previous.dir !== undefined) process.env.OMO_TASK_DIR = previous.dir;
+		}
+	});
+
+	test("a legacy todo list with statuses OmO no longer uses reads as pending work, as OmO migrates it; v2 phases stay strict", () => {
+		expect(todosFromPayload({ todos: [{ content: "wait on review", status: "blocked" }, { content: "ship", status: "completed" }] })).toEqual([
+			{ name: "Tasks", tasks: [{ content: "wait on review", status: "pending" }, { content: "ship", status: "completed" }] },
+		]);
+		expect(todosFromPayload({ schema: "v2", phases: [{ name: "P", tasks: [{ content: "x", status: "blocked" }] }] })).toBeUndefined();
+		expect(todosFromPayload({ schema: "v2", todos: [{ content: "x", status: "pending" }] })).toBeUndefined();
+	});
+
+	test("interrupted tasks keep their own state and lost ones read as stale, not failed", () => {
+		const record = (status: string) => taskFromRecord({ task_id: "st_1", status, updated_at: new Date(0).toISOString() }, 0, 0)?.state;
+		expect(record("interrupted")).toBe("interrupted");
+		expect(record("lost")).toBe("stale");
+		expect(record("error")).toBe("failed");
+	});
+
+	test("a subagent's own subagents belong to the session, found through the subagent's log while it runs", () => {
+		const tasks = join(box(), ".omo", "senpi-task", "tasks");
+		mkdirSync(tasks, { recursive: true });
+		const now = Date.parse("2026-09-27T12:00:00Z");
+		const put = (id: string, parent: string, extra: Record<string, unknown> = {}): void =>
+			writeFileSync(join(tasks, `${id}.json`), JSON.stringify({ task_id: id, status: "running", parent_session_id: parent, root_session_id: parent, updated_at: new Date(now).toISOString(), ...extra }));
+		put("st_child", "main");
+		put("st_grandchild", "child-session", { child_session_id: "grandchild-session" });
+		put("st_great", "grandchild-session");
+		put("st_other", "someone-else");
+		const logs = join(dirname(tasks), "children", "st_child", "sessions", "st_child");
+		mkdirSync(logs, { recursive: true });
+		writeFileSync(join(logs, "2026-09-27T11-59-00.000Z_file-name-id.jsonl"), `${JSON.stringify({ type: "session", version: 3, id: "child-session" })}\n`);
+		expect(sessionTasks(collectTasks(now, [tasks]), "main", [tasks]).map((t) => t.id).sort()).toEqual(["st_child", "st_grandchild", "st_great"]);
+	});
 });
 
 describe("HUD in the Todo pane", () => {
+	test("an unsaved session renders its reported HUD without waiting for a log file", () => {
+		const dataDir = box();
+		writeOwner(dataDir, "owner", { sessionId: "unsaved", pid: process.pid, updatedAt: 0 });
+		writeHud(dataDir, "owner", { statuses: {}, updatedAt: 0, totals: { input: 10, output: 20, cacheRead: 0, cacheWrite: 0, cost: 1.25 } });
+		const pane = sessionPaneRenderer({ dataDir, ownerPane: "owner", sessionsDir: box(), quota: () => ({ providers: [], api: [] }), rows: () => 12 });
+		const text = strip(pane.render(200, 0));
+		expect(text).toContain("$1.250");
+		expect(text).not.toContain("waiting for the OmO session");
+	});
+
 	const hud: HudSnapshot = {
 		statuses: { "native-badge": "(😺 OmO Native by Q Kim)", memory: "mem:omo-extension-3e4845ad just now (+15)", "omo-extension.usage": "⛁ codex 63%", "omo-extension.guard": "repair patched", "omo-extension.control": "⏸ paused" },
 		context: { tokens: 549_200, window: 1_000_000, percent: 54.92 },
@@ -559,13 +775,15 @@ describe("HUD in the Todo pane", () => {
 		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-extension`, ended: false, now: 1_790_485_700_000 }, 240, 12));
 		expect(text).toContain("pwd ~/Developer/omo-extension main");
 		expect(text).not.toContain("Status");
-		expect(text).toMatch(/CH 99\.5% last · 96\.1% session █+░*/);
+		expect(text).toContain("CH 99.5% last · 96.1% session");
+		expect(text).not.toMatch(/session\s*[█░]/);
 		expect(text).not.toContain("Q Kim");
 		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ended: false, now: 0 }, 240, 12))).toContain("mem waiting for OmO to report");
 		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { statuses: {}, updatedAt: 0 }, ended: false, now: 0 }, 240, 12))).toContain("mem not active in this session");
 		expect(text).toContain("$23.883");
 		expect(text).toContain("CH 99.5% last");
-		expect(text).toContain("ctx 549K/1M (54.9%) · claude-opus-5-5:high");
+		expect(text).toContain("ctx 549K/1M (54.9%)");
+		expect(text).not.toContain("claude-opus-5-5");
 		expect(text).toContain("mem omo-extension-3e4845ad just now (+15) · 1m merge(");
 		expect(memoryRepoFromStatus("mem:omo-extension-3e4845ad just now")).toMatch(/memory\/agents\/omo-extension-3e4845ad\/repo$/);
 		expect(memoryRepoFromStatus("mem:../../etc now")).toBeUndefined();
@@ -598,6 +816,20 @@ describe("HUD in the Todo pane", () => {
 });
 
 describe("dashboard settings", () => {
+	test("every dashboard view inherits the main chat's custom agent directory", () => {
+		const previous = process.env.OMO_CODING_AGENT_DIR;
+		process.env.OMO_CODING_AGENT_DIR = "/custom/profile/agent";
+		try {
+			const views = [todoPaneSpec("owner", 8), hudPaneSpec("stats", "owner", "todo", 62), hudPaneSpec("quota", "owner", "stats", 75), clockPaneSpec("owner", 40), rosterPaneSpec("owner", "clock", 50)];
+			for (const command of [agentPaneCommand("owner"), ...views.map((spec) => spec.command)]) {
+				expect(command[command.indexOf("--agent-dir") + 1]).toBe("/custom/profile/agent");
+			}
+		} finally {
+			if (previous === undefined) delete process.env.OMO_CODING_AGENT_DIR;
+			else process.env.OMO_CODING_AGENT_DIR = previous;
+		}
+	});
+
 	test("panes default on with 4 agent panes, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
 		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 4, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };

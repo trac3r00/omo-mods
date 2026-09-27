@@ -1,14 +1,14 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isRecord } from "../usage/util.ts";
 import { type SessionLocator, statsFromRecord, type TaskLive, type TaskStats } from "./detail.ts";
 
 const run = promisify(execFile);
 
-export type TaskState = "running" | "queued" | "done" | "failed" | "cancelled" | "stale";
+export type TaskState = "running" | "queued" | "done" | "failed" | "cancelled" | "interrupted" | "stale";
 
 export interface TaskActivity {
 	id: string;
@@ -66,6 +66,9 @@ export function taskFromRecord(raw: unknown, fileMtime: number, now: number): Ta
 	else if (status === "queued" || status === "pending") state = "queued";
 	else if (status === "completed" || status === "succeeded") state = "done";
 	else if (status === "cancelled" || status === "canceled") state = "cancelled";
+	else if (status === "interrupted") state = "interrupted";
+	// OmO marks a task whose host vanished `lost`: the same situation this reader calls stale.
+	else if (status === "lost") state = "stale";
 	else state = "failed";
 	const model = isRecord(raw.resolved_model) ? `${raw.resolved_model.display ?? raw.resolved_model.model_id ?? ""}`.trim() : undefined;
 	const modelKey = isRecord(raw.resolved_model) && typeof raw.resolved_model.provider === "string" && typeof raw.resolved_model.model_id === "string" ? `${raw.resolved_model.provider}/${raw.resolved_model.model_id}` : undefined;
@@ -104,10 +107,70 @@ export function withLive(tasks: TaskActivity[], source: LiveSource | undefined):
 	});
 }
 
-/** OmO 5 keeps task records per project (`<cwd>/.omo/senpi-task`, as its own Herdr reporter reads them); older engines kept one global store. */
+/** JSON with comments and trailing commas, as OmO's config files allow. */
+function parseJsonc(text: string): unknown {
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i];
+		if (ch === '"') {
+			const start = i;
+			for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+			out += text.slice(start, i + 1);
+		} else if (ch === "/" && text[i + 1] === "/") {
+			while (i < text.length && text[i] !== "\n") i++;
+			out += "\n";
+		} else if (ch === "/" && text[i + 1] === "*") {
+			const end = text.indexOf("*/", i + 2);
+			i = end < 0 ? text.length : end + 1;
+		} else out += ch;
+	}
+	return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+function configStateDir(path: string): string | undefined {
+	try {
+		const config = parseJsonc(readFileSync(path, "utf8"));
+		const dir = isRecord(config) && isRecord(config.task) ? config.task.state_dir : undefined;
+		return typeof dir === "string" && dir ? dir : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * `task.state_dir` as OmO reads it: from `~/.omo/omo.jsonc` (or `omo.json`), then from each project's
+ * `.omo/omo.jsonc` found walking up from `cwd` to the home folder, the innermost winning. Profiles and
+ * per-edition sections of the config are not followed.
+ */
+function configuredTaskRoot(cwd: string, home: string): string | undefined {
+	const configIn = (dir: string): string | undefined => [join(dir, ".omo", "omo.jsonc"), join(dir, ".omo", "omo.json")].find((path) => existsSync(path));
+	const projectDirs: string[] = [];
+	for (let dir = resolve(cwd); dir !== resolve(home); ) {
+		projectDirs.push(dir);
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	let found: string | undefined;
+	for (const dir of [home, ...projectDirs.reverse()]) {
+		const path = configIn(dir);
+		const value = path ? configStateDir(path) : undefined;
+		if (value) found = resolve(cwd, value);
+	}
+	return found;
+}
+
+/**
+ * Where OmO keeps this project's task records: `task.state_dir` when configured, else
+ * `<cwd>/.omo/senpi-task` (OmO 5; its own Herdr reporter reads the same), plus the one global
+ * store older engines used. `OMO_TASK_DIR` overrides both.
+ */
 export function taskDirs(cwd: string = process.cwd()): string[] {
 	if (process.env.OMO_TASK_DIR) return [process.env.OMO_TASK_DIR];
-	return [join(cwd, ".omo", "senpi-task", "tasks"), join(homedir(), ".omo", "senpi-task", "tasks")];
+	// OmO takes its home folder from HOME (then USERPROFILE), as its config loader does.
+	const home = process.env.HOME || process.env.USERPROFILE || homedir();
+	const root = configuredTaskRoot(cwd, home) ?? join(cwd, ".omo", "senpi-task");
+	return [join(root, "tasks"), join(home, ".omo", "senpi-task", "tasks")];
 }
 
 export function collectTasks(now: number, dirs: string | readonly string[] = taskDirs()): TaskActivity[] {
@@ -120,7 +183,7 @@ export function collectTasks(now: number, dirs: string | readonly string[] = tas
 			try {
 				const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
 				if (!task || tasks.has(task.id)) continue;
-				const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
+				const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled" || task.state === "interrupted";
 				if (finished && now - task.updatedAt > RECENT_DONE_MS) continue;
 				tasks.set(task.id, task);
 			} catch {
@@ -128,8 +191,64 @@ export function collectTasks(now: number, dirs: string | readonly string[] = tas
 			}
 		}
 	}
-	const order: Record<TaskState, number> = { running: 0, queued: 1, failed: 2, done: 3, cancelled: 4, stale: 5 };
+	const order: Record<TaskState, number> = { running: 0, queued: 1, failed: 2, interrupted: 3, done: 4, cancelled: 5, stale: 6 };
 	return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
+}
+
+const childSessions = new Map<string, string>();
+
+/**
+ * The session a subagent runs in, read from the header of its log. OmO 5 names that session in the task
+ * record only once the task ends, and names a running task's log file after a different id.
+ */
+function childSessionOf(task: TaskActivity, dirs: readonly string[]): string | undefined {
+	if (task.childSessionId) return task.childSessionId;
+	const known = childSessions.get(task.id);
+	if (known) return known;
+	for (const root of dirs) {
+		const dir = join(dirname(root), "children", task.id, "sessions", task.id);
+		let log: string | undefined;
+		try {
+			log = readdirSync(dir).filter((name) => name.endsWith(".jsonl")).sort().at(-1);
+		} catch {
+			continue;
+		}
+		if (!log) continue;
+		const buffer = Buffer.alloc(512);
+		const fd = openSync(join(dir, log), "r");
+		let head: string;
+		try {
+			head = buffer.toString("utf8", 0, readSync(fd, buffer, 0, buffer.length, 0));
+		} finally {
+			closeSync(fd);
+		}
+		const id = /^\{"type":"session"[^\n]*?"id":"([^"]+)"/.exec(head)?.[1];
+		if (id) {
+			childSessions.set(task.id, id);
+			return id;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * The tasks one OmO session started, including subagents started by its subagents: those record the
+ * spawning subagent's own session as parent and root, so they are reached through that session.
+ */
+export function sessionTasks(tasks: readonly TaskActivity[], sessionId: string, dirs: readonly string[]): TaskActivity[] {
+	const owned = new Set([sessionId]);
+	const mine = new Set<TaskActivity>();
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const task of tasks) {
+			if (mine.has(task) || !task.sessions.some((id) => owned.has(id))) continue;
+			mine.add(task);
+			grew = true;
+			const child = childSessionOf(task, dirs);
+			if (child) owned.add(child);
+		}
+	}
+	return tasks.filter((task) => mine.has(task));
 }
 
 export async function collectAgents(): Promise<{ agents: AgentActivity[]; error?: string }> {

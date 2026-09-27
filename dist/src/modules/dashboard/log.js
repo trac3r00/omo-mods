@@ -42,21 +42,27 @@ function status(value) {
         return "abandoned";
     return value === "pending" || value === "in_progress" || value === "completed" || value === "abandoned" ? value : undefined;
 }
-/** Same payload rules as OmO's todo storage: v2 phases, or the legacy flat list as one phase. */
+/**
+ * Same payload rules as OmO's todo storage: v2 phases, or the legacy flat list as one phase. Legacy
+ * lists kept arbitrary statuses (e.g. "blocked"); OmO reads those as "pending" rather than dropping
+ * the list, while v2 phases stay strict.
+ */
 export function todosFromPayload(value) {
     if (!isRecord(value))
         return undefined;
-    const tasks = (list) => {
+    const tasks = (list, lenient = false) => {
         const out = [];
         for (const task of list) {
-            const parsed = isRecord(task) && typeof task.content === "string" ? status(task.status) : undefined;
+            const parsed = isRecord(task) && typeof task.content === "string" ? (status(task.status) ?? (lenient ? "pending" : undefined)) : undefined;
             if (!parsed || !isRecord(task))
                 return undefined;
             out.push({ content: String(task.content), status: parsed });
         }
         return out;
     };
-    if (Array.isArray(value.phases)) {
+    if (value.schema === "v2" || Array.isArray(value.phases)) {
+        if (!Array.isArray(value.phases))
+            return undefined;
         const phases = [];
         for (const phase of value.phases) {
             if (!isRecord(phase) || typeof phase.name !== "string" || !Array.isArray(phase.tasks))
@@ -69,7 +75,7 @@ export function todosFromPayload(value) {
         return phases;
     }
     if (Array.isArray(value.todos)) {
-        const parsed = tasks(value.todos);
+        const parsed = tasks(value.todos, true);
         return parsed ? [{ name: "Tasks", tasks: parsed }] : undefined;
     }
     return undefined;

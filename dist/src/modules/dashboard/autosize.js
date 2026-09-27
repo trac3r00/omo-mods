@@ -1,10 +1,22 @@
-/** Strip rows: about a sixth of the window, enough for three short columns, never crowding the session. */
-export function wantedStripRows(areaHeight) {
-    return Math.min(18, Math.max(10, Math.round(areaHeight * 0.18)));
+/** Available Herdr tab cells, excluding its sidebar/tab bar. Chat reserves include its two border cells. */
+export const COMPACT_VIEWPORT = { width: 128, height: 36 };
+export function compactViewport(area) {
+    return area.width < COMPACT_VIEWPORT.width || area.height < COMPACT_VIEWPORT.height;
 }
-/** Agent column width: about three tenths of the window, enough to read an agent's feed without wrapping it to shreds. */
+/** Reserve 24 content rows plus borders for the main chat. */
+export function wantedStripRows(areaHeight) {
+    return Math.max(0, Math.min(areaHeight - 26, Math.max(Math.floor(areaHeight * 0.1), Math.min(18, Math.max(8, Math.round(areaHeight * 0.18))))));
+}
+/** Reserve 80 content columns plus borders for the main chat. */
 export function wantedColumnCols(areaWidth) {
-    return Math.min(110, Math.max(56, Math.round(areaWidth * 0.3)));
+    return Math.max(0, Math.min(areaWidth - 82, Math.max(Math.floor(areaWidth * 0.1), Math.min(110, Math.max(40, Math.round(areaWidth * 0.3))))));
+}
+export function dashboardSize(area, setting, axis) {
+    const span = axis === "width" ? area.width : area.height;
+    const reserve = axis === "width" ? 82 : 26;
+    return setting === "auto"
+        ? axis === "width" ? wantedColumnCols(span) : wantedStripRows(span)
+        : Math.max(0, Math.min(Math.max(setting, Math.floor(span * 0.1)), span - reserve));
 }
 /**
  * Keeps one pane at a wanted size without fighting the person: checks at most every `intervalMs`,
@@ -21,11 +33,14 @@ export class AutoSizer {
     applied;
     heldFor;
     setting;
-    constructor(herdr, paneId, axis, intervalMs = 3_000) {
+    edge;
+    /** `edge` names the border the pane moves: `start` (left/top, the default) or `end` (right/bottom). */
+    constructor(herdr, paneId, axis, intervalMs = 3_000, edge = "start") {
         this.herdr = herdr;
         this.paneId = paneId;
         this.axis = axis;
         this.intervalMs = intervalMs;
+        this.edge = edge;
     }
     get heldByUser() {
         return this.heldFor !== undefined;
@@ -42,7 +57,9 @@ export class AutoSizer {
         }
         this.busy = true;
         try {
-            const { area, rects } = await this.herdr.tabLayout(this.paneId);
+            const { area, rects, zoomed } = await this.herdr.tabLayout(this.paneId);
+            if (zoomed || compactViewport(area))
+                return;
             const rect = rects[this.paneId];
             if (!rect || area.width === 0)
                 return;
@@ -56,7 +73,7 @@ export class AutoSizer {
                 return;
             }
             const want = wantFor(area);
-            const reached = Math.abs(size - want) < 2 ? size : ((await this.herdr.resizeTo(this.paneId, this.axis, want)) ?? size);
+            const reached = Math.abs(size - want) < 2 ? size : ((await this.herdr.resizeTo(this.paneId, this.axis, want, this.edge)) ?? size);
             this.applied = { size: reached, areaWidth: area.width, areaHeight: area.height };
         }
         finally {
