@@ -93,6 +93,7 @@ describe("SkillManager", () => {
 			"pro-review",
 			"session-finder",
 			"slack-messenger",
+			"software-developer",
 			"sol-init",
 			"spotify",
 			"sys-health",
