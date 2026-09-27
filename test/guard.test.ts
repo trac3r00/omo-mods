@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { applyChecks, guardNotice } from "../src/modules/guard/index.ts";
+import { applyChecks, guardNotice, repairNotice } from "../src/modules/guard/index.ts";
+import type { RepairStatus } from "../src/modules/repair/engine.ts";
 import { apiMembers, engineVersions, findEngineDir, probeSeams, SEAMS, usedMembers } from "../src/modules/guard/seams.ts";
 import { Health } from "../src/shared/health.ts";
 import { guarded, setBackgroundErrorSink } from "../src/shared/timers.ts";
@@ -103,6 +104,15 @@ describe("update guard", () => {
 		applyChecks(health, { ...allGood, poolReady: false, seams: [] });
 		expect(guardNotice({ senpi: "2026.9.30" }, health.failures(), [])).toContain("not yet tested");
 		expect(guardNotice({ senpi: "2026.9.30" }, health.failures(), ["2026.9.30"])).not.toContain("not yet tested");
+	});
+
+	test("warns about repairs whenever the repaired account code is not the code running", () => {
+		const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, changed: 0, detail: "detail" });
+		expect(repairNotice(status("patched"))).toBeUndefined();
+		expect(repairNotice(status("fixed"))).toBeUndefined();
+		for (const state of ["pristine", "mixed", "outdated", "recovery-needed", "unsupported"] as const) {
+			expect(repairNotice(status(state))).toBeString();
+		}
 	});
 });
 

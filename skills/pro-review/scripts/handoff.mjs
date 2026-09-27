@@ -15,7 +15,6 @@ export const SECTIONS = ["# OmO Pro Review", "## Verdict", "## Scope", "## Findi
 export const VERDICTS = ["APPROVE", "REQUEST_CHANGES", "INCONCLUSIVE"];
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 export const PRO_MODEL = "gpt-6-pro";
-const ENGINES = ["pro", "pane", "headless", "subagent"];
 const IDENTITY = "OmO Pro Review";
 
 // Path policy. It is a bounded filter on path shape, not a secret scanner:
@@ -26,7 +25,7 @@ const BACKUP_TAIL = /(\.(bak|old|orig|backup|save|tmp|swp|gz|\d+|\d{4}-\d{2}-\d{
 const SECRET = [
   /(^|\/)\.env(\.|$)/i, /(^|\/)\.envrc$/i, /\.pem$/i, /\.key$/i, /\.p12$/i, /\.p8$/i, /\.pfx$/i,
   /(^|\/)id_(rsa|dsa|ecdsa|ed25519)(\.|$)/i, /(^|\/)credentials?(\/|\.|$)/i,
-  /(^|\/)auth\.json$/i, /(^|\/)secrets?(\/|\.|$)/i, /(^|\/)\.netrc$/i, /(^|\/)\.npmrc$/i, /(^|\/)\.pypirc$/i,
+  /(^|\/)auth\.json$/i, /(^|\/)secrets?(\/|\.|$)/i, /(^|\/)\.netrc$/i, /(^|\/)\.git-credentials$/i, /(^|\/)\.npmrc$/i, /(^|\/)\.pypirc$/i,
   // Credential-bearing names: whole directories, bare names, and data-file stems
   // with suffixes (credentials-prod.json, token-prod.json, session-prod.json).
   // Source files such as session.ts or cookies.js stay reviewable.
@@ -60,10 +59,31 @@ export function show(value) {
  * Read one pass brief only if it is the regular file the plan wrote beside its
  * manifest with the recorded hash; otherwise throw. Shared by `brief` and the Pro engine.
  */
+/**
+ * Read a manifest without following a final link and without ever echoing its
+ * contents: JSON errors become a fixed message (V8 quotes the input otherwise).
+ */
+export function readManifestSafe(manifestPath) {
+  let stats;
+  try { stats = lstatSync(manifestPath); } catch { throw new UsageError("manifest not found: " + manifestPath); }
+  if (!stats.isFile() || stats.size > 8 << 20) throw new UsageError("manifest must be a regular file (not a link): " + manifestPath);
+  let text;
+  try {
+    const fd = openSync(manifestPath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+    try { text = readFileSync(fd, "utf8"); } finally { closeSync(fd); }
+  } catch { throw new UsageError("manifest could not be read: " + manifestPath); }
+  let value;
+  try { value = JSON.parse(text); } catch { throw new UsageError("manifest is not valid JSON: " + manifestPath); }
+  // null, false, 0, "", arrays or foreign objects must never silently disable binding.
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.identity !== IDENTITY || !value.paths || typeof value.paths !== "object") {
+    throw new UsageError("manifest is not an " + IDENTITY + " handoff: " + manifestPath);
+  }
+  return value;
+}
 export function validateBrief(manifestPath, index) {
   const fail = (reason) => { throw new UsageError(reason); };
   let manifest;
-  try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch { fail("manifest could not be read: " + manifestPath); }
+  manifest = readManifestSafe(manifestPath);
   const brief = manifest.paths?.briefs?.[index];
   const expected = manifest.briefHashes?.[index];
   if (typeof brief !== "string" || typeof expected !== "string") fail("manifest has no bound brief for pass " + (index + 1) + "; re-plan the handoff");
@@ -85,7 +105,8 @@ export function hazardReason(rel) {
   // `.docker.bak/config.json` is classified like `.docker/config.json`.
   const parts = rel.split("/");
   const normalized = parts.map((part) => part.replace(BACKUP_TAIL, "") || part);
-  for (const list of [parts, normalized]) {
+  // Case-insensitive: `.GIT/config` on a case-insensitive volume is `.git/config`.
+  for (const list of [parts, normalized].map((items) => items.map((part) => part.toLowerCase()))) {
     if (list.slice(0, -1).some((part) => SKIP_DIRS.has(part)) || SKIP_DIRS.has(list[list.length - 1])) return "excluded directory";
   }
   for (const variant of new Set([rel, normalized.join("/")])) {
@@ -177,7 +198,7 @@ function walkDirectory(repo, dirRel, context, visit) {
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     const childRel = dirRel === "." ? entry.name : dirRel + "/" + entry.name;
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name) || hazardReason(childRel + "/x") === "excluded directory") continue;
+      if (SKIP_DIRS.has(entry.name.toLowerCase()) || hazardReason(childRel + "/x") === "excluded directory") continue;
       if (hazardReason(childRel + "/x") === "secret-shaped path") {
         context.exclusions.push({ path: childRel + "/", reason: "secret-shaped directory" });
         continue;
@@ -409,7 +430,7 @@ function briefText(index, manifest) {
  * inside other links' targets), and return the first link that lives inside the
  * repository. `current` is always canonical, so aliases cannot hide such a link.
  */
-function repoLinkOnPath(target, rootReal) {
+export function repoLinkOnPath(target, rootReal) {
   // Ancestry by filesystem identity (dev/ino), not spelling: on a case-insensitive
   // volume `/x/ROOT` is the repository even though relative() says otherwise.
   const root = statSync(rootReal);
@@ -472,16 +493,10 @@ function prepareOut(out, force, rootReal) {
 const writeNew = (path, text) => writeFileSync(path, text, { flag: "wx", mode: 0o600 });
 
 function resolveEngine(flags) {
-  const client = flags.client;
-  if (flags.engine !== undefined && !ENGINES.includes(flags.engine)) throw new UsageError("--engine must be one of: " + ENGINES.join(", "));
-  const mode = flags.engine ?? (client && client !== "chatgpt-pro" ? "pane" : "pro");
-  if (mode === "pro") {
-    if (client && client !== "chatgpt-pro") throw new UsageError("the pro engine only drives chatgpt-pro; use --engine pane|headless|subagent for --client " + client);
-    if (flags.model && flags.model !== PRO_MODEL) throw new UsageError("the pro engine is pinned to " + PRO_MODEL + "; --model " + flags.model + " would not be sent");
-    return { client: "chatgpt-pro", mode, provider: "chatgpt-pro", transport: "oracle-0.21.1-browser", model: PRO_MODEL };
-  }
-  if (client === "chatgpt-pro") throw new UsageError("chatgpt-pro is only reachable through --engine pro");
-  return { client: client ?? "omo", mode, provider: client ?? "omo", transport: "client", ...(flags.model ? { model: flags.model } : {}) };
+  if (flags.engine !== undefined && flags.engine !== "pro") throw new UsageError("pro-review requires --engine pro; no client-engine fallback is allowed");
+  if (flags.client !== undefined && flags.client !== "chatgpt-pro") throw new UsageError("pro-review requires --client chatgpt-pro; no client fallback is allowed");
+  if (flags.model !== undefined && flags.model !== PRO_MODEL) throw new UsageError("pro-review requires --model " + PRO_MODEL);
+  return { client: "chatgpt-pro", mode: "pro", provider: "chatgpt-pro", transport: "oracle-0.21.1-browser", model: PRO_MODEL };
 }
 
 function commandPlan(parsed) {
@@ -659,7 +674,9 @@ const FINDING_COLUMNS = ["severity", "location", "finding", "impact", "fix"];
 function validLocation(cell) {
   const text = cell.replace(/`/g, "");
   if (/(^|[^\w.])\S*:0+(\D|$)/.test(text)) return false;
-  return /(^|[\s(;,])[^\s:;,()]+:[1-9]\d*(?:[-–][1-9]\d*)?(?=$|[\s,;)])/.test(text);
+  // Paths may contain parentheses (e.g. Next.js `app/(auth)/page.ts`); only the trailing
+  // line number or range is parsed separately.
+  return /(^|[\s;,])\(?[^\s:;,]+:[1-9]\d*(?:[-–][1-9]\d*)?\)?(?=$|[\s,;])/.test(text);
 }
 /**
  * Strict report grammar (fail-closed). Structure is recognised only in its exact
@@ -838,9 +855,9 @@ function parseReport(raw) {
     const start = sectionIndex(name);
     if (start < 0) return [];
     return lines.slice(start + 1, nextSection(start))
-      .filter((line) => line.trim() && !/^PRO_REVIEW_DONE /.test(line) && !CITATION.test(line));
+      .filter((line) => line.trim() && !/^PRO_REVIEW_DONE /.test(line) && !CITATION.test(line) && !/^<!--[\s\S]*-->[ \t]*$/.test(line));
   };
-  const bodies = { checks: body("## Checks run"), limits: body("## Limits") };
+  const bodies = { scope: body("## Scope"), checks: body("## Checks run"), limits: body("## Limits") };
   return { missing, duplicated, bodies, shadows, marker, verdict: verdictLine.replace(/\*/g, "").trim().toUpperCase(), findings, malformed, noFindings, orderOk };
 }
 function commandVerify(parsed) {
@@ -860,7 +877,7 @@ function commandVerify(parsed) {
   let manifest;
   if (parsed.flags.manifest !== undefined) {
     try {
-      manifest = JSON.parse(readFileSync(resolve(parsed.flags.manifest), "utf8"));
+      manifest = readManifestSafe(resolve(parsed.flags.manifest));
     } catch {
       console.error("✗ manifest could not be read or parsed: " + show(resolve(parsed.flags.manifest)));
       return 2;
@@ -870,6 +887,10 @@ function commandVerify(parsed) {
   for (const section of parsedReport.missing) problems.push("missing section: " + section);
   for (const section of parsedReport.duplicated) problems.push("section appears more than once: " + section);
   for (const shadow of parsedReport.shadows) problems.push(shadow);
+  // A completeness gate: these sections must say something ("Not run." and "None." count).
+  for (const [key, name] of [["scope", "## Scope"], ["checks", "## Checks run"], ["limits", "## Limits"]]) {
+    if (!parsedReport.missing.includes(name) && parsedReport.bodies[key].length === 0) problems.push("section is empty: " + name);
+  }
   if (!parsedReport.marker) problems.push("missing final marker line: PRO_REVIEW_DONE <nonce> on the last non-empty line");
   if (manifest) {
     const expectedReports = (manifest.paths.reports ?? [manifest.paths.report]).map((entry) => resolve(entry));
@@ -926,7 +947,7 @@ function commandStatus(parsed) {
   const out = resolve(parsed.flags.out ?? processCwd());
   const manifestPath = join(out, "manifest.json");
   if (!existsSync(manifestPath)) { console.error("no manifest at " + show(manifestPath)); return 2; }
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const manifest = readManifestSafe(manifestPath);
   const markers = manifest.markers ?? [manifest.marker];
   console.log(banner([
     IDENTITY + " — handoff status",

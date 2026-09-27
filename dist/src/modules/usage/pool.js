@@ -17,6 +17,18 @@ function asAuthStorage(value) {
 function asCredential(value) {
     return isRecord(value) ? value : undefined;
 }
+/**
+ * Steering is planned from a snapshot but applied later under the auth/pool lock, so the block found
+ * there wins when the native pool wrote something the plan did not see: an auth or disabled lock is
+ * never replaced, a later native cooldown is never shortened, and a clear removes only its own block.
+ */
+function steerable(current, action) {
+    if (current.blockReason === "auth_error" || current.blockReason === "account_disabled")
+        return false;
+    if (action.kind === "clear")
+        return action.blockedUntil === undefined || current.blockedUntil === action.blockedUntil;
+    return current.blockedUntil === undefined || current.blockedUntil <= action.blockedUntil;
+}
 function withoutBlock(state) {
     if (!state)
         return undefined;
@@ -114,12 +126,29 @@ export class PoolAdapter {
     async apiKey(provider) {
         return this.registry.getApiKeyForProvider?.(provider);
     }
+    /**
+     * `autoPin` marks the pin as this extension's own: the repaired engine then moves only new
+     * work to it and keeps a live session on its account (and prompt cache). A pin set any other
+     * way no longer matches `autoPin`, so a manual pin still switches live sessions at once.
+     */
     async setPin(provider, name) {
         await this.auth.modify(provider, async (current) => {
             const credential = asCredential(current);
             if (!credential || !(credential.accounts ?? []).some((account) => account.name === name))
                 return current;
-            return { ...credential, pinned: name };
+            return { ...credential, pinned: name, autoPin: name };
+        });
+    }
+    /** Records the user's order beside the pin, where the repaired engine ranks failover candidates by it. */
+    async setPriority(provider, names) {
+        await this.auth.modify(provider, async (current) => {
+            const credential = asCredential(current);
+            if (!credential)
+                return undefined;
+            const stored = Array.isArray(credential.accountPriority) ? credential.accountPriority : [];
+            if (stored.length === names.length && stored.every((name, i) => name === names[i]))
+                return undefined;
+            return { ...credential, accountPriority: [...names] };
         });
     }
     async apply(action) {
@@ -129,7 +158,7 @@ export class PoolAdapter {
                 if (!credential?.accounts)
                     return current;
                 const accounts = credential.accounts.map((account) => {
-                    if (account.name !== action.name)
+                    if (account.name !== action.name || !steerable(account, action))
                         return account;
                     const { blockedUntil: _until, blockReason: _reason, ...rest } = account;
                     return action.kind === "block" ? { ...rest, blockedUntil: action.blockedUntil, blockReason: "rate_limit" } : rest;
@@ -140,9 +169,11 @@ export class PoolAdapter {
         }
         const pool = await this.runtime.loadCredentialPool();
         await pool.repository.mutateSlotState(action.provider, action.lane, action.name, (current) => {
+            const { stateVersion: _version, ...rest } = current ?? {};
+            if (current && !steerable(current, action))
+                return rest;
             if (action.kind === "clear")
                 return withoutBlock(current);
-            const { stateVersion: _version, ...rest } = current ?? {};
             return {
                 ...rest,
                 blockedUntil: action.blockedUntil,

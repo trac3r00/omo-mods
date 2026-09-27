@@ -12,12 +12,41 @@ Restarting only an extension is not sufficient.
 ## Scope
 
 - Claude: persist a same-name login with a strictly newer expiry, preserving
-  unrelated accounts, newer siblings, and pins. This does not renew a revoked
-  token. Equal or shorter expiry is not handled by this temporary heuristic.
+  unrelated accounts, newer siblings, and pins; an explicit relogin replaces the
+  slot and lifts its `auth_error` even at an equal expiry. This does not renew a
+  revoked token.
+- Claude account lane: OmO is the only refresh-token owner (the per-account
+  Claude config directory receives the access token only, so the SDK cannot
+  rotate a single-use refresh token behind OmO's back); a resident session is
+  reattached when its token was refreshed; one request tries each account at
+  most once; a late failure on old token material or a cancelled refresh never
+  auth-blocks an account; compaction keeps the parent session's account pin.
+  Session-limit errors that name a reset time and IANA timezone block until that
+  provider reset (including the next day or a daylight-saving change), rather
+  than retrying after the default one-minute cooldown.
+- Account order, both lanes: a per-session CLI pin, then the session's own
+  account while the pin is automatic (see below), then the global pin, then
+  the user's `accountPriority`, then per-session affinity for unlisted
+  accounts. Claude keeps the session's account durably (`sessionAccounts`,
+  bounded) so restarts and non-resident calls stay on one prompt cache.
 - Codex: included-quota priority, account rotation and model fallback for the
   main session and internal requests, including titles, compaction, and memory.
   Explicit public API-key overrides retain their existing behavior.
+- Codex prompt cache: when the extension moves the account pin (it records the
+  same name as `autoPin`), only new work follows it; a live session keeps the
+  account it last used while that account stays usable in the preferred quota
+  tier. A pin set any other way (OmO's account command, a manual edit) no longer
+  matches `autoPin` and switches live sessions immediately. Once a session has
+  been idle longer than its prompt cache lives (GPT-5.6+ on the ChatGPT or
+  OpenAI lanes: 30 minutes; the Claude subscription: 5 minutes; from pi-ai's
+  documented cache contract), there is no warm cache left to protect, so it
+  follows the automatic pin to your preferred account again.
 - Account-switch notices do not contain credentials or personal identifiers.
+
+A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
+role/subagent fallback handoff). Those paths belong to the omo-ai package that
+owns the engine, nested or hoisted beside it, and the recipe then applies only
+to that exact omo-ai version (`omoVersion`).
 
 Support is an exact package-version and file-content contract, not a version
 range. A newer version is not presumed safe. An unknown version, modified input,
@@ -25,7 +54,22 @@ or unexpected dependency layout is refused without writing runtime files.
 Known fixed versions need a reviewed manifest before being classified as
 upstream-fixed. Already repaired files are left alone.
 
+## Reviewed releases
+
+- `omo-ai@5.0.0` with `@code-yeongyu/senpi@2026.9.26` and
+  `@code-yeongyu/senpi-ai@2026.9.26`.
+
 ## Maintenance workflow
+
+`omo-extension upgrade [version]` performs the whole workflow below together
+with the OmO update itself: it refuses an unreviewed version up front, waits for
+OmO windows to close, stops OmO's background services (`omo host stop`,
+`omo app-server daemon stop`, then SIGTERM for the LSP daemon), installs
+`omo-ai@<version>` with the package manager that owns the current install
+(`bun add -g` for the official bun global layout, npm with the existing prefix
+for an npm global install), then applies the recipe.
+
+Manually:
 
 1. Inspect with `omo-extension repair status`.
 2. Close OmO processes using that installation, including shared hosts and
@@ -55,6 +99,17 @@ not files subsequently changed by an updater or another writer.
 The repair lock coordinates repair commands only. Package managers and new OmO
 launches do not honor it. Process detection helps catch mistakes but does not
 replace the maintenance window.
+
+## Recipe revisions
+
+When a recipe is improved, each changed file keeps its earlier reviewed
+postimages under `superseded`, with the bounded edits that bring each one to the
+current postimage. An installation repaired by an earlier revision (through this
+command or by hand) reports `outdated`; `omo-extension repair apply` upgrades it
+in place in the same maintenance window, and `revert` returns exactly the
+previous bytes. Any state other than `patched` or `fixed` - including
+`unsupported` after an OmO update with no reviewed recipe - means OmO's stock
+account code is running, and the extension warns at session start.
 
 ## Retirement
 

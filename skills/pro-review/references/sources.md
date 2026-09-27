@@ -2,26 +2,22 @@
 
 ## What this skill is
 
-OmO Pro Review is a native second-opinion workflow. It ships no reviewer of its
-own: it scopes a change set, hands a complete brief to a real agent client that
-you already trust, harvests the report artifact, machine-checks it, and then
-verifies every finding locally before reporting.
+OmO Pro Review scopes a change set, sends a complete brief to GPT-6 Pro
+through its pinned guarded browser transport, harvests the report artifact,
+machine-checks it, and verifies every finding locally before reporting.
 
 Pieces:
 
 - `SKILL.md` - the conductor workflow.
-- `references/clients.md` - engines (pane client, headless client, in-session
-  subagent), per-client commands, and the traps verified on this machine.
+- `references/pro-engine.md` - pinned transport, selection evidence, and recovery.
 - `references/review-brief.md` - how to compose the brief.
 - `references/report-template.md` - the report contract the client must fill.
 - `scripts/handoff.mjs` - zero-dependency scope/brief/verify/status engine.
 
 ## Why it is built this way
 
-- **Clients, not wrappers.** A real client brings its own tools, session, model
-  routing, and credentials. Duplicating that in a wrapper would freeze a
-  smaller copy of a client that already exists and ages faster than the client
-  itself.
+- **One reviewer, one guarded route.** No other client can attest to a GPT-6
+  Pro review; transport failure must not become a different reviewer.
 - **Artifacts, not transcripts.** Console markers can be satisfied by the echo
   of the prompt. The report file written by the client is the only trustworthy
   completion signal.
@@ -38,22 +34,16 @@ Pieces:
   (secret-shaped paths, binary content, oversized files, generated and log
   shaped files) so that nobody has to remember which paths must never leave the
   machine.
-- **Selection evidence is not attestation.** A client status line shows what
-  the client believes it selected. It is not proof of the backend that produced
-  a given answer, and this skill never upgrades it in the summary.
+- **Selection evidence is not attestation.** A checked `Latest` radio, `6Pro`
+  model row, and Pro-effort composer show the UI selection, not independent
+  proof of the backend that produced an answer.
 
-## Verified on this machine (2026-09-22, Herdr 0.9.1, node v26.7.0)
+## Verification
 
-- The pane flow was exercised against a real client: split, launch, brief,
-  answer, and an artifact written to the exact requested path.
-- A pane-launched OmO client is not listed by `herdr agent list` in this
-  install, so OmO uses pane commands plus the artifact protocol; clients whose
-  Herdr integration reports `current` can use `agent prompt --wait` instead.
-- `herdr agent start <name> --kind pi` launched the first `pi` on that pane PATH
-  (upstream Pi with its own config), not OmO. Verify the client a `--kind`
-  launch produced before trusting it.
-- `handoff.mjs` scope, exclusion, split, and verify behaviour is covered by the
-  author's local skill-contract suite (not shipped with the skill).
+- `handoff.mjs` scope, exclusion, split, and verify behaviour was covered by
+  the author's earlier local skill-contract suite.
+- The current adapter checks the live picker before submitting and refuses
+  publication without saved same-session evidence.
 
 ## Boundaries
 

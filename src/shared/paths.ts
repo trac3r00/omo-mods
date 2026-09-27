@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function resolveAgentDir(): string {
@@ -36,6 +36,42 @@ function packageRootNamed(start: string, name: string): string | undefined {
 	return undefined;
 }
 
+function isOmoAi(dir: string): boolean {
+	try {
+		return (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: string }).name === "omo-ai";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The omo-ai package that owns `entry`. `npm i -g` nests the engine inside omo-ai, so walking up from
+ * the engine's CLI reaches omo-ai; `bun add -g` hoists the engine beside it, so omo-ai is a sibling in
+ * the same node_modules instead.
+ */
+export function omoAiRootFrom(entry: string): string | undefined {
+	let dir = dirname(realpathSync(entry));
+	for (let i = 0; i < 12; i++) {
+		if (isOmoAi(dir)) return dir;
+		if (basename(dir) === "node_modules" && isOmoAi(join(dir, "omo-ai"))) return join(dir, "omo-ai");
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return undefined;
+}
+
+/** Where global installs keep omo-ai; bun puts only a shell shim on PATH, so walking up from `omo` finds nothing. */
+export function globalOmoAiCandidates(): string[] {
+	const candidates = [join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules", "omo-ai")];
+	try {
+		candidates.push(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim(), "omo-ai"));
+	} catch {
+		// npm absent: the bun location is the remaining candidate.
+	}
+	return candidates;
+}
+
 export function omoAiRoot(): string | undefined {
 	if (process.env.OMO_AI_ROOT) return process.env.OMO_AI_ROOT;
 	const entries = [process.argv[1]];
@@ -46,10 +82,18 @@ export function omoAiRoot(): string | undefined {
 	}
 	for (const entry of entries) {
 		if (!entry || !existsSync(entry)) continue;
-		const root = packageRootNamed(dirname(realpathSync(entry)), "omo-ai");
+		const root = omoAiRootFrom(entry);
 		if (root) return root;
 	}
-	return undefined;
+	return globalOmoAiCandidates().find(isOmoAi);
+}
+
+/** The engine package owned by an omo-ai root, nested (npm) or hoisted beside it (bun). */
+export function engineRootsFor(omoRoot: string): string[] {
+	const engine = join("@code-yeongyu", "senpi");
+	const nested = join(omoRoot, "node_modules", engine);
+	if (existsSync(nested)) return [nested];
+	return basename(dirname(omoRoot)) === "node_modules" ? [join(dirname(omoRoot), engine)] : [nested];
 }
 
 export function extensionPackageRoot(): string {

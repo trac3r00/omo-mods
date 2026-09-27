@@ -1,5 +1,112 @@
 # Portable repair qualification
 
+## Revision 3 (2026-09-26): OmO 5.0.0 / Senpi 2026.9.26
+
+Qualified the official `omo-ai@5.0.0` full package tree installed with lifecycle
+scripts disabled. It contains `@code-yeongyu/senpi@2026.9.26` and
+`@code-yeongyu/senpi-ai@2026.9.26`. The recipe was generated from this pristine
+tree with:
+
+```sh
+node scripts/recipe-amend.ts 2026.9.26 "$PRISTINE_ENGINE" --new --from-recipe 2026.9.24-3
+```
+
+The generator recalculated every preimage and postimage, emitted no
+`superseded` entries, and relocated the old `chunk-UM43CBL4.js` edits to
+`chunk-QGC46CGK.js` using 44 matching anchors. Its hash receipt was captured
+during qualification; the copied receipt is in the local, git-ignored
+`.qa/ulw-v5.Oboqow/repair-qualification/pristine/recipe-build.log`.
+
+Every prior case still failed on pristine 5.0.0. The baseline registered 113
+tests: 31 passed and 82 failed; missing helper modules prevent some case files
+from registering their full test set. The repaired fresh lane passed all 186
+registered tests:
+
+| Case | Pristine | Repaired |
+| --- | --- | --- |
+| `account-notices-20260920` | 0/1; account notices helper absent | 3/3 |
+| `anthropic-relogin-refresh-20260923` | 3/4; relogin retained the old blocked slot | 4/4 |
+| `claude-audit-internal` | 0/1; internal request helper absent | 4/4 |
+| `claude-audit-lane` | 7/23 | 23/23 |
+| `claude-restore-beta88-20260923` | 3/6; stale login slot won in module and bundles | 6/6 |
+| `codex-blockers-20260920` | 0/1; quota helper absent | 10/10 |
+| `codex-restore-20260922-auxiliary-integration` | 0/1; account notices helper absent | 7/7 |
+| `codex-restore-20260922-auxiliary` | 0/6 | 6/6 |
+| `codex-restore-20260922-config` | 10/16 | 16/16 |
+| `codex-restore-20260922` | 2/4 | 4/4 |
+| `codex-session-affinity` | 0/9; non-streaming rotation API absent | 9/9 |
+| `fallback-audit-engine` | 0/1; internal request helper absent | 26/26 |
+| `fallback-audit-role` | 2/7 | 7/7 |
+| `pro-review-auth` | 4/23 | 23/23 |
+| `pro-review-fallback` | 0/1; internal request helper absent | 7/7 |
+| `pro-review-pool` | 0/1; quota helper absent | 23/23 |
+| `rotation-lease-extra` | 0/8; non-streaming rotation API absent | 8/8 |
+
+The role audit fixture now resolves the plugin's pure helper functions and
+regex constants rather than failing on a new minified binding. Re-running that
+case on pristine still fails 5/7 assertions, including the no-turn-retry
+handoff; the repaired plugin passes 7/7. No prior case was upstream-fixed, so
+no repair was dropped.
+
+The reported Claude re-login failure is isolated by `D1: same-expiry relogin
+must replace credentials and lift auth_error` in
+`claude-audit-lane.case.mjs`. Against pristine Senpi 2026.9.26 it retains
+`a-access` and `blockReason: "auth_error"` instead of the provided
+`fresh-access`; in the repaired lane it stores the provided same-expiry
+`fresh-access`/`fresh-refresh`, clears the block, and passes. The provider's
+`upsertAccount` creates the replacement; the bug was pi-ai `appendLoginSlot`
+discarding that replacement when expiry matched. The recipe marks provider
+login candidates and updates the outer merge to honor that marker. The live
+installed engine remains pristine; this repair is packaged but not applied.
+
+| Lane | Qualification |
+| --- | --- |
+| Fresh | 34/34 pristine hashes; `apply patched 34`; 34/34 exact after hashes; 186/186 cases passed |
+| Revert | 34/34 pristine hashes; `apply patched 34`; 34/34 exact after hashes; `revert pristine 34`; 34/34 pristine hashes restored |
+
+The three full package trees were temporary qualification sandboxes and were
+removed after verification. Per-file apply/postimage/revert receipts are kept
+locally (not tracked) under `.qa/ulw-v5.Oboqow/repair-qualification/{fresh,revert}`;
+the revert lane's final preimage receipt is `revert/final-before-verify.log`.
+Package identities and npm integrity values are recorded in
+`src/modules/repair/recipes/PROVENANCE.md`.
+
+## Revision 2 (2026-09-25): multi-account, fallback-order and cache audit
+
+An end-to-end audit added failing cases first and then fixed them:
+`codex-session-affinity`, `claude-audit-{lane,internal}` and
+`fallback-audit-{engine,role}` cover session stickiness across automatic pin
+moves, cold-cache rebalancing after the provider cache lifetime, `accountPriority`
+failover order, Claude relogin/refresh ownership and resident token refresh,
+session-limit reset times with an IANA timezone, server/transport errors pausing instead of hopping
+(main and internal requests), account-before-model ordering, and the omo-ai
+plugin's role handoff (`plugin/extensions/omo-task.js`). Recipes grew to 33
+(beta.88) and 34 (beta.90) files; each changed file keeps its released
+postimage under `superseded` so earlier repairs upgrade in place.
+The final reset parser also accepts digit-bearing IANA zones such as `Etc/GMT+5`;
+the prior reset-recipe postimage was upgraded in place on both engines and its
+new postimage hash was verified.
+
+Qualified on full omo-ai trees (`npm install --ignore-scripts omo-ai@<version>`,
+hoisted), both lanes per version: a pristine tree, and a tree repaired with the
+released (revision 1) recipe, which reports `outdated` before apply.
+
+| omo-ai / engine | Fresh: before hashes, apply, suite | Upgrade from revision 1: apply, suite |
+| --- | --- | --- |
+| `5.0.0-0.beta.88` / `2026.9.23-5` | 33/33 before; 33 files patched; 185/185 | `outdated` -> 27 files; 185/185 |
+| `5.0.0-0.beta.90` / `2026.9.24-3` | 34/34 before; 34 files patched; 186/186 | `outdated` -> 28 files; 186/186 |
+
+After-hash verification (`node scripts/repair-qa-verify.ts ENGINE after`)
+passed on all four lanes. Point `SENPI_TEST_PACKAGE_ROOT` at the engine inside
+an omo-ai tree: the role cases read the plugin of the omo-ai package owning it.
+New fixes are appended with `node scripts/recipe-amend.ts`, which keeps released
+edits as a prefix and writes the `superseded` upgrade entries.
+The final `bash .qa/fold.sh` run verified both current recipes against HEAD plus
+their patch sets without resetting worktree files, then reproduced the four
+passing lanes and all 33/34 exact after-hash checks.
+
+## Revision 1
+
 Qualified on 2026-09-25 with Node.js 26.7.0:
 
 | Engine / senpi-ai | Pristine baseline | Repaired regressions | Native surfaces |

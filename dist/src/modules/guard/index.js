@@ -7,6 +7,7 @@ import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
 import { setBackgroundErrorSink } from "../../shared/timers.js";
 import { PoolAdapter } from "../usage/pool.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { RECIPES } from "../repair/catalog.js";
 import { startupRepairStatus } from "../repair/index.js";
 import { engineVersions, findEngineDir, probeSeams } from "./seams.js";
 const STATUS_KEY = "omo-extension.guard";
@@ -37,6 +38,20 @@ export function guardNotice(versions, failures, tested) {
     const off = failures.map((f) => `${f.feature}: ${f.detail}`).join(" · ");
     return `omo-extension on ${label}${why}: switched off ${off}. Everything else keeps running.`;
 }
+/**
+ * Only `patched` and `fixed` mean the repaired Codex/Claude account code is what runs. Every other
+ * state - including `unsupported`, what an OmO update to a build without a reviewed recipe reports -
+ * means OmO's stock account code is running, so it must be said out loud rather than shown only in /ext health.
+ */
+export function repairNotice(repair) {
+    if (repair.state === "patched" || repair.state === "fixed")
+        return undefined;
+    const reviewed = RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])).join(", ");
+    const fix = repair.state === "unsupported"
+        ? `There is no reviewed repair recipe for this OmO build, so OmO's stock multi-account code is running; the Codex/Claude account fixes are not active. Reviewed builds: ${reviewed}. Close OmO and run \`omo-extension upgrade <version>\` in a terminal to move to one.`
+        : "The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run `omo-extension upgrade` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.";
+    return `Runtime repairs: ${repair.state}. ${repair.detail} ${fix}`;
+}
 export default function guardModule(pi, _hub) {
     let ctxRef;
     const refreshStatus = () => {
@@ -56,9 +71,9 @@ export default function guardModule(pi, _hub) {
         const repair = startupRepairStatus(engineDir);
         repairState = repair.state;
         repairReport = `Runtime repairs: ${repair.state}. ${repair.detail}`;
-        if (ctx.hasUI && ["pristine", "mixed", "recovery-needed"].includes(repair.state)) {
-            ctx.ui.notify(`${repairReport} Run omo-extension repair status outside OmO; applying requires a launch/update maintenance window and a full restart.`, "warning");
-        }
+        const repairWarning = repairNotice(repair);
+        if (ctx.hasUI && repairWarning)
+            ctx.ui.notify(repairWarning, "warning");
         applyChecks(health, {
             seams: engineDir ? probeSeams(engineDir) : [],
             poolReady: PoolAdapter.from(ctx.modelRegistry) instanceof PoolAdapter,

@@ -39,6 +39,16 @@ describe("report selection", () => {
 		expect(selectReport({ ...base, turnActive: true, blocked: new Map([["ask", "needs your answer"]]) })).toEqual({ state: "blocked", message: "needs your answer" });
 	});
 
+	test("background work that will wake the session keeps it working, named like OmO's own reporter", () => {
+		const base = { turnActive: false, children: 0, monitors: 0, blocked: new Map<string, string | undefined>() };
+		const wake = (entries: [string, number][]) => ({ ...base, wakeSources: new Map(entries) });
+		expect(selectReport(wake([["terminal-background-sessions", 1], ["omo-dag", 2]]))).toEqual({ state: "working", message: "2 DAG runs + 1 background session" });
+		expect(selectReport(wake([["senpi-codemode", 1]]))).toEqual({ state: "working", message: "1 detached eval cell" });
+		// Subagents and monitors have their own fields; the matching wake sources must not count twice.
+		expect(selectReport({ ...wake([["senpi-task", 3], ["terminal-monitors", 1], ["ask-user", 1]]), children: 1, monitors: 1 })).toEqual({ state: "working", message: "3 subagents running + 1 monitor live" });
+		expect(selectReport(wake([["omo-dag", 0]]))).toEqual({ state: "idle" });
+	});
+
 	test("an idle report is satisfied by Herdr's done state", () => {
 		expect(herdrAgrees("idle", "done")).toBe(true);
 		expect(herdrAgrees("idle", "idle")).toBe(true);

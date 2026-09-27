@@ -4,6 +4,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { openInBrowser } from "../../shared/open.ts";
 import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readDashboardConfig } from "../dashboard/config.ts";
 import { collectActivity, collectTasks } from "./collect.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
@@ -37,7 +38,7 @@ export default function activityModule(pi: ExtensionAPI, hub: Hub): void {
 		if (ctx.mode !== "tui" || !inHerdr() || watcher) return;
 		const sessionId = ctx.sessionManager.getSessionId();
 		watcher = safeInterval("activity auto-pane", () => {
-			if (!config().autoPane || !health.enabled("herdr")) return;
+			if (!config().autoPane || !health.enabled("herdr") || readDashboardConfig(dataDir ?? "").subagentPane) return;
 			const fresh = collectTasks(Date.now())
 				.filter((task) => task.state === "running" && task.sessions.includes(sessionId) && !announced.has(task.id))
 				.map((task) => task.id);

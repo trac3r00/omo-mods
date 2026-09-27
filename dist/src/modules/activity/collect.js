@@ -64,32 +64,37 @@ export function withLive(tasks, source) {
         return live ? { ...task, live } : task;
     });
 }
-export function taskDir() {
-    return process.env.OMO_TASK_DIR ?? join(homedir(), ".omo", "senpi-task", "tasks");
+/** OmO 5 keeps task records per project (`<cwd>/.omo/senpi-task`, as its own Herdr reporter reads them); older engines kept one global store. */
+export function taskDirs(cwd = process.cwd()) {
+    if (process.env.OMO_TASK_DIR)
+        return [process.env.OMO_TASK_DIR];
+    return [join(cwd, ".omo", "senpi-task", "tasks"), join(homedir(), ".omo", "senpi-task", "tasks")];
 }
-export function collectTasks(now, dir = taskDir()) {
-    if (!existsSync(dir))
-        return [];
-    const tasks = [];
-    for (const name of readdirSync(dir)) {
-        if (!name.endsWith(".json"))
+export function collectTasks(now, dirs = taskDirs()) {
+    const tasks = new Map();
+    for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
+        if (!existsSync(dir))
             continue;
-        const path = join(dir, name);
-        try {
-            const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
-            if (!task)
+        for (const name of readdirSync(dir)) {
+            if (!name.endsWith(".json"))
                 continue;
-            const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
-            if (finished && now - task.updatedAt > RECENT_DONE_MS)
-                continue;
-            tasks.push(task);
-        }
-        catch {
-            // A task file mid-write is picked up on the next refresh.
+            const path = join(dir, name);
+            try {
+                const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
+                if (!task || tasks.has(task.id))
+                    continue;
+                const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
+                if (finished && now - task.updatedAt > RECENT_DONE_MS)
+                    continue;
+                tasks.set(task.id, task);
+            }
+            catch {
+                // A task file mid-write is picked up on the next refresh.
+            }
         }
     }
     const order = { running: 0, queued: 1, failed: 2, done: 3, cancelled: 4, stale: 5 };
-    return tasks.sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
+    return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
 }
 export async function collectAgents() {
     if (process.env.HERDR_ENV !== "1")

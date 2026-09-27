@@ -1,9 +1,15 @@
 {
   "name": "omo-extension",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Add-ons that make OmO more powerful: quota-aware account routing with forecasts, a web and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause/timer with laptop power safety, and an update guard that keeps it safe across OmO releases.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trac3r00/omo-extension.git"
+  },
+  "homepage": "https://github.com/trac3r00/omo-extension#readme",
+  "bugs": "https://github.com/trac3r00/omo-extension/issues",
   "keywords": [
     "omo",
     "omo-ai",
@@ -42,7 +48,7 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
     "prepack": "npm run build",
     "test": "bun test",
-    "check": "npm run typecheck && npm run build && bun test",
+    "check": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "compat": "bun scripts/compat.ts",
     "prepublishOnly": "npm run check && bun scripts/compat.ts latest"
   },
@@ -51,7 +57,8 @@
       "2026.9.23",
       "2026.9.23-4",
       "2026.9.23-5",
-      "2026.9.24-3"
+      "2026.9.24-3",
+      "2026.9.26"
     ]
   },
   "peerDependencies": {

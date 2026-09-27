@@ -10,7 +10,21 @@ export interface PaneRect {
 	height: number;
 }
 
-export type PaneSize = "side" | "strip";
+export type PaneSize = "side" | "strip" | "panel";
+
+export interface PaneSpec {
+	title: string;
+	command: readonly string[];
+	size: PaneSize;
+	/** Forces the split side; omitted, the direction follows the session pane's shape. */
+	direction?: SplitDirection;
+	/** Pane to split instead of the session's own, e.g. to tile beside an earlier feature pane. */
+	from?: string;
+	/** Share of the split the new pane gets, overriding the size preset. */
+	ratio?: number;
+	/** Wanted size of the new pane in terminal cells along the split (columns right, rows down). */
+	cells?: number;
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -28,6 +42,7 @@ export function chooseDirection(rect: PaneRect): SplitDirection {
 /** Share of the split the new pane gets. Herdr's --ratio is the share the original pane keeps, so the split call passes 1 - ratio. */
 export function splitRatio(direction: SplitDirection, size: PaneSize, rect: PaneRect): number {
 	if (size === "side") return direction === "right" ? 0.36 : 0.4;
+	if (size === "panel") return direction === "right" ? clamp(52 / rect.width, 0.25, 0.45) : clamp(14 / rect.height, 0.2, 0.45);
 	if (direction === "right") return clamp(38 / rect.width, 0.18, 0.4);
 	return clamp(9 / rect.height, 0.12, 0.4);
 }
@@ -85,6 +100,43 @@ export class Herdr {
 		return rect && typeof rect.width === "number" && typeof rect.height === "number" ? { width: rect.width, height: rect.height } : undefined;
 	}
 
+	/** The tab's area and every pane in it, from one layout call. */
+	async tabLayout(paneId: string): Promise<{ area: PaneRect; rects: Record<string, PaneRect> }> {
+		const layout = (await this.json(["pane", "layout", "--pane", paneId])).layout;
+		const rects: Record<string, PaneRect> = {};
+		for (const pane of isRecord(layout) && Array.isArray(layout.panes) ? layout.panes : []) {
+			if (!isRecord(pane) || typeof pane.pane_id !== "string" || !isRecord(pane.rect)) continue;
+			if (typeof pane.rect.width === "number" && typeof pane.rect.height === "number") rects[pane.pane_id] = { width: pane.rect.width, height: pane.rect.height };
+		}
+		const area = isRecord(layout) && isRecord(layout.area) && typeof layout.area.width === "number" && typeof layout.area.height === "number" ? { width: layout.area.width, height: layout.area.height } : { width: 0, height: 0 };
+		return { area, rects };
+	}
+
+	async rects(paneId: string): Promise<Record<string, PaneRect>> {
+		return (await this.tabLayout(paneId)).rects;
+	}
+
+	/**
+	 * Sizes a pane whose movable border is on its left (width) or top (height), as the dashboard's
+	 * right column and bottom row are. Herdr's resize amount is a share of the tab, so the step is
+	 * measured, applied, and corrected once for rounding. Returns the size reached.
+	 */
+	async resizeTo(paneId: string, axis: "width" | "height", cells: number): Promise<number | undefined> {
+		let reached: number | undefined;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const { area, rects } = await this.tabLayout(paneId);
+			const rect = rects[paneId];
+			if (!rect) return undefined;
+			reached = axis === "width" ? rect.width : rect.height;
+			const total = axis === "width" ? area.width : area.height;
+			const delta = reached - cells;
+			if (Math.abs(delta) < 1 || total <= 0 || attempt === 2) return reached;
+			const direction = axis === "width" ? (delta > 0 ? "right" : "left") : delta > 0 ? "down" : "up";
+			await this.run(["pane", "resize", "--pane", paneId, "--direction", direction, "--amount", (Math.abs(delta) / total).toFixed(4)]);
+		}
+		return reached;
+	}
+
 	async alive(paneId: string): Promise<boolean> {
 		try {
 			const pane = (await this.json(["pane", "get", paneId])).pane;
@@ -95,12 +147,14 @@ export class Herdr {
 	}
 
 	/** Splits beside this session's own pane (never the pane the user happens to focus), picking the direction from its shape. */
-	async split(options: { title: string; command: readonly string[]; size: PaneSize }): Promise<{ paneId: string; direction: SplitDirection }> {
-		if (!this.selfPane) throw new Error("not running inside Herdr");
-		const rect = (await this.rectOf(this.selfPane)) ?? { width: 160, height: 48 };
-		const direction = chooseDirection(rect);
-		const ratio = splitRatio(direction, options.size, rect);
-		const created = (await this.json(["pane", "split", "--pane", this.selfPane, "--direction", direction, "--ratio", String(Number((1 - ratio).toFixed(2))), "--no-focus"])).pane;
+	async split(options: PaneSpec): Promise<{ paneId: string; direction: SplitDirection }> {
+		const from = options.from ?? this.selfPane;
+		if (!from) throw new Error("not running inside Herdr");
+		const rect = (await this.rectOf(from)) ?? { width: 160, height: 48 };
+		const direction = options.direction ?? chooseDirection(rect);
+		const span = direction === "right" ? rect.width : rect.height;
+		const ratio = options.ratio ?? (options.cells && span > 0 ? clamp(options.cells / span, 0.1, 0.7) : splitRatio(direction, options.size, rect));
+		const created = (await this.json(["pane", "split", "--pane", from, "--direction", direction, "--ratio", String(Number((1 - ratio).toFixed(2))), "--no-focus"])).pane;
 		const paneId = isRecord(created) && typeof created.pane_id === "string" ? created.pane_id : undefined;
 		if (!paneId) throw new Error("herdr did not report the new pane id");
 		await this.run(["pane", "rename", paneId, options.title]).catch(() => "");
@@ -185,12 +239,17 @@ export class ManagedPane {
 		writeJsonAtomic(this.statePath, { owners });
 	}
 
-	async ensure(spec: { title: string; command: readonly string[]; size: PaneSize }): Promise<{ paneId: string; created: boolean }> {
+	async ensure(spec: PaneSpec): Promise<{ paneId: string; created: boolean }> {
 		const known = this.read()[this.owner()]?.paneId;
 		if (known && (await this.herdr.alive(known))) return { paneId: known, created: false };
 		const { paneId } = await this.herdr.split(spec);
 		this.write({ ...this.read(), [this.owner()]: { paneId, openedAt: Date.now() } });
 		return { paneId, created: true };
+	}
+
+	async current(): Promise<string | undefined> {
+		const known = this.read()[this.owner()]?.paneId;
+		return known && (await this.herdr.alive(known)) ? known : undefined;
 	}
 
 	async close(): Promise<boolean> {

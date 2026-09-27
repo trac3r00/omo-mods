@@ -1,5 +1,6 @@
 import type { RepairRecipe } from "./types.ts";
 import { recipe as beta88 } from "./recipes/2026.9.23-5.ts";
 import { recipe as beta90 } from "./recipes/2026.9.24-3.ts";
+import { recipe as release500 } from "./recipes/2026.9.26.ts";
 
-export const RECIPES: readonly RepairRecipe[] = [beta88, beta90];
+export const RECIPES: readonly RepairRecipe[] = [beta88, beta90, release500];

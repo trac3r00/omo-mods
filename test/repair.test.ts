@@ -64,6 +64,68 @@ describe("offline repair", () => {
 		expect(readFileSync(join(f.engineRoot, paths[0]!), "utf8")).toBe(before);
 	});
 
+	test("a superseded recipe revision upgrades in place, and revert returns exactly the previous bytes", async () => {
+		const newer = "export const value = 3;\n";
+		const revised: RepairRecipe = {
+			...recipe,
+			files: recipe.files.map((file) => ({
+				...file,
+				afterSha256: sha(newer),
+				...(file.content === undefined ? { edits: [{ before: "value = 1", after: "value = 3" }] } : { content: newer }),
+				superseded: [{ afterSha256: sha(after), edits: [{ before: "value = 2", after: "value = 3" }] }],
+			})),
+		};
+		// Patched by hand or by an earlier tool, so there is no transaction to roll back.
+		const handPatched = fixture();
+		for (const path of paths) put(join(handPatched.engineRoot, path), after);
+		// Patched through an earlier revision of this recipe, leaving its transaction journal behind.
+		const earlierRevision = fixture();
+		expect((await repair("apply", earlierRevision)).state).toBe("patched");
+		for (const f of [handPatched, earlierRevision]) {
+			f.recipes = [revised];
+			expect(repairStatus(f).state).toBe("outdated");
+			expect((await repair("apply", f)).state).toBe("patched");
+			for (const path of paths) expect(readFileSync(join(f.engineRoot, path), "utf8")).toBe(newer);
+			expect((await repair("revert", f)).state).toBe("outdated");
+			for (const path of paths) expect(readFileSync(join(f.engineRoot, path), "utf8")).toBe(after);
+		}
+	});
+
+	test("plugin files resolve against the omo-ai package that owns the engine, at its exact version", async () => {
+		const plugin = "plugin/extensions/task.js";
+		const withPlugin = (omoVersion: string): RepairRecipe => ({
+			...recipe,
+			omoVersion,
+			files: [...recipe.files, { path: plugin, beforeSha256: sha(before), afterSha256: sha(after), edits: [{ before: "value = 1", after: "value = 2" }] }],
+		});
+		for (const layout of ["nested", "hoisted"] as const) {
+			const root = mkdtempSync(join(tmpdir(), "omo-repair-plugin-"));
+			roots.push(root);
+			const omo = join(root, "node_modules/omo-ai");
+			const engineRoot = layout === "nested" ? join(omo, "node_modules/@code-yeongyu/senpi") : join(root, "node_modules/@code-yeongyu/senpi");
+			put(join(omo, "package.json"), JSON.stringify({ name: "omo-ai", version: "5.0.0-0.beta.99" }));
+			put(join(omo, plugin), before);
+			put(join(engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: recipe.engineVersion }));
+			put(join(engineRoot, "node_modules/@earendil-works/pi-ai/package.json"), JSON.stringify({ name: "@earendil-works/pi-ai", version: recipe.aiVersion }));
+			for (const path of paths.slice(0, 2)) put(join(engineRoot, path), before);
+			const f = { engineRoot, stateRoot: join(root, "state"), recipes: [withPlugin("5.0.0-0.beta.98")], consumers: async () => [] };
+
+			const snapshot = tree(root);
+			expect(repairStatus(f).state).toBe("unsupported");
+			await expect(repair("apply", f)).rejects.toThrow();
+			expect(tree(root)).toEqual(snapshot);
+
+			f.recipes = [withPlugin("5.0.0-0.beta.99")];
+			expect((await repair("apply", f)).state).toBe("patched");
+			expect(readFileSync(join(omo, plugin), "utf8")).toBe(after);
+			expect((await repair("revert", f)).state).toBe("pristine");
+			expect(readFileSync(join(omo, plugin), "utf8")).toBe(before);
+
+			const escape = { ...withPlugin("5.0.0-0.beta.99"), files: [{ ...withPlugin("5.0.0-0.beta.99").files.at(-1)!, path: "plugin/../escape.js" }] };
+			await expect(repair("apply", { ...f, stateRoot: join(root, "state-escape"), recipes: [escape] })).rejects.toThrow(/unsafe/i);
+		}
+	});
+
 	test("reviewed fixed hashes and already patched installations are no-ops without backups", async () => {
 		for (const fixed of [false, true]) {
 			const f = fixture();

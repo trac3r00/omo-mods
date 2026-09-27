@@ -1,6 +1,10 @@
-const ACCOUNT_PATTERN = /\b429\b|rate.?limit|too many requests|usage.?limit|quota|resource.?exhausted|insufficient|credit|billing|payment|\b40[123]\b|unauthori[sz]ed|forbidden|invalid[^\n]{0,20}(api.?key|token|credential)|token[^\n]{0,20}expired|oauth|account|subscription|limit reached|exceeded|spend.?limit|not entitled|does not support this model/i;
+// Explicit account signals win over everything; explicit server/transport signals win over the
+// vague words below, which also appear in outage texts ("503 upstream account service unavailable").
+const ACCOUNT_PATTERN = /\b429\b|rate.?limit|too many requests|usage.?limit|quota|resource.?exhausted|insufficient|credit|billing|payment|\b40[123]\b|unauthori[sz]ed|forbidden|invalid[^\n]{0,20}(api.?key|token|credential)|token[^\n]{0,20}expired|limit reached|spend.?limit|not entitled|does not support this model/i;
+const VAGUE_ACCOUNT_PATTERN = /oauth|account|subscription|exceeded/i;
 const CONTEXT_PATTERN = /context.?(length|window|overflow)|prompt is too long|maximum context|too many tokens/i;
-const SERVER_PATTERN = /\b5\d\d\b|overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|upstream|server.?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket liveness timeout|request timed out/i;
+// WebSocket close codes 1008/1009 are request-policy rejections, not outages.
+const SERVER_PATTERN = /\b5\d\d\b|overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|upstream|server.?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket (closed(?![^\n]{0,12}\b100[89]\b)|error|connect(ion)? timeout|liveness timeout)|request timed out/i;
 export function compilePattern(source) {
     try {
         return new RegExp(source, "i");
@@ -32,6 +36,8 @@ export function classifyFailure(errorMessage, custom) {
         return "account";
     if (SERVER_PATTERN.test(errorMessage))
         return "server";
+    if (VAGUE_ACCOUNT_PATTERN.test(errorMessage))
+        return "account";
     return "other";
 }
 export const TURN_RETRY_SUPPRESSION_PREFIX = "senpi:no-turn-retry:";

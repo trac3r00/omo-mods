@@ -140,7 +140,8 @@ export interface OwnedBlock {
 
 export type SteeringAction =
 	| { kind: "block"; provider: string; lane: string; name: string; blockedUntil: number; revision?: string; reason: string }
-	| { kind: "clear"; provider: string; lane: string; name: string; reason: string };
+	/** `blockedUntil` is the extension's own block this clear was planned against; any other block is left alone. */
+	| { kind: "clear"; provider: string; lane: string; name: string; reason: string; blockedUntil?: number };
 
 export interface SteeringReport {
 	provider: string;

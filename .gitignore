@@ -25,3 +25,5 @@ web-remote.json
 handoff.json
 DESIGN.md
 docs/computer-use-plan.md
+.DS_Store
+.pro-review/

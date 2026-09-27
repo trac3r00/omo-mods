@@ -1,6 +1,6 @@
 import { tightestUsed } from "./burn.ts";
 import { effectivePriority } from "./forecast.ts";
-import { headroomPercent, planRouting } from "./policy.ts";
+import { headroomPercent, orderedSlots, planRouting } from "./policy.ts";
 import { ROUTED_PROVIDERS, type PoolAdapter } from "./pool.ts";
 import type { UsageStore } from "./store.ts";
 import type { OwnedBlock, SteeringReport } from "./types.ts";
@@ -49,11 +49,12 @@ export async function routeProviders({ store, pool, now: clock, neededPercent }:
 		const manual = routing.manualOverride[provider];
 		const needPercent = neededPercent(provider, currentPin);
 		const cooledEntries = Object.entries(routing.cooled[provider] ?? {}).filter(([, until]) => until > now);
+		const priority = effectivePriority(config.accountPriority[provider] ?? [], [...accounts.values()], config.autopilot);
 		const plan = planRouting({
 			provider,
 			slots,
 			accounts,
-			priority: effectivePriority(config.accountPriority[provider] ?? [], [...accounts.values()], config.autopilot),
+			priority,
 			owned,
 			paidPolicy: config.paidPolicy,
 			needPercent,
@@ -77,6 +78,14 @@ export async function routeProviders({ store, pool, now: clock, neededPercent }:
 				owned.push(block);
 			}
 			store.appendEvent({ at: now, kind: action.kind, provider, to: action.name, reason: action.reason });
+		}
+
+		if (config.routing === "priority") {
+			try {
+				await pool.setPriority(provider, orderedSlots(slots, priority).map((slot) => slot.name));
+			} catch (error) {
+				store.appendEvent({ at: now, kind: "error", provider, to: provider, reason: `could not record the priority order: ${errorText(error)}` });
+			}
 		}
 
 		const pinUnusable = currentPin !== undefined && !plan.usable.includes(currentPin);

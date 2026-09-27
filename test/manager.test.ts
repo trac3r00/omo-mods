@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { managerSections } from "../src/modules/manager/section.ts";
@@ -73,10 +73,69 @@ describe("SkillManager", () => {
 		const custom = join(box.root, "custom");
 		writeSkill(join(custom, "herdr"), "herdr", "user copy");
 		const skills = new SkillManager(box.agentDir, box.cwd, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);
-		expect(skills.installBundled()).toEqual(["browser-aside", "pro-review"]);
+		expect(skills.installBundled()).toEqual([
+			"apple-home",
+			"apple-suite",
+			"apple-tv",
+			"appshot",
+			"browser-aside",
+			"coding-agent-sessions",
+			"discord-messenger",
+			"fable-init",
+			"finder",
+			"iphone-mirroring",
+			"kakao-messenger",
+			"luna-init",
+			"macos-settings",
+			"moffice",
+			"opus-init",
+			"phone-facetime",
+			"pro-review",
+			"session-finder",
+			"slack-messenger",
+			"sol-init",
+			"spotify",
+			"sys-health",
+		]);
 		expect(readFileSync(join(custom, "herdr", "SKILL.md"), "utf8")).toContain("user copy");
 		expect(skills.list().find((s) => s.name === "pro-review")?.imported?.source).toBe("omo-extension (bundled)");
 		expect(skills.installBundled()).toEqual([]);
+	});
+
+	test("leaves a dangling user symlink alone and still installs the rest", () => {
+		const box = sandbox();
+		const custom = join(box.root, "custom");
+		mkdirSync(custom, { recursive: true });
+		symlinkSync(join(box.root, "gone", "skill"), join(custom, "kakao-messenger"));
+		const skills = new SkillManager(box.agentDir, box.cwd, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);
+		const installed = skills.installBundled();
+		expect(installed).not.toContain("kakao-messenger");
+		expect(installed).toContain("sys-health");
+		expect(lstatSync(join(custom, "kakao-messenger")).isSymbolicLink()).toBe(true);
+	});
+
+	test("shadows the native transcript router without replacing user skills", () => {
+		const box = sandbox();
+		const defaultRoot = join(box.root, "default");
+		const custom = join(box.root, "custom");
+		writeSkill(join(defaultRoot, "coding-agent-sessions"), "coding-agent-sessions", "native transcript router");
+		const skills = new SkillManager(box.agentDir, box.cwd, [
+			{ origin: "default", label: "OmO default", path: defaultRoot, writable: false },
+			{ origin: "custom", label: "Custom", path: custom, writable: true },
+		]);
+
+		expect(skills.installBundled()).toContain("coding-agent-sessions");
+		expect(readFileSync(join(custom, "coding-agent-sessions", "SKILL.md"), "utf8")).toContain("Disabled native router");
+		expect(skills.installBundled()).toEqual([]);
+
+		const userCopy = join(box.root, "user");
+		writeSkill(join(userCopy, "coding-agent-sessions"), "coding-agent-sessions", "user transcript router");
+		const userManager = new SkillManager(box.agentDir, box.cwd, [
+			{ origin: "default", label: "OmO default", path: defaultRoot, writable: false },
+			{ origin: "custom", label: "Custom", path: userCopy, writable: true },
+		]);
+		expect(userManager.installBundled()).not.toContain("coding-agent-sessions");
+		expect(readFileSync(join(userCopy, "coding-agent-sessions", "SKILL.md"), "utf8")).toContain("user transcript router");
 	});
 
 	test("creates a skill scaffold and rejects unsafe names", () => {

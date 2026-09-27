@@ -5,10 +5,14 @@ export type RepairFile = {
 	afterSha256: string;
 	edits: readonly { before: string; after: string }[];
 	content?: string;
+	/** Earlier reviewed postimages, each with the bounded edits that bring it to `afterSha256`. */
+	superseded?: readonly { afterSha256: string; edits: readonly { before: string; after: string }[] }[];
 };
 
 export type RepairRecipe = {
 	engineVersion: string;
 	aiVersion: string;
+	/** Required when any path starts with `plugin/`: those files belong to the omo-ai package owning the engine. */
+	omoVersion?: string;
 	files: readonly RepairFile[];
 };

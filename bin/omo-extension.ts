@@ -11,9 +11,19 @@ import type { DashboardState } from "../src/modules/usage/view.ts";
 if (process.argv[2] === "repair") {
 	const { repairCommand } = await import("../src/modules/repair/index.ts");
 	process.exitCode = await repairCommand(process.argv.slice(3));
+} else if (process.argv[2] === "upgrade") {
+	const { upgradeCommand } = await import("../src/modules/repair/upgrade.ts");
+	process.exitCode = await upgradeCommand(process.argv.slice(3));
+} else if (process.argv[2] === "setup") {
+	const { setupCommand } = await import("../src/modules/setup.ts");
+	process.exitCode = await setupCommand(process.argv.slice(3));
 } else if (process.argv[2] === "aside-mcp") {
 	const { serveAsideMcp } = await import("../src/modules/aside/mcp.ts");
 	await serveAsideMcp();
+} else if (process.argv[2] === "slack" || process.argv[2] === "discord") {
+	const service = process.argv[2];
+	const { messagingCommand } = await import("../src/modules/messaging/index.ts");
+	process.exitCode = await messagingCommand(service, process.argv.slice(3));
 } else {
 	process.exitCode = await dashboardMain();
 }
@@ -43,13 +53,18 @@ const [
 
 const HELP = `omo-extension - add-ons for OmO
 
-  omo-extension web [usage|skills|mcp|extensions|activity]   Open the dashboard in your browser
+  omo-extension web [usage|skills|activity]                  Open the dashboard in your browser (chat needs a running OmO: /ext chat)
   omo-extension usage [status|json]                          Usage, quota and token stats from stored data
   omo-extension usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
   omo-extension activity [--watch]                           Background tasks and Herdr agents
+  omo-extension dashboard session|roster|agent --owner PANE  Herdr pane views: bottom strip, agent roster, or one subagent's live work (opened by /dashboard)
   omo-extension timer [--watch]                              The running OmO timer
   omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-extension setup                                        Register this npm install with OmO (once, after npm i -g omo-extension)
+  omo-extension upgrade [version|latest|beta] [--no-wait]    Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close
   omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
+  omo-extension slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
+  omo-extension discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
   omo-extension aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
 Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
@@ -76,6 +91,7 @@ async function watch(
 	render: (width: number, frame: number) => Promise<string[]> | string[],
 	shouldExit: () => boolean = () => false,
 	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
+	mouse = false,
 ): Promise<void> {
 	const out = process.stdout;
 	const screen = new Screen(out);
@@ -86,6 +102,7 @@ async function watch(
 		stopped = true;
 		try {
 			if (process.stdin.isTTY) process.stdin.setRawMode(false);
+			if (mouse) out.write("\x1b[?1000l\x1b[?1006l");
 			screen.leave();
 		} catch {
 			// The pane is already gone; there is no terminal left to restore.
@@ -93,6 +110,7 @@ async function watch(
 		process.exit(0);
 	};
 	screen.enter();
+	if (mouse) out.write("\x1b[?1000h\x1b[?1006h");
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
 	out.on("error", stop);
 	out.on("resize", () => screen.invalidate());
@@ -222,6 +240,36 @@ async function main(argv: string[]): Promise<number> {
 			}
 			process.stdout.write(`${renderActivity(await collectActivity(), process.stdout.columns || 100).join("\n")}\n`);
 			return 0;
+		case "dashboard": {
+			const ownerIndex = argv.indexOf("--owner");
+			const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : process.env.HERDR_PANE_ID;
+			if ((arg !== "session" && arg !== "roster" && arg !== "agent") || !ownerPane) {
+				process.stdout.write("usage: omo-extension dashboard session|roster|agent --owner <herdr pane id of the OmO session>\n");
+				return 1;
+			}
+			const { sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.ts");
+			let quota: { providers: DashboardState["providers"]; api: DashboardState["api"] } = { providers: [], api: [] };
+			let quotaAt = 0;
+			const options = {
+				dataDir: extensionDataDir(agentDir),
+				ownerPane,
+				sessionsDir: join(agentDir, "sessions"),
+				quota: () => {
+					if (Date.now() - quotaAt >= 10_000) {
+						const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, now: Date.now() });
+						quota = { providers: state.providers, api: state.api };
+						quotaAt = Date.now();
+					}
+					return quota;
+				},
+				contextWindow: (key: string | undefined) => (key ? Object.values(store.models()).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
+				rows: () => process.stdout.rows || 40,
+				...(process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {}),
+			};
+			const pane = arg === "session" ? sessionPaneRenderer(options) : arg === "roster" ? rosterPaneRenderer(options) : agentPaneRenderer(options);
+			await watch(pane.render, undefined, pane.onKey, pane.mouse ?? false);
+			return 0;
+		}
 		case "timer": {
 			const path = timerPath(extensionDataDir(agentDir));
 			if (arg === "--watch" || arg === "-w") {

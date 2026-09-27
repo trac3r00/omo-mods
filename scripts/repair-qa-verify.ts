@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -11,16 +12,25 @@ const mode = process.argv[3];
 assert.ok(process.argv[2] && ["before", "after"].includes(mode ?? ""),
 	"Usage: node scripts/repair-qa-verify.ts ENGINE_ROOT before|after");
 const pkg = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
-const recipe = RECIPES.find((entry) => entry.engineVersion === pkg.version);
-assert.ok(recipe, `No exact recipe for ${pkg.version}`);
+// `plugin/` paths belong to the omo-ai package owning the engine, nested or hoisted beside it.
+const omoRoot = [resolve(root, "../../.."), resolve(root, "../../omo-ai")].find((candidate) =>
+	existsSync(resolve(candidate, "package.json")) && JSON.parse(readFileSync(resolve(candidate, "package.json"), "utf8")).name === "omo-ai");
+const omoVersion = omoRoot ? JSON.parse(readFileSync(resolve(omoRoot, "package.json"), "utf8")).version : undefined;
+const target = (path: string): string => {
+	if (!path.startsWith("plugin/")) return resolve(root, path);
+	assert.ok(omoRoot, `No omo-ai package owns ${root}: ${path}`);
+	return resolve(omoRoot, path);
+};
+const recipe = RECIPES.find((entry) => entry.engineVersion === pkg.version && (entry.omoVersion === undefined || entry.omoVersion === omoVersion));
+assert.ok(recipe, `No exact recipe for ${pkg.version} / omo-ai ${omoVersion ?? "not found"}`);
 const ai = JSON.parse(await readFile(resolve(root, "node_modules/@earendil-works/pi-ai/package.json"), "utf8"));
 assert.equal(ai.version, recipe.aiVersion);
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-assert.equal(new Set(recipe.files.map((file) => file.path)).size, 21);
+assert.equal(new Set(recipe.files.map((file) => file.path)).size, recipe.files.length, "Duplicate recipe path");
 for (const file of recipe.files) {
 	let source: string | null;
 	try {
-		source = await readFile(resolve(root, file.path), "utf8");
+		source = await readFile(target(file.path), "utf8");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		source = null;
@@ -38,7 +48,7 @@ for (const file of recipe.files) {
 		}
 		assert.equal(sha(output), file.afterSha256, `Postimage mismatch: ${file.path}`);
 	} else {
-		const check = spawnSync(process.execPath, ["--check", resolve(root, file.path)], { encoding: "utf8" });
+		const check = spawnSync(process.execPath, ["--check", target(file.path)], { encoding: "utf8" });
 		assert.equal(check.status, 0, `${file.path}: ${check.stderr}`);
 	}
 }

@@ -104,28 +104,32 @@ export function withLive(tasks: TaskActivity[], source: LiveSource | undefined):
 	});
 }
 
-export function taskDir(): string {
-	return process.env.OMO_TASK_DIR ?? join(homedir(), ".omo", "senpi-task", "tasks");
+/** OmO 5 keeps task records per project (`<cwd>/.omo/senpi-task`, as its own Herdr reporter reads them); older engines kept one global store. */
+export function taskDirs(cwd: string = process.cwd()): string[] {
+	if (process.env.OMO_TASK_DIR) return [process.env.OMO_TASK_DIR];
+	return [join(cwd, ".omo", "senpi-task", "tasks"), join(homedir(), ".omo", "senpi-task", "tasks")];
 }
 
-export function collectTasks(now: number, dir = taskDir()): TaskActivity[] {
-	if (!existsSync(dir)) return [];
-	const tasks: TaskActivity[] = [];
-	for (const name of readdirSync(dir)) {
-		if (!name.endsWith(".json")) continue;
-		const path = join(dir, name);
-		try {
-			const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
-			if (!task) continue;
-			const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
-			if (finished && now - task.updatedAt > RECENT_DONE_MS) continue;
-			tasks.push(task);
-		} catch {
-			// A task file mid-write is picked up on the next refresh.
+export function collectTasks(now: number, dirs: string | readonly string[] = taskDirs()): TaskActivity[] {
+	const tasks = new Map<string, TaskActivity>();
+	for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
+		if (!existsSync(dir)) continue;
+		for (const name of readdirSync(dir)) {
+			if (!name.endsWith(".json")) continue;
+			const path = join(dir, name);
+			try {
+				const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
+				if (!task || tasks.has(task.id)) continue;
+				const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
+				if (finished && now - task.updatedAt > RECENT_DONE_MS) continue;
+				tasks.set(task.id, task);
+			} catch {
+				// A task file mid-write is picked up on the next refresh.
+			}
 		}
 	}
 	const order: Record<TaskState, number> = { running: 0, queued: 1, failed: 2, done: 3, cancelled: 4, stale: 5 };
-	return tasks.sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
+	return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
 }
 
 export async function collectAgents(): Promise<{ agents: AgentActivity[]; error?: string }> {

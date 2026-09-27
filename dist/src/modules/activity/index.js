@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { extensionDataDir } from "../../shared/paths.js";
 import { openInBrowser } from "../../shared/open.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readDashboardConfig } from "../dashboard/config.js";
 import { collectActivity, collectTasks } from "./collect.js";
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
@@ -29,7 +30,7 @@ export default function activityModule(pi, hub) {
             return;
         const sessionId = ctx.sessionManager.getSessionId();
         watcher = safeInterval("activity auto-pane", () => {
-            if (!config().autoPane || !health.enabled("herdr"))
+            if (!config().autoPane || !health.enabled("herdr") || readDashboardConfig(dataDir ?? "").subagentPane)
                 return;
             const fresh = collectTasks(Date.now())
                 .filter((task) => task.state === "running" && task.sessions.includes(sessionId) && !announced.has(task.id))

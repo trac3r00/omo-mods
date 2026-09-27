@@ -3,15 +3,31 @@ import { join } from "node:path";
 import { isRecord } from "../usage/util.js";
 export const REPORTER_SOURCE = "omo-extension";
 export const REPORTER_AGENT = "pi";
+/** Wake sources already reported through their own field or the blocked state, as in OmO's built-in reporter. */
+const REPRESENTED_WAKE_SOURCES = new Set(["terminal-monitors", "senpi-task", "ask-user"]);
+const WAKE_SOURCE_LABELS = {
+    "terminal-background-sessions": ["background session", "background sessions"],
+    "senpi-codemode": ["detached eval cell", "detached eval cells"],
+    "omo-dag": ["DAG run", "DAG runs"],
+    "loop-guard-hard-stop": ["loop-guard recovery pending", "loop-guard recoveries pending"],
+};
 export function selectReport(state) {
     const blocked = state.blocked.values().next();
     if (!blocked.done)
         return { state: "blocked", ...(blocked.value ? { message: blocked.value } : {}) };
     const parts = [];
-    if (state.children > 0)
-        parts.push(`${state.children} subagent${state.children === 1 ? "" : "s"} running`);
+    const wake = state.wakeSources ?? new Map();
+    const children = Math.max(state.children, wake.get("senpi-task") ?? 0);
+    if (children > 0)
+        parts.push(`${children} subagent${children === 1 ? "" : "s"} running`);
     if (state.monitors > 0)
         parts.push(`${state.monitors} monitor${state.monitors === 1 ? "" : "s"} live`);
+    for (const [source, count] of [...wake].sort(([left], [right]) => left.localeCompare(right))) {
+        if (count <= 0 || REPRESENTED_WAKE_SOURCES.has(source))
+            continue;
+        const label = WAKE_SOURCE_LABELS[source];
+        parts.push(label === undefined ? `${count} ${source}` : `${count} ${count === 1 ? label[0] : label[1]}`);
+    }
     if (state.turnActive || parts.length > 0)
         return { state: "working", ...(parts.length ? { message: parts.join(" + ") } : {}) };
     return { state: "idle" };
@@ -130,6 +146,14 @@ export class HerdrReporter {
     }
     setMonitors(count) {
         this.state = { ...this.state, monitors: count };
+    }
+    setWakeSource(source, count) {
+        const wakeSources = new Map(this.state.wakeSources);
+        if (count > 0)
+            wakeSources.set(source, count);
+        else
+            wakeSources.delete(source);
+        this.state = { ...this.state, wakeSources };
     }
     setBlocked(id, active, label) {
         if (this.state.blocked.has(id) === active)

@@ -1,5 +1,7 @@
 import type { AccountUsage, OwnedBlock, PaidPolicy, SlotView, SteeringAction } from "./types.ts";
 
+const PAID_DISABLED = "paid credits disabled";
+
 export function headroomPercent(account: AccountUsage): number | undefined {
 	const main = account.windows.filter((w) => w.id !== "extra_usage");
 	if (main.length === 0) return undefined;
@@ -82,7 +84,7 @@ export function planRouting(input: RoutingInput): RoutingPlan {
 		} else if (tier === "paid" && usage) {
 			if (includedAvailable) desired.set(slot.name, { until: now + input.softBlockMs, reason: "prefer included quota over paid credits" });
 			else if (input.paidPolicy === "never") {
-				desired.set(slot.name, { until: exhaustedUntil(usage, now) ?? now + input.softBlockMs, reason: "paid credits disabled" });
+				desired.set(slot.name, { until: exhaustedUntil(usage, now) ?? now + input.softBlockMs, reason: PAID_DISABLED });
 			}
 		}
 	}
@@ -90,9 +92,13 @@ export function planRouting(input: RoutingInput): RoutingPlan {
 	const notes: string[] = [];
 	let usable = selectable.filter((slot) => !desired.has(slot.name)).map((slot) => slot.name);
 	if (usable.length === 0 && desired.size > 0) {
-		desired.clear();
-		usable = selectable.map((slot) => slot.name);
-		notes.push("no account has usable quota; leaving selection to the native pool and model fallback");
+		// Quota readings can be stale, so exhausted accounts go back to the native pool, which
+		// rediscovers a real limit on its own. `paid never` is the user's rule, not a reading: it stays.
+		for (const [name, want] of desired) if (want.reason !== PAID_DISABLED) desired.delete(name);
+		usable = selectable.filter((slot) => !desired.has(slot.name)).map((slot) => slot.name);
+		notes.push(usable.length > 0
+			? "no account has usable quota; leaving selection to the native pool and model fallback"
+			: "no account has usable included quota and paid credits are disabled; model fallback takes over");
 	}
 
 	const actions: SteeringAction[] = [];
@@ -114,7 +120,7 @@ export function planRouting(input: RoutingInput): RoutingPlan {
 				reason: want.reason,
 			});
 		} else if (ownsCurrent && slot.blockedUntil !== undefined && slot.blockedUntil > now) {
-			actions.push({ kind: "clear", provider: input.provider, lane: slot.lane, name: slot.name, reason: "quota available again" });
+			actions.push({ kind: "clear", provider: input.provider, lane: slot.lane, name: slot.name, blockedUntil: slot.blockedUntil, reason: "quota available again" });
 		}
 	}
 

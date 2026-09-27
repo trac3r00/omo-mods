@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -35,11 +35,26 @@ function namedRoot(entry, name) {
         dir = dirname(dir);
     }
 }
+/**
+ * omo.js inside the global bun and npm package directories. `bun add -g` puts only a shell shim on PATH, so
+ * the PATH entries alone never reach omo-ai. Kept local (not src/shared) so the offline CLI stays self-contained.
+ */
+function globalOmoEntries() {
+    const roots = [join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules")];
+    try {
+        roots.push(execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim());
+    }
+    catch {
+        // npm absent: the bun location is the remaining candidate.
+    }
+    return roots.map((root) => join(root, "omo-ai", "bin", "omo.js"));
+}
 /** Resolve from the real omo executable and Node's dependency search, never from .host. */
 export function locateRepairEngine(entry) {
     const entries = entry ? [entry] : [
         ...(process.argv[1] ? [process.argv[1]] : []),
         ...(process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => join(dir, "omo")),
+        ...globalOmoEntries(),
     ];
     for (const candidate of entries) {
         if (!existsSync(candidate))
@@ -62,13 +77,26 @@ export function locateRepairEngine(entry) {
     }
     throw new Error("Cannot locate omo's engine dependency; pass --engine-root PATH");
 }
+/** The omo-ai package that owns an engine: nested (omo-ai/node_modules/@code-yeongyu/senpi) or hoisted beside it. */
+export function omoPackageRoot(engineRoot) {
+    for (const candidate of [resolve(engineRoot, "..", "..", ".."), resolve(engineRoot, "..", "..", "omo-ai")]) {
+        const path = join(candidate, "package.json");
+        if (existsSync(path) && JSON.parse(readFileSync(path, "utf8")).name === "omo-ai")
+            return candidate;
+    }
+    return undefined;
+}
+/** `root` is always the engine root; `plugin/` paths belong to the omo-ai package that owns it. */
 function runtimePath(root, path) {
     // Recipes own runtime code only, not settings, credentials, or package manifests.
-    if (!/^(?:dist\/|node_modules\/@earendil-works\/pi-ai\/dist\/).+\.(?:js|mjs|cjs)$/.test(path)
+    if (!/^(?:dist\/|node_modules\/@earendil-works\/pi-ai\/dist\/|plugin\/extensions\/).+\.(?:js|mjs|cjs)$/.test(path)
         || path.split("/").some((part) => part === ".." || part === "." || !part)
         || path.includes("\\") || path.includes("\0") || isAbsolute(path))
         throw new Error(`Unsafe runtime path: ${path}`);
-    let current = root;
+    const base = path.startsWith("plugin/") ? omoPackageRoot(root) : root;
+    if (base === undefined)
+        throw new Error(`No omo-ai package owns this engine: ${path}`);
+    let current = base;
     const parts = path.split("/");
     for (let i = 0; i < parts.length; i++) {
         current = join(current, parts[i]);
@@ -104,36 +132,46 @@ function installation(options) {
     if (realpathSync(aiRoot) !== aiRoot)
         throw new Error("Unsupported dependency layout: pi-ai must be nested in the engine");
     const aiVersion = manifest(join(aiRoot, "package.json"), AI).version;
-    return { root, engineVersion, aiVersion };
+    const omoRoot = omoPackageRoot(root);
+    const omoVersion = omoRoot === undefined ? undefined : manifest(join(omoRoot, "package.json"), "omo-ai").version;
+    return { root, engineVersion, aiVersion, ...(omoVersion === undefined ? {} : { omoVersion }) };
 }
 function plan(options) {
     const installed = installation(options);
-    const matches = options.recipes.filter((recipe) => recipe.engineVersion === installed.engineVersion && recipe.aiVersion === installed.aiVersion);
+    const matches = options.recipes.filter((recipe) => recipe.engineVersion === installed.engineVersion && recipe.aiVersion === installed.aiVersion
+        && (recipe.omoVersion === undefined || recipe.omoVersion === installed.omoVersion));
     if (matches.length !== 1)
-        throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion}`);
+        throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"}`);
     const recipe = matches[0];
+    if (recipe.omoVersion === undefined && recipe.files.some((file) => file.path.startsWith("plugin/")))
+        throw new Error("Plugin files require an exact omoVersion");
     if (recipe.files.length === 0)
         throw new Error("Empty recipe is not a reviewed fixed manifest");
     const seen = new Set();
     let patched = 0;
+    let outdated = 0;
     const files = recipe.files.map((file) => {
         if (seen.has(file.path))
             throw new Error(`Duplicate recipe path: ${file.path}`);
         seen.add(file.path);
-        if (!HASH.test(file.afterSha256) || (file.beforeSha256 !== null && !HASH.test(file.beforeSha256)))
+        if (!HASH.test(file.afterSha256) || (file.beforeSha256 !== null && !HASH.test(file.beforeSha256))
+            || file.superseded?.some((entry) => !HASH.test(entry.afterSha256)))
             throw new Error("Invalid recipe hash");
         if (file.beforeSha256 === null ? typeof file.content !== "string" || file.edits.length !== 0 : file.content !== undefined)
             throw new Error(`Invalid content contract: ${file.path}`);
         const original = bytes(installed.root, file.path);
         const hash = hashOf(original);
-        if (hash !== file.beforeSha256 && hash !== file.afterSha256)
+        const upgrade = file.superseded?.find((entry) => entry.afterSha256 === hash);
+        if (hash !== file.beforeSha256 && hash !== file.afterSha256 && !upgrade)
             throw new Error(`Unrecognized file hash: ${file.path}`);
         if (hash === file.afterSha256) {
             patched++;
-            return { path: file.path, original, output: original, mode: lstatSync(join(installed.root, file.path)).mode & 0o777 };
+            return { path: file.path, original, output: original, mode: lstatSync(runtimePath(installed.root, file.path)).mode & 0o777 };
         }
+        if (upgrade)
+            outdated++;
         let text = original?.toString("utf8") ?? file.content;
-        for (const edit of file.edits) {
+        for (const edit of upgrade?.edits ?? file.edits) {
             if (!edit.before || text.split(edit.before).length !== 2)
                 throw new Error(`Edit must match exactly once: ${file.path}`);
             text = text.replace(edit.before, () => edit.after);
@@ -141,10 +179,10 @@ function plan(options) {
         const output = Buffer.from(text);
         if (digest(output) !== file.afterSha256)
             throw new Error(`Output hash mismatch: ${file.path}`);
-        return { path: file.path, original, output, mode: original === null ? 0o644 : lstatSync(join(installed.root, file.path)).mode & 0o777 };
+        return { path: file.path, original, output, mode: original === null ? 0o644 : lstatSync(runtimePath(installed.root, file.path)).mode & 0o777 };
     });
     const fixed = recipe.files.every((file) => file.beforeSha256 === file.afterSha256);
-    return { ...installed, files, state: fixed ? "fixed" : patched === files.length ? "patched" : patched === 0 ? "pristine" : "mixed" };
+    return { ...installed, files, state: fixed ? "fixed" : patched === files.length ? "patched" : outdated ? "outdated" : patched === 0 ? "pristine" : "mixed" };
 }
 function stateDirectory(options, root) {
     const base = join(resolve(options.stateRoot ?? join(homedir(), ".local", "state", "omo-extension", "repair")), digest(root));
@@ -177,7 +215,10 @@ function readJournal(state, root, recipes) {
             throw new Error("Invalid journal entry");
         seen.add(file.path);
         const reviewed = recipesForJournal[0].files.find((entry) => entry.path === file.path);
-        if (!reviewed || reviewed.beforeSha256 !== file.before || reviewed.afterSha256 !== file.after)
+        // A transaction may start or end at an earlier reviewed postimage of the same recipe.
+        const known = (hash) => reviewed?.superseded?.some((entry) => entry.afterSha256 === hash) ?? false;
+        if (!reviewed || (reviewed.beforeSha256 !== file.before && !known(file.before))
+            || (reviewed.afterSha256 !== file.after && !known(file.after)))
             throw new Error("Journal hashes are not reviewed");
     }
     return journal;
@@ -332,7 +373,7 @@ function restore(state, journal, strict) {
     for (let i = journal.files.length - 1; i >= 0; i--) {
         const entry = journal.files[i];
         // A crash before rename may leave a transaction-owned temporary file.
-        const target = join(journal.root, entry.path);
+        const target = runtimePath(journal.root, entry.path);
         const temp = join(dirname(target), `.${basename(target)}.omo-repair-${journal.id}.tmp`);
         if (existsSync(temp)) {
             if (!lstatSync(temp).isFile() || lstatSync(temp).nlink !== 1)

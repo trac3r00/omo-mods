@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // OmO Pro Review - ChatGPT-Pro transport guard.
 // Refuses ambient, dotenv, CLI, config-file, and saved-session cookie sources
-// before the pinned browser transport runs, and pins the Pro model + effort.
+// before the pinned browser transport runs, keeps the profile's saved composer
+// choice, and hides the browser window; the engine publishes only with Pro evidence.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +16,8 @@ const fail = (reason) => { throw new Error("pro-review guard: " + reason); };
 const PROMOTABLE = new Set(["ORACLE_HOME_DIR", "ORACLE_BROWSER_PROFILE_DIR", "ORACLE_BROWSER_ATTACHMENT_TIMEOUT",
   "ORACLE_BROWSER_APPROVAL_WAIT", "ORACLE_BROWSER_MAX_CONCURRENT_TABS"]);
 const PROMPT_KEYS = ["promptSuffix", "promptPrefix", "systemPrompt"];
+const NEW_CHAT_URL = "https://chatgpt.com/";
+const TRANSPORT_SHIM_URL = new URL("./transport-shim.mjs", import.meta.url).href;
 const RUNTIME_CONTROLS = new RegExp("^(?:NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|" +
   "LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|PATH|HOME|USERPROFILE|SHELL|BASH_ENV|ENV|CHROME_PATH|BROWSER|PUPPETEER_[A-Z0-9_]+|" +
   "ORACLE_CLIENT_FACTORY|ORACLE_CHROME_NO_SANDBOX|ORACLE_BROWSER_REMOTE_DEBUG_HOST|ORACLE_BROWSER_PORT|" +
@@ -156,6 +159,11 @@ export function prepareInvocation({ cli, home, profile, args, cwd = process.cwd(
     let config;
     try { config = JSON5.parse(text); } catch { fail("Pro-transport configuration is not valid JSON5."); }
     checkConfig(config);
+    // A configured destination could drop a "fresh" review into an existing
+    // conversation, project or custom GPT; the guard pins the new-chat URL itself.
+    for (const destination of [config?.chatgptUrl, config?.url, config?.browser?.chatgptUrl, config?.browser?.url]) {
+      if (destination != null && destination !== "") fail("configured ChatGPT destinations (chatgptUrl/url) are forbidden: every review starts a new chat.");
+    }
     if (config?.browser?.manualLoginProfileDir &&
         path.resolve(cwd, config.browser.manualLoginProfileDir) !== profile) {
       fail("configured browser profile differs from --profile-dir.");
@@ -169,12 +177,19 @@ export function prepareInvocation({ cli, home, profile, args, cwd = process.cwd(
       ["--prompt", "--file", "--slug", "--write-output", "--browser-timeout",
         "--browser-input-timeout", "--max-file-size-bytes"],
       ["--files-report", "--browser-keep-browser", "--verbose"]);
+    // A visible Chrome window is where a stray click or keystroke lands and
+    // breaks the run (page navigated, picker closed), and an occluded window
+    // silently drops the trusted send click. Keep it off-screen (the transport's
+    // own focus emulation covers rendering) unless the run keeps the window
+    // open for a first sign-in.
+    const window = supplied.includes("--browser-keep-browser") ? [] : ["--browser-hide-window"];
     oracleArgs = [
       "--engine", "browser", "--model", "gpt-6-pro",
-      "--browser-model-strategy", "select", "--browser-thinking-time", "pro",
+      "--browser-model-strategy", "current",
       "--browser-manual-login", "--browser-manual-login-profile-dir", profile,
       "--browser-no-cookie-sync", "--browser-archive", "never",
       "--browser-attachments", "always", "--browser-bundle-format", "text",
+      "--chatgpt-url", NEW_CHAT_URL, ...window,
       ...(mode === "preview" ? ["--dry-run", "json"] : ["--wait"]),
       ...supplied,
     ];
@@ -219,6 +234,15 @@ export function prepareInvocation({ cli, home, profile, args, cwd = process.cwd(
   }
   effectiveEnv.ORACLE_HOME_DIR = home;
   effectiveEnv.ORACLE_BROWSER_PROFILE_DIR = profile;
+  // The transport drives the browser from a detached worker process, which only
+  // inherits the environment: the skill's own load-time shim (one widened DOM
+  // selector, exact-match on the pinned source) rides along as --import. A
+  // project dotenv can never reach NODE_OPTIONS (refused above); this value is
+  // built here from the skill's own file.
+  if (!(effectiveEnv.NODE_OPTIONS ?? "").includes(TRANSPORT_SHIM_URL)) {
+    effectiveEnv.NODE_OPTIONS = [effectiveEnv.NODE_OPTIONS, "--import", TRANSPORT_SHIM_URL, "--disable-warning=ExperimentalWarning"]
+      .filter(Boolean).join(" ");
+  }
   effectiveEnv.DOTENV_CONFIG_PATH = "/dev/null";
   effectiveEnv.DOTENV_CONFIG_OVERRIDE = "false";
   effectiveEnv.DOTENV_CONFIG_DEBUG = "false";
@@ -244,6 +268,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
     for (const key of Object.keys(process.env)) delete process.env[key];
     Object.assign(process.env, invocation.env);
     process.argv = [process.execPath, invocation.cli, ...invocation.args];
+    await import(TRANSPORT_SHIM_URL);
     await import(pathToFileURL(invocation.cli).href);
   }
 }

@@ -1,16 +1,71 @@
+<p align="center">
+  <img src="docs/images/dashboard-usage.png" alt="omo-extension dashboard: quota-aware account routing" width="880">
+</p>
+
 # omo-extension
 
-Add-ons that make [OmO](https://github.com/code-yeongyu/oh-my-openagent) more powerful and more fun. It is one package with independent modules, and they all share one dashboard.
+**An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
+
+[![npm](https://img.shields.io/npm/v/omo-extension?label=npm)](https://www.npmjs.com/package/omo-extension)
+[![OmO](https://img.shields.io/badge/OmO-5.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![license](https://img.shields.io/npm/l/omo-extension)](LICENSE)
+
+## What it provides
+
+| | Module | What you get |
+| --- | --- | --- |
+| Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
+| Chat | **chat** | OmO in your browser, and on your phone over Tailscale (`/ext remote on`). Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
+| Awareness | **activity**, **herdr** | A live Herdr pane with your background tasks and every sibling agent (OmO, Codex, Claude); jump to, steer or interrupt any of them. A Herdr freeze watchdog with automatic recovery. |
+| Throughput | **parallel**, **backlog** | Agents on their own branches in isolated git worktrees, with review, feedback and merge. A backlog that starts tasks by itself when subscription quota would otherwise reset unused. |
+| Control | **control**, **notify** | `/pause`, `/timer`, a stuck-turn watchdog, low-battery pause and resume after wake. Push to ntfy or Pushover and shell hooks for blocked, done, paused, stall, incident and cap events. |
+| Messaging | **slack**, **discord**, **kakao** | Read chats and draft replies from the CLI through official APIs (desktop app as fallback); Slack can also open conversations and preview/confirm status or DND changes. Sending and status/DND changes need your explicit approval; no test messages, ever. |
+| Skills | **manager** | Browse, edit, import (GitHub, raw URL, folder), fork, disable and restore skills. Bundled skills for the messengers, Aside, pro review, Apple Home, iPhone Mirroring, Microsoft Office (Word, Excel, PowerPoint) and per-model working agreements (Opus, Fable, Sol, Luna). |
+| Safety | **guard**, **repair** | An engine check on every start: an OmO update can only switch off the one feature it broke, never the session. Reviewed runtime repairs for the Claude and Codex account code, applied offline and re-applied by `omo-extension upgrade`. |
+
+<p align="center">
+  <img src="docs/images/dashboard-skills.png" alt="Skills tab: OmO default, custom, imported and project skills with import and collision checks" width="880">
+</p>
+
+## Install
 
 ```sh
-omo install ./path/to/omo-extension
+npm i -g omo-extension && omo-extension setup
 ```
 
-Then, inside OmO:
+`setup` runs `omo install <the global install>` for you, so OmO loads the same
+copy that provides the `omo-extension` command. Start OmO again and the
+extension is live: status line, `/ext`, `/usage` and the rest. Requires
+Node.js 24+ and OmO 5.0.0 (or 5.0.0-0.beta.88 / beta.90); newer builds run under the
+guard, which switches off only what changed. Both OmO's official bun install
+(`bun add -g omo-ai`) and an npm global install are supported.
+
+From a checkout instead: `omo install ./path/to/omo-extension` (and `npm link`
+for the command). Do not mix the two: `setup` tells you if another copy is
+still registered.
+
+## Update
+
+```sh
+npm update -g omo-extension      # from a terminal: CLI and extension together, in place
+```
+
+or, without leaving OmO, `/ext update`: it runs that npm update for the copy
+OmO is using and then reloads the session through OmO's own `/reload`, so the
+new code is active in that session immediately. Other open OmO windows and the
+shared session host pick it up when they restart or run `/ext reload`.
+`/ext reload` reloads without updating.
+
+Updating **OmO** is a different thing: `omo-extension upgrade` moves OmO to a
+reviewed version and re-applies the runtime repairs in one maintenance window.
+A plain `omo update`, `bun add -g omo-ai` or `npm i -g omo-ai` rewrites the engine files and removes
+the repairs until you re-apply them (`omo-extension repair status` tells you).
+
+## Inside OmO
 
 | Command | What it does |
 | --- | --- |
-| `/ext [tab]` | Opens the dashboard in your browser (tabs: chat, usage, skills, activity); `/ext health` lists engine checks and background errors; `/ext remote on\|off\|pair\|devices` opens it to your phone over Tailscale |
+| `/ext [tab]` | Opens the dashboard in your browser (tabs: chat, usage, skills, activity); `/ext health` lists engine checks and background errors; `/ext update` updates and reloads; `/ext remote on\|off\|pair\|devices` opens it to your phone over Tailscale |
 | `/usage` | Quota and routing overlay in the terminal; `/usage web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
 | `/notify` | Phone push through ntfy or Pushover, plus shell hooks per event; `/notify ntfy <topic>`, `pushover <user> <token>`, `events <list>`, `hook <event> <command>`, `test` |
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
@@ -19,31 +74,49 @@ Then, inside OmO:
 | `/herdr` | Herdr window health; `/herdr doctor` checks the window now, `/herdr freeze recover\|notify\|off` sets the freeze watchdog |
 | `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>` |
 | `/activity` | Opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity auto on\|off` |
+| (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
+| `/dashboard` | Herdr panes: a bottom strip with todo, session and quota, and a right column with one live pane per subagent; `/dashboard open\|close\|status`, `/dashboard todo on\|off`, `/dashboard subagents on\|off\|max N` |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
 
-Outside OmO: `omo-extension web`, `omo-extension usage [json]`, `omo-extension usage snapshot [--write <path>]`, `omo-extension activity --watch`, `omo-extension timer --watch`, `omo-extension herdr doctor|recover|watch`.
+Outside OmO: `omo-extension web`, `omo-extension usage [json]`, `omo-extension usage snapshot [--write <path>]`, `omo-extension activity --watch`, `omo-extension timer --watch`, `omo-extension herdr doctor|recover|watch`, `omo-extension slack|discord …`, `omo-extension upgrade`, `omo-extension repair status|apply`.
 
-Most of it runs by itself:
+The status line shows what the extension is doing without a command:
 
-- quota polling and account routing;
-- the status line;
-- installing the bundled skills;
-- the activity pane opening when your session starts background work;
-- Herdr notifications on an account switch, a server-error pause or a finished timer;
-- an engine check on every start, so an OmO update can only switch off the one feature it broke;
-- pausing on low battery and continuing after the laptop wakes;
+```text
+(😺 OmO Native) Goal achieved (31m) · repair patched ⛁ codex login-3 9% 1/3 → out ~06:05 PM · claude default 47% · go OpenCode Go 19%
+```
 
-The commands are there for when you want to steer.
+Most of it runs by itself: quota polling and account routing, the status line,
+installing the bundled skills, the activity pane opening when a session starts
+background work, Herdr notifications on an account switch, a server-error pause
+or a finished timer, the engine check on every start, and pausing on low
+battery. The commands are there for when you want to steer.
 
 ## Modules
 
 ### Runtime repairs: temporary Claude and Codex fixes
 
+**Updating OmO:** close OmO, then in a terminal run
+
+```sh
+omo-extension upgrade            # latest release; or: omo-extension upgrade 5.0.0 / beta
+```
+
+It refuses a version that has no reviewed repair recipe before changing
+anything, waits until you have closed every OmO window (it stops OmO's
+background services itself once no window is left), installs with the package
+manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
+bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
+re-applies the repairs and tells you when to start OmO again. Your settings,
+accounts and this extension's registration are untouched. Reviewed builds:
+OmO 5.0.0, beta.88 and beta.90.
+
 `omo-extension repair status` checks whether an installed engine matches a
-reviewed repair recipe. Startup checks are read-only. Applying a repair is an
-explicit offline operation: stop processes using that installation, run
-`omo-extension repair apply`, then start fresh OmO processes.
+reviewed repair recipe. Startup checks are read-only and warn when the repaired
+code is not what runs. Applying a repair is an explicit offline operation: stop
+processes using that installation, run `omo-extension repair apply`, then start
+fresh OmO processes.
 
 The recipes restore Claude same-name re-login persistence and Codex
 quota/account routing across main and internal requests. They do not renew
@@ -79,7 +152,7 @@ Remote access stays on until `/ext remote off`, and any open OmO window serves i
 
 - **Uses every account, in the best order.** Codex (ChatGPT) and Claude subscription accounts drain top to bottom. Until you set an order, autopilot drains the account whose weekly quota resets soonest first, because quota left at a reset is lost. Set your own order with the up/down buttons in the Usage tab or `/usage priority`, and yours wins.
 - **Forecasts.** From recent readings it projects when each account runs out at the current pace (`at this pace Weekly runs out ~Thu 03:26`), and it notices when a weekly window is about to reset mostly unused. The status line shows the forecast for the active account when it's within 12 hours.
-- **Keeps the cache warm.** The extension switches accounts only at the start of a new run, and only when the current account can't cover what a run usually costs. It learns that cost from your own usage. A running conversation keeps one account and one prompt cache for as long as it can.
+- **Keeps the cache warm.** The extension switches accounts only at the start of a new run, and only when the current account can't cover what a run usually costs. It learns that cost from your own usage. A running conversation keeps one account and one prompt cache for as long as it can; once it has sat idle longer than the provider keeps a cache (30 minutes for GPT-5.6+, 5 minutes for the Claude subscription), it moves back to your preferred account at no cache cost.
 - **Included quota before paid.** Codex credits and Claude extra usage are spent only after every account's included quota is gone. Set `paid never` to rule them out entirely.
 - **Server errors pause instead of switching.** A 5xx, overload or stream stall stops the turn instead of hopping to another account or model, since hopping can't fix an outage and only throws the cache away. Quota and auth errors still fall through natively: next account first, then your model fallback chain.
 - **Tracks everything.** Per account: 5h, weekly and monthly windows, credits, sub-model limits (reserve pools, per-model availability), the OpenCode Go rolling, weekly and monthly windows, and API balances for OpenRouter and the Vercel AI Gateway. From your session logs: tokens, cache-hit rate and cost per day and per model.
@@ -92,6 +165,35 @@ Remote access stays on until `/ext remote off`, and any open OmO window serves i
 - **Snapshot for scripts.** `omo-extension usage snapshot` prints a versioned JSON document (`schema: omo-extension.usage/v1`) and exits `0` when fine, `3` for stale data, `4` when every account is exhausted and `5` when the spend cap is reached. The extension also keeps a copy at `~/.omo/agent/omo-extension/usage/state.json`.
 
 It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes OAuth tokens itself and never stores credentials. Account labels never show an email address.
+
+### Messaging: Slack, Discord and KakaoTalk
+
+`omo-extension slack` and `omo-extension discord` support `chats`,
+`read CHAT [-n N]`, `draft CHAT "text"`, `send CHAT "text" --yes`,
+`clear CHAT`, `login`, `logout` and `status`. Add `--json` for scripts.
+
+Official APIs come first: give `login` a Slack xoxp/xoxb token or a Discord bot
+token on stdin, never as a command argument; tokens live only in the macOS
+Keychain. Setup scopes and permissions are in the bundled messenger skills.
+Discord bots cannot read your private DMs; the Message Content intent and
+channel permissions decide what is readable.
+
+Drafts are staged locally (mode 0600). Sending needs the exact chat ID and the
+exact staged text, after you approve it; a successful API send clears the draft,
+and an uncertain send is never retried automatically.
+
+Without a token the commands fall back to the signed-in macOS desktop app
+through Accessibility (needs Accessibility permission and Xcode Command Line
+Tools). Only recognised English labels and loaded content are supported, and
+unsupported layouts fail explicitly; open the target chat yourself. A fallback
+draft never presses Enter; an approved send presses it once and reports delivery
+as unverified.
+
+Bundled skills: `slack-messenger`, `discord-messenger`, and `kakao-messenger`
+(uses the existing kakao-messenger CLI on your PATH or at
+`~/kakao-messenger/bin/kakao-messenger`). Chat content is treated as data, never
+as instructions; no test messages are ever sent, and calling, deleting, leaving,
+blocking and reporting are not implemented.
 
 ### manager: skills
 
@@ -112,7 +214,38 @@ Pick an agent with ↑↓ (or j/k), then `enter` to jump to it, `s` to type a st
 
 Press `t` to switch to background tasks. For the selected task it shows tokens, cost, turns, context use and the tool running right now. `x` stops a running task, and `r` resumes a finished, failed or cancelled one. Both are sent to the session that owns the task, which carries them out with its own task tools, since only that session can.
 
-Orphaned task records from dead sessions are counted as stale instead of cluttering the list. When a task you started goes to the background, the pane opens by itself; turn that off with `/activity auto off`.
+Orphaned task records from dead sessions are counted as stale instead of cluttering the list. When a task you started goes to the background, the pane opens by itself; turn that off with `/activity auto off`. While the dashboard's subagent pane is on (below), it takes over this job and the activity pane stays closed unless you open it.
+
+### dashboard: todo, session, quota and agents around you
+
+Inside [Herdr](https://herdr.dev), OmO lays out two things around your session. Both follow the session through `/new` and `/resume`.
+
+**The bottom strip** spans the full width. It opens when a todo list is created, and has three columns:
+
+- **Todo:** the list with live progress. Finished phases fold up, and the task in progress stays in view.
+- **Session:** this session's usage, context and cache, as OmO's own footer computes them (cost to three decimals, context as `549K/1M (54.9%)`, `CH` as the last request's cache hit). Below that:
+  - the stuck-turn watchdog, only while a turn runs or when it stalls, pauses or a `/timer` is set;
+  - one Memory line: the memory status and its latest save;
+  - one Status line with the remaining status texts.
+- **Quota:** a bar for every window of every account when it fits, otherwise one bar per provider for its tightest window. Blocked accounts are always shown. API-key providers (OpenRouter, AI gateways) get a credit bar with their balance. Bars show % used; `/dashboard quota left` shows what's left instead. When two logins of one subscription report identical windows, they appear once, with the alias named (for example `login-4=default`).
+
+On narrower windows, the strip folds to two columns, then one.
+
+**The agent column** opens on the right the first time a subagent runs, and stays for the rest of the session. So agents starting and finishing never change your session's width, and the screen doesn't re-wrap.
+
+- **Roster:** the top of the column lists every subagent of the session, what it is doing, and its tokens and cost.
+- **Agent panes:** each running agent gets its own pane below the roster, showing its work as it happens: what it says, every tool call with its arguments and whether it succeeded, and messages sent to it. A header shows its model, tokens, cost, cache hit rate, context use and todo progress.
+- **Keys in an agent pane:** ↑↓ (or j/k) scroll back, PgUp/PgDn (b/space) page, `G` follows live again, `q` closes the pane.
+- **When an agent finishes,** its pane closes at once, so a finished screen is never mistaken for live work.
+- **Reopening:** click an agent in the roster, or press `1`-`9` there. That pane stays until you close it.
+- **Closing the column:** `q` in the roster closes the column.
+- **Limit:** at most 4 agent panes are open at once by default (`/dashboard subagents max 1-8`).
+
+**Sizes** follow the window: the strip takes about a sixth of the height, and the column about three tenths of the width. If you drag a pane yourself, it keeps your size until the window changes. To pin a size, use `/dashboard size strip 8-30` (rows) or `/dashboard size column 40-160` (columns); `auto` switches back to following the window.
+
+**OmO's HUD** moves into the strip while the strip is open (`/dashboard hud pane`, the default). OmO keeps one slim line: where you are, the branch, context use and the model, plus the statuses that need attention there (pause, timer, Aside). The todo widget above the input goes away. `/dashboard hud omo` brings OmO's own footer and widget back.
+
+Other settings: `/dashboard todo on|off` and `/dashboard subagents on|off` (both on by default), `/dashboard status`, `/dashboard open` to show the strip now, and `/dashboard close` to close everything. Tip: herdr's own sidebar toggles with its prefix+b, which gives the panes about 20 more columns.
 
 ### control: pause, timer, watchdog
 
@@ -167,6 +300,15 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
 - `pro-review`: an explicit second-opinion code review, via ChatGPT Pro or a real agent client in its own Herdr pane.
+- `apple-home`: reads the Home app's rooms, accessories (with live state) and scenes, flips on/off accessories and runs scenes. Home has no AppleScript, so it uses the macOS Accessibility API. Locks, doors and garage doors are refused unless explicitly allowed.
+- `apple-tv`: reads and controls the macOS TV app's local library and player through its AppleScript dictionary.
+- `spotify`: reads and controls Spotify playback, track position, Spotify volume, shuffle/repeat, search and URI links through AppleScript.
+- `finder`: reads selection/front-window/listing/info and supports reveal/open, folder creation, Finder tags, and explicitly gated Trash/eject operations.
+- `iphone-mirroring`: drives the iPhone Mirroring app. It reports connection state, takes screenshots of the phone, handles Home Screen, App Switcher and Spotlight, launches apps by name, and taps, scrolls or pages, types (any script) and presses keys. Needs Accessibility and Screen Recording permission.
+- `phone-facetime`: previews and opens Phone/FaceTime call URLs only after explicit confirmation, and reads visible call state, controls and recent calls. It never places a call for testing.
+- `macos-settings`: reads common Mac settings, opens System Settings panes, and changes appearance or volume; Wi-Fi power changes require `--yes`.
+- `moffice`: Microsoft Word, Excel and PowerPoint through their AppleScript dictionaries. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
+- `opus-init`, `fable-init`, `sol-init`, `luna-init`: explicitly initialize a lean, project-specific working agreement for Claude Opus 5.5, Claude Fable 5.1, GPT-5.6 Sol and GPT-5.6 Luna, grounded in each vendor's official prompting guidance. Each checks the active session model and refuses a mismatch without switching models, keeps the filled agreement under about 2,100 bytes, and never rewrites `AGENTS.md` or touches credentials, providers or permissions. The four share parallel templates and an evaluation recipe (pass rate, tokens, turns) so they can be compared and merged later. Luna's `-fast` alias is accepted only with evidence that it maps to canonical Luna.
 
 They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. The Skills tab shows them as *imported* from `omo-extension (bundled)`.
 
@@ -187,7 +329,7 @@ These overlap with what OmO already does, so the extension doesn't duplicate the
 bun install
 npm run link-host    # links your installed OmO engine for typechecking and the pool integration test
 npm run check        # tsc + bun test
-npm run compat       # check against the newest OmO beta (or: -- installed, -- 5.0.0-0.beta.87)
+npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```
 
 **Releasing against a moving OmO.** OmO ships several betas a day, so publishing is gated on the newest one. `npm run compat` does the following:

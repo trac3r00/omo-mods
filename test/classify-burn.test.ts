@@ -14,6 +14,12 @@ describe("classifyFailure", () => {
 		["503 quota exceeded for this account", "account"],
 		["401 Unauthorized: invalid token", "account"],
 		["API Error: 400 Claude Code 2.1.278 does not support this model", "account"],
+		["503 upstream account service unavailable", "server"],
+		["WebSocket closed 1006", "server"],
+		["WebSocket connect timeout", "server"],
+		["WebSocket closed 1008: policy violation", "other"],
+		["429 Too Many Requests: upstream rate limit", "account"],
+		["OAuth token has expired", "account"],
 		["prompt is too long: 210000 tokens > 200000 maximum", "context"],
 		["tool validation failed", "other"],
 	])("%s -> %s", (message, expected) => {

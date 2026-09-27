@@ -9,6 +9,7 @@ import { onBeforeAgentStart } from "../../shared/preview.js";
 import { safeInterval, safeTimeout } from "../../shared/timers.js";
 import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { DEFAULT_STALL, parseStallArgs, StallWatch } from "./stall.js";
+import { writeWatchdogState } from "./watch-state.js";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.js";
 import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork } from "./laptop.js";
 import { PauseGate, RESUME_NUDGE } from "./pause-gate.js";
@@ -44,6 +45,27 @@ export default function controlModule(pi, _hub) {
         const stored = readControlConfig().stall;
         return isRecord(stored) ? { ...DEFAULT_STALL, ...stored } : DEFAULT_STALL;
     };
+    /** Mirrors the watchdog into a file the dashboard's Herdr pane reads; the pane cannot see this process's memory. */
+    function publishWatchdog() {
+        const ctx = ctxRef;
+        if (!ctx || !dataDir || ctx.mode !== "tui")
+            return;
+        const now = Date.now();
+        const seen = stall.snapshot(now);
+        const timer = ownTimer();
+        writeWatchdogState(dataDir, ctx.sessionManager.getSessionId(), {
+            minutes: stallConfig.minutes,
+            action: stallConfig.action,
+            mode: gate.mode,
+            busy: seen.busy,
+            lastProgressAt: now - seen.silentMs,
+            inTool: seen.inTool,
+            stalled: seen.fired,
+            retries: stallRetries,
+            ...(timer && timer.firedAt === undefined ? { timer: { deadline: timer.deadline, action: timer.action } } : {}),
+            updatedAt: now,
+        });
+    }
     function checkStall() {
         const ctx = ctxRef;
         if (!ctx || gate.mode !== "running")
@@ -79,6 +101,7 @@ export default function controlModule(pi, _hub) {
             timer && timer.firedAt === undefined ? `⏲ ${formatRemaining(timer.deadline - Date.now()).replace(/^00:/, "")}` : "",
         ].filter(Boolean);
         ctxRef.ui.setStatus(STATUS_KEY, parts.length ? parts.join(" · ") : undefined);
+        publishWatchdog();
     }
     function halt(ctx, mode, reason) {
         if (!health.enabled("control")) {
@@ -140,6 +163,7 @@ export default function controlModule(pi, _hub) {
         ticker = safeInterval("control tick", () => {
             checkTimer();
             checkStall();
+            publishWatchdog();
             return checkPower();
         }, TICK_MS);
         checkTimer();
@@ -152,7 +176,10 @@ export default function controlModule(pi, _hub) {
             wakeRetryPending = true;
         return undefined;
     });
-    pi.on("agent_start", async () => stall.start(Date.now()));
+    pi.on("agent_start", async () => {
+        stall.start(Date.now());
+        publishWatchdog();
+    });
     pi.on("turn_start", async () => stall.progress(Date.now()));
     pi.on("message_update", async () => stall.progress(Date.now()));
     pi.on("message_end", async () => stall.progress(Date.now()));
@@ -163,6 +190,7 @@ export default function controlModule(pi, _hub) {
         stall.settle();
         if (!stallRetryPending)
             stallRetries = 0;
+        publishWatchdog();
     });
     pi.on("agent_end", async (_event, ctx) => {
         if (stallRetryPending) {
@@ -222,6 +250,7 @@ export default function controlModule(pi, _hub) {
                 if (words.length > 0) {
                     stallConfig = parseStallArgs(words, readStallConfig());
                     writeJsonAtomic(configPath(), { ...readControlConfig(), stall: stallConfig });
+                    publishWatchdog();
                 }
                 ctx.ui.notify(stallConfig.minutes > 0
                     ? `Watchdog: after ${stallConfig.minutes}m without progress (${stallConfig.minutes * 3}m while a tool runs) it will ${stallConfig.action === "retry" ? "stop the turn and ask OmO to continue (twice at most)" : "warn you"}`

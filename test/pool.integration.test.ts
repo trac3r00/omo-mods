@@ -31,6 +31,7 @@ function harness() {
 	dirs.push(dir);
 	const repository = new CredentialSlotRepository(join(dir, "credential-pool-state.json"));
 	let credential = fakeCredential();
+	let writes = 0;
 	const runtime = {
 		loadCredentialPool: async () => ({ repository, rotation }),
 		credentials: { read: async () => credential },
@@ -39,15 +40,24 @@ function harness() {
 	};
 	const authStorage = {
 		read: async () => credential,
+		// Like AuthStorage.modify: returning undefined leaves the stored credential untouched.
 		modify: async (_provider: string, fn: (current: unknown) => Promise<unknown>) => {
-			credential = (await fn(credential)) as Record<string, unknown>;
+			const next = await fn(credential);
+			if (next !== undefined) {
+				credential = next as Record<string, unknown>;
+				writes++;
+			}
 			return credential;
 		},
 	};
 	const adapter = PoolAdapter.from({ modelRuntime: runtime, authStorage });
 	if (!(adapter instanceof PoolAdapter)) throw new Error(adapter.unavailable);
-	return { adapter, repository, credential: () => credential };
+	return { adapter, repository, credential: () => credential, writes: () => writes, setCredential: (next: Record<string, unknown>) => { credential = next; } };
 }
+
+type Account = Record<string, unknown>;
+const accountNamed = (credential: Record<string, unknown>, name: string): Account | undefined =>
+	(credential.accounts as Account[]).find((account) => account.name === name);
 
 describe("PoolAdapter against the installed engine's credential pool", () => {
 	test("a block written by the extension is honored by the engine's own slot listing, and clears cleanly", async () => {
@@ -84,12 +94,13 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 		expect(native.find((s: { name: string }) => s.name === "login-3")?.blockedUntil).toBeUndefined();
 	});
 
-	test("pinning edits only the pinned field and the engine reports the pin", async () => {
+	test("pinning edits only the pin fields, marks the pin automatic, and the engine reports the pin", async () => {
 		const { adapter, credential } = harness();
-		const before = JSON.stringify({ ...credential(), pinned: undefined });
+		const before = JSON.stringify({ ...credential(), pinned: undefined, autoPin: undefined });
 		await adapter.setPin("chatgpt-subscription", "login-3");
 		expect(credential().pinned).toBe("login-3");
-		expect(JSON.stringify({ ...credential(), pinned: undefined })).toBe(before);
+		expect(credential().autoPin).toBe("login-3");
+		expect(JSON.stringify({ ...credential(), pinned: undefined, autoPin: undefined })).toBe(before);
 		expect((await adapter.slots("chatgpt-subscription")).find((s) => s.pinned)?.name).toBe("login-3");
 		await adapter.setPin("chatgpt-subscription", "no-such-account");
 		expect(credential().pinned).toBe("login-3");
@@ -102,6 +113,50 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 		expect(accounts.find((a) => a.name === "login-2")).toMatchObject({ blockedUntil: 42, blockReason: "rate_limit", access: "access-login-2" });
 		await adapter.apply({ kind: "clear", provider: "anthropic-subscription", lane: "stored", name: "login-2", reason: "test" });
 		expect((credential().accounts as Array<Record<string, unknown>>).find((a) => a.name === "login-2")?.blockedUntil).toBeUndefined();
+	});
+
+	test("a steering action never overrides a native auth block or a later native cooldown", async () => {
+		const { adapter, repository, credential, setCredential } = harness();
+		const later = Date.now() + 7_200_000;
+		setCredential({
+			...credential(),
+			accounts: (credential().accounts as Account[]).map((account) =>
+				account.name === "login-2" ? { ...account, blockReason: "auth_error" }
+				: account.name === "login-3" ? { ...account, blockedUntil: later, blockReason: "rate_limit" } : account),
+		});
+		for (const name of ["login-2", "login-3"]) {
+			await adapter.apply({ kind: "block", provider: "anthropic-subscription", lane: "stored", name, blockedUntil: Date.now() + 60_000, reason: "test" });
+		}
+		expect(accountNamed(credential(), "login-2")).toMatchObject({ blockReason: "auth_error" });
+		expect(accountNamed(credential(), "login-3")).toMatchObject({ blockedUntil: later, blockReason: "rate_limit" });
+		await adapter.apply({ kind: "clear", provider: "anthropic-subscription", lane: "stored", name: "login-2", reason: "test" });
+		expect(accountNamed(credential(), "login-2")).toMatchObject({ blockReason: "auth_error" });
+
+		await repository.mutateSlotState("chatgpt-subscription", "stored", "login-2", () => ({ blockReason: "auth_error" }));
+		await adapter.apply({ kind: "block", provider: "chatgpt-subscription", lane: "stored", name: "login-2", blockedUntil: Date.now() + 60_000, reason: "test" });
+		expect((await repository.listSlots("chatgpt-subscription", "stored"))["login-2"]).toMatchObject({ blockReason: "auth_error" });
+	});
+
+	test("clear removes only the block it was planned against", async () => {
+		const { adapter, repository } = harness();
+		const ours = Date.now() + 60_000;
+		const native = Date.now() + 120_000;
+		await adapter.apply({ kind: "block", provider: "chatgpt-subscription", lane: "stored", name: "login-3", blockedUntil: ours, reason: "test" });
+		await repository.mutateSlotState("chatgpt-subscription", "stored", "login-3", (current: Record<string, unknown> | undefined) => {
+			const { stateVersion: _version, ...rest } = current ?? {};
+			return { ...rest, blockedUntil: native, blockReason: "rate_limit" };
+		});
+		await adapter.apply({ kind: "clear", provider: "chatgpt-subscription", lane: "stored", name: "login-3", blockedUntil: ours, reason: "test" });
+		expect((await repository.listSlots("chatgpt-subscription", "stored"))["login-3"]).toMatchObject({ blockedUntil: native });
+	});
+
+	test("the priority order is recorded beside the pin and rewritten only when it changes", async () => {
+		const { adapter, credential, writes } = harness();
+		await adapter.setPriority("chatgpt-subscription", ["login-3", "default", "login-2"]);
+		expect(credential().accountPriority).toEqual(["login-3", "default", "login-2"]);
+		const before = writes();
+		await adapter.setPriority("chatgpt-subscription", ["login-3", "default", "login-2"]);
+		expect(writes()).toBe(before);
 	});
 
 	test("tokens come from the runtime's refresh-safe accessor", async () => {

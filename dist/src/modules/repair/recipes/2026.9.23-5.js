@@ -5,9 +5,20 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/codex-quota.js",
             "beforeSha256": null,
-            "afterSha256": "797331309444f5b8338af89f6deee8e7cd83772bb33ef37ce2ba5400ac0a6446",
+            "afterSha256": "04561fdb8bfda85a7c8a6d6090ad24cd2b33431d11ad79a6b0d1fedc449c7918",
             "edits": [],
-            "content": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\nimport { z } from \"zod\";\nconst windowSchema = z.object({\n    used_percent: z.number().nonnegative(),\n    reset_at: z.number().nonnegative().optional(),\n});\nconst limitSchema = z.object({\n    allowed: z.boolean(),\n    limit_reached: z.boolean(),\n    primary_window: windowSchema.nullable(),\n    secondary_window: windowSchema.nullable().optional(),\n});\nconst usageSchema = z.object({\n    rate_limit: limitSchema,\n    additional_rate_limits: z\n        .array(z.object({\n        normal_model_slug: z.string().optional(),\n        rate_limit: limitSchema,\n    }))\n        .nullable()\n        .optional(),\n    credits: z\n        .object({\n        has_credits: z.boolean(),\n        unlimited: z.boolean().optional(),\n        overage_limit_reached: z.boolean().optional(),\n        balance: z.union([z.string(), z.number()]).nullable().optional(),\n    })\n        .nullable()\n        .optional(),\n});\n/**\n * Read-only quota admission. Token resolution remains owned by ModelRuntime,\n * including its file-locked OAuth refresh. Never persist a token or WHAM body.\n */\nexport async function fetchCodexUsage(token, signal) {\n    if (!token)\n        throw new Error(\"Codex quota admission unavailable: missing OAuth credential\");\n    const claims = z\n        .object({ \"https://api.openai.com/auth\": z.object({ chatgpt_account_id: z.string().optional() }).optional() })\n        .parse(JSON.parse(Buffer.from(token.split(\".\")[1] ?? \"\", \"base64url\").toString()));\n    const accountId = claims[\"https://api.openai.com/auth\"]?.chatgpt_account_id;\n    const response = await fetch(\"https://chatgpt.com/backend-api/wham/usage\", {\n        headers: {\n            Authorization: `Bearer ${token}`,\n            ...(accountId ? { \"chatgpt-account-id\": accountId } : {}),\n        },\n        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),\n    });\n    if (!response.ok)\n        throw new Error(`Codex quota admission unavailable (HTTP ${response.status})`);\n    return response.json();\n}\n/** Annotate each candidate; selection must rank only after native health filtering. */\nexport async function admitCodexQuota(sources, slots) {\n    if (normalizeProviderId(sources.providerId) !== \"chatgpt-subscription\")\n        return slots;\n    const getUsage = sources.getCodexUsage;\n    if (!getUsage)\n        throw new Error(\"Codex quota admission unavailable: missing quota reader\");\n    const assessed = await Promise.all(slots.map(async (slot) => {\n        if (slot.blockReason === \"auth_error\" || slot.blockReason === \"account_disabled\")\n            return { ...slot, quotaUnavailable: true };\n        let parsed;\n        try {\n            parsed = usageSchema.safeParse(await getUsage(slot));\n        }\n        catch (error) {\n            if (sources.signal?.aborted)\n                throw sources.signal.reason;\n            if (error instanceof Error && error.name === \"AbortError\")\n                throw error;\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true };\n        }\n        if (!parsed.success)\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true };\n        const usage = parsed.data;\n        const limit = usage.rate_limit;\n        const limits = [\n            limit,\n            ...(usage.additional_rate_limits ?? [])\n                .filter((entry) => sources.modelId && entry.normal_model_slug === sources.modelId)\n                .map((entry) => entry.rate_limit),\n        ];\n        const included = limits.some((entry) => entry.allowed &&\n            !entry.limit_reached &&\n            [entry.primary_window, entry.secondary_window].every((window) => !window || window.used_percent < 100));\n        const exhausted = limits.every((entry) => entry.limit_reached ||\n            [entry.primary_window, entry.secondary_window].some((window) => window && window.used_percent >= 100));\n        const credits = usage.credits?.has_credits === true &&\n            usage.credits?.overage_limit_reached !== true &&\n            (usage.credits?.unlimited === true || Number(usage.credits?.balance) > 0);\n        // A credit-enabled account can still have included quota. Preserve pins\n        // and affinity within the included tier; paid-only accounts come last.\n        if (included)\n            return { ...slot, quotaTier: 0 };\n        if (credits && exhausted)\n            return { ...slot, quotaTier: 1 };\n        // This is an admission result, not a permanent credential-store block.\n        // The next request rechecks WHAM, so a reset/replenishment is seen immediately.\n        return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: !exhausted };\n    }));\n    // Unknown is not exhausted: healthy included quota may proceed, but an\n    // unavailable quota response must never authorize spending paid credits.\n    if (assessed.some((slot) => slot.quotaUnavailable || slot.quotaTier === 0))\n        return assessed.map((slot) => (slot.quotaTier === 1 ? { ...slot, blockReason: \"account_disabled\" } : slot));\n    return assessed;\n}\nexport function preferredCodexQuotaTier(candidates) {\n    const tier = Math.min(...candidates.map((slot) => slot.quotaTier ?? 0));\n    return candidates.filter((slot) => (slot.quotaTier ?? 0) === tier);\n}\n//# sourceMappingURL=codex-quota.js.map\n"
+            "content": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\nimport { z } from \"zod\";\nconst windowSchema = z.object({\n    used_percent: z.number().nonnegative(),\n    reset_at: z.number().nonnegative().optional(),\n});\nconst limitSchema = z.object({\n    allowed: z.boolean(),\n    limit_reached: z.boolean(),\n    primary_window: windowSchema.nullable(),\n    secondary_window: windowSchema.nullable().optional(),\n});\nconst usageSchema = z.object({\n    rate_limit: limitSchema,\n    additional_rate_limits: z\n        .array(z.object({\n        normal_model_slug: z.string().optional(),\n        rate_limit: limitSchema,\n    }))\n        .nullable()\n        .optional(),\n    credits: z\n        .object({\n        has_credits: z.boolean(),\n        unlimited: z.boolean().optional(),\n        overage_limit_reached: z.boolean().optional(),\n        balance: z.union([z.string(), z.number()]).nullable().optional(),\n    })\n        .nullable()\n        .optional(),\n});\n/**\n * Read-only quota admission. Token resolution remains owned by ModelRuntime,\n * including its file-locked OAuth refresh. Never persist a token or WHAM body.\n */\nexport async function fetchCodexUsage(token, signal) {\n    if (!token)\n        throw new Error(\"Codex quota admission unavailable: missing OAuth credential\");\n    const claims = z\n        .object({ \"https://api.openai.com/auth\": z.object({ chatgpt_account_id: z.string().optional() }).optional() })\n        .parse(JSON.parse(Buffer.from(token.split(\".\")[1] ?? \"\", \"base64url\").toString()));\n    const accountId = claims[\"https://api.openai.com/auth\"]?.chatgpt_account_id;\n    const response = await fetch(\"https://chatgpt.com/backend-api/wham/usage\", {\n        headers: {\n            Authorization: `Bearer ${token}`,\n            ...(accountId ? { \"chatgpt-account-id\": accountId } : {}),\n        },\n        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),\n    });\n    if (!response.ok)\n        throw new Error(`Codex quota admission unavailable (HTTP ${response.status})`);\n    return response.json();\n}\n/** Annotate each candidate; selection must rank only after native health filtering. */\nexport async function admitCodexQuota(sources, slots) {\n    if (normalizeProviderId(sources.providerId) !== \"chatgpt-subscription\")\n        return slots;\n    const getUsage = sources.getCodexUsage;\n    if (!getUsage)\n        throw new Error(\"Codex quota admission unavailable: missing quota reader\");\n    const assessed = await Promise.all(slots.map(async (slot) => {\n        if (slot.blockReason === \"auth_error\" || slot.blockReason === \"account_disabled\")\n            return { ...slot, quotaUnavailable: true };\n        let parsed;\n        try {\n            parsed = usageSchema.safeParse(await getUsage(slot));\n        }\n        catch (error) {\n            if (sources.signal?.aborted)\n                throw sources.signal.reason;\n            if (error instanceof Error && error.name === \"AbortError\")\n                throw error;\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true, quotaAdmissionFailed: true };\n        }\n        if (!parsed.success)\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true, quotaAdmissionFailed: true };\n        const usage = parsed.data;\n        const limit = usage.rate_limit;\n        const limits = [\n            limit,\n            ...(usage.additional_rate_limits ?? [])\n                .filter((entry) => sources.modelId && entry.normal_model_slug === sources.modelId)\n                .map((entry) => entry.rate_limit),\n        ];\n        const included = limits.some((entry) => entry.allowed &&\n            !entry.limit_reached &&\n            [entry.primary_window, entry.secondary_window].every((window) => !window || window.used_percent < 100));\n        const exhausted = limits.every((entry) => entry.limit_reached ||\n            [entry.primary_window, entry.secondary_window].some((window) => window && window.used_percent >= 100));\n        const credits = usage.credits?.has_credits === true &&\n            usage.credits?.overage_limit_reached !== true &&\n            (usage.credits?.unlimited === true || Number(usage.credits?.balance) > 0);\n        // A credit-enabled account can still have included quota. Preserve pins\n        // and affinity within the included tier; paid-only accounts come last.\n        if (included)\n            return { ...slot, quotaTier: 0 };\n        if (credits && exhausted)\n            return { ...slot, quotaTier: 1 };\n        // This is an admission result, not a permanent credential-store block.\n        // The next request rechecks WHAM, so a reset/replenishment is seen immediately.\n        return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: !exhausted };\n    }));\n    // Unknown is not exhausted: healthy included quota may proceed, but an\n    // unavailable quota response must never authorize spending paid credits.\n    if (assessed.some((slot) => slot.quotaUnavailable || slot.quotaTier === 0))\n        return assessed.map((slot) => (slot.quotaTier === 1 ? { ...slot, blockReason: \"account_disabled\" } : slot));\n    return assessed;\n}\nexport function preferredCodexQuotaTier(candidates) {\n    const tier = Math.min(...candidates.map((slot) => slot.quotaTier ?? 0));\n    return candidates.filter((slot) => (slot.quotaTier ?? 0) === tier);\n}\n//# sourceMappingURL=codex-quota.js.map\n",
+            "superseded": [
+                {
+                    "afterSha256": "797331309444f5b8338af89f6deee8e7cd83772bb33ef37ce2ba5400ac0a6446",
+                    "edits": [
+                        {
+                            "before": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\nimport { z } from \"zod\";\nconst windowSchema = z.object({\n    used_percent: z.number().nonnegative(),\n    reset_at: z.number().nonnegative().optional(),\n});\nconst limitSchema = z.object({\n    allowed: z.boolean(),\n    limit_reached: z.boolean(),\n    primary_window: windowSchema.nullable(),\n    secondary_window: windowSchema.nullable().optional(),\n});\nconst usageSchema = z.object({\n    rate_limit: limitSchema,\n    additional_rate_limits: z\n        .array(z.object({\n        normal_model_slug: z.string().optional(),\n        rate_limit: limitSchema,\n    }))\n        .nullable()\n        .optional(),\n    credits: z\n        .object({\n        has_credits: z.boolean(),\n        unlimited: z.boolean().optional(),\n        overage_limit_reached: z.boolean().optional(),\n        balance: z.union([z.string(), z.number()]).nullable().optional(),\n    })\n        .nullable()\n        .optional(),\n});\n/**\n * Read-only quota admission. Token resolution remains owned by ModelRuntime,\n * including its file-locked OAuth refresh. Never persist a token or WHAM body.\n */\nexport async function fetchCodexUsage(token, signal) {\n    if (!token)\n        throw new Error(\"Codex quota admission unavailable: missing OAuth credential\");\n    const claims = z\n        .object({ \"https://api.openai.com/auth\": z.object({ chatgpt_account_id: z.string().optional() }).optional() })\n        .parse(JSON.parse(Buffer.from(token.split(\".\")[1] ?? \"\", \"base64url\").toString()));\n    const accountId = claims[\"https://api.openai.com/auth\"]?.chatgpt_account_id;\n    const response = await fetch(\"https://chatgpt.com/backend-api/wham/usage\", {\n        headers: {\n            Authorization: `Bearer ${token}`,\n            ...(accountId ? { \"chatgpt-account-id\": accountId } : {}),\n        },\n        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),\n    });\n    if (!response.ok)\n        throw new Error(`Codex quota admission unavailable (HTTP ${response.status})`);\n    return response.json();\n}\n/** Annotate each candidate; selection must rank only after native health filtering. */\nexport async function admitCodexQuota(sources, slots) {\n    if (normalizeProviderId(sources.providerId) !== \"chatgpt-subscription\")\n        return slots;\n    const getUsage = sources.getCodexUsage;\n    if (!getUsage)\n        throw new Error(\"Codex quota admission unavailable: missing quota reader\");\n    const assessed = await Promise.all(slots.map(async (slot) => {\n        if (slot.blockReason === \"auth_error\" || slot.blockReason === \"account_disabled\")\n            return { ...slot, quotaUnavailable: true };\n        let parsed;\n        try {\n            parsed = usageSchema.safeParse(await getUsage(slot));\n        }\n        catch (error) {\n            if (sources.signal?.aborted)\n                throw sources.signal.reason;\n            if (error instanceof Error && error.name === \"AbortError\")\n                throw error;\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true };\n        }\n        if (!parsed.success)\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true };\n        const usage = parsed.data;\n        const limit = usage.rate_limit;\n        const limits = [\n            limit,\n            ...(usage.additional_rate_limits ?? [])\n                .filter((entry) => sources.modelId && entry.normal_model_slug === sources.modelId)\n                .map((entry) => entry.rate_limit),\n        ];\n        const included = limits.some((entry) => entry.allowed &&\n            !entry.limit_reached &&\n            [entry.primary_window, entry.secondary_window].every((window) => !window || window.used_percent < 100));\n        const exhausted = limits.every((entry) => entry.limit_reached ||\n            [entry.primary_window, entry.secondary_window].some((window) => window && window.used_percent >= 100));\n        const credits = usage.credits?.has_credits === true &&\n            usage.credits?.overage_limit_reached !== true &&\n            (usage.credits?.unlimited === true || Number(usage.credits?.balance) > 0);\n        // A credit-enabled account can still have included quota. Preserve pins\n        // and affinity within the included tier; paid-only accounts come last.\n        if (included)\n            return { ...slot, quotaTier: 0 };\n        if (credits && exhausted)\n            return { ...slot, quotaTier: 1 };\n        // This is an admission result, not a permanent credential-store block.\n        // The next request rechecks WHAM, so a reset/replenishment is seen immediately.\n        return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: !exhausted };\n    }));\n    // Unknown is not exhausted: healthy included quota may proceed, but an\n    // unavailable quota response must never authorize spending paid credits.\n    if (assessed.some((slot) => slot.quotaUnavailable || slot.quotaTier === 0))\n        return assessed.map((slot) => (slot.quotaTier === 1 ? { ...slot, blockReason: \"account_disabled\" } : slot));\n    return assessed;\n}\nexport function preferredCodexQuotaTier(candidates) {\n    const tier = Math.min(...candidates.map((slot) => slot.quotaTier ?? 0));\n    return candidates.filter((slot) => (slot.quotaTier ?? 0) === tier);\n}\n//# sourceMappingURL=codex-quota.js.map\n",
+                            "after": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\nimport { z } from \"zod\";\nconst windowSchema = z.object({\n    used_percent: z.number().nonnegative(),\n    reset_at: z.number().nonnegative().optional(),\n});\nconst limitSchema = z.object({\n    allowed: z.boolean(),\n    limit_reached: z.boolean(),\n    primary_window: windowSchema.nullable(),\n    secondary_window: windowSchema.nullable().optional(),\n});\nconst usageSchema = z.object({\n    rate_limit: limitSchema,\n    additional_rate_limits: z\n        .array(z.object({\n        normal_model_slug: z.string().optional(),\n        rate_limit: limitSchema,\n    }))\n        .nullable()\n        .optional(),\n    credits: z\n        .object({\n        has_credits: z.boolean(),\n        unlimited: z.boolean().optional(),\n        overage_limit_reached: z.boolean().optional(),\n        balance: z.union([z.string(), z.number()]).nullable().optional(),\n    })\n        .nullable()\n        .optional(),\n});\n/**\n * Read-only quota admission. Token resolution remains owned by ModelRuntime,\n * including its file-locked OAuth refresh. Never persist a token or WHAM body.\n */\nexport async function fetchCodexUsage(token, signal) {\n    if (!token)\n        throw new Error(\"Codex quota admission unavailable: missing OAuth credential\");\n    const claims = z\n        .object({ \"https://api.openai.com/auth\": z.object({ chatgpt_account_id: z.string().optional() }).optional() })\n        .parse(JSON.parse(Buffer.from(token.split(\".\")[1] ?? \"\", \"base64url\").toString()));\n    const accountId = claims[\"https://api.openai.com/auth\"]?.chatgpt_account_id;\n    const response = await fetch(\"https://chatgpt.com/backend-api/wham/usage\", {\n        headers: {\n            Authorization: `Bearer ${token}`,\n            ...(accountId ? { \"chatgpt-account-id\": accountId } : {}),\n        },\n        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),\n    });\n    if (!response.ok)\n        throw new Error(`Codex quota admission unavailable (HTTP ${response.status})`);\n    return response.json();\n}\n/** Annotate each candidate; selection must rank only after native health filtering. */\nexport async function admitCodexQuota(sources, slots) {\n    if (normalizeProviderId(sources.providerId) !== \"chatgpt-subscription\")\n        return slots;\n    const getUsage = sources.getCodexUsage;\n    if (!getUsage)\n        throw new Error(\"Codex quota admission unavailable: missing quota reader\");\n    const assessed = await Promise.all(slots.map(async (slot) => {\n        if (slot.blockReason === \"auth_error\" || slot.blockReason === \"account_disabled\")\n            return { ...slot, quotaUnavailable: true };\n        let parsed;\n        try {\n            parsed = usageSchema.safeParse(await getUsage(slot));\n        }\n        catch (error) {\n            if (sources.signal?.aborted)\n                throw sources.signal.reason;\n            if (error instanceof Error && error.name === \"AbortError\")\n                throw error;\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true, quotaAdmissionFailed: true };\n        }\n        if (!parsed.success)\n            return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: true, quotaAdmissionFailed: true };\n        const usage = parsed.data;\n        const limit = usage.rate_limit;\n        const limits = [\n            limit,\n            ...(usage.additional_rate_limits ?? [])\n                .filter((entry) => sources.modelId && entry.normal_model_slug === sources.modelId)\n                .map((entry) => entry.rate_limit),\n        ];\n        const included = limits.some((entry) => entry.allowed &&\n            !entry.limit_reached &&\n            [entry.primary_window, entry.secondary_window].every((window) => !window || window.used_percent < 100));\n        const exhausted = limits.every((entry) => entry.limit_reached ||\n            [entry.primary_window, entry.secondary_window].some((window) => window && window.used_percent >= 100));\n        const credits = usage.credits?.has_credits === true &&\n            usage.credits?.overage_limit_reached !== true &&\n            (usage.credits?.unlimited === true || Number(usage.credits?.balance) > 0);\n        // A credit-enabled account can still have included quota. Preserve pins\n        // and affinity within the included tier; paid-only accounts come last.\n        if (included)\n            return { ...slot, quotaTier: 0 };\n        if (credits && exhausted)\n            return { ...slot, quotaTier: 1 };\n        // This is an admission result, not a permanent credential-store block.\n        // The next request rechecks WHAM, so a reset/replenishment is seen immediately.\n        return { ...slot, blockReason: \"account_disabled\", quotaUnavailable: !exhausted };\n    }));\n    // Unknown is not exhausted: healthy included quota may proceed, but an\n    // unavailable quota response must never authorize spending paid credits.\n    if (assessed.some((slot) => slot.quotaUnavailable || slot.quotaTier === 0))\n        return assessed.map((slot) => (slot.quotaTier === 1 ? { ...slot, blockReason: \"account_disabled\" } : slot));\n    return assessed;\n}\nexport function preferredCodexQuotaTier(candidates) {\n    const tier = Math.min(...candidates.map((slot) => slot.quotaTier ?? 0));\n    return candidates.filter((slot) => (slot.quotaTier ?? 0) === tier);\n}\n//# sourceMappingURL=codex-quota.js.map\n"
+                        }
+                    ]
+                }
+            ]
         },
         {
             "path": "dist/core/credential-pool/account-notices.js",
@@ -19,7 +30,7 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/rotation-stream.js",
             "beforeSha256": "d969ce30af35d228779d02abc5874c997a8ebee49816b10c9d902522d613d07a",
-            "afterSha256": "e4c515bcc47d0e691662f37264f50558a5300c30915f95ad656c3e443bd7067c",
+            "afterSha256": "0ef491356856442d443a2519f2742757463a6484323614f538056f7525639732",
             "edits": [
                 {
                     "before": "ort { createHash, randomUUID } from \"node:crypto\";\nimport { rendezvousOrder } from \"@earendil-works/pi-ai/auth/pool/select\";\n",
@@ -64,13 +75,92 @@ export const recipe = {
                 {
                     "before": "tate(sources.providerId, slot.lane, slot.name, (current) => blockPatch(block, current, now(), revision, sources.policy));\n        },\n        now,\n    });\n}\n//# sourceMappingURL=rotation-stream.js.map",
                     "after": "tate(sources.providerId, slot.lane, slot.name, (current) => {\n                if (current?.lease && current.lease.id !== ownedLeases.get(`${slot.lane}\\0${slot.name}`))\n                    return current;\n                return blockPatch(block, current, now(), revision, sources.policy);\n            });\n        },\n        now,\n    });\n    }\n    finally {\n        for (const [key, leaseId] of ownedLeases) {\n            const [lane, name] = key.split(\"\\0\");\n            await sources.repository.mutateSlotState(sources.providerId, lane, name, (current) => current?.lease?.id === leaseId ? { ...current, lease: undefined } : current);\n        }\n    }\n}\n//# sourceMappingURL=rotation-stream.js.map\n"
+                },
+                {
+                    "before": "            const winner = pinned ?? ordered[0];\n",
+                    "after": "            // An automatic pin (omo-extension records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
+                },
+                {
+                    "before": "            const winner = sticky ?? pinned ?? ordered[0];\n",
+                    "after": "            // After the pin, the user's order (omo-extension writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
+                },
+                {
+                    "before": "        persistBlock: async (slot, block) => {\n",
+                    "after": "        persistBlock: async (slot, block) => {\n            if (block.scope === \"request\")\n                return;\n"
+                },
+                {
+                    "before": "            admitted = await admitCodexQuota(sources, inventory);",
+                    "after": "            admitted = await admitCodexQuota(sources, inventory);\n            const established = sources.selectionState?.get(selectionKey);\n            const explicitPinChange = sources.credential?.pinned !== undefined &&\n                sources.credential.pinned !== established &&\n                sources.credential.autoPin !== sources.credential.pinned;\n            if (sources.recoveryPolicy?.pauseOnServerError && established && !explicitPinChange &&\n                admitted.some((slot) => slot.name === established && slot.quotaAdmissionFailed)) {\n                throw new Error(\"senpi:no-turn-retry: Quota admission unavailable for the established session account; retry without switching account.\");\n            }"
+                },
+                {
+                    "before": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\n",
+                    "after": "import { normalizeProviderId, resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\n"
+                },
+                {
+                    "before": "async function* runRotation(options) {\n",
+                    "after": "// This pi-ai predates OpenAI's documented 30-minute cache for GPT-5.6+ (pi-ai 2026.9.24-2 adds it); same rule here.\nconst OPENAI_EXTENDED_CACHE_MODEL_ID = /^gpt-(?:5\\.(?:[6-9]|\\d{2,})|(?:[6-9]|\\d{2,})(?:\\.\\d+)?)(?:-|$)/i;\n/** Prompt-cache lifetime in ms after the last request, or undefined when the lane promises no expiry. */\nfunction promptCacheTtlMs(model) {\n    const ttlSeconds = resolvePromptCacheTtlSeconds(model);\n    if (ttlSeconds === undefined) return undefined;\n    const openAIOperated = model.api === \"openai-codex-responses\" || model.api === \"azure-openai-responses\" ||\n        (model.api === \"openai-responses\" && (model.provider === \"openai\" || /^https:\\/\\/api\\.openai\\.com(\\/|$)/.test(model.baseUrl ?? \"\")));\n    return (openAIOperated && OPENAI_EXTENDED_CACHE_MODEL_ID.test(model.id) ? 1800 : ttlSeconds) * 1000;\n}\nasync function* runRotation(options) {\n"
+                },
+                {
+                    "before": "            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n",
+                    "after": "            // A cold cache costs nothing to leave: once the model's documented cache lifetime has passed\n            // since the session's last request, the session follows the automatic pin again.\n            const ttlMs = sources.model === undefined ? undefined : promptCacheTtlMs(sources.model);\n            const lastUse = sources.selectionState?.get(`${selectionKey}\\0at`);\n            const cold = ttlMs !== undefined && typeof lastUse === \"number\" && now() - lastUse >= ttlMs;\n            const sticky = automaticPin && !cold ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n"
+                },
+                {
+                    "before": "            sources.selectionState?.set(selectionKey, winner.name);\n",
+                    "after": "            sources.selectionState?.set(selectionKey, winner.name);\n            sources.selectionState?.set(`${selectionKey}\\0at`, now());\n"
+                },
+                {
+                    "before": "        onSuccess: async (slot) => {\n",
+                    "after": "        onSuccess: async (slot) => {\n            sources.selectionState?.set(`${selectionKey}\\0at`, now());\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "e4c515bcc47d0e691662f37264f50558a5300c30915f95ad656c3e443bd7067c",
+                    "edits": [
+                        {
+                            "before": "            const winner = pinned ?? ordered[0];\n",
+                            "after": "            // An automatic pin (omo-extension records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
+                        },
+                        {
+                            "before": "            const winner = sticky ?? pinned ?? ordered[0];\n",
+                            "after": "            // After the pin, the user's order (omo-extension writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
+                        },
+                        {
+                            "before": "        persistBlock: async (slot, block) => {\n",
+                            "after": "        persistBlock: async (slot, block) => {\n            if (block.scope === \"request\")\n                return;\n"
+                        },
+                        {
+                            "before": "            admitted = await admitCodexQuota(sources, inventory);",
+                            "after": "            admitted = await admitCodexQuota(sources, inventory);\n            const established = sources.selectionState?.get(selectionKey);\n            const explicitPinChange = sources.credential?.pinned !== undefined &&\n                sources.credential.pinned !== established &&\n                sources.credential.autoPin !== sources.credential.pinned;\n            if (sources.recoveryPolicy?.pauseOnServerError && established && !explicitPinChange &&\n                admitted.some((slot) => slot.name === established && slot.quotaAdmissionFailed)) {\n                throw new Error(\"senpi:no-turn-retry: Quota admission unavailable for the established session account; retry without switching account.\");\n            }"
+                        },
+                        {
+                            "before": "import { normalizeProviderId } from \"@earendil-works/pi-ai\";\n",
+                            "after": "import { normalizeProviderId, resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\n"
+                        },
+                        {
+                            "before": "async function* runRotation(options) {\n",
+                            "after": "// This pi-ai predates OpenAI's documented 30-minute cache for GPT-5.6+ (pi-ai 2026.9.24-2 adds it); same rule here.\nconst OPENAI_EXTENDED_CACHE_MODEL_ID = /^gpt-(?:5\\.(?:[6-9]|\\d{2,})|(?:[6-9]|\\d{2,})(?:\\.\\d+)?)(?:-|$)/i;\n/** Prompt-cache lifetime in ms after the last request, or undefined when the lane promises no expiry. */\nfunction promptCacheTtlMs(model) {\n    const ttlSeconds = resolvePromptCacheTtlSeconds(model);\n    if (ttlSeconds === undefined) return undefined;\n    const openAIOperated = model.api === \"openai-codex-responses\" || model.api === \"azure-openai-responses\" ||\n        (model.api === \"openai-responses\" && (model.provider === \"openai\" || /^https:\\/\\/api\\.openai\\.com(\\/|$)/.test(model.baseUrl ?? \"\")));\n    return (openAIOperated && OPENAI_EXTENDED_CACHE_MODEL_ID.test(model.id) ? 1800 : ttlSeconds) * 1000;\n}\nasync function* runRotation(options) {\n"
+                        },
+                        {
+                            "before": "            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n",
+                            "after": "            // A cold cache costs nothing to leave: once the model's documented cache lifetime has passed\n            // since the session's last request, the session follows the automatic pin again.\n            const ttlMs = sources.model === undefined ? undefined : promptCacheTtlMs(sources.model);\n            const lastUse = sources.selectionState?.get(`${selectionKey}\\0at`);\n            const cold = ttlMs !== undefined && typeof lastUse === \"number\" && now() - lastUse >= ttlMs;\n            const sticky = automaticPin && !cold ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n"
+                        },
+                        {
+                            "before": "            sources.selectionState?.set(selectionKey, winner.name);\n",
+                            "after": "            sources.selectionState?.set(selectionKey, winner.name);\n            sources.selectionState?.set(`${selectionKey}\\0at`, now());\n"
+                        },
+                        {
+                            "before": "        onSuccess: async (slot) => {\n",
+                            "after": "        onSuccess: async (slot) => {\n            sources.selectionState?.set(`${selectionKey}\\0at`, now());\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/credential-pool/classify.js",
             "beforeSha256": "35f7efe694dcc765b67c793e0cb8abff4e35a73bb0af11fd3c72e57a5dedd348",
-            "afterSha256": "6e34c6f98d9c6858163f84ad9d6ce793641c02b5d6b884b38e0e940f27ace6d2",
+            "afterSha256": "20c2a8d26efd9510ab2bcd6466fdec1507b07841f213bc7f76b25352557cf43c",
             "edits": [
                 {
                     "before": "TEXT = /rate[ _-]?limit|too many requests|resource_exhausted/i;\nconst BILLING_TEXT = /billing|credits?[ _-]?(?:required|",
@@ -79,13 +169,44 @@ export const recipe = {
                 {
                     "before": "nd: \"fail_request\" };\n}\n//# sourceMappingURL=classify.js.map",
                     "after": "nd: \"fail_request\" };\n}\n//# sourceMappingURL=classify.js.map\n"
+                },
+                {
+                    "before": "    const status = normalized.status;",
+                    "after": "    const statusText = /^(?:HTTP\\s+)?([45]\\d\\d)(?=\\b|:)/i.exec(normalized.message);\n    const status = normalized.status ?? (statusText ? Number(statusText[1]) : undefined);"
+                },
+                {
+                    "before": "    if (status === 402 || BILLING_TEXT.test(text)) {",
+                    "after": "    // Entitlement is model-specific: try sibling accounts, but do not disable\n    // this credential for cheaper models served by the same provider.\n    if (/\\busage_not_included\\b/i.test(text))\n        return { kind: \"failover\", block: { reason: \"account_disabled\", scope: \"request\" } };\n    if (status === 402 || BILLING_TEXT.test(text)) {"
+                },
+                {
+                    "before": "//# sourceMappingURL=classify.js.map",
+                    "after": "/** A pool may request a fresh same-model stream, never splice a visible stream. */\nexport function credentialPoolRecoveryCount(message) {\n    if (message.stopReason !== \"error\" || message.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n        message.content?.some((part) => part.type === \"toolCall\"))\n        return 0;\n    const count = message.diagnostics?.find((entry) => entry.type === \"credential_pool_remaining\")?.details?.count;\n    return Number.isSafeInteger(count) && count > 0 ? count : 0;\n}\n/** Shared classification for session and internal cache-preserving recovery. */\nexport function isServerSideFailure(failure) {\n    const text = typeof failure === \"string\" ? failure : failure?.errorMessage ?? failure?.message ?? \"\";\n    if (failure?.stopReason === \"aborted\" && failure?.abortSource !== \"provider\" &&\n        !/^Request timed out\\.?$/i.test(text))\n        return false;\n    const status = failure?.status ?? failure?.statusCode ??\n        Number(/^(?:HTTP\\s+)?([45]\\d\\d)(?=\\b|:)/i.exec(text)?.[1]);\n    if (status >= 500 && status < 600)\n        return true;\n    if (status >= 400 && status < 500 && status !== 408)\n        return false;\n    if (/websocket closed 100[89]\\b/i.test(text))\n        return false;\n    return status === 408 || /overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|server[_ -]?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket (closed|error|connect timeout|liveness timeout)|request timed out/i.test(text);\n}\n//# sourceMappingURL=classify.js.map"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "6e34c6f98d9c6858163f84ad9d6ce793641c02b5d6b884b38e0e940f27ace6d2",
+                    "edits": [
+                        {
+                            "before": "    const status = normalized.status;",
+                            "after": "    const statusText = /^(?:HTTP\\s+)?([45]\\d\\d)(?=\\b|:)/i.exec(normalized.message);\n    const status = normalized.status ?? (statusText ? Number(statusText[1]) : undefined);"
+                        },
+                        {
+                            "before": "    if (status === 402 || BILLING_TEXT.test(text)) {",
+                            "after": "    // Entitlement is model-specific: try sibling accounts, but do not disable\n    // this credential for cheaper models served by the same provider.\n    if (/\\busage_not_included\\b/i.test(text))\n        return { kind: \"failover\", block: { reason: \"account_disabled\", scope: \"request\" } };\n    if (status === 402 || BILLING_TEXT.test(text)) {"
+                        },
+                        {
+                            "before": "//# sourceMappingURL=classify.js.map",
+                            "after": "/** A pool may request a fresh same-model stream, never splice a visible stream. */\nexport function credentialPoolRecoveryCount(message) {\n    if (message.stopReason !== \"error\" || message.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n        message.content?.some((part) => part.type === \"toolCall\"))\n        return 0;\n    const count = message.diagnostics?.find((entry) => entry.type === \"credential_pool_remaining\")?.details?.count;\n    return Number.isSafeInteger(count) && count > 0 ? count : 0;\n}\n/** Shared classification for session and internal cache-preserving recovery. */\nexport function isServerSideFailure(failure) {\n    const text = typeof failure === \"string\" ? failure : failure?.errorMessage ?? failure?.message ?? \"\";\n    if (failure?.stopReason === \"aborted\" && failure?.abortSource !== \"provider\" &&\n        !/^Request timed out\\.?$/i.test(text))\n        return false;\n    const status = failure?.status ?? failure?.statusCode ??\n        Number(/^(?:HTTP\\s+)?([45]\\d\\d)(?=\\b|:)/i.exec(text)?.[1]);\n    if (status >= 500 && status < 600)\n        return true;\n    if (status >= 400 && status < 500 && status !== 408)\n        return false;\n    if (/websocket closed 100[89]\\b/i.test(text))\n        return false;\n    return status === 408 || /overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|server[_ -]?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket (closed|error|connect timeout|liveness timeout)|request timed out/i.test(text);\n}\n//# sourceMappingURL=classify.js.map"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/model-runtime.js",
             "beforeSha256": "1bcfde6a6ef17cda99339b1bb03b204e4121e31c101226806614aec270355baf",
-            "afterSha256": "c019c2be0e89deb094dff64d1e5612acd8597afedf0ba58054b5eacd6ce9b97b",
+            "afterSha256": "7681d89f7f8e45b9d19fb57bdf65790b4c5c0620221fb706a063b2f627534963",
             "edits": [
                 {
                     "before": " { dirname, join } from \"node:path\";\nimport { createModels, lazyStream, ModelsError, normalizeProviderId, providerNotCon",
@@ -126,20 +247,62 @@ export const recipe = {
                 {
                     "before": " false });\n    }\n}\n//# sourceMappingURL=model-runtime.js.map",
                     "after": " false });\n    }\n}\n//# sourceMappingURL=model-runtime.js.map\n"
+                },
+                {
+                    "before": "    setSettingsManager(settingsManager) {",
+                    "after": "    bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager) {"
+                },
+                {
+                    "before": "            selectionState: this.credentialSelectionState,",
+                    "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                },
+                {
+                    "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                    "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "c019c2be0e89deb094dff64d1e5612acd8597afedf0ba58054b5eacd6ce9b97b",
+                    "edits": [
+                        {
+                            "before": "    setSettingsManager(settingsManager) {",
+                            "after": "    bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager) {"
+                        },
+                        {
+                            "before": "            selectionState: this.credentialSelectionState,",
+                            "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                        },
+                        {
+                            "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                            "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/internal-model-request.js",
             "beforeSha256": null,
-            "afterSha256": "21caa7d95795cdb02e6c2c6e999b812f4664629d5a9fc0ad8b75cdb2525f3e18",
+            "afterSha256": "1a2bab791d042d824218a40ee61af8e7189a0361590aeadebb15d9d5952283de",
             "edits": [],
-            "content": "import { isContextOverflow, lazyStream, normalizeProviderId, } from \"@earendil-works/pi-ai\";\nimport { getAgentDir } from \"../config.js\";\nimport { RetryFallbackController } from \"./retry-fallback/controller.js\";\nimport { SelectorCooldowns } from \"./retry-fallback/cooldown.js\";\nimport { createFallbackLogger } from \"./retry-fallback/log.js\";\nimport { isCommittedRotationOutput, isRotationStreamStart } from \"./credential-pool/rotation-events.js\";\nconst cooldownsByRuntime = new WeakMap();\nexport function streamInternalModel(runtime, model, context, options = {}, config = {}) {\n    let effectiveOptions = options;\n    if (normalizeProviderId(model.provider) === \"chatgpt-subscription\" && runtime.isUsingOAuth(model.provider)) {\n        const { apiKey, ...neutral } = effectiveOptions;\n        effectiveOptions = neutral;\n    }\n    const settings = config.settings;\n    // Without a session fallback policy, preserve the native stream and its\n    // original rejection/cancellation semantics after removing the OAuth snapshot.\n    if (!settings?.getRetryFallbackSettings().modelFallback) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const agentDir = config.agentDir ?? getAgentDir();\n    let cooldowns = config.cooldowns ?? cooldownsByRuntime.get(runtime);\n    if (!cooldowns) {\n        cooldowns = new SelectorCooldowns(Date.now);\n        cooldownsByRuntime.set(runtime, cooldowns);\n    }\n    const initialThinking = options.reasoning ?? options.reasoningEffort ?? \"off\";\n    let current = { model, thinkingLevel: initialThinking };\n    const needsImages = context.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === \"image\"));\n    const controller = new RetryFallbackController({\n        getSettings: () => settings.getRetryFallbackSettings(),\n        registry: {\n            find: (provider, id) => {\n                const candidate = runtime.getModel(provider, id);\n                return needsImages && !candidate?.input.includes(\"image\") ? undefined : candidate;\n            },\n            getAll: () => [...runtime.getModels()],\n            isUsingOAuth: (candidate) => runtime.isUsingOAuth(candidate.provider),\n            isFallbackEligible: (candidate) => runtime.isFallbackEligible(candidate.provider),\n        },\n        cooldowns,\n        logger: createFallbackLogger(agentDir),\n        getCurrentSelector: () => current,\n        isAuthAvailable: (provider) => runtime.hasConfiguredAuth(provider),\n        switchModel: async (next, thinkingLevel) => {\n            current = { model: next, thinkingLevel };\n        },\n        emit: (event) => {\n            if (event.type !== \"retry_fallback_applied\")\n                return;\n            config.notify?.({\n                ...event,\n                type: \"internal_model_fallback\",\n                source: effectiveOptions.purpose ?? \"internal\",\n            });\n        },\n    });\n    if (!controller.hasConfiguredChain()) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    return lazyStream(model, async () => (async function* () {\n        let emittedStart = false;\n        if (cooldowns.isSuppressed(`${model.provider}/${model.id}`)) {\n            if (!(await controller.tryFallback(\"cooldown\", { errorMessage: \"Model is in cooldown\" }))) {\n                throw new Error(\"Internal model and its fallback chain are unavailable\");\n            }\n        }\n        while (true) {\n            effectiveOptions.signal?.throwIfAborted();\n            const changed = current.model.provider !== model.provider || current.model.id !== model.id;\n            const { apiKey, headers, extraBody, env, reasoningEffort, reasoning, ...neutral } = effectiveOptions;\n            const requestOptions = changed\n                ? {\n                    ...neutral,\n                    ...(current.thinkingLevel === \"off\" ? {} : { reasoning: current.thinkingLevel }),\n                    maxRetries: 0,\n                }\n                : effectiveOptions;\n            let committed = false;\n            let failure;\n            try {\n                const stream = changed || !config.streamFn\n                    ? runtime.streamSimple(current.model, context, requestOptions)\n                    : await config.streamFn(current.model, context, requestOptions);\n                for await (const event of stream) {\n                    if (event.type === \"error\") {\n                        failure = event;\n                        break;\n                    }\n                    committed ||= isCommittedRotationOutput(event);\n                    if (isRotationStreamStart(event)) {\n                        if (emittedStart)\n                            continue;\n                        emittedStart = true;\n                    }\n                    yield event;\n                }\n            }\n            catch (error) {\n                if (committed || effectiveOptions.signal?.aborted ||\n                    !(await controller.tryFallback(\"hard-error\", { errorMessage: error instanceof Error ? error.message : String(error) })))\n                    throw error;\n                continue;\n            }\n            if (!failure)\n                return;\n            const error = failure.error;\n            if (committed ||\n                effectiveOptions.signal?.aborted ||\n                error.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n                isContextOverflow(error, current.model.contextWindow) ||\n                !(await controller.tryFallback(\"hard-error\", { errorMessage: error.errorMessage }))) {\n                yield failure;\n                return;\n            }\n        }\n    })());\n}\n//# sourceMappingURL=internal-model-request.js.map\n"
+            "content": "import { isContextOverflow, lazyStream, normalizeProviderId, } from \"@earendil-works/pi-ai\";\nimport { getAgentDir } from \"../config.js\";\nimport { RetryFallbackController } from \"./retry-fallback/controller.js\";\nimport { SelectorCooldowns } from \"./retry-fallback/cooldown.js\";\nimport { createFallbackLogger } from \"./retry-fallback/log.js\";\nimport { isCommittedRotationOutput, isRotationStreamStart } from \"./credential-pool/rotation-events.js\";\nimport { isServerSideFailure } from \"./credential-pool/classify.js\";\nconst cooldownsByRuntime = new WeakMap();\nconst recoveryByRuntime = new WeakMap();\nexport function clearInternalModelRecovery(runtime, sessionId) {\n    recoveryByRuntime.get(runtime)?.delete(sessionId);\n}\nexport function streamInternalModel(runtime, model, context, options = {}, config = {}) {\n    let effectiveOptions = options;\n    if (config.authOrigin === \"snapshot\" || (normalizeProviderId(model.provider) === \"chatgpt-subscription\" && runtime.isUsingOAuth(model.provider))) {\n        const { apiKey, ...neutral } = effectiveOptions;\n        effectiveOptions = neutral;\n    }\n    const settings = config.settings;\n    const recoveryPolicy = settings?.getRetryFallbackSettings().recoveryPolicy;\n    // Without a session fallback policy, preserve the native stream and its\n    // original rejection/cancellation semantics after removing the OAuth snapshot.\n    if (!settings?.getRetryFallbackSettings().modelFallback) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const agentDir = config.agentDir ?? getAgentDir();\n    let cooldowns = config.cooldowns ?? cooldownsByRuntime.get(runtime);\n    if (!cooldowns) {\n        cooldowns = new SelectorCooldowns(Date.now);\n        cooldownsByRuntime.set(runtime, cooldowns);\n    }\n    const initialThinking = options.reasoning ?? options.reasoningEffort ?? \"off\";\n    let current = { model, thinkingLevel: initialThinking };\n    const needsImages = context.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === \"image\"));\n    const affinity = options.affinitySessionId ?? options.sessionId;\n    let recovery;\n    if (recoveryPolicy?.preserveInternalFallback && affinity !== undefined) {\n        let sessions = recoveryByRuntime.get(runtime);\n        if (!sessions) {\n            sessions = new Map();\n            recoveryByRuntime.set(runtime, sessions);\n        }\n        recovery = sessions.get(affinity);\n        if (!recovery) {\n            recovery = new Map();\n            sessions.set(affinity, recovery);\n        }\n    }\n    const recoveryKey = JSON.stringify([options.purpose, model.provider, model.id, initialThinking, needsImages]);\n    const controller = new RetryFallbackController({\n        getSettings: () => settings.getRetryFallbackSettings(),\n        registry: {\n            find: (provider, id) => {\n                const candidate = runtime.getModel(provider, id);\n                return needsImages && !candidate?.input.includes(\"image\") ? undefined : candidate;\n            },\n            getAll: () => [...runtime.getModels()],\n            isUsingOAuth: (candidate) => runtime.isUsingOAuth(candidate.provider),\n            isFallbackEligible: (candidate) => runtime.isFallbackEligible(candidate.provider),\n        },\n        cooldowns,\n        logger: createFallbackLogger(agentDir),\n        getCurrentSelector: () => current,\n        isAuthAvailable: (provider) => runtime.hasConfiguredAuth(provider),\n        switchModel: async (next, thinkingLevel) => {\n            current = { model: next, thinkingLevel };\n        },\n        emit: (event) => {\n            if (event.type !== \"retry_fallback_applied\")\n                return;\n            config.notify?.({\n                ...event,\n                type: \"internal_model_fallback\",\n                source: effectiveOptions.purpose ?? \"internal\",\n            });\n        },\n    });\n    if (!controller.hasConfiguredChain()) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const retained = recovery?.get(recoveryKey);\n    if (retained) {\n        const available = runtime.getModel(retained.current.model.provider, retained.current.model.id);\n        if (available && runtime.hasConfiguredAuth(available.provider)) {\n            current = { model: available, thinkingLevel: retained.current.thinkingLevel };\n            controller.state = retained.state;\n        }\n    }\n    return lazyStream(model, async () => (async function* () {\n        let emittedStart = false;\n        if (cooldowns.isSuppressed(`${current.model.provider}/${current.model.id}`)) {\n            if (!(await controller.tryFallback(\"cooldown\", { errorMessage: \"Model is in cooldown\" }))) {\n                throw new Error(\"Internal model and its fallback chain are unavailable\");\n            }\n        }\n        while (true) {\n            effectiveOptions.signal?.throwIfAborted();\n            const changed = current.model.provider !== model.provider || current.model.id !== model.id;\n            const { apiKey, headers, extraBody, env, reasoningEffort, reasoning, ...neutral } = effectiveOptions;\n            const requestOptions = changed\n                ? {\n                    ...neutral,\n                    ...(current.thinkingLevel === \"off\" ? {} : { reasoning: current.thinkingLevel }),\n                    maxRetries: 0,\n                }\n                : effectiveOptions;\n            let committed = false;\n            let failure;\n            try {\n                const stream = changed || !config.streamFn\n                    ? runtime.streamSimple(current.model, context, requestOptions)\n                    : await config.streamFn(current.model, context, requestOptions);\n                for await (const event of stream) {\n                    if (event.type === \"error\") {\n                        failure = event;\n                        break;\n                    }\n                    committed ||= isCommittedRotationOutput(event);\n                    if (isRotationStreamStart(event)) {\n                        if (emittedStart)\n                            continue;\n                        emittedStart = true;\n                    }\n                    if (event.type === \"done\")\n                        recovery?.set(recoveryKey, { current, state: controller.activeState });\n                    yield event;\n                }\n            }\n            catch (error) {\n                if (!effectiveOptions.signal?.aborted && recoveryPolicy?.pauseOnServerError && isServerSideFailure(error))\n                    throw new Error(\"senpi:no-turn-retry: Paused on provider server error: \" + (error instanceof Error ? error.message : String(error)), { cause: error });\n                if (committed || effectiveOptions.signal?.aborted ||\n                    error?.name === \"AbortError\" ||\n                    (error instanceof Error ? error.message : String(error)).startsWith(\"senpi:no-turn-retry:\") ||\n                    (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error)) ||\n                    !(await controller.tryFallback(\"hard-error\", { errorMessage: error instanceof Error ? error.message : String(error) })))\n                    throw error;\n                continue;\n            }\n            if (!failure)\n                return;\n            const error = failure.error;\n            if (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error) &&\n                !error.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))\n                error.errorMessage = \"senpi:no-turn-retry: Paused on provider server error: \" + (error.errorMessage ?? \"Unknown provider failure\");\n            if (committed ||\n                effectiveOptions.signal?.aborted ||\n                error.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n                (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error)) ||\n                isContextOverflow(error, current.model.contextWindow) ||\n                !(await controller.tryFallback(\"hard-error\", { errorMessage: error.errorMessage }))) {\n                yield failure;\n                return;\n            }\n        }\n    })());\n}\n//# sourceMappingURL=internal-model-request.js.map\n",
+            "superseded": [
+                {
+                    "afterSha256": "21caa7d95795cdb02e6c2c6e999b812f4664629d5a9fc0ad8b75cdb2525f3e18",
+                    "edits": [
+                        {
+                            "before": "import { isContextOverflow, lazyStream, normalizeProviderId, } from \"@earendil-works/pi-ai\";\nimport { getAgentDir } from \"../config.js\";\nimport { RetryFallbackController } from \"./retry-fallback/controller.js\";\nimport { SelectorCooldowns } from \"./retry-fallback/cooldown.js\";\nimport { createFallbackLogger } from \"./retry-fallback/log.js\";\nimport { isCommittedRotationOutput, isRotationStreamStart } from \"./credential-pool/rotation-events.js\";\nconst cooldownsByRuntime = new WeakMap();\nexport function streamInternalModel(runtime, model, context, options = {}, config = {}) {\n    let effectiveOptions = options;\n    if (normalizeProviderId(model.provider) === \"chatgpt-subscription\" && runtime.isUsingOAuth(model.provider)) {\n        const { apiKey, ...neutral } = effectiveOptions;\n        effectiveOptions = neutral;\n    }\n    const settings = config.settings;\n    // Without a session fallback policy, preserve the native stream and its\n    // original rejection/cancellation semantics after removing the OAuth snapshot.\n    if (!settings?.getRetryFallbackSettings().modelFallback) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const agentDir = config.agentDir ?? getAgentDir();\n    let cooldowns = config.cooldowns ?? cooldownsByRuntime.get(runtime);\n    if (!cooldowns) {\n        cooldowns = new SelectorCooldowns(Date.now);\n        cooldownsByRuntime.set(runtime, cooldowns);\n    }\n    const initialThinking = options.reasoning ?? options.reasoningEffort ?? \"off\";\n    let current = { model, thinkingLevel: initialThinking };\n    const needsImages = context.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === \"image\"));\n    const controller = new RetryFallbackController({\n        getSettings: () => settings.getRetryFallbackSettings(),\n        registry: {\n            find: (provider, id) => {\n                const candidate = runtime.getModel(provider, id);\n                return needsImages && !candidate?.input.includes(\"image\") ? undefined : candidate;\n            },\n            getAll: () => [...runtime.getModels()],\n            isUsingOAuth: (candidate) => runtime.isUsingOAuth(candidate.provider),\n            isFallbackEligible: (candidate) => runtime.isFallbackEligible(candidate.provider),\n        },\n        cooldowns,\n        logger: createFallbackLogger(agentDir),\n        getCurrentSelector: () => current,\n        isAuthAvailable: (provider) => runtime.hasConfiguredAuth(provider),\n        switchModel: async (next, thinkingLevel) => {\n            current = { model: next, thinkingLevel };\n        },\n        emit: (event) => {\n            if (event.type !== \"retry_fallback_applied\")\n                return;\n            config.notify?.({\n                ...event,\n                type: \"internal_model_fallback\",\n                source: effectiveOptions.purpose ?? \"internal\",\n            });\n        },\n    });\n    if (!controller.hasConfiguredChain()) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    return lazyStream(model, async () => (async function* () {\n        let emittedStart = false;\n        if (cooldowns.isSuppressed(`${model.provider}/${model.id}`)) {\n            if (!(await controller.tryFallback(\"cooldown\", { errorMessage: \"Model is in cooldown\" }))) {\n                throw new Error(\"Internal model and its fallback chain are unavailable\");\n            }\n        }\n        while (true) {\n            effectiveOptions.signal?.throwIfAborted();\n            const changed = current.model.provider !== model.provider || current.model.id !== model.id;\n            const { apiKey, headers, extraBody, env, reasoningEffort, reasoning, ...neutral } = effectiveOptions;\n            const requestOptions = changed\n                ? {\n                    ...neutral,\n                    ...(current.thinkingLevel === \"off\" ? {} : { reasoning: current.thinkingLevel }),\n                    maxRetries: 0,\n                }\n                : effectiveOptions;\n            let committed = false;\n            let failure;\n            try {\n                const stream = changed || !config.streamFn\n                    ? runtime.streamSimple(current.model, context, requestOptions)\n                    : await config.streamFn(current.model, context, requestOptions);\n                for await (const event of stream) {\n                    if (event.type === \"error\") {\n                        failure = event;\n                        break;\n                    }\n                    committed ||= isCommittedRotationOutput(event);\n                    if (isRotationStreamStart(event)) {\n                        if (emittedStart)\n                            continue;\n                        emittedStart = true;\n                    }\n                    yield event;\n                }\n            }\n            catch (error) {\n                if (committed || effectiveOptions.signal?.aborted ||\n                    !(await controller.tryFallback(\"hard-error\", { errorMessage: error instanceof Error ? error.message : String(error) })))\n                    throw error;\n                continue;\n            }\n            if (!failure)\n                return;\n            const error = failure.error;\n            if (committed ||\n                effectiveOptions.signal?.aborted ||\n                error.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n                isContextOverflow(error, current.model.contextWindow) ||\n                !(await controller.tryFallback(\"hard-error\", { errorMessage: error.errorMessage }))) {\n                yield failure;\n                return;\n            }\n        }\n    })());\n}\n//# sourceMappingURL=internal-model-request.js.map\n",
+                            "after": "import { isContextOverflow, lazyStream, normalizeProviderId, } from \"@earendil-works/pi-ai\";\nimport { getAgentDir } from \"../config.js\";\nimport { RetryFallbackController } from \"./retry-fallback/controller.js\";\nimport { SelectorCooldowns } from \"./retry-fallback/cooldown.js\";\nimport { createFallbackLogger } from \"./retry-fallback/log.js\";\nimport { isCommittedRotationOutput, isRotationStreamStart } from \"./credential-pool/rotation-events.js\";\nimport { isServerSideFailure } from \"./credential-pool/classify.js\";\nconst cooldownsByRuntime = new WeakMap();\nconst recoveryByRuntime = new WeakMap();\nexport function clearInternalModelRecovery(runtime, sessionId) {\n    recoveryByRuntime.get(runtime)?.delete(sessionId);\n}\nexport function streamInternalModel(runtime, model, context, options = {}, config = {}) {\n    let effectiveOptions = options;\n    if (config.authOrigin === \"snapshot\" || (normalizeProviderId(model.provider) === \"chatgpt-subscription\" && runtime.isUsingOAuth(model.provider))) {\n        const { apiKey, ...neutral } = effectiveOptions;\n        effectiveOptions = neutral;\n    }\n    const settings = config.settings;\n    const recoveryPolicy = settings?.getRetryFallbackSettings().recoveryPolicy;\n    // Without a session fallback policy, preserve the native stream and its\n    // original rejection/cancellation semantics after removing the OAuth snapshot.\n    if (!settings?.getRetryFallbackSettings().modelFallback) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const agentDir = config.agentDir ?? getAgentDir();\n    let cooldowns = config.cooldowns ?? cooldownsByRuntime.get(runtime);\n    if (!cooldowns) {\n        cooldowns = new SelectorCooldowns(Date.now);\n        cooldownsByRuntime.set(runtime, cooldowns);\n    }\n    const initialThinking = options.reasoning ?? options.reasoningEffort ?? \"off\";\n    let current = { model, thinkingLevel: initialThinking };\n    const needsImages = context.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === \"image\"));\n    const affinity = options.affinitySessionId ?? options.sessionId;\n    let recovery;\n    if (recoveryPolicy?.preserveInternalFallback && affinity !== undefined) {\n        let sessions = recoveryByRuntime.get(runtime);\n        if (!sessions) {\n            sessions = new Map();\n            recoveryByRuntime.set(runtime, sessions);\n        }\n        recovery = sessions.get(affinity);\n        if (!recovery) {\n            recovery = new Map();\n            sessions.set(affinity, recovery);\n        }\n    }\n    const recoveryKey = JSON.stringify([options.purpose, model.provider, model.id, initialThinking, needsImages]);\n    const controller = new RetryFallbackController({\n        getSettings: () => settings.getRetryFallbackSettings(),\n        registry: {\n            find: (provider, id) => {\n                const candidate = runtime.getModel(provider, id);\n                return needsImages && !candidate?.input.includes(\"image\") ? undefined : candidate;\n            },\n            getAll: () => [...runtime.getModels()],\n            isUsingOAuth: (candidate) => runtime.isUsingOAuth(candidate.provider),\n            isFallbackEligible: (candidate) => runtime.isFallbackEligible(candidate.provider),\n        },\n        cooldowns,\n        logger: createFallbackLogger(agentDir),\n        getCurrentSelector: () => current,\n        isAuthAvailable: (provider) => runtime.hasConfiguredAuth(provider),\n        switchModel: async (next, thinkingLevel) => {\n            current = { model: next, thinkingLevel };\n        },\n        emit: (event) => {\n            if (event.type !== \"retry_fallback_applied\")\n                return;\n            config.notify?.({\n                ...event,\n                type: \"internal_model_fallback\",\n                source: effectiveOptions.purpose ?? \"internal\",\n            });\n        },\n    });\n    if (!controller.hasConfiguredChain()) {\n        return config.streamFn\n            ? config.streamFn(model, context, effectiveOptions)\n            : runtime.streamSimple(model, context, effectiveOptions);\n    }\n    const retained = recovery?.get(recoveryKey);\n    if (retained) {\n        const available = runtime.getModel(retained.current.model.provider, retained.current.model.id);\n        if (available && runtime.hasConfiguredAuth(available.provider)) {\n            current = { model: available, thinkingLevel: retained.current.thinkingLevel };\n            controller.state = retained.state;\n        }\n    }\n    return lazyStream(model, async () => (async function* () {\n        let emittedStart = false;\n        if (cooldowns.isSuppressed(`${current.model.provider}/${current.model.id}`)) {\n            if (!(await controller.tryFallback(\"cooldown\", { errorMessage: \"Model is in cooldown\" }))) {\n                throw new Error(\"Internal model and its fallback chain are unavailable\");\n            }\n        }\n        while (true) {\n            effectiveOptions.signal?.throwIfAborted();\n            const changed = current.model.provider !== model.provider || current.model.id !== model.id;\n            const { apiKey, headers, extraBody, env, reasoningEffort, reasoning, ...neutral } = effectiveOptions;\n            const requestOptions = changed\n                ? {\n                    ...neutral,\n                    ...(current.thinkingLevel === \"off\" ? {} : { reasoning: current.thinkingLevel }),\n                    maxRetries: 0,\n                }\n                : effectiveOptions;\n            let committed = false;\n            let failure;\n            try {\n                const stream = changed || !config.streamFn\n                    ? runtime.streamSimple(current.model, context, requestOptions)\n                    : await config.streamFn(current.model, context, requestOptions);\n                for await (const event of stream) {\n                    if (event.type === \"error\") {\n                        failure = event;\n                        break;\n                    }\n                    committed ||= isCommittedRotationOutput(event);\n                    if (isRotationStreamStart(event)) {\n                        if (emittedStart)\n                            continue;\n                        emittedStart = true;\n                    }\n                    if (event.type === \"done\")\n                        recovery?.set(recoveryKey, { current, state: controller.activeState });\n                    yield event;\n                }\n            }\n            catch (error) {\n                if (!effectiveOptions.signal?.aborted && recoveryPolicy?.pauseOnServerError && isServerSideFailure(error))\n                    throw new Error(\"senpi:no-turn-retry: Paused on provider server error: \" + (error instanceof Error ? error.message : String(error)), { cause: error });\n                if (committed || effectiveOptions.signal?.aborted ||\n                    error?.name === \"AbortError\" ||\n                    (error instanceof Error ? error.message : String(error)).startsWith(\"senpi:no-turn-retry:\") ||\n                    (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error)) ||\n                    !(await controller.tryFallback(\"hard-error\", { errorMessage: error instanceof Error ? error.message : String(error) })))\n                    throw error;\n                continue;\n            }\n            if (!failure)\n                return;\n            const error = failure.error;\n            if (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error) &&\n                !error.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))\n                error.errorMessage = \"senpi:no-turn-retry: Paused on provider server error: \" + (error.errorMessage ?? \"Unknown provider failure\");\n            if (committed ||\n                effectiveOptions.signal?.aborted ||\n                error.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n                (recoveryPolicy?.pauseOnServerError && isServerSideFailure(error)) ||\n                isContextOverflow(error, current.model.contextWindow) ||\n                !(await controller.tryFallback(\"hard-error\", { errorMessage: error.errorMessage }))) {\n                yield failure;\n                return;\n            }\n        }\n    })());\n}\n//# sourceMappingURL=internal-model-request.js.map\n"
+                        }
+                    ]
+                }
+            ]
         },
         {
             "path": "dist/core/agent-session.js",
             "beforeSha256": "2e09991555bbea1446bee3f6e0d2bf334343ca0cf17a228c13625caa3b4b8ba9",
-            "afterSha256": "ec8d89f36c900aa1dd742f3abe4a95181a10d71db2dfa82c6c2a20ac216971e1",
+            "afterSha256": "8ba5f7c575739431c1b8321e8c3c0fd537ec8fb6ba4b3e6f02f7cf2f3db85498",
             "edits": [
                 {
                     "before": "yAnchorValid } from \"./compaction/warm-anchor.js\";\nimport { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./curs",
@@ -196,13 +359,124 @@ export const recipe = {
                 {
                     "before": "ionRunner;\n    }\n}\n//# sourceMappingURL=agent-session.js.map",
                     "after": "ionRunner;\n    }\n}\n//# sourceMappingURL=agent-session.js.map\n"
+                },
+                {
+                    "before": "import { streamInternalModel } from \"./internal-model-request.js\";",
+                    "after": "import { streamInternalModel, clearInternalModelRecovery } from \"./internal-model-request.js\";\nimport { credentialPoolRecoveryCount, isServerSideFailure } from \"./credential-pool/classify.js\";"
+                },
+                {
+                    "before": "            this._retryFallback.resetTurn();",
+                    "after": "            this._retryFallback.resetTurn();\n            this._credentialRecoveryBudget = undefined;"
+                },
+                {
+                    "before": "    _isRetryableError(message) {\n",
+                    "after": "    _isRetryableError(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError && isServerSideFailure(message))\n            return false;\n        if (credentialPoolRecoveryCount(message) > 0 && (this._credentialRecoveryBudget ?? 1) > 0)\n            return true;\n"
+                },
+                {
+                    "before": "        const retryableError = this._isRetryableError(lastAssistant);",
+                    "after": "        if (credentialPoolRecoveryCount(lastAssistant) > 0 && (this._credentialRecoveryBudget ?? 1) > 0)\n            return true;\n        const retryableError = this._isRetryableError(lastAssistant);"
+                },
+                {
+                    "before": "        if (sameModelRemint) {\n",
+                    "after": "        const remainingAccounts = credentialPoolRecoveryCount(message);\n        if (remainingAccounts > 0 && (this._credentialRecoveryBudget ?? remainingAccounts) > 0) {\n            this._credentialRecoveryBudget = (this._credentialRecoveryBudget ?? remainingAccounts) - 1;\n            this._retryAttempt = 1;\n            sameModelNativeRecovery = true;\n            is429TierRouted = true;\n        }\n        else if (sameModelRemint) {\n"
+                },
+                {
+                    "before": "const providerDelayMs = isRefusal || hardErrorFallback ? undefined : this._getProviderRetryDelayMs(errorMessage);",
+                    "after": "const providerDelayMs = isRefusal || hardErrorFallback || sameModelNativeRecovery ? undefined : this._getProviderRetryDelayMs(errorMessage);"
+                },
+                {
+                    "before": "    _isHardErrorFallbackEligible(message) {\n",
+                    "after": "    _isHardErrorFallbackEligible(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError && isServerSideFailure(message))\n            return false;\n"
+                },
+                {
+                    "before": "    _emitServerFallbackAborted(message) {\n",
+                    "after": "    _emitServerFallbackAborted(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError &&\n            isServerSideFailure(message) && !message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))\n            message.errorMessage = \"senpi:no-turn-retry: Paused on provider server error: \" + (message.errorMessage ?? \"Unknown provider failure\");\n"
+                },
+                {
+                    "before": "        this._modelRuntime = modelRuntime;",
+                    "after": "        this._modelRuntime = modelRuntime;\n        this._modelRuntime.bindSessionRetrySettings(this.sessionId, this.settingsManager);"
+                },
+                {
+                    "before": "    dispose() {\n        for (const dispose of this._toolContextDisposers)",
+                    "after": "    dispose() {\n        this._modelRuntime.bindSessionRetrySettings(this.sessionId, undefined);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);\n        for (const dispose of this._toolContextDisposers)"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(model);",
+                    "after": "this._retryFallback.clearForManualModelChange(model);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(next.model);",
+                    "after": "this._retryFallback.clearForManualModelChange(next.model);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);"
+                },
+                {
+                    "before": "            settings: this.settingsManager,",
+                    "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "ec8d89f36c900aa1dd742f3abe4a95181a10d71db2dfa82c6c2a20ac216971e1",
+                    "edits": [
+                        {
+                            "before": "import { streamInternalModel } from \"./internal-model-request.js\";",
+                            "after": "import { streamInternalModel, clearInternalModelRecovery } from \"./internal-model-request.js\";\nimport { credentialPoolRecoveryCount, isServerSideFailure } from \"./credential-pool/classify.js\";"
+                        },
+                        {
+                            "before": "            this._retryFallback.resetTurn();",
+                            "after": "            this._retryFallback.resetTurn();\n            this._credentialRecoveryBudget = undefined;"
+                        },
+                        {
+                            "before": "    _isRetryableError(message) {\n",
+                            "after": "    _isRetryableError(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError && isServerSideFailure(message))\n            return false;\n        if (credentialPoolRecoveryCount(message) > 0 && (this._credentialRecoveryBudget ?? 1) > 0)\n            return true;\n"
+                        },
+                        {
+                            "before": "        const retryableError = this._isRetryableError(lastAssistant);",
+                            "after": "        if (credentialPoolRecoveryCount(lastAssistant) > 0 && (this._credentialRecoveryBudget ?? 1) > 0)\n            return true;\n        const retryableError = this._isRetryableError(lastAssistant);"
+                        },
+                        {
+                            "before": "        if (sameModelRemint) {\n",
+                            "after": "        const remainingAccounts = credentialPoolRecoveryCount(message);\n        if (remainingAccounts > 0 && (this._credentialRecoveryBudget ?? remainingAccounts) > 0) {\n            this._credentialRecoveryBudget = (this._credentialRecoveryBudget ?? remainingAccounts) - 1;\n            this._retryAttempt = 1;\n            sameModelNativeRecovery = true;\n            is429TierRouted = true;\n        }\n        else if (sameModelRemint) {\n"
+                        },
+                        {
+                            "before": "const providerDelayMs = isRefusal || hardErrorFallback ? undefined : this._getProviderRetryDelayMs(errorMessage);",
+                            "after": "const providerDelayMs = isRefusal || hardErrorFallback || sameModelNativeRecovery ? undefined : this._getProviderRetryDelayMs(errorMessage);"
+                        },
+                        {
+                            "before": "    _isHardErrorFallbackEligible(message) {\n",
+                            "after": "    _isHardErrorFallbackEligible(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError && isServerSideFailure(message))\n            return false;\n"
+                        },
+                        {
+                            "before": "    _emitServerFallbackAborted(message) {\n",
+                            "after": "    _emitServerFallbackAborted(message) {\n        if (this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError &&\n            isServerSideFailure(message) && !message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))\n            message.errorMessage = \"senpi:no-turn-retry: Paused on provider server error: \" + (message.errorMessage ?? \"Unknown provider failure\");\n"
+                        },
+                        {
+                            "before": "        this._modelRuntime = modelRuntime;",
+                            "after": "        this._modelRuntime = modelRuntime;\n        this._modelRuntime.bindSessionRetrySettings(this.sessionId, this.settingsManager);"
+                        },
+                        {
+                            "before": "    dispose() {\n        for (const dispose of this._toolContextDisposers)",
+                            "after": "    dispose() {\n        this._modelRuntime.bindSessionRetrySettings(this.sessionId, undefined);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);\n        for (const dispose of this._toolContextDisposers)"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(model);",
+                            "after": "this._retryFallback.clearForManualModelChange(model);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(next.model);",
+                            "after": "this._retryFallback.clearForManualModelChange(next.model);\n        clearInternalModelRecovery(this._modelRuntime, this.sessionId);"
+                        },
+                        {
+                            "before": "            settings: this.settingsManager,",
+                            "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/extensions/builtin/btw/index.js",
             "beforeSha256": "9a80b49b87e924f80032e3d4981a4a82edb0d6cb0320300d36588c7d312fe47d",
-            "afterSha256": "abd310427a05e1bae2d9807ceaa11c54579e2bde3ad55f8c4d4fdcd89a7b0aed",
+            "afterSha256": "e487846cd11fe93a5d590f2ebc84b18f4cedd073dabdfdea740e2441ac244bff",
             "edits": [
                 {
                     "before": "lease, matchesKey } from \"@earendil-works/pi-tui\";\nimport { convertToLlm, filterContextExcludedMessages } from \"../../..",
@@ -219,13 +493,28 @@ export const recipe = {
                 {
                     "before": "    }\n        },\n    });\n}\n//# sourceMappingURL=index.js.map",
                     "after": "    }\n        },\n    });\n}\n//# sourceMappingURL=index.js.map\n"
+                },
+                {
+                    "before": "                        settings: ctx.sessionSettings,",
+                    "after": "                        authOrigin: \"snapshot\",\n                        settings: ctx.sessionSettings,"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "abd310427a05e1bae2d9807ceaa11c54579e2bde3ad55f8c4d4fdcd89a7b0aed",
+                    "edits": [
+                        {
+                            "before": "                        settings: ctx.sessionSettings,",
+                            "after": "                        authOrigin: \"snapshot\",\n                        settings: ctx.sessionSettings,"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/extensions/builtin/look-at/runner.js",
             "beforeSha256": "6aa442b0af3dc3780d6d1924761dc15fbbf3c2ff8bd3017dc284307c62984b45",
-            "afterSha256": "ae8a9a27b553a126560a0dfc71aba6a16d062000e359812091944f2b787db120",
+            "afterSha256": "c6b0a8287239f55317e95e8bdd57a3d2a28512136d320dc940a03256df3b15db",
             "edits": [
                 {
                     "before": "port { loadLookAtInputs } from \"./image-input.js\";\nimport { resolveVisionModel } from \"./model-selector.js\";\nimport { buildL",
@@ -250,13 +539,28 @@ export const recipe = {
                 {
                     "before": "ool);\n        },\n    };\n}\n//# sourceMappingURL=runner.js.map",
                     "after": "ool);\n        },\n    };\n}\n//# sourceMappingURL=runner.js.map\n"
+                },
+                {
+                    "before": "                settings: ctx.sessionSettings,",
+                    "after": "                authOrigin: \"snapshot\",\n                settings: ctx.sessionSettings,"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "ae8a9a27b553a126560a0dfc71aba6a16d062000e359812091944f2b787db120",
+                    "edits": [
+                        {
+                            "before": "                settings: ctx.sessionSettings,",
+                            "after": "                authOrigin: \"snapshot\",\n                settings: ctx.sessionSettings,"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/core/extensions/builtin/compaction/speculative-summary.js",
             "beforeSha256": "25dc617e8b999f7b38e638287df81790768279aa78a607e692ccd2b108b88ada",
-            "afterSha256": "bb285609c4e9184830c86bbecf5b47311ef7266182f55a762119d100e93efefa",
+            "afterSha256": "c095d559819e4bf6ab840e3d486ce65c69adab40d96010188e2fb127f9e11ed1",
             "edits": [
                 {
                     "before": "port { convertToLlm } from \"../../../messages.js\";\nimport { repairOrphanedToolResults } from \"./repair-tool-pairs.js\";\nimpo",
@@ -269,6 +573,21 @@ export const recipe = {
                 {
                     "before": "rt);\n    }\n}\n//# sourceMappingURL=speculative-summary.js.map",
                     "after": "rt);\n    }\n}\n//# sourceMappingURL=speculative-summary.js.map\n"
+                },
+                {
+                    "before": "        settings: context.sessionSettings,",
+                    "after": "        authOrigin: \"snapshot\",\n        settings: context.sessionSettings,"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "bb285609c4e9184830c86bbecf5b47311ef7266182f55a762119d100e93efefa",
+                    "edits": [
+                        {
+                            "before": "        settings: context.sessionSettings,",
+                            "after": "        authOrigin: \"snapshot\",\n        settings: context.sessionSettings,"
+                        }
+                    ]
                 }
             ]
         },
@@ -394,7 +713,7 @@ export const recipe = {
         {
             "path": "dist/bundle/chunks/chunk-RRSND33J.js",
             "beforeSha256": "cb247dce3c390a8cc87494b98c1acc7f7fa9218a7935d94c065e0a9ab32904ba",
-            "afterSha256": "2c30d554b5f82aeb7a3baca1b2840def605485df5927178923f3309b02c52364",
+            "afterSha256": "c1d3f8b3fa81fe5cae34fb09419e6da683365346f71982b209ff1162e9c5ee21",
             "edits": [
                 {
                     "before": "{ __piWorkerThreads.markAsUncloneable = () => {}; } }\nimport{CountdownTimer,DefaultPackageManager,DynamicBorder,ExtensionInputComp",
@@ -503,13 +822,180 @@ export const recipe = {
                 {
                     "before": "in configured \\u2014 set one with /fallback.\"});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get",
                     "after": "in configured \\u2014 set one with /fallback.\"});break;case\"account_failover\":{const notice=formatAccountSwitchNotice(event);this.showNoticeBox({title:notice.title,tone:\"warning\",why:notice.why});break}case\"internal_model_fallback\":this.showNoticeBox({title:`\\u21c6 Model fallback \\u00b7 ${event.source} \\u00b7 ${event.from} \\u2192 ${event.to}`,tone:\"warning\",why:`Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get"
+                },
+                {
+                    "before": "function anthropicSubscriptionExtension(pi){registerAnthropicSubscriptionExtension(pi)}",
+                    "after": "import claudeAuditBuiltin from \"../../core/extensions/builtin/anthropic-subscription/index.js\";function anthropicSubscriptionExtension(pi){claudeAuditBuiltin(pi)}"
+                },
+                {
+                    "before": "setSettingsManager(settingsManager){",
+                    "after": "bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager){"
+                },
+                {
+                    "before": "            selectionState: this.credentialSelectionState,",
+                    "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                },
+                {
+                    "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                    "after": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                },
+                {
+                    "before": "import { streamInternalModel } from \"../../core/internal-model-request.js\";",
+                    "after": "import { streamInternalModel, clearInternalModelRecovery } from \"../../core/internal-model-request.js\";"
+                },
+                {
+                    "before": "this._retryFallback.resetTurn();",
+                    "after": "this._retryFallback.resetTurn();this._credentialRecoveryBudget=void 0;"
+                },
+                {
+                    "before": "_isRetryableError(message){",
+                    "after": "_isRetryableError(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;if(credentialPoolRecoveryCount(message)>0&&(this._credentialRecoveryBudget??1)>0)return!0;"
+                },
+                {
+                    "before": "_isHardErrorFallbackEligible(message){",
+                    "after": "_isHardErrorFallbackEligible(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;"
+                },
+                {
+                    "before": "_emitServerFallbackAborted(message){",
+                    "after": "_emitServerFallbackAborted(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message)&&!message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))message.errorMessage=\"senpi:no-turn-retry: Paused on provider server error: \"+(message.errorMessage??\"Unknown provider failure\");"
+                },
+                {
+                    "before": "this._modelRuntime=modelRuntime,",
+                    "after": "this._modelRuntime=modelRuntime,this._modelRuntime.bindSessionRetrySettings(this.sessionId,this.settingsManager),"
+                },
+                {
+                    "before": "dispose(){for(let dispose of this._toolContextDisposers)",
+                    "after": "dispose(){this._modelRuntime.bindSessionRetrySettings(this.sessionId,void 0);clearInternalModelRecovery(this._modelRuntime,this.sessionId);for(let dispose of this._toolContextDisposers)"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(model)",
+                    "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(model))"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(next.model)",
+                    "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(next.model))"
+                },
+                {
+                    "before": "retryableError=this._isRetryableError(lastAssistant)",
+                    "after": "retryableError=credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0||this._isRetryableError(lastAssistant)"
+                },
+                {
+                    "before": "if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();",
+                    "after": "if(credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0)return!0;if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();"
+                },
+                {
+                    "before": "if(sameModelRemint){",
+                    "after": "let remainingAccounts=credentialPoolRecoveryCount(message);if(remainingAccounts>0&&(this._credentialRecoveryBudget??remainingAccounts)>0){this._credentialRecoveryBudget=(this._credentialRecoveryBudget??remainingAccounts)-1;this._retryAttempt=1;sameModelNativeRecovery=!0;is429TierRouted=!0}else if(sameModelRemint){"
+                },
+                {
+                    "before": "isRefusal||hardErrorFallback?void 0:this._getProviderRetryDelayMs(",
+                    "after": "isRefusal||hardErrorFallback||sameModelNativeRecovery?void 0:this._getProviderRetryDelayMs("
+                },
+                {
+                    "before": "            settings: this.settingsManager,",
+                    "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                },
+                {
+                    "before": "            settings: context.sessionSettings,",
+                    "after": "            authOrigin: \"snapshot\",\n            settings: context.sessionSettings,"
+                },
+                {
+                    "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                    "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "2c30d554b5f82aeb7a3baca1b2840def605485df5927178923f3309b02c52364",
+                    "edits": [
+                        {
+                            "before": "function anthropicSubscriptionExtension(pi){registerAnthropicSubscriptionExtension(pi)}",
+                            "after": "import claudeAuditBuiltin from \"../../core/extensions/builtin/anthropic-subscription/index.js\";function anthropicSubscriptionExtension(pi){claudeAuditBuiltin(pi)}"
+                        },
+                        {
+                            "before": "setSettingsManager(settingsManager){",
+                            "after": "bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager){"
+                        },
+                        {
+                            "before": "            selectionState: this.credentialSelectionState,",
+                            "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                        },
+                        {
+                            "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                            "after": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                        },
+                        {
+                            "before": "import { streamInternalModel } from \"../../core/internal-model-request.js\";",
+                            "after": "import { streamInternalModel, clearInternalModelRecovery } from \"../../core/internal-model-request.js\";"
+                        },
+                        {
+                            "before": "this._retryFallback.resetTurn();",
+                            "after": "this._retryFallback.resetTurn();this._credentialRecoveryBudget=void 0;"
+                        },
+                        {
+                            "before": "_isRetryableError(message){",
+                            "after": "_isRetryableError(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;if(credentialPoolRecoveryCount(message)>0&&(this._credentialRecoveryBudget??1)>0)return!0;"
+                        },
+                        {
+                            "before": "_isHardErrorFallbackEligible(message){",
+                            "after": "_isHardErrorFallbackEligible(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;"
+                        },
+                        {
+                            "before": "_emitServerFallbackAborted(message){",
+                            "after": "_emitServerFallbackAborted(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message)&&!message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))message.errorMessage=\"senpi:no-turn-retry: Paused on provider server error: \"+(message.errorMessage??\"Unknown provider failure\");"
+                        },
+                        {
+                            "before": "this._modelRuntime=modelRuntime,",
+                            "after": "this._modelRuntime=modelRuntime,this._modelRuntime.bindSessionRetrySettings(this.sessionId,this.settingsManager),"
+                        },
+                        {
+                            "before": "dispose(){for(let dispose of this._toolContextDisposers)",
+                            "after": "dispose(){this._modelRuntime.bindSessionRetrySettings(this.sessionId,void 0);clearInternalModelRecovery(this._modelRuntime,this.sessionId);for(let dispose of this._toolContextDisposers)"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(model)",
+                            "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(model))"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(next.model)",
+                            "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(next.model))"
+                        },
+                        {
+                            "before": "retryableError=this._isRetryableError(lastAssistant)",
+                            "after": "retryableError=credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0||this._isRetryableError(lastAssistant)"
+                        },
+                        {
+                            "before": "if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();",
+                            "after": "if(credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0)return!0;if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();"
+                        },
+                        {
+                            "before": "if(sameModelRemint){",
+                            "after": "let remainingAccounts=credentialPoolRecoveryCount(message);if(remainingAccounts>0&&(this._credentialRecoveryBudget??remainingAccounts)>0){this._credentialRecoveryBudget=(this._credentialRecoveryBudget??remainingAccounts)-1;this._retryAttempt=1;sameModelNativeRecovery=!0;is429TierRouted=!0}else if(sameModelRemint){"
+                        },
+                        {
+                            "before": "isRefusal||hardErrorFallback?void 0:this._getProviderRetryDelayMs(",
+                            "after": "isRefusal||hardErrorFallback||sameModelNativeRecovery?void 0:this._getProviderRetryDelayMs("
+                        },
+                        {
+                            "before": "            settings: this.settingsManager,",
+                            "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                        },
+                        {
+                            "before": "            settings: context.sessionSettings,",
+                            "after": "            authOrigin: \"snapshot\",\n            settings: context.sessionSettings,"
+                        },
+                        {
+                            "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                            "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/session-worker.js",
             "beforeSha256": "4fc3b9dc1baa8245f05e193d7b9e989a2b20dd983c0989cfccf0de44b0cbb880",
-            "afterSha256": "335e0122e56d7df96c46605a1c627cede2c0145834e7b2f8d4eaed315cd5274d",
+            "afterSha256": "1f9c4e692526735462b215108bcd63f7fa843a8ec8c54c223645543a032c2c89",
             "edits": [
                 {
                     "before": "ion\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\nvar __create=Object.create;var __defProp=Object.defineProper",
@@ -626,35 +1112,400 @@ export const recipe = {
                 {
                     "before": "${event.lastError})`):event.type===\"retry_fallback_reverted\"&&console.error(`Model fallback reverted: ${event.from} -> ${event.to}`),mode===\"json\"&&writeRawStdout(`${JSON.stringify(toJsonEvent",
                     "after": "${event.lastError})`):event.type===\"retry_fallback_reverted\"?console.error(`Model fallback reverted: ${event.from} -> ${event.to}`):event.type===\"account_failover\"?(()=>{const notice=formatAccountSwitchNotice(event);console.error(notice.why?`${notice.title} — ${notice.why}`:notice.title)})():event.type===\"internal_model_fallback\"&&console.error(`Model fallback (${event.source}): ${event.from} -> ${event.to} (${event.reason})`),mode===\"json\"&&writeRawStdout(`${JSON.stringify(toJsonEvent"
+                },
+                {
+                    "before": "function anthropicSubscriptionExtension(pi){registerAnthropicSubscriptionExtension(pi)}",
+                    "after": "import claudeAuditBuiltin from \"../../core/extensions/builtin/anthropic-subscription/index.js\";function anthropicSubscriptionExtension(pi){claudeAuditBuiltin(pi)}"
+                },
+                {
+                    "before": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}",
+                    "after": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&(candidate[Symbol.for(\"senpi.oauth.loginSlot\")]===true||(candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)))?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}"
+                },
+                {
+                    "before": "getRetryFallbackSettings(){",
+                    "after": "getRetryPolicySnapshot() {\n        const fallback = this.getRetryFallbackSettings();\n        return {\n            ...structuredClone(this.settings.retry ?? {}),\n            ...this.getRetrySettings(),\n            ...this.getHintPolicySettings(),\n            modelFallback: fallback.modelFallback,\n            fallbackRevertPolicy: fallback.revertPolicy,\n            abortServerSideFallback: this.getAbortServerSideFallback(),\n            pauseOnServerError: fallback.recoveryPolicy?.pauseOnServerError ?? true,\n        };\n    }\n    getRetryFallbackSettings(){"
+                },
+                {
+                    "before": "setSettingsManager(settingsManager){",
+                    "after": "bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager){"
+                },
+                {
+                    "before": "function resolveRetryFallbackSettings(",
+                    "after": "function unusedOriginalResolveRetryFallbackSettings("
+                },
+                {
+                    "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                    "after": "import { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                },
+                {
+                    "before": "function classifyCredentialFailure(",
+                    "after": "function unusedOriginalClassifyCredentialFailure("
+                },
+                {
+                    "before": "import { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\n",
+                    "after": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\nimport { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\n"
+                },
+                {
+                    "before": "async function*runCredentialFailover(",
+                    "after": "async function*unusedOriginalRunCredentialFailover("
+                },
+                {
+                    "before": "CredentialFailoverError=class",
+                    "after": "unusedOriginalCredentialFailoverError=class"
+                },
+                {
+                    "before": "var CredentialFailoverError,",
+                    "after": "var unusedOriginalCredentialFailoverError,"
+                },
+                {
+                    "before": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n",
+                    "after": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\nimport { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n"
+                },
+                {
+                    "before": "function listRotationSlots(",
+                    "after": "function unusedOriginalListRotationSlots("
+                },
+                {
+                    "before": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\n",
+                    "after": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\nimport { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\n"
+                },
+                {
+                    "before": "function streamWithCredentialRotation(",
+                    "after": "function unusedOriginalStreamWithCredentialRotation("
+                },
+                {
+                    "before": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                    "after": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\nimport { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                },
+                {
+                    "before": "            selectionState: this.credentialSelectionState,",
+                    "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                },
+                {
+                    "before": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                    "after": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\nimport { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                },
+                {
+                    "before": "import { streamInternalModel } from \"../../core/internal-model-request.js\";",
+                    "after": "import { streamInternalModel, clearInternalModelRecovery } from \"../../core/internal-model-request.js\";"
+                },
+                {
+                    "before": "this._retryFallback.resetTurn();",
+                    "after": "this._retryFallback.resetTurn();this._credentialRecoveryBudget=void 0;"
+                },
+                {
+                    "before": "_isRetryableError(message){",
+                    "after": "_isRetryableError(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;if(credentialPoolRecoveryCount(message)>0&&(this._credentialRecoveryBudget??1)>0)return!0;"
+                },
+                {
+                    "before": "_isHardErrorFallbackEligible(message){",
+                    "after": "_isHardErrorFallbackEligible(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;"
+                },
+                {
+                    "before": "_emitServerFallbackAborted(message){",
+                    "after": "_emitServerFallbackAborted(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message)&&!message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))message.errorMessage=\"senpi:no-turn-retry: Paused on provider server error: \"+(message.errorMessage??\"Unknown provider failure\");"
+                },
+                {
+                    "before": "this._modelRuntime=modelRuntime,",
+                    "after": "this._modelRuntime=modelRuntime,this._modelRuntime.bindSessionRetrySettings(this.sessionId,this.settingsManager),"
+                },
+                {
+                    "before": "dispose(){for(let dispose of this._toolContextDisposers)",
+                    "after": "dispose(){this._modelRuntime.bindSessionRetrySettings(this.sessionId,void 0);clearInternalModelRecovery(this._modelRuntime,this.sessionId);for(let dispose of this._toolContextDisposers)"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(model)",
+                    "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(model))"
+                },
+                {
+                    "before": "this._retryFallback.clearForManualModelChange(next2.model)",
+                    "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(next2.model))"
+                },
+                {
+                    "before": "retryableError=this._isRetryableError(lastAssistant)",
+                    "after": "retryableError=credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0||this._isRetryableError(lastAssistant)"
+                },
+                {
+                    "before": "if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();",
+                    "after": "if(credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0)return!0;if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();"
+                },
+                {
+                    "before": "if(sameModelRemint){",
+                    "after": "let remainingAccounts=credentialPoolRecoveryCount(message);if(remainingAccounts>0&&(this._credentialRecoveryBudget??remainingAccounts)>0){this._credentialRecoveryBudget=(this._credentialRecoveryBudget??remainingAccounts)-1;this._retryAttempt=1;sameModelNativeRecovery=!0;is429TierRouted=!0}else if(sameModelRemint){"
+                },
+                {
+                    "before": "isRefusal||hardErrorFallback?void 0:this._getProviderRetryDelayMs(",
+                    "after": "isRefusal||hardErrorFallback||sameModelNativeRecovery?void 0:this._getProviderRetryDelayMs("
+                },
+                {
+                    "before": "            settings: this.settingsManager,",
+                    "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                },
+                {
+                    "before": "            settings: context.sessionSettings,",
+                    "after": "            authOrigin: \"snapshot\",\n            settings: context.sessionSettings,"
+                },
+                {
+                    "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                    "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "335e0122e56d7df96c46605a1c627cede2c0145834e7b2f8d4eaed315cd5274d",
+                    "edits": [
+                        {
+                            "before": "function anthropicSubscriptionExtension(pi){registerAnthropicSubscriptionExtension(pi)}",
+                            "after": "import claudeAuditBuiltin from \"../../core/extensions/builtin/anthropic-subscription/index.js\";function anthropicSubscriptionExtension(pi){claudeAuditBuiltin(pi)}"
+                        },
+                        {
+                            "before": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}",
+                            "after": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&(candidate[Symbol.for(\"senpi.oauth.loginSlot\")]===true||(candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)))?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}"
+                        },
+                        {
+                            "before": "getRetryFallbackSettings(){",
+                            "after": "getRetryPolicySnapshot() {\n        const fallback = this.getRetryFallbackSettings();\n        return {\n            ...structuredClone(this.settings.retry ?? {}),\n            ...this.getRetrySettings(),\n            ...this.getHintPolicySettings(),\n            modelFallback: fallback.modelFallback,\n            fallbackRevertPolicy: fallback.revertPolicy,\n            abortServerSideFallback: this.getAbortServerSideFallback(),\n            pauseOnServerError: fallback.recoveryPolicy?.pauseOnServerError ?? true,\n        };\n    }\n    getRetryFallbackSettings(){"
+                        },
+                        {
+                            "before": "setSettingsManager(settingsManager){",
+                            "after": "bindSessionRetrySettings(sessionId, settings) {\n        if (settings === undefined) {\n            this.sessionRetrySettings?.delete(sessionId);\n            return;\n        }\n        this.sessionRetrySettings ??= new Map();\n        this.sessionRetrySettings.set(sessionId, settings);\n    }\n    getSessionRetrySettings(sessionId) {\n        return this.sessionRetrySettings?.get(sessionId)?.getRetryPolicySnapshot();\n    }\n    setSettingsManager(settingsManager){"
+                        },
+                        {
+                            "before": "function resolveRetryFallbackSettings(",
+                            "after": "function unusedOriginalResolveRetryFallbackSettings("
+                        },
+                        {
+                            "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                            "after": "import { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                        },
+                        {
+                            "before": "function classifyCredentialFailure(",
+                            "after": "function unusedOriginalClassifyCredentialFailure("
+                        },
+                        {
+                            "before": "import { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\n",
+                            "after": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\nimport { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\n"
+                        },
+                        {
+                            "before": "async function*runCredentialFailover(",
+                            "after": "async function*unusedOriginalRunCredentialFailover("
+                        },
+                        {
+                            "before": "CredentialFailoverError=class",
+                            "after": "unusedOriginalCredentialFailoverError=class"
+                        },
+                        {
+                            "before": "var CredentialFailoverError,",
+                            "after": "var unusedOriginalCredentialFailoverError,"
+                        },
+                        {
+                            "before": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n",
+                            "after": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\nimport { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n"
+                        },
+                        {
+                            "before": "function listRotationSlots(",
+                            "after": "function unusedOriginalListRotationSlots("
+                        },
+                        {
+                            "before": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\n",
+                            "after": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\nimport { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\n"
+                        },
+                        {
+                            "before": "function streamWithCredentialRotation(",
+                            "after": "function unusedOriginalStreamWithCredentialRotation("
+                        },
+                        {
+                            "before": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                            "after": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\nimport { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                        },
+                        {
+                            "before": "            selectionState: this.credentialSelectionState,",
+                            "after": "            recoveryPolicy: (this.sessionRetrySettings?.get(options?.affinitySessionId ?? options?.sessionId) ?? this.settingsManager)?.getRetryFallbackSettings().recoveryPolicy,\n            selectionState: this.credentialSelectionState,"
+                        },
+                        {
+                            "before": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                            "after": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\nimport { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                        },
+                        {
+                            "before": "import { streamInternalModel } from \"../../core/internal-model-request.js\";",
+                            "after": "import { streamInternalModel, clearInternalModelRecovery } from \"../../core/internal-model-request.js\";"
+                        },
+                        {
+                            "before": "this._retryFallback.resetTurn();",
+                            "after": "this._retryFallback.resetTurn();this._credentialRecoveryBudget=void 0;"
+                        },
+                        {
+                            "before": "_isRetryableError(message){",
+                            "after": "_isRetryableError(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;if(credentialPoolRecoveryCount(message)>0&&(this._credentialRecoveryBudget??1)>0)return!0;"
+                        },
+                        {
+                            "before": "_isHardErrorFallbackEligible(message){",
+                            "after": "_isHardErrorFallbackEligible(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message))return!1;"
+                        },
+                        {
+                            "before": "_emitServerFallbackAborted(message){",
+                            "after": "_emitServerFallbackAborted(message){if(this.settingsManager.getRetryFallbackSettings().recoveryPolicy?.pauseOnServerError&&isServerSideFailure(message)&&!message.errorMessage?.startsWith(\"senpi:no-turn-retry:\"))message.errorMessage=\"senpi:no-turn-retry: Paused on provider server error: \"+(message.errorMessage??\"Unknown provider failure\");"
+                        },
+                        {
+                            "before": "this._modelRuntime=modelRuntime,",
+                            "after": "this._modelRuntime=modelRuntime,this._modelRuntime.bindSessionRetrySettings(this.sessionId,this.settingsManager),"
+                        },
+                        {
+                            "before": "dispose(){for(let dispose of this._toolContextDisposers)",
+                            "after": "dispose(){this._modelRuntime.bindSessionRetrySettings(this.sessionId,void 0);clearInternalModelRecovery(this._modelRuntime,this.sessionId);for(let dispose of this._toolContextDisposers)"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(model)",
+                            "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(model))"
+                        },
+                        {
+                            "before": "this._retryFallback.clearForManualModelChange(next2.model)",
+                            "after": "(clearInternalModelRecovery(this._modelRuntime,this.sessionId),this._retryFallback.clearForManualModelChange(next2.model))"
+                        },
+                        {
+                            "before": "retryableError=this._isRetryableError(lastAssistant)",
+                            "after": "retryableError=credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0||this._isRetryableError(lastAssistant)"
+                        },
+                        {
+                            "before": "if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();",
+                            "after": "if(credentialPoolRecoveryCount(lastAssistant)>0&&(this._credentialRecoveryBudget??1)>0)return!0;if(this._retryAttempt+1>turnMaxRetries)return this._retryFallback.canTryFallback();"
+                        },
+                        {
+                            "before": "if(sameModelRemint){",
+                            "after": "let remainingAccounts=credentialPoolRecoveryCount(message);if(remainingAccounts>0&&(this._credentialRecoveryBudget??remainingAccounts)>0){this._credentialRecoveryBudget=(this._credentialRecoveryBudget??remainingAccounts)-1;this._retryAttempt=1;sameModelNativeRecovery=!0;is429TierRouted=!0}else if(sameModelRemint){"
+                        },
+                        {
+                            "before": "isRefusal||hardErrorFallback?void 0:this._getProviderRetryDelayMs(",
+                            "after": "isRefusal||hardErrorFallback||sameModelNativeRecovery?void 0:this._getProviderRetryDelayMs("
+                        },
+                        {
+                            "before": "            settings: this.settingsManager,",
+                            "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+                        },
+                        {
+                            "before": "            settings: context.sessionSettings,",
+                            "after": "            authOrigin: \"snapshot\",\n            settings: context.sessionSettings,"
+                        },
+                        {
+                            "before": "            providerId: model.provider,\n            modelId: model.id,\n",
+                            "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/chunk-WXIRFRXY.js",
             "beforeSha256": "8dc02eea83c68bbe2253991904540b5e0545051f427c38af579a7d1842a78f22",
-            "afterSha256": "de66ba575b660640cea77f4fd1b6aeec39a7de1dec887705db8026088490cb90",
+            "afterSha256": "48b7cf0bfee9ddf989d4911528755a35cb64e35e2d652d954020eb7ea354bdd4",
             "edits": [
                 {
                     "before": "T_TEXT=/rate[ _-]?limit|too many requests|resource_exhausted/i,BILLING_TEXT=/billing|credits?[ _-]?(?:required|exhausted",
                     "after": "T_TEXT=/rate[ _-]?limit|too many requests|resource_exhausted|(?:chatgpt )?usage[ _-]?limit/i,BILLING_TEXT=/billing|credits?[ _-]?(?:required|exhausted"
+                },
+                {
+                    "before": "function classifyCredentialFailure(",
+                    "after": "function unusedOriginalClassifyCredentialFailure("
+                },
+                {
+                    "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                    "after": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                },
+                {
+                    "before": "async function*runCredentialFailover(",
+                    "after": "async function*unusedOriginalRunCredentialFailover("
+                },
+                {
+                    "before": "CredentialFailoverError=class",
+                    "after": "unusedOriginalCredentialFailoverError=class"
+                },
+                {
+                    "before": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n",
+                    "after": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\nimport { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "de66ba575b660640cea77f4fd1b6aeec39a7de1dec887705db8026088490cb90",
+                    "edits": [
+                        {
+                            "before": "function classifyCredentialFailure(",
+                            "after": "function unusedOriginalClassifyCredentialFailure("
+                        },
+                        {
+                            "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                            "after": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                        },
+                        {
+                            "before": "async function*runCredentialFailover(",
+                            "after": "async function*unusedOriginalRunCredentialFailover("
+                        },
+                        {
+                            "before": "CredentialFailoverError=class",
+                            "after": "unusedOriginalCredentialFailoverError=class"
+                        },
+                        {
+                            "before": "import { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n",
+                            "after": "import { runCredentialFailover, CredentialFailoverError } from \"../../core/credential-pool/failover.js\";\nimport { classifyCredentialFailure } from \"../../core/credential-pool/classify.js\";\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/rotation-stream-CZT4TRPD.js",
             "beforeSha256": "e2c51bb69d827dac711c76373c684d35414b7d4536ae405a0a043c59796abbc1",
-            "afterSha256": "faaf5f60e07d213c17e1b9d03a768044f9f12b21e3045f7402db198c0ac8d97c",
+            "afterSha256": "200bf84ab59723558f905c1633be376b5d86a53cf4b76dbab7a8e5b4baaaf638",
             "edits": [
                 {
                     "before": "(block,current,now(),revision,sources.policy))},now})}export{listRotationSlots,sha256SlotHasher,streamWithCredentialRotation};\n",
                     "after": "(block,current,now(),revision,sources.policy))},now})}export { listRotationSlots, sha256SlotHasher, streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                },
+                {
+                    "before": "function listRotationSlots(",
+                    "after": "function unusedOriginalListRotationSlots("
+                },
+                {
+                    "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                    "after": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                },
+                {
+                    "before": "function streamWithCredentialRotation(",
+                    "after": "function unusedOriginalStreamWithCredentialRotation("
+                },
+                {
+                    "before": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                    "after": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\nimport { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "faaf5f60e07d213c17e1b9d03a768044f9f12b21e3045f7402db198c0ac8d97c",
+                    "edits": [
+                        {
+                            "before": "function listRotationSlots(",
+                            "after": "function unusedOriginalListRotationSlots("
+                        },
+                        {
+                            "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                            "after": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                        },
+                        {
+                            "before": "function streamWithCredentialRotation(",
+                            "after": "function unusedOriginalStreamWithCredentialRotation("
+                        },
+                        {
+                            "before": "import { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n",
+                            "after": "import { streamWithCredentialRotation } from \"../../core/credential-pool/rotation-stream.js\";\nimport { listRotationSlots } from \"../../core/credential-pool/rotation-stream.js\";\n"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js",
             "beforeSha256": "4214094303e8485716becc115af801e7eaab8ddad6b740ef46028e8618acb824",
-            "afterSha256": "e7b5c803afdc49104a970a3e63bea1d76be73f260bd5631e9798617bfd9d8110",
+            "afterSha256": "aa5de87852c7b1bc36802ebefcfb2557e741966b34814d41c2136bfb11b2c6fc",
             "edits": [
                 {
                     "before": "\n * during that window must not be rewound to the snapshot. Only names that do\n * not exist yet are appended.\n */\nfunction mergeProvidedPool(current, existing, provided) {\n    const known = new Set(existing.map((slot) => slot.name));\n    const added = provided.filter((slot) => !known.has(slot.name));\n    return added.length === 0 ? current : { ...current, accounts: [...existing, ...added] };\n}\n/**\n * Appends an unnamed flat credential t",
@@ -663,19 +1514,301 @@ export const recipe = {
                 {
                     "before": " ...rotated, accounts };\n}\n//# sourceMappingURL=slots.js.map",
                     "after": " ...rotated, accounts };\n}\n//# sourceMappingURL=slots.js.map\n"
+                },
+                {
+                    "before": "function mergeProvidedPool(current, existing, provided) {\n    const providedByName = new Map(provided.map((slot) => [slot.name, slot]));\n    const merged = existing.map((slot) => {\n        const candidate = providedByName.get(slot.name);\n        return candidate && candidate.expires !== undefined &&\n            (slot.expires === undefined || candidate.expires > slot.expires) ? candidate : slot;\n    });\n    const known = new Set(existing.map((slot) => slot.name));\n    const added = provided.filter((slot) => !known.has(slot.name));\n    const refreshed = merged.some((slot, index) => slot !== existing[index]);\n    return added.length === 0 && !refreshed ? current : { ...current, accounts: [...merged, ...added] };\n}",
+                    "after": "function mergeProvidedPool(current, existing, provided) {\n    const providedByName = new Map(provided.map((slot) => [slot.name, slot]));\n    const merged = existing.map((slot) => {\n        const candidate = providedByName.get(slot.name);\n        return candidate && (candidate[Symbol.for(\"senpi.oauth.loginSlot\")] === true ||\n            (candidate.expires !== undefined &&\n                (slot.expires === undefined || candidate.expires > slot.expires))) ? candidate : slot;\n    });\n    const known = new Set(existing.map((slot) => slot.name));\n    const added = provided.filter((slot) => !known.has(slot.name));\n    const refreshed = merged.some((slot, index) => slot !== existing[index]);\n    return added.length === 0 && !refreshed ? current : { ...current, accounts: [...merged, ...added] };\n}"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "e7b5c803afdc49104a970a3e63bea1d76be73f260bd5631e9798617bfd9d8110",
+                    "edits": [
+                        {
+                            "before": "function mergeProvidedPool(current, existing, provided) {\n    const providedByName = new Map(provided.map((slot) => [slot.name, slot]));\n    const merged = existing.map((slot) => {\n        const candidate = providedByName.get(slot.name);\n        return candidate && candidate.expires !== undefined &&\n            (slot.expires === undefined || candidate.expires > slot.expires) ? candidate : slot;\n    });\n    const known = new Set(existing.map((slot) => slot.name));\n    const added = provided.filter((slot) => !known.has(slot.name));\n    const refreshed = merged.some((slot, index) => slot !== existing[index]);\n    return added.length === 0 && !refreshed ? current : { ...current, accounts: [...merged, ...added] };\n}",
+                            "after": "function mergeProvidedPool(current, existing, provided) {\n    const providedByName = new Map(provided.map((slot) => [slot.name, slot]));\n    const merged = existing.map((slot) => {\n        const candidate = providedByName.get(slot.name);\n        return candidate && (candidate[Symbol.for(\"senpi.oauth.loginSlot\")] === true ||\n            (candidate.expires !== undefined &&\n                (slot.expires === undefined || candidate.expires > slot.expires))) ? candidate : slot;\n    });\n    const known = new Set(existing.map((slot) => slot.name));\n    const added = provided.filter((slot) => !known.has(slot.name));\n    const refreshed = merged.some((slot, index) => slot !== existing[index]);\n    return added.length === 0 && !refreshed ? current : { ...current, accounts: [...merged, ...added] };\n}"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/chunk-IVYZMSFY.js",
             "beforeSha256": "9479d92b11dab6f5baff166e438f7b1d508d2f2dbb2d73f009d2e676fc19a6e1",
-            "afterSha256": "8a2bdcea2dd918e3cdc4a5c4ddc0813f360bcf3f693bf6818a72ea65319bdcb9",
+            "afterSha256": "6785996794915bc4855052eb8a5d729159d54cb2c5d5ad15c76c22e00b141d97",
             "edits": [
                 {
                     "before": "oid 0}function mergeProvidedPool(current,existing,provided){let known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name));return added.length===0?current:{...current,accounts:[...existing,...added]}}function appendLoginSlot(current,flat,onAllocate",
                     "after": "oid 0}function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}function appendLoginSlot(current,flat,onAllocate"
+                },
+                {
+                    "before": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}",
+                    "after": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&(candidate[Symbol.for(\"senpi.oauth.loginSlot\")]===true||(candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)))?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "8a2bdcea2dd918e3cdc4a5c4ddc0813f360bcf3f693bf6818a72ea65319bdcb9",
+                    "edits": [
+                        {
+                            "before": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}",
+                            "after": "function mergeProvidedPool(current,existing,provided){const providedByName=new Map(provided.map(slot=>[slot.name,slot])),merged=existing.map(slot=>{const candidate=providedByName.get(slot.name);return candidate&&(candidate[Symbol.for(\"senpi.oauth.loginSlot\")]===true||(candidate.expires!==void 0&&(slot.expires===void 0||candidate.expires>slot.expires)))?candidate:slot}),known=new Set(existing.map(slot=>slot.name)),added=provided.filter(slot=>!known.has(slot.name)),refreshed=merged.some((slot,index)=>slot!==existing[index]);return added.length===0&&!refreshed?current:{...current,accounts:[...merged,...added]}}"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/accounts.js",
+            "beforeSha256": "0738c9a9b220aa18859d79ef54bc9ab11958651abdaffbefb3a67281a1195eeb",
+            "afterSha256": "ae08e26eccfb6a60cbf96ee54dd084017fe08ad95ffc24e891c21cf48a299a33",
+            "edits": [
+                {
+                    "before": "        source: slot.source,\n    };",
+                    "after": "        source: slot.source,\n        [Symbol.for(\"senpi.oauth.loginSlot\")]: true,\n    };"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/affinity.js",
+            "beforeSha256": "e4dfcab7fc2257d96ba1fd204a5af44d827b8984aa2cb92c448a9548e22f418c",
+            "afterSha256": "f03f7fb029fefd73978ceba687614fb214e319360e637edf2d69d9e0b9e69295",
+            "edits": [
+                {
+                    "before": "    const pinned = options.pinnedAccount === undefined\n        ? undefined\n        : accounts.find((account) => account.name === options.pinnedAccount);\n    if (pinned && !isBlocked(pinned, now))\n        return pinned;\n    return rendezvousOrder(getAffinityKey(options), accounts).find((account) => !isBlocked(account, now));",
+                    "after": "    for (const name of [options.cliPinnedAccount, options.stickyAccount, options.pinnedAccount]) {\n        const pinned = name === undefined ? undefined : accounts.find((account) => account.name === name);\n        if (pinned && !isBlocked(pinned, now))\n            return pinned;\n    }\n    const priority = options.accountPriority ?? [];\n    const listed = priority\n        .map((name) => accounts.find((account) => account.name === name))\n        .find((account) => account !== undefined && !isBlocked(account, now));\n    if (listed)\n        return listed;\n    const unlisted = accounts.filter((account) => !priority.includes(account.name));\n    return rendezvousOrder(getAffinityKey(options), unlisted).find((account) => !isBlocked(account, now));"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/failover.js",
+            "beforeSha256": "3aa55acda6b10d2c892aaa79236affb6230aa86d1359e8fe67ab5ce4489db48e",
+            "afterSha256": "8a3f684695c8b1f1f26c3369842d3d579036162ebf743a767a6ef5f12d85a696",
+            "edits": [
+                {
+                    "before": "        const accounts = (credential.accounts ?? []).map((existing) => existing.name === account.name\n            ? { ...existing, blockedUntil: account.blockedUntil, blockReason: account.blockReason }",
+                    "after": "        const accounts = (credential.accounts ?? []).map((existing) => existing.name === account.name &&\n            existing.access === account.access && existing.refresh === account.refresh\n            ? { ...existing, blockedUntil: account.blockedUntil, blockReason: account.blockReason }"
+                },
+                {
+                    "before": "    let lastError;\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        const account = options.selectFn(accounts);",
+                    "after": "    let lastError;\n    const attempted = new Set();\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        options.signal?.throwIfAborted();\n        const account = options.selectFn(accounts.filter((candidate) => !attempted.has(candidate.name)));\n        attempted.add(account.name);"
+                },
+                {
+                    "before": "            return;\n        }\n        catch (error) {",
+                    "after": "            await options.onSuccess?.(account);\n            return;\n        }\n        catch (error) {"
+                },
+                {
+                    "before": "        catch (error) {\n            const classification = options.classify(error);\n            const classified = new ClassifiedSdkError(classification, error, visibleDeltaEmitted);\n            lastError = classified;\n            if (!classification.retryable)\n                throw classified;",
+                    "after": "        catch (error) {\n            options.signal?.throwIfAborted();\n            const classification = options.classify(error);\n            const accountScoped = classification.kind !== \"other\" && classification.kind !== \"overloaded\";\n            const suppressTurnRetry = visibleDeltaEmitted || (classification.retryable && !accountScoped);\n            const classified = new ClassifiedSdkError(classification, error, suppressTurnRetry);\n            lastError = classified;\n            if (!classification.retryable || !accountScoped)\n                throw classified;"
+                },
+                {
+                    "before": "event.nextAccount = options.selectFn(accounts);",
+                    "after": "event.nextAccount = options.selectFn(accounts.filter((candidate) => !attempted.has(candidate.name)));"
+                },
+                {
+                    "before": "function retryAfterMs(error) {\n    const value = record(error);\n    const explicit = value?.retryAfterMs;\n    if (typeof explicit === \"number\" && Number.isFinite(explicit) && explicit > 0)\n        return Math.ceil(explicit);\n    const text = errorText(error);\n    const milliseconds = text.match(/\\bretry[-_ ]?after[-_ ]?ms\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    if (milliseconds)\n        return Math.ceil(Number(milliseconds[1]));\n    const seconds = text.match(/\\bretry[-_ ]?after\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    return seconds ? Math.ceil(Number(seconds[1]) * 1_000) : undefined;\n}\n",
+                    "after": "function sessionResetAfterMs(text, now) {\n    if (!/session limit/i.test(text)) return undefined;\n    const reset = /\\bresets?\\s+(\\d{1,2}):(\\d{2})\\s*(am|pm)\\s*\\(([A-Za-z_+\\/-]+)\\)/i.exec(text);\n    if (!reset) return undefined;\n    const hour = Number(reset[1]) % 12 + (reset[3].toLowerCase() === \"pm\" ? 12 : 0);\n    const minute = Number(reset[2]);\n    if (Number(reset[1]) < 1 || Number(reset[1]) > 12 || minute > 59) return undefined;\n    let formatter;\n    try {\n        formatter = new Intl.DateTimeFormat(\"en-US\", { timeZone: reset[4], year: \"numeric\", month: \"2-digit\", day: \"2-digit\", hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\" });\n    } catch { return undefined; }\n    const parts = (time) => Object.fromEntries(formatter.formatToParts(time).filter((part) => part.type !== \"literal\").map((part) => [part.type, Number(part.value)]));\n    const localEpoch = (value) => Date.UTC(value.year, value.month - 1, value.day, value.hour, value.minute);\n    const today = parts(now);\n    let localTarget = Date.UTC(today.year, today.month - 1, today.day, hour, minute);\n    for (let day = 0; day < 2; day++, localTarget += 86_400_000) {\n        // Solve the local wall time through the IANA zone; a DST boundary may change its UTC offset.\n        let candidate = localTarget;\n        for (let pass = 0; pass < 3; pass++) candidate += localTarget - localEpoch(parts(candidate));\n        if (candidate > now && localEpoch(parts(candidate)) === localTarget) return candidate - now;\n    }\n    return undefined;\n}\nfunction retryAfterMs(error, now) {\n    const value = record(error);\n    const explicit = value?.retryAfterMs;\n    const text = errorText(error);\n    const milliseconds = text.match(/\\bretry[-_ ]?after[-_ ]?ms\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    const seconds = text.match(/\\bretry[-_ ]?after\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    const numeric = typeof explicit === \"number\" && Number.isFinite(explicit) && explicit > 0 ? Math.ceil(explicit)\n        : milliseconds ? Math.ceil(Number(milliseconds[1])) : seconds ? Math.ceil(Number(seconds[1]) * 1_000) : undefined;\n    const reset = sessionResetAfterMs(text, now);\n    return reset === undefined ? numeric : Math.max(numeric ?? 0, reset);\n}\n"
+                },
+                {
+                    "before": "retryAfterMs(error) ?? fallback",
+                    "after": "retryAfterMs(error, now) ?? fallback"
+                },
+                {
+                    "before": "([A-Za-z_+\\/-]+)",
+                    "after": "([A-Za-z0-9_+\\/-]+)"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "bfd789d36577fc5ea9ae81c1ea6caba14ee6ae063470712aa5714680e317d82f",
+                    "edits": [
+                        {
+                            "before": "function retryAfterMs(error) {\n    const value = record(error);\n    const explicit = value?.retryAfterMs;\n    if (typeof explicit === \"number\" && Number.isFinite(explicit) && explicit > 0)\n        return Math.ceil(explicit);\n    const text = errorText(error);\n    const milliseconds = text.match(/\\bretry[-_ ]?after[-_ ]?ms\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    if (milliseconds)\n        return Math.ceil(Number(milliseconds[1]));\n    const seconds = text.match(/\\bretry[-_ ]?after\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    return seconds ? Math.ceil(Number(seconds[1]) * 1_000) : undefined;\n}\n",
+                            "after": "function sessionResetAfterMs(text, now) {\n    if (!/session limit/i.test(text)) return undefined;\n    const reset = /\\bresets?\\s+(\\d{1,2}):(\\d{2})\\s*(am|pm)\\s*\\(([A-Za-z_+\\/-]+)\\)/i.exec(text);\n    if (!reset) return undefined;\n    const hour = Number(reset[1]) % 12 + (reset[3].toLowerCase() === \"pm\" ? 12 : 0);\n    const minute = Number(reset[2]);\n    if (Number(reset[1]) < 1 || Number(reset[1]) > 12 || minute > 59) return undefined;\n    let formatter;\n    try {\n        formatter = new Intl.DateTimeFormat(\"en-US\", { timeZone: reset[4], year: \"numeric\", month: \"2-digit\", day: \"2-digit\", hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\" });\n    } catch { return undefined; }\n    const parts = (time) => Object.fromEntries(formatter.formatToParts(time).filter((part) => part.type !== \"literal\").map((part) => [part.type, Number(part.value)]));\n    const localEpoch = (value) => Date.UTC(value.year, value.month - 1, value.day, value.hour, value.minute);\n    const today = parts(now);\n    let localTarget = Date.UTC(today.year, today.month - 1, today.day, hour, minute);\n    for (let day = 0; day < 2; day++, localTarget += 86_400_000) {\n        // Solve the local wall time through the IANA zone; a DST boundary may change its UTC offset.\n        let candidate = localTarget;\n        for (let pass = 0; pass < 3; pass++) candidate += localTarget - localEpoch(parts(candidate));\n        if (candidate > now && localEpoch(parts(candidate)) === localTarget) return candidate - now;\n    }\n    return undefined;\n}\nfunction retryAfterMs(error, now) {\n    const value = record(error);\n    const explicit = value?.retryAfterMs;\n    const text = errorText(error);\n    const milliseconds = text.match(/\\bretry[-_ ]?after[-_ ]?ms\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    const seconds = text.match(/\\bretry[-_ ]?after\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)/i);\n    const numeric = typeof explicit === \"number\" && Number.isFinite(explicit) && explicit > 0 ? Math.ceil(explicit)\n        : milliseconds ? Math.ceil(Number(milliseconds[1])) : seconds ? Math.ceil(Number(seconds[1]) * 1_000) : undefined;\n    const reset = sessionResetAfterMs(text, now);\n    return reset === undefined ? numeric : Math.max(numeric ?? 0, reset);\n}\n"
+                        },
+                        {
+                            "before": "retryAfterMs(error) ?? fallback",
+                            "after": "retryAfterMs(error, now) ?? fallback"
+                        },
+                        {
+                            "before": "([A-Za-z_+\\/-]+)",
+                            "after": "([A-Za-z0-9_+\\/-]+)"
+                        }
+                    ]
+                },
+                {
+                    "afterSha256": "87840e13cbf4736a6ccaa5ec12b21eea1a3ab66e4632b06bcb12726b287f2968",
+                    "edits": [
+                        {
+                            "before": "([A-Za-z_+\\/-]+)",
+                            "after": "([A-Za-z0-9_+\\/-]+)"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/auth-lane.js",
+            "beforeSha256": "fc1bfdded190082111616d33c1436ae4b4d7216f9b9ab88329a34bac6808308f",
+            "afterSha256": "5f6c96fcc6f73538b331e2910e2d4950713cca454929da64813cc730a75ae58f",
+            "edits": [
+                {
+                    "before": "    return { accounts, environment, lane, pinnedAccount: settings.pinnedAccount ?? stored?.pinned, store };",
+                    "after": "    return {\n        accounts,\n        environment,\n        lane,\n        store,\n        pinnedAccount: settings.pinnedAccount ?? stored?.pinned,\n        automaticPin: settings.pinnedAccount === undefined && stored?.autoPin !== undefined && stored.autoPin === stored.pinned,\n        sessionAccounts: stored?.sessionAccounts !== null && typeof stored?.sessionAccounts === \"object\" && !Array.isArray(stored.sessionAccounts)\n            ? stored.sessionAccounts\n            : {},\n        accountPriority: Array.isArray(stored?.accountPriority) ? stored.accountPriority : undefined,\n    };"
+                },
+                {
+                    "before": "        catch (error) {\n            const detail = error instanceof Error ? error.message : String(error);",
+                    "after": "        catch (error) {\n            signal.throwIfAborted();\n            const detail = error instanceof Error ? error.message : String(error);"
+                },
+                {
+                    "before": "    return { ...childEnvironment, CLAUDE_CONFIG_DIR: directory };",
+                    "after": "    return { ...childEnvironment, CLAUDE_CONFIG_DIR: directory, CLAUDE_CODE_OAUTH_TOKEN: access };"
+                },
+                {
+                    "before": "    yield* runFailover({\n        accounts: pool.accounts,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            pinnedAccount: input.pinnedAccount ?? pool.pinnedAccount,\n            now: activeBoundary.now(),\n        }),",
+                    "after": "    const sticky = input.sessionId === undefined ? undefined : pool.sessionAccounts[input.sessionId];\n    const stickyAccount = pool.automaticPin && sticky && typeof sticky.name === \"string\" && typeof sticky.at === \"number\" &&\n        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n    yield* runFailover({\n        accounts: pool.accounts,\n        signal,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            cliPinnedAccount: input.pinnedAccount,\n            stickyAccount,\n            pinnedAccount: pool.pinnedAccount,\n            accountPriority: pool.accountPriority,\n            now: activeBoundary.now(),\n        }),"
+                },
+                {
+                    "before": "        classify: classifySdkError,\n        store: pool.store,",
+                    "after": "        onSuccess: async (slot) => {\n            if (!pool.automaticPin || input.pinnedAccount !== undefined || input.sessionId === undefined)\n                return;\n            const at = activeBoundary.now();\n            const cutoff = at - 7 * 24 * 60 * 60_000;\n            await pool.store.modify(ANTHROPIC_SUBSCRIPTION_PROVIDER_ID, async (current) => {\n                if (current?.type !== \"oauth\")\n                    return current;\n                const retained = Object.entries(current.sessionAccounts ?? {})\n                    .filter(([sessionId, entry]) => sessionId !== input.sessionId && entry && typeof entry.name === \"string\" && typeof entry.at === \"number\" && entry.at >= cutoff)\n                    .sort((left, right) => right[1].at - left[1].at)\n                    .slice(0, 199);\n                return { ...current, sessionAccounts: Object.fromEntries([[input.sessionId, { name: slot.name, at }], ...retained]) };\n            });\n        },\n        classify: classifySdkError,\n        store: pool.store,"
+                },
+                {
+                    "before": "import { selectAccount } from \"./affinity.js\";\n",
+                    "after": "import { selectAccount } from \"./affinity.js\";\nimport { resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\nimport { CLAUDE_SDK_OAUTH_API_ID } from \"./api-id.js\";\n"
+                },
+                {
+                    "before": "        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n",
+                    "after": "        sticky.at > activeBoundary.now() - claudeCacheWarmMs() ? sticky.name : undefined;\n"
+                },
+                {
+                    "before": "export async function* queryWithAuthLane(input) {\n",
+                    "after": "/** The Claude SDK owns this lane's prompt cache; past its lifetime a session has nothing warm to keep. */\nfunction claudeCacheWarmMs() {\n    const ttlSeconds = resolvePromptCacheTtlSeconds({ api: CLAUDE_SDK_OAUTH_API_ID });\n    return ttlSeconds === undefined ? 7 * 24 * 60 * 60_000 : ttlSeconds * 1000;\n}\nexport async function* queryWithAuthLane(input) {\n"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "53a95fe652bc4e4bb7e003fc44a81d02471140de8300fd378ab49f45658f3335",
+                    "edits": [
+                        {
+                            "before": "import { selectAccount } from \"./affinity.js\";\n",
+                            "after": "import { selectAccount } from \"./affinity.js\";\nimport { resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\nimport { CLAUDE_SDK_OAUTH_API_ID } from \"./api-id.js\";\n"
+                        },
+                        {
+                            "before": "        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n",
+                            "after": "        sticky.at > activeBoundary.now() - claudeCacheWarmMs() ? sticky.name : undefined;\n"
+                        },
+                        {
+                            "before": "export async function* queryWithAuthLane(input) {\n",
+                            "after": "/** The Claude SDK owns this lane's prompt cache; past its lifetime a session has nothing warm to keep. */\nfunction claudeCacheWarmMs() {\n    const ttlSeconds = resolvePromptCacheTtlSeconds({ api: CLAUDE_SDK_OAUTH_API_ID });\n    return ttlSeconds === undefined ? 7 * 24 * 60 * 60_000 : ttlSeconds * 1000;\n}\nexport async function* queryWithAuthLane(input) {\n"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/config-dir-credentials.js",
+            "beforeSha256": "4c1379a948180c225243b5be5aa1fad813731251756fb1f5fa3470772c245636",
+            "afterSha256": "5432df03afc57a6ccdff92649cd05adfb3c1f8f4bb9accacc7bdef34ff4c3096",
+            "edits": [
+                {
+                    "before": "            refreshToken: slot.refresh,\n",
+                    "after": ""
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/session-sync.js",
+            "beforeSha256": "81c253b62e424bbe99817d0cf201dc5e98768386c73c2e33f159c7dba22dd552",
+            "afterSha256": "33b05f8a52cbc8eedddd440f06494b5005001b4e791b3282dd25526523b6ae79",
+            "edits": [
+                {
+                    "before": "            accountName,\n            permissionMode: options.permissionMode,",
+                    "after": "            accountName,\n            accessToken: options.env?.CLAUDE_CODE_OAUTH_TOKEN,\n            permissionMode: options.permissionMode,"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/extensions/builtin/anthropic-subscription/stream.js",
+            "beforeSha256": "4bfaa2f475806b8da758c9326b29fc2ca43483db9fb6687863120775eea004cb",
+            "afterSha256": "1f731fe8f4ee4c9c9d9d61526c707da80fc5d78d624b49ad51c1f73b74e67848",
+            "edits": [
+                {
+                    "before": "pinnedAccount: getSessionClaudeAccountPin(options.sessionId),",
+                    "after": "pinnedAccount: getSessionClaudeAccountPin(options.affinitySessionId ?? options.sessionId),"
+                },
+                {
+                    "before": "pinnedAccount: getSessionClaudeAccountPin(options?.sessionId),",
+                    "after": "pinnedAccount: getSessionClaudeAccountPin(options?.affinitySessionId ?? options?.sessionId),"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/credential-pool/failover.js",
+            "beforeSha256": "662b223b838244a878f0584c855ad96d7b1f2b5489d4f540c15eb757089073fc",
+            "afterSha256": "014a79a2d34e21786930d167aa622d8c8c4ae0f52dd6f3752c739886f8bc29e7",
+            "edits": [
+                {
+                    "before": "            if (committedOutput) {\n                if (terminalEvent !== undefined) {\n                    yield terminalEvent;\n                    return;\n                }\n                throw failure;\n            }",
+                    "after": "            if (committedOutput) {\n                if (terminalEvent !== undefined) {\n                    const remaining = (await options.listSlots()).filter((candidate) =>\n                        !attempted.has(candidate.name) && isAvailable(candidate, now()));\n                    yield remaining.length === 0 ? terminalEvent : {\n                        ...terminalEvent,\n                        error: {\n                            ...terminalEvent.error,\n                            diagnostics: [\n                                ...(terminalEvent.error.diagnostics ?? []),\n                                { type: \"credential_pool_remaining\", details: { count: remaining.length } },\n                            ],\n                        },\n                    };\n                    return;\n                }\n                throw failure;\n            }"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/retry-fallback/settings.js",
+            "beforeSha256": "63292c61d7b21c6443baae91b56ec6e517ed0b7fd026b5b7f0912128aecaf23e",
+            "afterSha256": "ccf66e0a061fe620838300a25f5428d884e7d908db8083e5fe6a73ed79d9e8fc",
+            "edits": [
+                {
+                    "before": "        revertPolicy: settings?.fallbackRevertPolicy === \"never\" ? \"never\" : \"cooldown-expiry\",",
+                    "after": "        revertPolicy: settings?.fallbackRevertPolicy === \"never\" ? \"never\" : \"cooldown-expiry\",\n        // Real sessions carry an explicit policy. Older SDK policy objects without\n        // this field retain their historical internal-request recovery contract.\n        recoveryPolicy: {\n            pauseOnServerError: settings?.pauseOnServerError !== false,\n            preserveInternalFallback: settings?.fallbackRevertPolicy === \"never\",\n        },"
+                }
+            ]
+        },
+        {
+            "path": "dist/core/settings-manager.js",
+            "beforeSha256": "d9605285c0d9839dd0b6ec7053ac11c0f56f3e79f9baede8faecf684875158e2",
+            "afterSha256": "58cb5096cf27629fb03fe921539d69c298d107cbab5c696827b585048971b153",
+            "edits": [
+                {
+                    "before": "    getRetryFallbackSettings() {",
+                    "after": "    getRetryPolicySnapshot() {\n        const fallback = this.getRetryFallbackSettings();\n        return {\n            ...structuredClone(this.settings.retry ?? {}),\n            ...this.getRetrySettings(),\n            ...this.getHintPolicySettings(),\n            modelFallback: fallback.modelFallback,\n            fallbackRevertPolicy: fallback.revertPolicy,\n            abortServerSideFallback: this.getAbortServerSideFallback(),\n            pauseOnServerError: fallback.recoveryPolicy?.pauseOnServerError ?? true,\n        };\n    }\n    getRetryFallbackSettings() {"
+                }
+            ]
+        },
+        {
+            "path": "dist/bundle/chunks/chunk-ZEFQYQOU.js",
+            "beforeSha256": "95e1d4b55a5ea8fe97e26637317d5b8a63b7d28ae666decdf4b004bebe1ccf1d",
+            "afterSha256": "d68aa3ece2362f22c5582eeedf98f885b8202a0b61faa0ba77af85a2769285d5",
+            "edits": [
+                {
+                    "before": "getRetryFallbackSettings(){",
+                    "after": "getRetryPolicySnapshot() {\n        const fallback = this.getRetryFallbackSettings();\n        return {\n            ...structuredClone(this.settings.retry ?? {}),\n            ...this.getRetrySettings(),\n            ...this.getHintPolicySettings(),\n            modelFallback: fallback.modelFallback,\n            fallbackRevertPolicy: fallback.revertPolicy,\n            abortServerSideFallback: this.getAbortServerSideFallback(),\n            pauseOnServerError: fallback.recoveryPolicy?.pauseOnServerError ?? true,\n        };\n    }\n    getRetryFallbackSettings(){"
+                },
+                {
+                    "before": "function resolveRetryFallbackSettings(",
+                    "after": "function unusedOriginalResolveRetryFallbackSettings("
+                },
+                {
+                    "before": "import { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n",
+                    "after": "import { resolveRetryFallbackSettings } from \"../../core/retry-fallback/settings.js\";\nimport { createRequire as __piCreateRequire } from \"node:module\"; const require = __piCreateRequire(import.meta.url); { const __piWorkerThreads = require(\"node:worker_threads\"); if (typeof __piWorkerThreads.markAsUncloneable !== \"function\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\n"
+                }
+            ]
+        },
+        {
+            "path": "plugin/extensions/omo-task.js",
+            "beforeSha256": "77b6747d35aa92e8618e4fe011dac36eddbfd4fe6edfbb2ad39ceb0639f63562",
+            "afterSha256": "f3613c465c53e0c7fe90c27f77b78de7e08d90d5c2b05edc17d259dfbea6d9a4",
+            "edits": [
+                {
+                    "before": "function(e,t,n){let{SettingsManager:r}=Lw(),i={...void 0===n?.maxRetries?{}:{maxRetries:n.maxRetries},...void 0===n?.baseDelayMs?{}:{baseDelayMs:n.baseDelayMs}};return void 0===e||void 0===t||0===t.length?r.inMemory({retry:{modelFallback:!1,...i}}):r.inMemory({retry:{modelFallback:!0,...i,fallbackChains:{[e]:t.map(HR)}}})}(t.selectedModel,t.fallbackModels,t.retry)",
+                    "after": "function(e,t,n,parentRetry){\nlet{SettingsManager:r}=Lw();\nconst retry={...parentRetry,...n,provider:{...parentRetry?.provider,...n?.provider}};\nconst candidates=t??[];\nconst chains=e===void 0?{}:{[e]:candidates.map(HR)};\nfor(let index=0;index<candidates.length;index++){\nconst candidate=candidates[index];\nchains[candidate.provider+\"/\"+candidate.model_id]=candidates.slice(index+1).map(HR);\n}\nreturn r.inMemory({retry:{...retry,modelFallback:retry.modelFallback!==false&&e!==void 0&&candidates.length>0,fallbackChains:chains}});\n}(t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
+                },
+                {
+                    "before": "if(this.workpools.ownsTask(e.taskId))return!1;if(\"error\"!==e.outcome.status",
+                    "after": "if(this.workpools.ownsTask(e.taskId))return!1;if(e.outcome.failure?.message?.startsWith(\"senpi:no-turn-retry:\"))return!1;if(\"error\"!==e.outcome.status"
                 }
             ]
         }
-    ]
+    ],
+    "omoVersion": "5.0.0-0.beta.88"
 };

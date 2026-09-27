@@ -42,6 +42,8 @@ export default function herdrOmoReporter(pi) {
         const name = ctx.sessionManager.getSessionName?.();
         if (name)
             void active.title(name);
+        // OmO's built-in reporter stands down when this user reporter is loaded, so retain its
+        // background bash, detached eval and DAG wake-source signals here too.
         unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
             if (!isBlockedEvent(data))
                 return;
@@ -52,6 +54,12 @@ export default function herdrOmoReporter(pi) {
             if (typeof count !== "number")
                 return;
             active.setMonitors(count);
+            void active.publish();
+        }), pi.events.on("wake_source_state", (data) => {
+            const event = data;
+            if (typeof event?.source !== "string" || typeof event.activeCount !== "number")
+                return;
+            active.setWakeSource(event.source, event.activeCount);
             void active.publish();
         }));
         poll = safeInterval("herdr reporter", async () => {

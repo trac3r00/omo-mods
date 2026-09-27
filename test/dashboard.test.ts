@@ -1,0 +1,598 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { collectTasks, taskDirs } from "../src/modules/activity/collect.ts";
+import { closeAgentPanes, showAgentPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
+import type { WatchdogState } from "../src/modules/control/watch-state.ts";
+import { type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
+import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
+import { emptyView, hitRate, SessionLogFollower, todoProgress, toolPreview } from "../src/modules/dashboard/log.ts";
+import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
+import { mergeAliases, type QuotaData, quotaLines, renderAgentPane, renderRoster, renderStrip, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import type { AccountUsage } from "../src/modules/usage/types.ts";
+import { agentPaneRenderer, clickedRows, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
+import type { ProviderView } from "../src/modules/usage/view.ts";
+import { Herdr } from "../src/shared/herdr.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function box(): string {
+	const dir = mkdtempSync(join(tmpdir(), "omo-ext-dashboard-"));
+	dirs.push(dir);
+	return dir;
+}
+
+const strip = (lines: string[]): string => lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+
+const line = (value: unknown): string => `${JSON.stringify(value)}\n`;
+
+function assistant(usage: { input: number; cacheRead: number; cacheWrite: number; output: number; cost: number }, content: unknown[] = []): string {
+	const { cost, ...rest } = usage;
+	return line({ type: "message", message: { role: "assistant", model: "claude-opus-5-5", content, usage: { ...rest, cost: { total: cost } } } });
+}
+
+const toolResult = (id: string, name: string, text: string, isError = false): string =>
+	line({ type: "message", message: { role: "toolResult", toolCallId: id, toolName: name, isError, content: [{ type: "text", text }] } });
+
+const user = (text: string): string => line({ type: "message", message: { role: "user", content: [{ type: "text", text }] } });
+
+const todoState = (phases: unknown): string => line({ type: "custom", customType: "senpi.todo-state", data: { schema: "v2", phases } });
+
+const usage0 = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: 0 };
+
+describe("session log follower", () => {
+	test("folds todos, usage and cache, and reads only what was appended", () => {
+		const path = join(box(), "s.jsonl");
+		writeFileSync(
+			path,
+			todoState([{ name: "Build", tasks: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }] }]) +
+				assistant({ input: 100, cacheRead: 0, cacheWrite: 900, output: 50, cost: 0.5 }, [{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "git status" } }]),
+		);
+		const follower = new SessionLogFollower(path);
+		let view = follower.refresh();
+		expect(todoProgress(view.todos)).toEqual({ done: 1, total: 2, current: "b" });
+		expect(view.tool).toBe("bash");
+		expect(view.usage.recentHits).toEqual([0]);
+
+		appendFileSync(path, toolResult("t1", "bash", "M src/a.ts"));
+		const partial = assistant({ input: 100, cacheRead: 900, cacheWrite: 0, output: 20, cost: 0.1 }, [{ type: "text", text: "done\nmore" }]);
+		appendFileSync(path, partial.slice(0, 20));
+		view = follower.refresh();
+		expect(view.tool).toBeUndefined();
+		expect(view.usage.turns).toBe(1);
+
+		appendFileSync(path, partial.slice(20));
+		view = follower.refresh();
+		expect(view.usage).toMatchObject({ turns: 2, input: 200, cacheRead: 900, cacheWrite: 900, output: 70, contextTokens: 1000, model: "claude-opus-5-5" });
+		expect(view.usage.recentHits).toEqual([0, 0.9]);
+		expect(hitRate(view.usage)).toBeCloseTo(0.45);
+		expect(view.lastText).toBe("done");
+	});
+
+	test("the work feed pairs tool calls with their outcome and keeps steering, not the delegation brief", () => {
+		const path = join(box(), "s.jsonl");
+		writeFileSync(
+			path,
+			user("You are running as an omo senpi-task child") +
+				assistant(usage0, [
+					{ type: "thinking", thinking: "hidden" },
+					{ type: "text", text: "Reading the repo" },
+					{ type: "toolCall", id: "a", name: "read", arguments: { path: "src/index.ts" } },
+					{ type: "toolCall", id: "b", name: "bash", arguments: { program: "gh", args: ["repo", "view"] } },
+				]) +
+				toolResult("a", "read", "export default") +
+				toolResult("b", "bash", "HTTP 404\nnot found", true) +
+				user("focus on the CLI"),
+		);
+		const feed = new SessionLogFollower(path).refresh().feed;
+		expect(feed).toEqual([
+			{ kind: "text", text: "Reading the repo" },
+			{ kind: "tool", id: "a", name: "read", preview: "src/index.ts", status: "ok", result: "export default" },
+			{ kind: "tool", id: "b", name: "bash", preview: "gh repo view", status: "error", result: "HTTP 404 not found" },
+			{ kind: "user", text: "focus on the CLI" },
+		]);
+		expect(toolPreview({ foo: 1 })).toBe('{"foo":1}');
+		expect(toolPreview(undefined)).toBe("");
+	});
+
+	test("a todo tool result replaces the list, and a rewritten file is folded again", () => {
+		const path = join(box(), "s.jsonl");
+		writeFileSync(path, todoState([{ name: "A", tasks: [{ content: "x", status: "pending" }] }]));
+		const follower = new SessionLogFollower(path);
+		expect(todoProgress(follower.refresh().todos).total).toBe(1);
+		appendFileSync(path, line({ type: "message", message: { role: "toolResult", toolName: "todo", details: { phases: [{ name: "B", tasks: [{ content: "y", status: "completed" }, { content: "z", status: "cancelled" }] }] } } }));
+		expect(todoProgress(follower.refresh().todos)).toEqual({ done: 2, total: 2 });
+		writeFileSync(path, "");
+		expect(follower.refresh().todos).toEqual([]);
+	});
+});
+
+function provider(id: string, title: string, accounts: Array<{ label: string; active?: boolean; windows: Array<[string, "5h" | "weekly" | "monthly", number]>; blockedUntil?: number }>): ProviderView {
+	return {
+		id,
+		title,
+		notes: [],
+		accounts: accounts.map((a) => ({
+			provider: id, account: a.label, label: a.label, source: "subscription", models: [], subLimits: [], tier: "included", fetchedAt: 0,
+			active: a.active ?? false, blockedByUs: false, priorityRank: 0, provenance: "live",
+			windows: a.windows.map(([label, kind, usedPercent]) => ({ id: label, label, kind, usedPercent, resetsAt: 3 * 3_600_000 })),
+			...(a.blockedUntil ? { blockedUntil: a.blockedUntil } : {}),
+		})),
+	} as unknown as ProviderView;
+}
+
+const PROVIDERS = [
+	provider("chatgpt-subscription", "ChatGPT / Codex", [
+		{ label: "default", active: true, windows: [["Weekly", "weekly", 30]] },
+		{ label: "login-4", windows: [["Weekly", "weekly", 30]] },
+		{ label: "login-2", windows: [["Weekly", "weekly", 1]] },
+	]),
+	provider("anthropic-subscription", "Claude", [{ label: "default", active: true, windows: [["Session (5h)", "5h", 2], ["Weekly", "weekly", 93]], blockedUntil: 7_200_000 }]),
+];
+
+const OPENROUTER = {
+	provider: "openrouter", account: "default", label: "OpenRouter", source: "api", models: [], windows: [], subLimits: [], tier: "included", fetchedAt: 0,
+	credits: { kind: "api-balance", enabled: true, usable: true, balance: 16.69, used: 263.31, limit: 280, currency: "USD" },
+	spend: { weekly: 21.9, monthly: 69.81, currency: "USD" },
+} as unknown as AccountUsage;
+
+const QUOTA: QuotaData = { providers: PROVIDERS, api: [OPENROUTER] };
+
+describe("bottom strip", () => {
+	const bigTodo = () => {
+		const tasks = Array.from({ length: 30 }, (_, i) => ({ content: `task ${i}`, status: i < 20 ? "completed" : i === 20 ? "in_progress" : "pending" }) as const);
+		return {
+			...emptyView(),
+			todos: [{ name: "Big", tasks: [...tasks] }],
+			usage: { turns: 3, input: 300, output: 90, cacheRead: 2700, cacheWrite: 0, costUsd: 1.25, recentHits: [0.5, 0.9, 1], contextTokens: 50_000 },
+		};
+	};
+
+	test("a wide strip lays Todo, Session and Quota side by side, cut to its height, keeping the task in progress in view", () => {
+		const lines = renderStrip({ view: bigTodo(), quota: QUOTA, contextWindow: 200_000, ended: false, now: 0 }, 200, 15);
+		expect(lines).toHaveLength(15);
+		expect(lines.every((line) => strip([line]).split(" │ ").length === 3)).toBe(true);
+		const text = strip(lines);
+		expect(text).toContain("Todo 20/30");
+		expect(text).toContain("task 20");
+		expect(text).toContain("$1.250");
+		expect(text).toContain("CH 100.0% last");
+		expect(text).toContain("ctx 50K/200K (25.0%)");
+		expect(text).toContain("Quota % used");
+	});
+
+	test("quota shows every window when it fits and one line per provider when it does not, keeping blocked accounts", () => {
+		const tall = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 20));
+		expect(tall).toContain("login-2");
+		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 6));
+		expect(short).not.toContain("login-2");
+		expect(short).toMatch(/ChatGPT \/ Codex\s+week\s+█+░+ 30%/);
+		expect(short).toMatch(/Claude\s+week\s+█+░* 93%/);
+		expect(short).toContain("default blocked 2h 0m");
+		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
+	});
+
+	test("narrower windows fold the strip to two columns, then one", () => {
+		const two = renderStrip({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, 110, 12);
+		expect(two.every((line) => strip([line]).split(" │ ").length === 2)).toBe(true);
+		const one = strip(renderStrip({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, 70, 24));
+		expect(one).not.toContain(" │ ");
+		expect(one).toContain("task 20");
+		expect(one).toContain("$1.250");
+	});
+
+	test("quota detail is one bar per window for every account, % used by default, % left on request", () => {
+		const full = strip(quotaLines(QUOTA, 80, 0));
+		expect(full).toMatch(/● default\s+week\s+█+░+ 30%/);
+		expect(full).toMatch(/login-2\s+week\s+░+ 1%/);
+		expect(full).toMatch(/week\s+█+░* 93%/);
+		expect(full).toContain("blocked 2h 0m");
+		const left = strip(quotaLines(QUOTA, 80, 0, false, "left"));
+		expect(left).toMatch(/● default\s+week\s+█+░+ 70%/);
+		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, quotaMode: "left", ended: false, now: 0 }, 200, 20))).toContain("Quota % left");
+	});
+
+	test("a second login of the same subscription is shown once, as an alias", () => {
+		const text = strip(quotaLines(QUOTA, 90, 0));
+		expect(text).toContain("login-4=default · 2/2 usable");
+		expect(text).not.toMatch(/^\s+login-4\s+week/m);
+		expect(mergeAliases(PROVIDERS[0]?.accounts ?? []).map((m) => [m.account.label, m.aliases])).toEqual([["default", ["login-4"]], ["login-2", []]]);
+	});
+
+	test("API-key providers show their credit as a bar with spend", () => {
+		const text = strip(quotaLines(QUOTA, 90, 0));
+		expect(text).toContain("$16.69 left");
+		expect(text).toMatch(/credit\s+█+░* 94%/);
+		expect(text).toContain("wk $21.90 · mo $69.81");
+		const fresh = { ...OPENROUTER, label: "Vercel AI Gateway", credits: { kind: "api-balance", enabled: true, usable: true, balance: 5, used: 0 }, spend: {} } as unknown as AccountUsage;
+		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0%/);
+	});
+
+	test("finished phases collapse before the list turns into a window", () => {
+		const todos = [
+			{ name: "Finished", tasks: [{ content: "alpha", status: "completed" as const }, { content: "bravo", status: "completed" as const }] },
+			{ name: "Now", tasks: [{ content: "three", status: "in_progress" as const }] },
+		];
+		const text = strip(todoLines(todos, 40, 3));
+		expect(text).toContain("Finished");
+		expect(text).not.toContain("alpha");
+		expect(text).toContain("three");
+	});
+});
+
+function subagent(id: string, state: SubagentView["state"], extra: Partial<SubagentView> = {}): SubagentView {
+	return { id, name: id, summary: `work ${id}`, state, updatedAt: 0, depth: 1, sessions: ["root"], ...extra };
+}
+
+describe("agent pane", () => {
+	test("shows who the agent is, what it costs, and the tail of its work, scrollable", () => {
+		const view = emptyView();
+		view.usage = { ...view.usage, turns: 1, input: 10, output: 5, cacheRead: 90, costUsd: 0.2, recentHits: [0.9] };
+		view.todos = [{ name: "P", tasks: [{ content: "step one", status: "in_progress" }] }];
+		view.feed = [
+			...Array.from({ length: 30 }, (_, i) => ({ kind: "text" as const, text: `thought ${i}` })),
+			{ kind: "tool", id: "x", name: "bash", preview: "bun test", status: "running" },
+		];
+		const task = subagent("st_1", "running", { name: "librarian", model: "GPT-6 Astra", view, startedAt: 0 });
+		const live = renderAgentPane({ task, now: 120_000, scroll: 0 }, 80, 12);
+		const text = strip(live.lines);
+		expect(live.lines.length).toBeLessThanOrEqual(12);
+		expect(text).toContain("work st_1");
+		expect(text).toContain("librarian · GPT-6 Astra");
+		expect(text).toContain("hit 90%");
+		expect(text).toContain("step one");
+		expect(text).toContain("bash bun test");
+		expect(text).not.toContain("thought 0");
+		const back = strip(renderAgentPane({ task, now: 120_000, scroll: live.maxScroll }, 80, 12).lines);
+		expect(back).toContain("thought 0");
+		expect(back).toContain("lines back");
+		expect(strip(renderAgentPane({ now: 0, scroll: 0 }, 80, 12).lines)).toContain("waiting for the next subagent");
+	});
+});
+
+function fakeHerdr(selfPane = "w1:p1") {
+	const widths = new Map<string, number>([[selfPane, 200]]);
+	const heights = new Map<string, number>([[selfPane, 40]]);
+	const area = { width: 200, height: 40 };
+	const alive = new Set<string>([selfPane]);
+	const calls: string[][] = [];
+	const started = new Map<string, string[]>();
+	let next = 5;
+	const run = async (args: string[]): Promise<string> => {
+		calls.push(args);
+		const [group, verb] = args;
+		if (group === "pane" && verb === "layout") return JSON.stringify({ result: { layout: { area, panes: [...widths].map(([pane_id, width]) => ({ pane_id, rect: { width, height: heights.get(pane_id) ?? area.height } })) } } });
+		if (group === "pane" && verb === "resize") {
+			const id = args[args.indexOf("--pane") + 1] ?? "";
+			const amount = Number(args[args.indexOf("--amount") + 1]);
+			if (args.includes("right") || args.includes("left")) widths.set(id, (widths.get(id) ?? 0) + (args.includes("right") ? -1 : 1) * Math.round(amount * area.width));
+			else heights.set(id, (heights.get(id) ?? 0) + (args.includes("down") ? -1 : 1) * Math.round(amount * area.height));
+		}
+		if (group === "pane" && verb === "split") {
+			const from = args[args.indexOf("--pane") + 1] ?? selfPane;
+			const keep = Number(args[args.indexOf("--ratio") + 1]);
+			const id = `w1:p${next++}`;
+			const width = widths.get(from) ?? 0;
+			const height = heights.get(from) ?? area.height;
+			if (args.includes("right")) {
+				widths.set(from, Math.round(width * keep));
+				widths.set(id, width - Math.round(width * keep));
+				heights.set(id, height);
+			} else {
+				heights.set(from, Math.round(height * keep));
+				heights.set(id, height - Math.round(height * keep));
+				widths.set(id, width);
+			}
+			alive.add(id);
+			return JSON.stringify({ result: { pane: { pane_id: id } } });
+		}
+		if (group === "pane" && verb === "run") started.set(args[2] ?? "", (args[3] ?? "").split(" "));
+		if (group === "pane" && verb === "process-info") return JSON.stringify({ result: { process_info: { foreground_processes: [{ argv: started.get(args[3] ?? "") ?? [] }] } } });
+		if (group === "pane" && verb === "get") return JSON.stringify({ result: { pane: alive.has(args[2] ?? "") ? { pane_id: args[2], tab_id: "w1:t1" } : null } });
+		if (group === "pane" && verb === "close") alive.delete(args[2] ?? "");
+		return "{}";
+	};
+	return { herdr: new Herdr(run, selfPane, { startAttempts: 2, startPollMs: 0, wait: async () => undefined }), alive, widths, heights, calls, area };
+}
+
+describe("pane sizing", () => {
+	test("a new pane asks Herdr for its size in cells, and resizeTo converts cells to Herdr's tab-share amount", async () => {
+		const fake = fakeHerdr();
+		const { paneId } = await fake.herdr.split({ title: "t", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 50 });
+		const split = fake.calls.find((c) => c[1] === "split") ?? [];
+		expect(split[split.indexOf("--ratio") + 1]).toBe("0.75");
+		fake.widths.set(paneId, 80);
+		expect(await fake.herdr.resizeTo(paneId, "width", 62)).toBe(62);
+		const resize = fake.calls.find((c) => c[1] === "resize") ?? [];
+		expect(resize).toEqual(["pane", "resize", "--pane", paneId, "--direction", "right", "--amount", "0.0900"]);
+	});
+});
+
+describe("dynamic sizing", () => {
+	test("the strip follows the window's height and the agent column its width, within bounds", () => {
+		expect(wantedStripRows(85)).toBe(15);
+		expect(wantedStripRows(30)).toBe(10);
+		expect(wantedStripRows(200)).toBe(18);
+		expect(wantedColumnCols(322)).toBe(97);
+		expect(wantedColumnCols(120)).toBe(56);
+		expect(wantedColumnCols(500)).toBe(110);
+	});
+
+	test("the sizer resizes toward the target, then backs off once the person resized by hand, until the window or setting changes", async () => {
+		const fake = fakeHerdr();
+		const { paneId } = await fake.herdr.split({ title: "t", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 80 });
+		const sizer = new AutoSizer(fake.herdr, paneId, "width", 0);
+		await sizer.tick(1, () => 60);
+		expect(fake.widths.get(paneId)).toBe(60);
+		fake.widths.set(paneId, 90);
+		await sizer.tick(2, () => 60);
+		expect(sizer.heldByUser).toBe(true);
+		await sizer.tick(3, () => 60);
+		expect(fake.widths.get(paneId)).toBe(90);
+		fake.area.width = 300;
+		await sizer.tick(4, () => 60);
+		expect(sizer.heldByUser).toBe(false);
+		expect(fake.widths.get(paneId)).toBe(60);
+		fake.widths.set(paneId, 90);
+		await sizer.tick(5, () => 60);
+		expect(sizer.heldByUser).toBe(true);
+		await sizer.tick(6, () => 50, "50");
+		expect(sizer.heldByUser).toBe(false);
+		expect(fake.widths.get(paneId)).toBe(50);
+	});
+
+	test("the strip sizes its height from its top border", async () => {
+		const fake = fakeHerdr();
+		const { paneId } = await fake.herdr.split({ title: "s", command: ["bun", "bin.ts"], size: "panel", direction: "down", cells: 10 });
+		const sizer = new AutoSizer(fake.herdr, paneId, "height", 0);
+		await sizer.tick(1, () => 14);
+		expect(fake.heights.get(paneId)).toBe(14);
+	});
+});
+
+describe("agent column", () => {
+	test("the first agent splits off below the roster, later ones halve the tallest agent pane, up to the limit", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster, now: () => 1 };
+		const first = await syncAgentPanes(deps, [subagent("a", "running")], 3);
+		expect(first.opened).toHaveLength(1);
+		const a = first.opened[0] ?? "";
+		expect(fake.heights.get(roster)).toBe(8);
+		expect(fake.heights.get(a)).toBe(32);
+		expect(await syncAgentPanes(deps, [subagent("a", "running")], 3)).toEqual({ opened: [], assigned: [], closed: [] });
+		const more = await syncAgentPanes(deps, [subagent("a", "running"), subagent("b", "running"), subagent("c", "running"), subagent("d", "running")], 3);
+		expect(more.assigned).toEqual(["b", "c"]);
+		expect(more.opened.map((id) => fake.heights.get(id)).concat(fake.heights.get(a) ?? 0).sort((x, y) => (x ?? 0) - (y ?? 0))).toEqual([8, 8, 16]);
+		expect(fake.calls.filter((c) => c[1] === "split").slice(1).every((c) => c.includes("down"))).toBe(true);
+		expect(fake.widths.get("w1:p1")).toBe(140);
+	});
+
+	test("a finished agent's pane closes at once without touching the session's width, and close empties the column", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 5 };
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p3", taskId: "old", assignedAt: 1 }, { paneId: "w1:p4", taskId: "gone", assignedAt: 2 }, { paneId: "w1:p2", taskId: "live", assignedAt: 3 }]);
+		fake.alive.add("w1:p3");
+		fake.alive.add("w1:p2");
+		const result = await syncAgentPanes(deps, [subagent("old", "done"), subagent("live", "running")], 4);
+		expect(result).toEqual({ opened: [], assigned: [], closed: ["w1:p3"] });
+		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: "w1:p2", taskId: "live", assignedAt: 3 }]);
+		expect(await closeAgentPanes(deps)).toBe(1);
+		expect(readSlots(dataDir, "w1:p1")).toEqual([]);
+	});
+
+	test("reopening a finished agent pins its pane, and a full column of running agents refuses", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster, now: () => 7 };
+		const shown = await showAgentPane(deps, subagent("done-1", "done"), 2);
+		expect(shown.opened).toBe(true);
+		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: shown.paneId, taskId: "done-1", assignedAt: 7, pinned: true }]);
+		expect((await syncAgentPanes(deps, [subagent("done-1", "done"), subagent("r1", "running")], 2)).closed).toEqual([]);
+		expect(await showAgentPane(deps, subagent("done-1", "done"), 2)).toEqual({ paneId: shown.paneId, opened: false });
+		expect(await showAgentPane(deps, subagent("done-2", "done"), 2)).toEqual({ paneId: shown.paneId, opened: false });
+		expect(readSlots(dataDir, "w1:p1").map((s) => [s.taskId, s.pinned === true])).toEqual([["done-2", true], ["r1", false]]);
+		writeSlots(dataDir, "w1:p1", readSlots(dataDir, "w1:p1").map((s) => (s.pinned ? { paneId: s.paneId, taskId: "r2", assignedAt: 8 } : s)));
+		await expect(showAgentPane(deps, subagent("done-3", "done"), 2)).rejects.toThrow("show running agents");
+	});
+});
+
+describe("roster and watchdog", () => {
+	test("the roster lists every agent, marks the ones with a pane, and maps clicks to rows", () => {
+		expect(clickedRows("\x1b[<0;10;7M\x1b[<0;10;7m\x1b[<2;4;9M")).toEqual([6]);
+		const rows = new Map<number, string>();
+		const tasks = [subagent("a", "running", { stats: { totalTokens: 1000, costUsd: 0.5 } }), subagent("b", "done")];
+		const lines = renderRoster({ tasks, paneByTask: { a: "w1:p5" }, limit: 4, rows, now: 0 }, 70, 12);
+		const text = lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""));
+		expect(lines).toHaveLength(12);
+		expect(text[0]).toContain("Agents 1 running · 1 done");
+		const rowOf = (id: string): number => [...rows].find(([, task]) => task === id)?.[0] ?? -1;
+		expect(text[rowOf("a")]).toContain("work a");
+		expect(text[rowOf("a")]).toContain("▣");
+		expect(text[rowOf("b")]).toContain("work b");
+		expect(text.at(-1)).toContain("click or 1-9 opens");
+	});
+
+	test("the watchdog shows only when there is something to see", () => {
+		const base = { minutes: 10, action: "notify" as const, mode: "running" as const, busy: true, lastProgressAt: 0, inTool: false, stalled: false, retries: 0, updatedAt: 290_000 };
+		const render = (watchdog: WatchdogState | undefined, now = 300_000): string => strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ...(watchdog ? { watchdog } : {}), ended: false, now }, 200, 12));
+		expect(render(base)).toContain("quiet 5m / 10m");
+		expect(render({ ...base, inTool: true })).toContain("tool quiet 5m / 30m");
+		expect(render({ ...base, stalled: true, action: "retry", retries: 1 })).toContain("stalled · retried 1×");
+		expect(render({ ...base, busy: false })).not.toContain("Watchdog");
+		expect(render({ ...base, mode: "paused", timer: { deadline: 900_000, action: "pause" } })).toContain("⏸ paused");
+		expect(render({ ...base, busy: false, timer: { deadline: 900_000, action: "pause" } })).toContain("⏲ 10m left");
+		expect(render(base, 400_000)).not.toContain("Watchdog");
+	});
+});
+
+describe("pane processes", () => {
+	function fixture() {
+		const root = box();
+		const dataDir = join(root, "data");
+		const taskDir = join(root, "tasks");
+		const sessionsDir = join(root, "sessions");
+		mkdirSync(taskDir, { recursive: true });
+		mkdirSync(join(sessionsDir, "proj"), { recursive: true });
+		const now = Date.parse("2026-09-27T12:00:00Z");
+		const record = (id: string, parent: string, child: string): void => {
+			writeFileSync(join(taskDir, `${id}.json`), JSON.stringify({ task_id: id, name: id, task_summary: `do ${id}`, status: "running", updated_at: new Date(now).toISOString(), parent_session_id: parent, root_session_id: parent, child_session_id: child }));
+			mkdirSync(join(root, "children", id, "sessions", id), { recursive: true });
+			writeFileSync(join(root, "children", id, "sessions", id, `2026_${child}.jsonl`), assistant({ input: 10, cacheRead: 30, cacheWrite: 0, output: 4, cost: 0.01 }, [{ type: "text", text: `working on ${id}` }]));
+		};
+		record("mine", "owner-session", "child-1");
+		record("theirs", "other-session", "child-2");
+		// OmO 5 leaves child_session_id out while a task runs; the newest log beside the store is the live one.
+		writeFileSync(join(taskDir, "anon.json"), JSON.stringify({ task_id: "anon", task_summary: "do anon", status: "running", updated_at: new Date(now).toISOString(), parent_session_id: "owner-session", root_session_id: "owner-session" }));
+		mkdirSync(join(root, "children", "anon", "sessions", "anon"), { recursive: true });
+		writeFileSync(join(root, "children", "anon", "sessions", "anon", "2026-01_old.jsonl"), assistant(usage0, [{ type: "text", text: "stale run" }]));
+		writeFileSync(join(root, "children", "anon", "sessions", "anon", "2026-02_new.jsonl"), assistant(usage0, [{ type: "text", text: "resumed run" }]));
+		writeFileSync(join(sessionsDir, "proj", "2026_owner-session.jsonl"), todoState([{ name: "P", tasks: [{ content: "t", status: "in_progress" }] }]));
+		writeOwner(dataDir, "w1:p1", { sessionId: "owner-session", pid: process.pid, updatedAt: now });
+		const renames: string[][] = [];
+		const base = {
+			dataDir, ownerPane: "w1:p1", sessionsDir, taskDir, quota: () => QUOTA, now: () => now,
+			run: async (args: string[]) => {
+				renames.push(args);
+				return "{}";
+			},
+		};
+		return { base, dataDir, renames };
+	}
+
+	test("the strip shows the session's todo and quota and titles itself with progress", () => {
+		const { base, renames } = fixture();
+		const text = strip(sessionPaneRenderer({ ...base, rows: () => 15, selfPane: "w1:p2" }).render(200, 0));
+		expect(text).toContain("Todo 0/1");
+		expect(text).toContain("ChatGPT / Codex");
+		expect(renames.filter((args) => args[1] === "rename")).toEqual([["pane", "rename", "w1:p2", "OmO Todo 0/1"]]);
+	});
+
+	test("the roster lists only this session's subagents and titles itself with the running count", () => {
+		const { base, renames } = fixture();
+		const text = strip(rosterPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p3" }).render(80, 0));
+		expect(text).toContain("do mine");
+		expect(text).toContain("do anon");
+		expect(text).not.toContain("do theirs");
+		expect(text).toContain("2 running");
+		expect(renames.filter((args) => args[1] === "rename")).toEqual([["pane", "rename", "w1:p3", "OmO Agents 2 running"]]);
+	});
+
+	test("an agent pane shows the subagent its slot names and follows reassignment", () => {
+		const { base, dataDir, renames } = fixture();
+		const pane = agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" });
+		expect(strip(pane.render(90, 0))).toContain("waiting for the next subagent");
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", taskId: "mine", assignedAt: 1 }]);
+		const later = agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" });
+		const text = strip(later.render(90, 0));
+		expect(text).toContain("do mine");
+		expect(text).toContain("working on mine");
+		expect(text).toContain("hit 75%");
+		expect(renames.filter((args) => args[1] === "rename").at(-1)).toEqual(["pane", "rename", "w1:p9", "▶ do mine"]);
+		expect(later.onKey("q")).toBe("quit");
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", taskId: "anon", assignedAt: 2 }]);
+		const anon = strip(agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" }).render(90, 0));
+		expect(anon).toContain("resumed run");
+		expect(anon).not.toContain("stale run");
+	});
+});
+
+describe("task stores", () => {
+	test("OmO 5's per-project store is read first and the legacy global store still counts", () => {
+		const root = box();
+		const local = join(root, "project", ".omo", "senpi-task", "tasks");
+		const legacy = join(root, "home", "tasks");
+		mkdirSync(local, { recursive: true });
+		mkdirSync(legacy, { recursive: true });
+		const now = Date.parse("2026-09-27T12:00:00Z");
+		const put = (dir: string, id: string, summary: string): void =>
+			writeFileSync(join(dir, `${id}.json`), JSON.stringify({ task_id: id, task_summary: summary, status: "running", updated_at: new Date(now).toISOString() }));
+		put(local, "st_1", "local copy");
+		put(legacy, "st_1", "legacy copy");
+		put(legacy, "st_2", "old engine task");
+		expect(taskDirs(join(root, "project"))[0]).toBe(local);
+		expect(collectTasks(now, [local, legacy]).map((t) => `${t.id}:${t.summary}`).sort()).toEqual(["st_1:local copy", "st_2:old engine task"]);
+	});
+});
+
+describe("HUD in the Todo pane", () => {
+	const hud: HudSnapshot = {
+		statuses: { memory: "mem:omo-extension-3e4845ad just now (+15)", "omo-extension.usage": "⛁ codex 63%", "omo-extension.guard": "repair patched", "omo-extension.control": "⏸ paused" },
+		context: { tokens: 549_200, window: 1_000_000, percent: 54.92 },
+		totals: { input: 132, output: 239_000, cacheRead: 47_200_000, cacheWrite: 1_900_000, cost: 23.883, latestCacheHitRate: 99.5 },
+		model: "claude-opus-5-5:high",
+		updatedAt: 0,
+	};
+
+	test("the slim footer keeps place, context and model, and only statuses that need attention", () => {
+		const line = strip([slimFooterLine({ cwd: `${process.env.HOME}/Developer/omo-extension`, branch: "main", model: "claude-opus-5-5:high", context: hud.context, statuses: new Map(Object.entries(hud.statuses)) }, 160)]);
+		expect(line).toContain("~/Developer/omo-extension");
+		expect(line).toContain("main");
+		expect(line).toContain("549K/1M (54.9%)");
+		expect(line).toContain("⏸ paused");
+		expect(line).toContain("claude-opus-5-5:high");
+		expect(line).not.toContain("mem:");
+		expect(line).not.toContain("repair patched");
+		expect(line).not.toContain("⛁");
+	});
+
+	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
+		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
+		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud, memory, ended: false, now: 1_790_485_700_000 }, 240, 12));
+		expect(text).toContain("$23.883");
+		expect(text).toContain("CH 99.5% last");
+		expect(text).toContain("ctx 549K/1M (54.9%) · claude-opus-5-5:high");
+		expect(text).toContain("Memory omo-extension-3e4845ad just now (+15) · 1m merge(");
+		expect(text).toMatch(/Status repair patched/);
+		expect(memoryRepoFromStatus("mem:omo-extension-3e4845ad just now")).toMatch(/memory\/agents\/omo-extension-3e4845ad\/repo$/);
+		expect(memoryRepoFromStatus("mem:../../etc now")).toBeUndefined();
+	});
+
+	test("the Todo pane process reads the published snapshot and fills memory saves from the repo log", async () => {
+		const root = box();
+		const dataDir = join(root, "data");
+		const sessionsDir = join(root, "sessions");
+		mkdirSync(join(sessionsDir, "proj"), { recursive: true });
+		writeFileSync(join(sessionsDir, "proj", "2026_owner-session.jsonl"), todoState([{ name: "P", tasks: [{ content: "t", status: "pending" }] }]));
+		writeOwner(dataDir, "w1:p1", { sessionId: "owner-session", pid: process.pid, updatedAt: 0 });
+		writeHud(dataDir, "w1:p1", hud);
+		let asked = "";
+		const pane = sessionPaneRenderer({
+			dataDir, ownerPane: "w1:p1", sessionsDir, taskDir: join(root, "tasks"), quota: () => ({ providers: [], api: [] }), rows: () => 12, now: () => 1_790_485_700_000,
+			memoryLog: async (repo) => {
+				asked = repo;
+				return "1790485547\tchore(facts): extract 7 facts\n";
+			},
+		});
+		pane.render(240, 0);
+		await Promise.resolve();
+		await Promise.resolve();
+		const text = strip(pane.render(240, 1));
+		expect(asked).toContain("omo-extension-3e4845ad");
+		expect(text).toContain("chore(facts)");
+		expect(text).toContain("$23.883");
+	});
+});
+
+describe("dashboard settings", () => {
+	test("panes default on with 4 agent panes, toggle independently, clamp the limit, and owner pointers round-trip", () => {
+		const dataDir = box();
+		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 4, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+		expect(readDashboardConfig(dataDir)).toEqual(defaults);
+		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
+		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);
+		expect(writeDashboardConfig(dataDir, { columnWidth: 500, stripHeight: 2 })).toMatchObject({ columnWidth: 160, stripHeight: 8 });
+		expect(writeDashboardConfig(dataDir, { columnWidth: "auto", quotaMode: "left" })).toMatchObject({ columnWidth: "auto", stripHeight: 8, quotaMode: "left" });
+		expect(readDashboardConfig(dataDir).subagentPane).toBe(false);
+		writeOwner(dataDir, "w1:p1", { sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
+		expect(readOwner(dataDir, "w1:p1")).toEqual({ sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
+		expect(readOwner(dataDir, "w2:p1")).toBeUndefined();
+	});
+});

@@ -1,0 +1,441 @@
+import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, SECTION_STATUS_KEYS } from "./hud.js";
+import { formatDuration, formatMoney, formatTokens } from "../usage/util.js";
+import { hitRate, todoProgress } from "./log.js";
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const BARS = "▁▂▃▄▅▆▇█";
+function spread(left, right, width) {
+    return truncateToWidth(`${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)))}${right}`, width);
+}
+function percent(value) {
+    return value === undefined ? "-" : `${Math.round(value * 100)}%`;
+}
+function hitColor(value, text) {
+    if (value === undefined)
+        return c.dim(text);
+    return value >= 0.8 ? c.ok(text) : value >= 0.5 ? c.warn(text) : c.bad(text);
+}
+export function sparkline(values, width) {
+    return values
+        .slice(-Math.max(0, width))
+        .map((v) => BARS[Math.min(BARS.length - 1, Math.max(0, Math.round(v * (BARS.length - 1))))] ?? " ")
+        .join("");
+}
+export function progressBar(done, total, width) {
+    if (total === 0 || width <= 0)
+        return "";
+    const filled = Math.round((done / total) * width);
+    return `${c.ok("▰".repeat(filled))}${c.faint("▱".repeat(width - filled))}`;
+}
+/** Filled share is what the mode measures; colour always tracks how close the window is to running out. */
+export function quotaBar(usedPercent, width, mode = "used") {
+    const used = Math.max(0, Math.min(100, usedPercent));
+    const shown = mode === "used" ? used : 100 - used;
+    const filled = Math.round((shown / 100) * width);
+    const paint = used < 50 ? c.ok : used < 80 ? c.warn : c.bad;
+    return `${paint("█".repeat(filled))}${c.faint("░".repeat(Math.max(0, width - filled)))}`;
+}
+function todoIcon(status, frame) {
+    if (status === "completed")
+        return c.ok("✓");
+    if (status === "in_progress")
+        return c.teal(SPINNER[frame % SPINNER.length] ?? "▸");
+    if (status === "abandoned")
+        return c.faint("⊘");
+    return c.dim("○");
+}
+export function taskIcon(state, frame) {
+    if (state === "running")
+        return c.teal(SPINNER[frame % SPINNER.length] ?? "•");
+    if (state === "done")
+        return c.ok("✓");
+    if (state === "failed")
+        return c.bad("✗");
+    if (state === "queued")
+        return c.dim("◌");
+    if (state === "cancelled")
+        return c.dim("⊘");
+    return c.faint("…");
+}
+/**
+ * Todo lines that fit `rows`: finished phases collapse to one line first, then the list becomes a
+ * window around the task in progress, so the work happening now is never scrolled out of view.
+ */
+export function todoLines(todos, width, rows, frame = 0) {
+    if (rows <= 0)
+        return [];
+    if (todos.every((phase) => phase.tasks.length === 0))
+        return [c.dim("   no todo list yet")];
+    const build = (collapse) => {
+        const lines = [];
+        let focus = -1;
+        for (const phase of todos) {
+            const closed = phase.tasks.filter((t) => t.status === "completed" || t.status === "abandoned").length;
+            const finished = phase.tasks.length > 0 && closed === phase.tasks.length;
+            const head = ` ${finished ? c.ok("✓") : c.bold("▾")} ${finished ? c.dim(phase.name) : c.bold(phase.name)}`;
+            lines.push(spread(head, c.dim(`${closed}/${phase.tasks.length} `), width));
+            if (collapse && finished)
+                continue;
+            for (const task of phase.tasks) {
+                if (task.status === "in_progress" && focus < 0)
+                    focus = lines.length;
+                const text = task.status === "completed" || task.status === "abandoned" ? c.dim(task.content) : task.status === "in_progress" ? c.bold(task.content) : task.content;
+                lines.push(truncateToWidth(`   ${todoIcon(task.status, frame)} ${text}`, width));
+            }
+        }
+        return { lines, focus };
+    };
+    let { lines, focus } = build(false);
+    if (lines.length > rows)
+        ({ lines, focus } = build(true));
+    if (lines.length <= rows)
+        return lines;
+    if (rows < 3)
+        return lines.slice(Math.max(0, focus), Math.max(0, focus) + rows);
+    const body = rows - 2;
+    const start = Math.min(Math.max(0, (focus < 0 ? 0 : focus) - Math.floor(body / 3)), lines.length - body);
+    const below = lines.length - start - body;
+    return [c.faint(start > 0 ? `   ↑ ${start} more` : ""), ...lines.slice(start, start + body), c.faint(below > 0 ? `   ↓ ${below} more` : "")];
+}
+/** Session figures as OmO's own footer computes them when the HUD snapshot has them, else folded from the log. */
+function sessionTotals(usage, hud) {
+    const t = hud?.totals;
+    if (t)
+        return { input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, cost: t.cost, ...(t.latestCacheHitRate === undefined ? {} : { last: t.latestCacheHitRate / 100 }) };
+    const last = usage.recentHits.at(-1);
+    return { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, cost: usage.costUsd, ...(last === undefined ? {} : { last }) };
+}
+/** Usage, context and cache in three dense lines, in the same units OmO's footer uses. */
+export function sessionLines(usage, width, hud, contextWindow) {
+    const t = sessionTotals(usage, hud);
+    const ctx = hud?.context
+        ? contextText(hud.context)
+        : usage.contextTokens === undefined
+            ? ""
+            : contextWindow
+                ? `${formatCompactTokens(usage.contextTokens)}/${formatCompactTokens(contextWindow)} (${((usage.contextTokens / contextWindow) * 100).toFixed(1)}%)`
+                : formatCompactTokens(usage.contextTokens);
+    const model = hud?.model ?? usage.model;
+    const prompt = t.input + t.cacheRead + t.cacheWrite;
+    const session = prompt > 0 ? t.cacheRead / prompt : undefined;
+    const exact = (v) => (v === undefined ? "-" : `${(v * 100).toFixed(1)}%`);
+    const cache = `${c.bold("CH")} ${hitColor(t.last, exact(t.last))} ${c.dim("last ·")} ${hitColor(session, exact(session))} ${c.dim("session")}`;
+    const spark = sparkline(usage.recentHits, Math.max(0, width - visibleWidth(cache) - 2));
+    return [
+        truncateToWidth(`${c.bold("Usage")} ${c.ok(`$${t.cost.toFixed(3)}`)} ${c.dim(`· in ${formatCompactTokens(prompt)} · out ${formatCompactTokens(t.output)} · ${usage.turns} req`)}`, width),
+        ...(ctx || model ? [truncateToWidth(`${c.bold("ctx")} ${c.dim([ctx, model].filter(Boolean).join(" · "))}`, width)] : []),
+        truncateToWidth(`${cache} ${c.teal(spark)}`, width),
+    ];
+}
+/** One line: the memory status, then the latest save when it fits. */
+function memoryLines(memory, width, now) {
+    if (!memory?.status && !memory?.saves.length)
+        return [];
+    const status = (memory.status ?? "").replace(/^mem:/, "").trim();
+    const save = memory.saves[0];
+    const tail = save ? c.faint(` · ${formatDuration(now - save.at)} ${save.subject}`) : "";
+    return [truncateToWidth(`${c.bold("Memory")} ${c.dim(status)}${tail}`, width)];
+}
+function statusLines(hud, width) {
+    const rest = Object.entries(hud?.statuses ?? {})
+        .filter(([key]) => !SECTION_STATUS_KEYS.has(key) && !FOOTER_STATUS_KEYS.has(key))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, text]) => text.replace(/[\r\n]+/g, " ").trim())
+        .filter(Boolean);
+    return rest.length ? [truncateToWidth(`${c.bold("Status")} ${c.dim(rest.join(" · "))}`, width)] : [];
+}
+const WINDOW_SHORT = { "5h": "5h", daily: "day", weekly: "week", monthly: "month" };
+/**
+ * Two logins of one subscription report the very same windows, down to the millisecond of each
+ * reset, so accounts whose readings match exactly are shown once and named as aliases.
+ */
+export function mergeAliases(accounts) {
+    const key = (a) => a.windows.length > 0 && a.windows.every((w) => w.resetsAt !== undefined) ? a.windows.map((w) => `${w.id}:${w.usedPercent}:${w.resetsAt}`).join("|") : undefined;
+    const groups = [];
+    for (const account of [...accounts].sort((a, b) => Number(b.active) - Number(a.active))) {
+        const k = key(account);
+        const same = k ? groups.find((g) => g.key === k) : undefined;
+        if (same)
+            same.aliases.push(account.label);
+        else
+            groups.push({ account, aliases: [], ...(k ? { key: k } : {}) });
+    }
+    const order = new Map(accounts.map((a, i) => [a, i]));
+    return groups.sort((a, b) => (order.get(a.account) ?? 0) - (order.get(b.account) ?? 0)).map(({ account, aliases }) => ({ account, aliases }));
+}
+function money(value, currency = "USD") {
+    return `${currency === "USD" ? "$" : `${currency} `}${value.toFixed(2)}`;
+}
+/**
+ * One bar per quota window for every account of every connected provider, then a credit bar per
+ * API-key provider (`compact` keeps only each provider's active account), so the tightest window
+ * and its reset are readable at a glance. Bars measure % used unless `mode` is `left`.
+ */
+export function quotaLines(quota, width, now, compact = false, mode = "used") {
+    const lines = [];
+    const labelWidth = Math.min(12, Math.max(6, ...quota.providers.flatMap((p) => p.accounts.map((a) => visibleWidth(a.label)))));
+    const barWidth = Math.max(6, Math.min(24, width - labelWidth - 31));
+    const pct = (used) => pad(`${Math.max(0, Math.round(mode === "used" ? used : 100 - used))}%`, 4);
+    for (const provider of quota.providers) {
+        const merged = mergeAliases(provider.accounts);
+        const usable = merged.filter((m) => m.account.tier === "included").length;
+        const aliasNote = merged.flatMap((m) => m.aliases.map((alias) => `${alias}=${m.account.label}`)).join(" ");
+        lines.push(spread(`   ${c.bold(provider.title)}`, c.dim(`${aliasNote ? `${aliasNote} · ` : ""}${usable}/${merged.length} usable `), width));
+        const shown = compact ? merged.filter((m, i) => m.account.active || (i === 0 && !merged.some((n) => n.account.active))) : merged;
+        for (const { account } of shown) {
+            const mark = account.active ? c.accent("●") : " ";
+            const name = pad(account.active ? c.bold(account.label) : account.label, labelWidth);
+            const blocked = account.blockedUntil && account.blockedUntil > now ? c.warn(` blocked ${formatDuration(account.blockedUntil - now)}`) : "";
+            if (account.windows.length === 0) {
+                lines.push(truncateToWidth(`   ${mark} ${name} ${c.dim(account.error ? "usage unavailable" : "no quota reported")}${blocked}`, width));
+                continue;
+            }
+            account.windows.forEach((window, index) => {
+                const reset = window.resetsAt ? c.dim(` · ${formatDuration(window.resetsAt - now)}`) : "";
+                const kind = pad(c.dim(WINDOW_SHORT[window.kind] ?? window.label.slice(0, 6)), 6);
+                const head = index === 0 ? `   ${mark} ${name}` : `     ${" ".repeat(labelWidth)}`;
+                lines.push(truncateToWidth(`${head} ${kind} ${quotaBar(window.usedPercent, barWidth, mode)} ${pct(window.usedPercent)}${reset}${index === 0 ? blocked : ""}`, width));
+            });
+        }
+    }
+    for (const account of quota.api) {
+        const credits = account.credits;
+        const currency = credits?.currency ?? account.spend?.currency ?? "USD";
+        const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left` : credits?.unlimited ? "unlimited" : "";
+        lines.push(spread(`   ${c.bold(account.label)}`, c.dim(`${left} `), width));
+        const used = credits?.used ?? 0;
+        const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
+        const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
+        const tail = spend ? c.dim(` · ${spend}`) : "";
+        if (total && total > 0)
+            lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${tail}`, width));
+        else
+            lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${tail}`, width));
+    }
+    return lines;
+}
+/**
+ * One line per provider: the active account's tightest window (plus any blocked account), then
+ * one line per API-key provider. What the strip shows when full quota detail would not fit.
+ */
+export function quotaSummaryLines(quota, width, now, mode = "used") {
+    const lines = [];
+    const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...quota.api.map((a) => visibleWidth(a.label))));
+    const barWidth = Math.max(6, Math.min(20, width - nameWidth - 24));
+    const pct = (used) => pad(`${Math.max(0, Math.round(mode === "used" ? used : 100 - used))}%`, 4);
+    for (const provider of quota.providers) {
+        const merged = mergeAliases(provider.accounts);
+        const lead = merged.find((m) => m.account.active) ?? merged[0];
+        const tight = lead ? [...lead.account.windows].sort((a, b) => b.usedPercent - a.usedPercent)[0] : undefined;
+        const name = pad(c.bold(provider.title), nameWidth);
+        if (!lead || !tight) {
+            lines.push(truncateToWidth(`${name} ${c.dim("no quota reported")}`, width));
+            continue;
+        }
+        const kind = pad(c.dim(WINDOW_SHORT[tight.kind] ?? tight.label.slice(0, 5)), 5);
+        const reset = tight.resetsAt ? c.dim(` · ${formatDuration(tight.resetsAt - now)}`) : "";
+        const usable = merged.filter((m) => m.account.tier === "included").length;
+        const count = merged.length > 1 ? c.faint(` ${usable}/${merged.length}`) : "";
+        lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
+        for (const { account } of merged) {
+            if (account.blockedUntil && account.blockedUntil > now)
+                lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
+        }
+    }
+    for (const account of quota.api) {
+        const credits = account.credits;
+        const currency = credits?.currency ?? account.spend?.currency ?? "USD";
+        const used = credits?.used ?? 0;
+        const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
+        const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left`) : "";
+        const name = pad(c.bold(account.label), nameWidth);
+        lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim("no spend yet")}${left}`, width));
+    }
+    return lines;
+}
+function tokensOf(task) {
+    const u = task.view?.usage;
+    const fromLog = u && u.turns > 0 ? u.input + u.cacheRead + u.cacheWrite + u.output : undefined;
+    const total = fromLog ?? task.stats?.totalTokens;
+    const cost = u && u.costUsd > 0 ? u.costUsd : task.stats?.costUsd;
+    return { ...(total === undefined ? {} : { total }), ...(cost === undefined ? {} : { cost }) };
+}
+function elapsed(task, now) {
+    return task.state === "running" || task.state === "queued" ? formatDuration(now - (task.startedAt ?? task.updatedAt)) : `${formatDuration(now - task.updatedAt)} ago`;
+}
+export function agentLabel(task) {
+    return task.name && task.name !== task.id ? task.name : task.summary || task.id;
+}
+/** How many subagents the roster numbers 1-9 for opening. */
+export const LISTED_AGENTS = 9;
+/** Watchdog lines only when there is something to see: a turn running, a stall, a pause or a timer. */
+function watchdogLines(state, width, now) {
+    if (!state || now - state.updatedAt > 30_000)
+        return [];
+    const lines = [];
+    if (state.mode !== "running")
+        lines.push(truncateToWidth(`${c.bold("Watchdog")} ${state.mode === "paused" ? c.warn("⏸ paused") : c.bad("■ stopped")}`, width));
+    else if (state.busy && state.minutes > 0) {
+        const quietMs = Math.max(0, now - state.lastProgressAt);
+        const limitMs = state.minutes * 60_000 * (state.inTool ? 3 : 1);
+        const text = `${state.inTool ? "tool quiet" : "quiet"} ${formatDuration(quietMs)} / ${formatDuration(limitMs)}`;
+        const head = `${c.bold("Watchdog")} ${c.teal("●")} `;
+        const barWidth = Math.max(4, Math.min(16, width - visibleWidth(head) - visibleWidth(text) - 2));
+        lines.push(truncateToWidth(`${head}${quotaBar(Math.min(1, quietMs / limitMs) * 100, barWidth)} ${c.dim(text)}`, width));
+    }
+    if (state.stalled)
+        lines.push(truncateToWidth(`${c.bold("Watchdog")} ${c.bad(`⚠ stalled · ${state.action === "retry" ? `retried ${state.retries}×` : "warned you"}`)}`, width));
+    if (state.timer)
+        lines.push(truncateToWidth(`${c.bold("Timer")} ${c.dim(`⏲ ${formatDuration(state.timer.deadline - now)} left · then ${state.timer.action}`)}`, width));
+    return lines;
+}
+/** The agent column's top pane: every subagent of the session, which ones have a pane, and what they cost. */
+export function renderRoster(input, width, height, frame = 0) {
+    const { tasks } = input;
+    const running = tasks.filter((t) => t.state === "running");
+    const totals = tasks.reduce((acc, task) => {
+        const { total, cost } = tokensOf(task);
+        return { tokens: acc.tokens + (total ?? 0), cost: acc.cost + (cost ?? 0) };
+    }, { tokens: 0, cost: 0 });
+    const lines = [
+        spread(` ${c.accent("◆")} ${c.bold("Agents")} ${c.dim(`${running.length} running · ${tasks.length - running.length} done`)}`, c.dim(`${formatTokens(totals.tokens)} tok · ${formatMoney(totals.cost)} `), width),
+    ];
+    if (input.ended)
+        lines.push(c.warn(" the session that owned these agents has ended"));
+    if (input.notice)
+        lines.push(truncateToWidth(` ${c.accent(input.notice)}`, width));
+    const room = Math.max(1, height - lines.length - 1);
+    input.rows?.clear();
+    if (tasks.length === 0)
+        lines.push(c.dim(" no subagents yet · they appear here as they start"));
+    tasks.slice(0, Math.min(LISTED_AGENTS, room)).forEach((task, index) => {
+        input.rows?.set(lines.length, task.id);
+        const where = input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
+        const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
+        lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
+    });
+    const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
+    if (hidden > 0 && lines.length < height - 1)
+        lines.push(truncateToWidth(c.warn(` ${hidden} running without a pane (limit ${input.limit})`), width));
+    while (lines.length < height - 1)
+        lines.push("");
+    lines.push(truncateToWidth(c.faint(" click or 1-9 opens an agent · q closes this column"), width));
+    return lines.slice(0, height);
+}
+function fit(lines, width, height) {
+    const out = lines.slice(0, height).map((line) => pad(truncateToWidth(line, width), width));
+    while (out.length < height)
+        out.push(" ".repeat(width));
+    return out;
+}
+/**
+ * The bottom strip: Todo | Session | Quota side by side, each column cut to the strip's height, so
+ * a wide window is used across rather than down. Narrower windows fold to two columns, then one.
+ */
+export function renderStrip(input, width, height, frame = 0) {
+    const { view } = input;
+    const progress = todoProgress(view.todos);
+    const todoColumn = (w, h) => {
+        const title = `${c.accent("◆")} ${c.bold("Todo")} ${progress.total ? c.dim(`${progress.done}/${progress.total}`) : ""}`;
+        const head = spread(title, `${progressBar(progress.done, progress.total, Math.min(12, Math.max(0, w - 20)))} `, w);
+        const warn = input.ended ? [c.warn("the session that owned this pane has ended")] : [];
+        return [head, ...warn, ...todoLines(view.todos, w, h - 1 - warn.length, frame).map((l) => l.replace(/^ {1,3}/, ""))];
+    };
+    const sessionColumn = (w) => [
+        ...sessionLines(view.usage, w, input.hud, input.contextWindow),
+        ...watchdogLines(input.watchdog, w, input.now),
+        ...memoryLines(input.memory, w, input.now),
+        ...statusLines(input.hud, w),
+    ];
+    const quotaColumn = (w, h) => {
+        if (input.quota.providers.length + input.quota.api.length === 0)
+            return [];
+        const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}`;
+        const detail = quotaLines(input.quota, w, input.now, false, input.quotaMode).map((l) => l.replace(/^ {1,3}/, ""));
+        return [head, ...(detail.length <= h - 1 ? detail : quotaSummaryLines(input.quota, w, input.now, input.quotaMode))];
+    };
+    const sep = c.faint(" │ ");
+    if (width >= 150) {
+        const todoW = Math.floor(width * 0.4);
+        const quotaW = Math.floor(width * 0.3);
+        const sessionW = width - todoW - quotaW - 6;
+        const cols = [fit(todoColumn(todoW, height), todoW, height), fit(sessionColumn(sessionW), sessionW, height), fit(quotaColumn(quotaW, height), quotaW, height)];
+        return Array.from({ length: height }, (_, row) => cols.map((col) => col[row] ?? "").join(sep));
+    }
+    if (width >= 90) {
+        const todoW = Math.floor(width * 0.5);
+        const rightW = width - todoW - 3;
+        const right = [...sessionColumn(rightW), ...quotaSummaryLines(input.quota, rightW, input.now, input.quotaMode)];
+        const cols = [fit(todoColumn(todoW, height), todoW, height), fit(right, rightW, height)];
+        return Array.from({ length: height }, (_, row) => cols.map((col) => col[row] ?? "").join(sep));
+    }
+    const rest = [...sessionColumn(width), ...quotaSummaryLines(input.quota, width, input.now, input.quotaMode)];
+    return fit([...todoColumn(width, Math.max(3, height - rest.length)), ...rest], width, height);
+}
+function wrap(text, width, maxLines) {
+    const out = [];
+    for (const raw of text.split("\n")) {
+        let rest = raw.replace(/\s+$/, "");
+        if (!rest.trim())
+            continue;
+        while (rest.length > width) {
+            const cut = rest.lastIndexOf(" ", width);
+            const at = cut > width / 2 ? cut : width;
+            out.push(rest.slice(0, at));
+            rest = rest.slice(at).trimStart();
+        }
+        out.push(rest);
+    }
+    return out.length > maxLines ? [...out.slice(0, maxLines - 1), `${(out[maxLines - 1] ?? "").slice(0, Math.max(0, width - 1))}…`] : out;
+}
+function feedLines(feed, width, frame) {
+    const lines = [];
+    const inner = Math.max(10, width - 4);
+    feed.forEach((item, index) => {
+        if (item.kind === "text") {
+            for (const line of wrap(item.text, inner, 6))
+                lines.push(`  ${line}`);
+        }
+        else if (item.kind === "user") {
+            lines.push(truncateToWidth(`  ${c.accent("↳")} ${c.accent(item.text)}`, width));
+        }
+        else {
+            const icon = item.status === "running" ? c.teal(SPINNER[frame % SPINNER.length] ?? "▸") : item.status === "error" ? c.bad("✗") : c.ok("✓");
+            lines.push(truncateToWidth(`  ${icon} ${c.teal(item.name)} ${c.dim(item.preview)}`, width));
+            const latest = index === feed.length - 1;
+            if (item.result && (item.status === "error" || latest))
+                lines.push(truncateToWidth(`      ${item.status === "error" ? c.bad(item.result) : c.faint(item.result)}`, width));
+        }
+    });
+    return lines;
+}
+export function renderAgentPane(input, width, height, frame = 0) {
+    const { task } = input;
+    if (!task)
+        return { lines: [` ${c.accent("◆")} ${c.bold("Subagent")}`, "", c.dim(" waiting for the next subagent of this session…")], maxScroll: 0 };
+    const u = task.view?.usage;
+    const { total, cost } = tokensOf(task);
+    const hit = u ? hitRate(u) : undefined;
+    const ctx = task.live?.contextPercent !== undefined ? `ctx ${Math.round(task.live.contextPercent)}%` : u?.contextTokens !== undefined ? `ctx ${formatTokens(u.contextTokens)}` : "";
+    const header = [
+        spread(` ${taskIcon(task.state, frame)} ${c.bold(task.summary || agentLabel(task))}`, `${c.dim(`${task.state} · ${elapsed(task, input.now)}`)} `, width),
+        truncateToWidth(` ${c.dim([agentLabel(task) === task.summary ? "" : agentLabel(task), task.category, task.model ?? u?.model].filter(Boolean).join(" · "))}  ${[
+            total === undefined ? "" : `${formatTokens(total)} tok`,
+            cost === undefined ? "" : formatMoney(cost),
+            hit === undefined ? "" : hitColor(hit, `hit ${percent(hit)}`),
+            ctx,
+        ].filter(Boolean).join(c.dim(" · "))}`, width),
+    ];
+    const progress = task.view ? todoProgress(task.view.todos) : { done: 0, total: 0 };
+    if (progress.total > 0)
+        header.push(truncateToWidth(` ${progressBar(progress.done, progress.total, 10)} ${c.dim(`${progress.done}/${progress.total}`)} ${progress.current ?? ""}`, width));
+    if (input.ended)
+        header.push(c.warn(" the session that owned this subagent has ended"));
+    const feed = feedLines(task.view?.feed ?? [], width, frame);
+    const rows = Math.max(1, height - header.length - 1);
+    const maxScroll = Math.max(0, feed.length - rows);
+    const scroll = Math.min(input.scroll, maxScroll);
+    const rule = scroll > 0 ? spread(c.faint("─".repeat(3)), c.warn(` ↑ ${scroll} lines back · G live `), width) : c.faint("─".repeat(width));
+    const body = feed.length === 0 ? [c.dim(task.view ? "  no output yet" : "  its session log is not available yet")] : feed.slice(Math.max(0, feed.length - rows - scroll), feed.length - scroll);
+    return { lines: [...header, rule, ...body], maxScroll };
+}

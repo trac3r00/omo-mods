@@ -9,12 +9,11 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { extensionPackageRoot, omoAiRoot } from "./paths.js";
+import { engineRootsFor, extensionPackageRoot, omoAiRoot } from "./paths.js";
 let loading;
-export function engineEntryCandidates() {
-    const root = omoAiRoot();
+export function engineEntryCandidates(root = omoAiRoot()) {
     return [
-        ...(root ? [join(root, "node_modules", "@code-yeongyu", "senpi", "dist", "index.js")] : []),
+        ...(root ? engineRootsFor(root).map((engine) => join(engine, "dist", "index.js")) : []),
         join(extensionPackageRoot(), ".host", "senpi", "dist", "index.js"),
     ];
 }

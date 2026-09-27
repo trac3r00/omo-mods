@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.js";
 const run = promisify(execFile);
+const BUNDLED_NATIVE_OVERRIDES = new Set(["coding-agent-sessions"]);
 async function fetchSource(source, cwd) {
     const trimmed = source.trim();
     const local = trimmed.startsWith("~") ? join(homedir(), trimmed.slice(1)) : trimmed;
@@ -92,20 +93,35 @@ export async function importSkills(manager, source, cwd, options = {}) {
         fetched.cleanup();
     }
 }
-/** Bundled skills are installed into Custom once, only where no skill of that name exists, so they never collide. */
+/** A dangling symlink is the user's entry too: existsSync follows it and says "free", then the copy dies with EEXIST. */
+function occupied(path) {
+    try {
+        lstatSync(path);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+/** Bundled skills install once; explicit native overrides shadow only read-only package copies. */
 export function installBundledSkills(manager) {
     const bundled = join(extensionPackageRoot(), "skills");
     const custom = manager.roots().find((r) => r.origin === "custom");
     if (!custom || !existsSync(bundled))
         return [];
-    const present = new Set(manager.list().map((s) => s.name));
+    const present = manager.list();
     const imports = manager.provenance();
     const installed = [];
     for (const dir of findSkillDirs(bundled, 1)) {
         const name = parseFrontmatter(readFileSync(join(dir, "SKILL.md"), "utf8")).name || basename(dir);
-        if (present.has(name) || !NAME_PATTERN.test(name))
-            continue;
         const target = join(custom.path, name);
+        if (!NAME_PATTERN.test(name) || occupied(target))
+            continue;
+        const existing = present.filter((skill) => skill.enabled && skill.name === name);
+        const isNativeOverride = BUNDLED_NATIVE_OVERRIDES.has(name);
+        const nativeOnly = existing.every((skill) => skill.origin === "default" || skill.origin === "conditional");
+        if (existing.length > 0 && (!isNativeOverride || !nativeOnly))
+            continue;
         mkdirSync(custom.path, { recursive: true });
         cpSync(dir, target, { recursive: true, dereference: true });
         imports[target] = { source: "omo-extension (bundled)", importedAt: Date.now() };

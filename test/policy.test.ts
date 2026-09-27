@@ -81,6 +81,12 @@ describe("planRouting", () => {
 		expect(plan.notes[0]).toContain("no account has usable quota");
 	});
 
+	test("paid policy never keeps every paid account blocked even when nothing else is usable", () => {
+		const plan = planRouting(input([account("p1", "paid", 100), account("p2", "paid", 100)], { paidPolicy: "never" }));
+		expect(plan.actions.filter((action) => action.kind === "block").map((action) => action.name).sort()).toEqual(["p1", "p2"]);
+		expect(plan.usable).toEqual([]);
+	});
+
 	test("paid policy never blocks paid accounts when something else is usable", () => {
 		const plan = planRouting(
 			input([account("paid", "paid", 100), account("unknown", "unknown", 0, { error: "timeout" })], { paidPolicy: "never" }),
@@ -114,7 +120,7 @@ describe("planRouting", () => {
 			}),
 		);
 		expect(plan.actions).toEqual([
-			{ kind: "clear", provider: "chatgpt-subscription", lane: "stored", name: "ours", reason: "quota available again" },
+			{ kind: "clear", provider: "chatgpt-subscription", lane: "stored", name: "ours", blockedUntil, reason: "quota available again" },
 		]);
 	});
 

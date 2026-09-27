@@ -5,15 +5,18 @@ import asideModule from "./modules/aside/index.ts";
 import backlogModule from "./modules/backlog/index.ts";
 import chatModule from "./modules/chat/index.ts";
 import controlModule from "./modules/control/index.ts";
+import dashboardModule from "./modules/dashboard/index.ts";
 import guardModule, { healthReport } from "./modules/guard/index.ts";
 import herdrModule from "./modules/herdr/index.ts";
 import managerModule from "./modules/manager/index.ts";
 import notifyModule from "./modules/notify/index.ts";
 import remoteModule, { remoteCommand, remoteService } from "./modules/remote/index.ts";
+import todoModule from "./modules/todo/index.ts";
 import usageModule from "./modules/usage/index.ts";
 import worktreesModule from "./modules/worktrees/index.ts";
+import { npmUpdateGlobal, packageVersion, updateExtension } from "./modules/update.ts";
 import { openInBrowser } from "./shared/open.ts";
-import { extensionDataDir } from "./shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot } from "./shared/paths.ts";
 
 export interface OmoExtensionModule {
 	id: string;
@@ -28,6 +31,8 @@ export const MODULES: readonly OmoExtensionModule[] = [
 	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)", register: activityModule },
 	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)", register: controlModule },
 	{ id: "herdr", description: "Herdr window freeze watchdog with automatic recovery (/herdr)", register: herdrModule },
+	{ id: "todo", description: "Keeps todo checks from failing when the task text is a near miss of the list (trimmed, extended or reworded)", register: todoModule },
+	{ id: "dashboard", description: "Herdr side panes: todo list with usage and cache on the right, subagents one page each at the bottom (/dashboard)", register: dashboardModule },
 	{ id: "chat", description: "OmO chat in the /ext dashboard, on OmO's own session host, and a way into your terminal sessions (/ext chat)", register: chatModule },
 	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return ($browser-aside, /aside)", register: asideModule },
 	{ id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)", register: backlogModule },
@@ -36,7 +41,7 @@ export const MODULES: readonly OmoExtensionModule[] = [
 	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)", register: worktreesModule },
 ];
 
-const TABS = ["chat", "usage", "skills", "activity", "health"];
+const TABS = ["chat", "usage", "skills", "activity"];
 
 export default function omoExtension(pi: ExtensionAPI): void {
 	const hub = new Hub();
@@ -57,11 +62,22 @@ export default function omoExtension(pi: ExtensionAPI): void {
 	for (const module of MODULES) if (!disabled.has(module.id)) module.register(pi, hub);
 
 	pi.registerCommand("ext", {
-		description: "Open the OmO Extension dashboard: usage, skills, MCP, extensions, activity",
-		argumentHint: "[usage|skills|mcp|extensions|activity]",
-		getArgumentCompletions: (prefix) => TABS.filter((t) => t.startsWith(prefix.trim())).map((t) => ({ value: t, label: t })),
+		description: "Open the OmO Extension dashboard (chat, usage, skills, activity); /ext health, /ext update (npm update + reload), /ext reload",
+		argumentHint: "[chat|usage|skills|activity|health|update|reload]",
+		getArgumentCompletions: (prefix) => [...TABS, "health", "update", "reload"].filter((t) => t.startsWith(prefix.trim())).map((t) => ({ value: t, label: t })),
 		handler: async (args, ctx) => {
 			if (args.trim() === "health") return ctx.ui.notify(healthReport(), "info");
+			if (args.trim() === "reload") {
+				await ctx.reload();
+				return;
+			}
+			if (args.trim() === "update") {
+				await updateExtension({
+					root: extensionPackageRoot(), version: packageVersion, npmUpdate: npmUpdateGlobal,
+					reload: () => ctx.reload(), notify: (text, level) => ctx.ui.notify(text, level),
+				});
+				return;
+			}
 			hub.configure(extensionDataDir(ctx.agentDir));
 			const words = args.trim().split(/\s+/).filter(Boolean);
 			if (words[0] === "remote") {

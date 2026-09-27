@@ -11,6 +11,7 @@ import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { DEFAULT_STALL, parseStallArgs, type StallConfig, StallWatch } from "./stall.ts";
+import { writeWatchdogState } from "./watch-state.ts";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.ts";
 import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork, type PowerState } from "./laptop.ts";
 import { PauseGate, RESUME_NUDGE } from "./pause-gate.ts";
@@ -50,6 +51,27 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 		return isRecord(stored) ? { ...DEFAULT_STALL, ...(stored as Partial<StallConfig>) } : DEFAULT_STALL;
 	};
 
+	/** Mirrors the watchdog into a file the dashboard's Herdr pane reads; the pane cannot see this process's memory. */
+	function publishWatchdog(): void {
+		const ctx = ctxRef;
+		if (!ctx || !dataDir || ctx.mode !== "tui") return;
+		const now = Date.now();
+		const seen = stall.snapshot(now);
+		const timer = ownTimer();
+		writeWatchdogState(dataDir, ctx.sessionManager.getSessionId(), {
+			minutes: stallConfig.minutes,
+			action: stallConfig.action,
+			mode: gate.mode,
+			busy: seen.busy,
+			lastProgressAt: now - seen.silentMs,
+			inTool: seen.inTool,
+			stalled: seen.fired,
+			retries: stallRetries,
+			...(timer && timer.firedAt === undefined ? { timer: { deadline: timer.deadline, action: timer.action } } : {}),
+			updatedAt: now,
+		});
+	}
+
 	function checkStall(): void {
 		const ctx = ctxRef;
 		if (!ctx || gate.mode !== "running") return;
@@ -83,6 +105,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 			timer && timer.firedAt === undefined ? `⏲ ${formatRemaining(timer.deadline - Date.now()).replace(/^00:/, "")}` : "",
 		].filter(Boolean);
 		ctxRef.ui.setStatus(STATUS_KEY, parts.length ? parts.join(" · ") : undefined);
+		publishWatchdog();
 	}
 
 	function halt(ctx: ExtensionContext, mode: "paused" | "stopped", reason: string): void {
@@ -141,6 +164,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 		ticker = safeInterval("control tick", () => {
 			checkTimer();
 			checkStall();
+			publishWatchdog();
 			return checkPower();
 		}, TICK_MS);
 		checkTimer();
@@ -153,7 +177,10 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 		return undefined;
 	});
 
-	pi.on("agent_start", async () => stall.start(Date.now()));
+	pi.on("agent_start", async () => {
+		stall.start(Date.now());
+		publishWatchdog();
+	});
 	pi.on("turn_start", async () => stall.progress(Date.now()));
 	pi.on("message_update", async () => stall.progress(Date.now()));
 	pi.on("message_end", async () => stall.progress(Date.now()));
@@ -163,6 +190,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("agent_settled", async () => {
 		stall.settle();
 		if (!stallRetryPending) stallRetries = 0;
+		publishWatchdog();
 	});
 
 	pi.on("agent_end", async (_event, ctx) => {
@@ -221,6 +249,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 				if (words.length > 0) {
 					stallConfig = parseStallArgs(words, readStallConfig());
 					writeJsonAtomic(configPath(), { ...readControlConfig(), stall: stallConfig });
+					publishWatchdog();
 				}
 				ctx.ui.notify(
 					stallConfig.minutes > 0

@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+
+// Extract only pure role/configuration functions, not the side-effectful plugin
+// registration bundle. Names are discovered from properties shared by both builds.
+export function pluginFixture(source, SettingsManager) {
+  function balanced(open, left = "{", right = "}") {
+    let depth = 1;
+    for (let i = open + 1; i < source.length; i++) {
+      if (["'", '"', "`"].includes(source[i])) {
+        const quote = source[i++];
+        for (; i < source.length && source[i] !== quote; i++) if (source[i] === "\\") i++;
+      } else if (source[i] === left) depth++;
+      else if (source[i] === right && --depth === 0) return i + 1;
+    }
+    throw new Error("Unterminated extracted plugin block");
+  }
+  function blockAt(start) {
+    assert.ok(start >= 0, "plugin function anchor");
+    const header = /\)\s*\{/.exec(source.slice(start));
+    assert.ok(header);
+    const open = start + header.index + header[0].length - 1;
+    return source.slice(start, balanced(open));
+  }
+  const declarations = [...source.matchAll(/function ([A-Za-z_$][\w$]*)\(/g)]
+    .map(match => ({ name: match[1], start: match.index }));
+  function named(name) {
+    const matches = declarations.filter(entry => entry.name === name);
+    assert.equal(matches.length, 1, `one declaration for ${name}`);
+    return blockAt(matches[0].start);
+  }
+  function containing(anchor, predicate) {
+    const matches = [];
+    for (const occurrence of source.matchAll(new RegExp(anchor, "g"))) {
+      for (const entry of declarations.filter(entry => entry.start < occurrence.index).reverse()) {
+        const body = blockAt(entry.start);
+        if (entry.start + body.length <= occurrence.index) continue;
+        if (predicate(body)) matches.push(entry.name);
+        break;
+      }
+    }
+    const unique = [...new Set(matches)];
+    assert.equal(unique.length, 1, `one function containing ${anchor}`);
+    return unique[0];
+  }
+  function invoke(name, args) {
+    const functions = new Map([[name, named(name)]]);
+    const values = new Map();
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        const fn = new Function(...values.keys(), `${[...functions.values()].join("\n")}\nreturn ${name};`)(...values.values());
+        return fn(...args);
+      } catch (error) {
+        if (!(error instanceof ReferenceError)) throw error;
+        const missing = /^([\w$]+) is not defined$/.exec(error.message)?.[1];
+        assert.ok(missing, error.message);
+        if (declarations.some(entry => entry.name === missing)) {
+          assert.ok(!functions.has(missing), `unresolved function ${missing}`);
+          functions.set(missing, named(missing));
+          continue;
+        }
+        // The pure resolver reads alias/default-chain objects and a forbidden-key
+        // Set. Evaluate their literal initializers, not empty replacements.
+        const init = new RegExp(`\\b${missing}=(new Set\\(\\[|\\{|/)`).exec(source);
+        assert.ok(init, `literal initializer for ${missing}`);
+        const open = init.index + init[0].length - 1;
+        if (source[open] === "/") {
+          let end = open + 1;
+          let inClass = false;
+          while (end < source.length) {
+            if (source[end] === "\\") {
+              end += 2;
+              continue;
+            }
+            if (source[end] === "[") inClass = true;
+            else if (source[end] === "]") inClass = false;
+            else if (source[end] === "/" && !inClass) break;
+            end++;
+          }
+          assert.ok(end < source.length, `unterminated regex initializer for ${missing}`);
+          end++;
+          while (source[end] && /[a-z]/i.test(source[end])) end++;
+          values.set(missing, new Function(`return (${source.slice(open, end)});`)());
+          continue;
+        }
+        const isSet = init[1].startsWith("new Set");
+        const end = balanced(open, isSet ? "[" : "{", isSet ? "]" : "}");
+        const literal = new Function(`return (${source.slice(open, end)});`)();
+        values.set(missing, isSet ? new Set(literal) : literal);
+      }
+    }
+    throw new Error("Plugin pure-function dependency graph did not settle");
+  }
+  const resolver = containing("\\.modelOverride", body =>
+    body.includes("availableAgents") && body.includes("getAvailable"));
+  const builderStart = source.search(/function\([^)]*\)\s*\{\s*let\s*\{\s*SettingsManager:/);
+  const builder = blockAt(builderStart);
+  const loader = /\{SettingsManager:\w+\}=(\w+)\(\)/.exec(builder)?.[1];
+  const serializer = /\.map\((\w+)\)/.exec(builder)?.[1];
+  assert.ok(loader && serializer, "settings builder dependencies");
+  const makeSettings = new Function(loader, serializer, `return (${builder});`)(
+    () => ({ SettingsManager }), entry => invoke(serializer, [entry]));
+  const invocationStart = builderStart + builder.length;
+  const invocation = source.slice(invocationStart, balanced(invocationStart, "(", ")"));
+  const specName = /^\((\w+)\.selectedModel,/.exec(invocation)?.[1];
+  assert.ok(specName, "settings builder invocation");
+  const buildChildSettings = new Function(specName, loader, serializer, `return (${builder})${invocation};`);
+  function handoff() {
+    const anchor = source.indexOf('"fallback_handoff"');
+    const start = source.lastIndexOf("async#", anchor);
+    const original = blockAt(start);
+    assert.ok(original.includes("workpools.ownsTask"), "role handoff method");
+    const argument = /^async#\w+\((\w+)\)/.exec(original)?.[1];
+    assert.ok(argument);
+    const dependency = /fallbackModels:\w+,\.\.\.(\w+)\(/.exec(original)?.[1];
+    assert.ok(dependency);
+    const method = original.replace(/^async#\w+\(/, "async handoff(").replaceAll("this.#", "this._");
+    const methodName = /^async#(\w+)/.exec(original)?.[1];
+    assert.ok(methodName);
+    const helpers = declarations.filter(({ name }) => name !== methodName && new RegExp(`\\b${name}\\(`).test(original));
+    const instance = new Function(dependency, ...helpers.map(({ name }) => name), `return ({${method}});`)(
+      entry => invoke(dependency, [entry]),
+      ...helpers.map(({ name }) => (...args) => invoke(name, args)),
+    );
+    const member = pattern => {
+      const match = new RegExp(pattern.replaceAll("$ARG", argument)).exec(original);
+      assert.ok(match, pattern);
+      return `_${match[1]}`;
+    };
+    return {
+      instance,
+      record: member("let \\w+=this\\.#(\\w+)\\($ARG\\.taskId\\)"),
+      residents: member("=this\\.#(\\w+)\\.get\\($ARG\\.taskId\\)"),
+      release: member("this\\.#(\\w+)\\($ARG\\.taskId,$ARG\\.model,$ARG\\.epoch\\)"),
+      deps: member("this\\.#(\\w+)\\.destruction"),
+      limiter: member("this\\.#(\\w+)\\.tryAcquire"),
+      start: member("this\\.#(\\w+)\\(\\{record:"),
+    };
+  }
+  return {
+    resolveRole: (...args) => invoke(resolver, args),
+    makeSettings,
+    buildChildSettings: spec => buildChildSettings(spec, () => ({ SettingsManager }), entry => invoke(serializer, [entry])),
+    handoff,
+  };
+}

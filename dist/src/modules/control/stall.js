@@ -27,6 +27,9 @@ export class StallWatch {
         this.busy = false;
         this.tools = 0;
     }
+    snapshot(now) {
+        return { busy: this.busy, silentMs: this.busy ? now - this.last : 0, inTool: this.tools > 0, fired: this.fired };
+    }
     /** Reports a stall once per silent stretch; any progress re-arms it. */
     check(now, minutes) {
         if (!this.busy || this.fired || minutes <= 0)

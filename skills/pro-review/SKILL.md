@@ -1,19 +1,19 @@
 ---
 name: pro-review
-description: "Explicit second-opinion code review: scope the change set, hand a sized, hazard-filtered brief to ChatGPT Pro (default, through a pinned guarded browser transport) or to a real agent client (OmO, Claude, Codex) in its own Herdr pane, then machine-check the returned report and verify every finding locally. Use only when invoked as /pro-review, $pro-review, or /skill:pro-review."
+description: "Explicit GPT-6 Pro code review: scope the change set, send a hazard-filtered brief through the pinned guarded ChatGPT browser transport, machine-check the report, and verify findings locally. Use only when invoked as /pro-review, $pro-review, or /skill:pro-review."
 version: 1.0.0
 license: MIT
 metadata:
   agentskills:
-    tags: [review, code-review, chatgpt-pro, second-opinion, herdr, agents, verification]
+    tags: [review, code-review, chatgpt-pro, second-opinion, verification]
 disable-model-invocation: true
 ---
 
 # OmO Pro Review
 
 Use this workflow when explicitly invoked as `/pro-review`, `$pro-review`, or
-`/skill:pro-review`. It obtains an independent review from a real agent client
-that inspects the project itself, machine-checks the returned report, and
+`/skill:pro-review`. It obtains an independent GPT-6 Pro review,
+machine-checks the returned report, and
 verifies every claim locally before reporting. It adds no model, provider, or
 auth configuration, and it is not a substitute for tests.
 
@@ -67,9 +67,12 @@ For explicit paths instead of the change set, replace `--changes` with repeated
 
 ## 3. Send it to ChatGPT Pro
 
-Default engine: the **Pro engine** reaches the web-only ChatGPT Pro tier through the
-pinned, guarded transport. Read [The Pro engine](references/pro-engine.md) before the
-first live run of a session.
+The **Pro engine** reaches the web-only GPT-6 Pro tier through the pinned,
+guarded transport. Read [The Pro engine](references/pro-engine.md) before the
+first live run. The adapter refuses to submit without a visible GPT-6 Pro
+selection, and the engine refuses to publish without recorded Pro evidence.
+If the profile is signed out or the selection cannot be proved, ask for that
+exact human action. Do not use another engine or call a non-Pro result a Pro review.
 
 ```sh
 node "$PRO_REVIEW_DIR"/scripts/pro-engine.mjs run \
@@ -79,33 +82,18 @@ node "$PRO_REVIEW_DIR"/scripts/pro-engine.mjs run \
 Run that through the background command monitor with a deadline covering the
 20-minute response allowance; a Pro answer usually takes 10-15 minutes.
 
-### Other engines (opt-in)
-
-Planning with `--client <name>` selects a client engine instead of Pro. When the user asks for a different reviewer, or Pro is unavailable, pick one of these instead:
-
-- **Pane client** (default inside Herdr): the reviewer runs in its own visible
-  pane with its full tool surface - best for long reviews, and you can watch or
-  steer it.
-- **Headless client**: the same client in one-shot print mode - best outside
-  Herdr or for scripted runs.
-- **In-session subagent**: OmO's own reviewer agent through the task tool - use it
-  when Herdr is unavailable.
-
-Send `brief-pass<N>.md` verbatim; it already carries the question, scope roles,
-digest, focus hints, exclusions, constraints, the report path, and the nonce.
-Compose a custom brief only when the template genuinely does not fit, and then
-follow [Review brief](references/review-brief.md) and keep the output contract.
+Planning rejects explicit non-Pro engines, clients, and models instead of
+substituting a reviewer. The generated brief carries the question, scope roles,
+digest, exclusions, constraints, report path, and nonce.
 
 An explicit review invocation authorizes sending the scoped brief to the chosen
 engine. Installing the skill, or merely reading this file, does not request a
 live review. Stay inside the user's existing credentials: never add API keys, copy
-another client's auth, or switch a client's account. Keep the pane visible; never
-close a pane you did not create, and do not steal focus unless asked.
+another client's auth, or switch a client's account.
 
 ## 4. Harvest the artifact, never the echo
 
-Wait for the report file the brief named - watch that path, or wait on the
-client's own settled state when Herdr tracks it. A marker echoed back from your
+Wait for the report file the brief named - watch that path. A marker echoed back from your
 own prompt is not an answer, and a fixed sleep is not a wait. Then run:
 
 ```sh
@@ -122,8 +110,11 @@ HTML, fences only at column 0) and fails closed on anything outside it. It is
 not a defense against a reviewer that hides its own findings - such a reviewer
 could simply omit them - so always read the report artifact itself (step 5). Reject the
 report and ask for a corrected one instead of summarising an incomplete answer.
-If a client stalls, sits on an approval dialog, or loses its transport, recover
-the same pane or session rather than submitting a duplicate. Ask the user only
+If the Pro engine's CLI is interrupted, its detached worker and Chrome may keep
+going: run `pro-engine.mjs recover --session <id> --manifest <manifest>` to
+reattach and publish; never submit the same brief a second time.
+If a run stalls, sits on an approval dialog, or loses its transport, recover
+the same session rather than submitting a duplicate. Ask the user only
 for what a human must do: a login, an account choice, an approval prompt, or a
 decision to abandon the run.
 
