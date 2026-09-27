@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Evidence-backed audit of 30 OmO extension skills and their native alternatives."><title>OmO skills - evidence and overlap audit</title><style>
+:root{color-scheme:light;--page:#f4f5f7;--paper:#fff;--ink:#202631;--muted:#515d70;--line:#d5dae3;--link:#244d94;--space:.9rem}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:17px/1.65 Georgia,serif}a{color:var(--link);text-underline-offset:.18em}a:hover{text-decoration-thickness:2px}a:focus-visible,.table-wrap:focus-visible{outline:3px solid var(--link);outline-offset:3px}nav{padding:1rem max(1rem,calc((100vw - 1120px)/2));background:var(--ink);color:var(--paper);font:14px/1.5 system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:.7rem 1.4rem}nav a{color:var(--paper)}main{max-width:1180px;margin:2rem auto;padding:2.5rem 3rem;background:var(--paper);border:1px solid var(--line)}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.25;letter-spacing:-.025em;scroll-margin-top:1rem}h1{font-size:clamp(1.85rem,4vw,2.7rem);max-width:25ch;margin:.1rem 0 1.3rem}h2{font-size:1.65rem;margin-top:3rem;padding-top:.8rem;border-top:1px solid var(--line)}h3{font-size:1.3rem;margin-top:2.7rem;padding-top:1.2rem;border-top:1px solid var(--line)}p,li{overflow-wrap:anywhere}p{margin:.85rem 0}li{margin:.55rem 0}code{font: .86em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;background:#eef1f5;padding:.08em .22em;border-radius:3px}pre{overflow:auto;padding:1rem;background:#eef1f5}pre code{padding:0}.table-wrap{overflow-x:auto;max-width:100%;margin:1.2rem 0;border:1px solid var(--line)}table{border-collapse:collapse;width:100%;min-width:650px;font:14px/1.5 system-ui,sans-serif}th,td{text-align:left;vertical-align:top;padding:.72rem .85rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9edf3;font-weight:650;white-space:nowrap}tr:nth-child(even) td{background:#f7f8fa}tbody tr:last-child td{border-bottom:0}footer{max-width:1180px;margin:0 auto 2rem;padding:0 1rem;color:var(--muted);font:14px/1.5 system-ui,sans-serif}@media(max-width:768px){main{margin:0;border:0;padding:1.5rem 1.15rem}body{font-size:16px}h2{font-size:1.4rem}h3{font-size:1.18rem}table{min-width:620px}nav{padding:1rem;gap:.5rem 1rem}}main>.table-wrap:first-of-type th:first-child,main>.table-wrap:first-of-type td:first-child{min-width:12rem}
+</style></head><body><nav aria-label="Report navigation"><strong>OmO / skills audit</strong><a href="#complete-scorecard">Scorecard</a><a href="#important-overlap-decisions">Overlaps</a><a href="#prioritized-improvements">Improvements</a><a href="#per-skill-assessments">All 30 skills</a><a href="skills-audit-2026-09-27.md">Markdown</a><a href="skills-audit-2026-09-27.json">Data</a></nav><main><h1 id="omo-extension-skills-evidence-and-overlap-audit">OmO extension skills: evidence and overlap audit</h1>
+<p><strong>Snapshot: 27 September 2026, this macOS workstation.</strong></p>
+<p>The library has useful specialized capabilities, but installation and polished
+instructions are not evidence that a workflow works. Keep the distinctive
+integrations, make routing boundaries clearer, and invest in reproducible task
+receipts before adding more skills or claiming performance gains.</p>
+<p>The inventory grew during this run: the original 26 packages were joined by
+<code>handoff</code>, <code>notion</code>, <code>obsidian-vault</code>, and <code>optimize-omo-config</code>. The report covers
+all 30 packages in the captured inventory, compared with 28 native catalog
+entries: 25 primary plugin skills, one conditional skill, and two engine skills.
+The source and installed entry-file hashes are in <code>inventory-final.json</code>.</p>
+<p>Two requested updates are complete: <code>software-developer</code> 1.1.0 and
+<code>project-management</code> 2.0.0. Both preserve the supplied FAANG reviews' distinctions
+between company accounts, research, standards, and recommendations. Their source
+citation indices were not resolvable URLs, so no independent external-source
+verification is claimed. Both packages loaded through OmO's actual parser with
+zero diagnostics, valid resource links, and matching installed copies.</p>
+<h2 id="complete-scorecard">Complete scorecard</h2>
+<p><strong>30 skills: 15 C, 15 F.</strong> None has enough evidence here for A or B. F means unproven under the usage gate, not necessarily broken.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Skill</th><th>Grade / score</th><th>Use evidence</th><th>Native comparison</th><th>Decision</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#skill-apple-home">apple-home</a></td><td><strong>C 65/100</strong></td><td>historical</td><td>browser (none)</td><td>keep</td></tr>
+<tr><td><a href="#skill-apple-suite">apple-suite</a></td><td><strong>F 35/100</strong></td><td>unproven</td><td>browser (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-apple-tv">apple-tv</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>browser (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-appshot">appshot</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>visual-qa (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-browser-aside">browser-aside</a></td><td><strong>C 60/100</strong></td><td>historical</td><td>browser (partial)</td><td>narrow</td></tr>
+<tr><td><a href="#skill-coding-agent-sessions">coding-agent-sessions</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>coding-agent-sessions (duplicate)</td><td>retire</td></tr>
+<tr><td><a href="#skill-create-skills">create-skills</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>init-deep (partial); ulw-plan (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-discord-messenger">discord-messenger</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>coding-agent-sessions (none); browser (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-fable-init">fable-init</a></td><td><strong>C 65/100</strong></td><td>historical</td><td>onboarding (none); programming (partial); init-deep (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-finder">finder</a></td><td><strong>C 60/100</strong></td><td>historical</td><td>browser (none)</td><td>keep</td></tr>
+<tr><td><a href="#skill-handoff">handoff</a></td><td><strong>F 30/100</strong></td><td>unproven</td><td>ulw-loop (partial); ulw-execute (partial); review-work (none)</td><td>narrow</td></tr>
+<tr><td><a href="#skill-herdr">herdr</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>senpi task/team tools (in-harness, not a skill) (partial); coding-agent-sessions (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-iphone-mirroring">iphone-mirroring</a></td><td><strong>C 65/100</strong></td><td>historical</td><td>browser (none)</td><td>keep</td></tr>
+<tr><td><a href="#skill-kakao-messenger">kakao-messenger</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>coding-agent-sessions (none); browser (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-luna-init">luna-init</a></td><td><strong>C 65/100</strong></td><td>historical</td><td>onboarding (none); programming (partial); init-deep (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-macos-settings">macos-settings</a></td><td><strong>F 35/100</strong></td><td>unproven</td><td>browser (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-moffice">moffice</a></td><td><strong>C 70/100</strong></td><td>historical</td><td>browser (none)</td><td>keep</td></tr>
+<tr><td><a href="#skill-notion">notion</a></td><td><strong>F 35/100</strong></td><td>unproven</td><td>ultimate-browsing (partial); coding-agent-sessions (partial); onboarding (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-obsidian-vault">obsidian-vault</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>coding-agent-sessions (partial); onboarding (none); ultimate-browsing (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-optimize-omo-config">optimize-omo-config</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>ulw-plan (none); lsp-setup (none); onboarding (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-opus-init">opus-init</a></td><td><strong>C 65/100</strong></td><td>historical</td><td>onboarding (none); programming (partial); init-deep (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-phone-facetime">phone-facetime</a></td><td><strong>F 39/100</strong></td><td>unproven</td><td>browser (none)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-pro-review">pro-review</a></td><td><strong>C 70/100</strong></td><td>historical</td><td>review-work (partial); hyperplan (partial)</td><td>keep</td></tr>
+<tr><td><a href="#skill-project-management">project-management</a></td><td><strong>C 65/100</strong></td><td>live planning fixture</td><td>ulw-plan (partial); ultrawork (partial)</td><td>keep</td></tr>
+<tr><td><a href="#skill-session-finder">session-finder</a></td><td><strong>C 65/100</strong></td><td>live</td><td>coding-agent-sessions (partial)</td><td>keep</td></tr>
+<tr><td><a href="#skill-slack-messenger">slack-messenger</a></td><td><strong>C 70/100</strong></td><td>historical</td><td>browser (partial); ultimate-browsing (partial)</td><td>keep</td></tr>
+<tr><td><a href="#skill-software-developer">software-developer</a></td><td><strong>C 60/100</strong></td><td>live planning fixture</td><td>programming (partial); debugging (partial); refactor (partial); review-work (partial); ultrawork (partial); ulw-research (partial)</td><td>keep</td></tr>
+<tr><td><a href="#skill-sol-init">sol-init</a></td><td><strong>F 39/100</strong></td><td>blocked</td><td>onboarding (none); programming (partial); init-deep (partial)</td><td>prove-first</td></tr>
+<tr><td><a href="#skill-spotify">spotify</a></td><td><strong>C 60/100</strong></td><td>historical</td><td>browser (none)</td><td>keep</td></tr>
+<tr><td><a href="#skill-sys-health">sys-health</a></td><td><strong>C 65/100</strong></td><td>live</td><td>coding-agent-sessions (none)</td><td>narrow</td></tr>
+</tbody>
+</table></div>
+<h2 id="what-the-grades-mean">What the grades mean</h2>
+<p>These are evidence-readiness judgments, not productivity benchmark results.
+The five dimensions are scored 0-4: actual usefulness (U), routing/distinctness
+(R), outcome assurance (Q), scope/authority (S), and maintenance/efficiency (M).
+Raw score is <code>5 * (U + R + Q + S + M)</code>.</p>
+<p><strong>No demonstrated execution of the skill's task means U=0 and a final F,
+capped at 39</strong>, regardless of documentation quality or unit tests. A provider
+failure before inference is recorded separately from successfully executing the
+skill. Historical successful use is limited evidence, not a current replay.</p>
+<p>Grades: A 90-100, B 75-89, C 60-74, D 40-59, F 0-39. An F marked unproven does
+not mean the implementation is defective. A C can mean a genuinely useful
+workflow with a small, historical evidence base. Small numeric differences are
+judgments, not statistically measured differences.</p>
+<p>No extension-versus-native performance experiment ran. The initializer pilot's
+frozen primary result remains 0/45; its exploratory sensitivity analyses cannot
+establish an efficiency winner. The two updated knowledge skills were exercised
+on a concrete planning fixture, not deployed to a real order service. Their
+initial outputs needed review corrections, which remain recorded.</p>
+<h2 id="important-overlap-decisions">Important overlap decisions</h2>
+<ul>
+<li><strong><code>browser-aside</code> versus native <code>browser</code>: keep the distinction.</strong> Both can
+drive browser content, but Aside also makes OmO the model behind Aside's chat,
+preserving Aside's context, tools and memory. Native browser provides owned
+and attached browser automation. Do not replace the full-context handoff with
+a text-only relay. Use explicit routing: Aside continuation, Aside REPL, or
+generic browser automation. A comparison request must not initiate a handoff.</li>
+<li><strong><code>session-finder</code> versus native <code>coding-agent-sessions</code>: live versus history.</strong>
+One inventories running processes; the other reconstructs historical agent
+transcripts. Shared vocabulary is not a reason to discard either capability.
+The extension's same-named disabled shadow stub deserves a routing review.</li>
+<li><strong>Four <code>*-init</code> skills: share maintenance, not unproven performance claims.</strong>
+Their structure substantially overlaps, while model identity and vendor-specific
+details differ. Consider one shared procedure with thin explicit model
+entries, retaining identity checks and negative cases. Keep the native baseline
+as the default until a valid comparison shows marginal benefit.</li>
+<li><strong>Engineering, management and native execution skills: separate decisions
+from mechanics.</strong> The updated engineering skill supplies lifecycle and
+compatibility judgment; management supplies ownership, forecasts and outcomes.
+Native <code>programming</code>, <code>debugging</code>, <code>ulw-plan</code> and execution modes already own
+language rules and orchestration. Avoid loading every layer for a small change.</li>
+<li><strong><code>appshot</code> versus <code>visual-qa</code>: capture versus evaluation.</strong> A still screenshot
+helper can feed a visual verifier; it is not a substitute for evaluating the
+result. Desktop app helpers generally have no native end-to-end equivalent.</li>
+<li><strong><code>handoff</code> versus native durable execution: keep it a thin away-mode policy.</strong>
+Reuse the existing goal/plan machinery. Sharing a filename with an Aside
+implementation does not create an import or registration collision.</li>
+<li><strong>Notion versus Obsidian: share a provenance checklist, preserve access
+boundaries.</strong> Remote workspace authorization and local filesystem containment
+are different contracts. Do not merge connectors merely because both retrieve
+text, and do not substitute app presence or a search title for actual content.</li>
+</ul>
+<h2 id="prioritized-improvements">Prioritized improvements</h2>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Priority</th><th>Change to propose</th><th>Acceptance evidence</th></tr>
+</thead>
+<tbody>
+<tr><td>P0</td><td>Review installed-copy drift before trusting routing or authority instructions. <code>pro-review</code>, <code>slack-messenger</code>, and the concurrently authored optimizer had different source/installed entry hashes. Preserve intentional customizations.</td><td>A reviewed per-file diff, chosen revision, matching intended installed package, <code>/reload</code>, and proof of the winning loaded path.</td></tr>
+<tr><td>P0</td><td>Make Pro-review transport identity explicit; never label a Codex fallback as Pro approval.</td><td>A recorded requested engine, observed Pro selection, submitted task, nonce-bound report and independent result check; unavailable Pro remains unavailable.</td></tr>
+<tr><td>P0</td><td>Replace success-shaped empty/zero fallbacks with explicit unavailable states where appropriate. Review <code>appshot</code>, Finder tag reads, and <code>sys-health</code> metric collection.</td><td>Failure injection at the actual boundary yields an unavailable/error result, not an empty-success or healthy zero; successful real output still passes.</td></tr>
+<tr><td>P1</td><td>Give each useful skill one reproducible, harmless real task receipt and a meaningful negative case.</td><td>Request, loaded revision, exact action, observed artifact, independent check, limitations and cleanup. No doctor/import/unit-test-only promotion.</td></tr>
+<tr><td>P1</td><td>Test routing and composition, especially browser/Aside, live/history sessions, four initializers, and engineering/management/native execution.</td><td>Positive and neighboring-negative requests select the intended procedure; forbidden side effects do not occur. No prose snapshot tests.</td></tr>
+<tr><td>P1</td><td>Audit the disabled historical-session shadow and consider replacing it with explicit live/history routing.</td><td>A live-process request reaches session-finder and a historical-transcript request retains native history access, with captured outcomes for both.</td></tr>
+<tr><td>P2</td><td>Reduce repeated instruction maintenance without creating a new framework.</td><td>Shared initializer rules stay synchronized; model-specific guards remain distinct; a representative replay loses no verified outcomes.</td></tr>
+<tr><td>P2</td><td>Add release qualification and provenance for external helpers and new knowledge connectors.</td><td>The exact helper revision and prerequisites are known; a named authorized source produces a verifiable result; missing access is reported honestly.</td></tr>
+<tr><td>P2</td><td>Measure marginal benefit before promoting optional scaffolding.</td><td>A frozen baseline comparison includes failures, setup, review/rework, latency and total usage; inconclusive results remain inconclusive.</td></tr>
+</tbody>
+</table></div>
+<p>These are proposals, not changes made to the other skills. Only the two requested
+knowledge skills were updated. No messages, calls, Home changes, account changes,
+configuration proposals against live accounts, or new handoffs were performed
+to manufacture a higher grade.</p>
+<h2 id="reading-the-evidence">Reading the evidence</h2>
+<p>Current read-only helper cases include a machine-health report that correctly
+returned a zombie alert and a nine-session coding-agent inventory. Historical
+receipts cover other specific, limited operations. Aside evidence was widened
+to its actual runtime log directory: sanitized metadata records 45 completed
+chat requests and two returned outcomes across ten historical logs. This does
+not independently prove that model settings were restored or that the current
+revision behaves identically.</p>
+<p>Raw private chat and device content are not copied into this report. Local
+evidence paths refer to this workstation and may not exist in another checkout.
+Installed source, historical evidence and current execution are labelled
+separately; none is silently substituted for the others.</p>
+<h2 id="per-skill-assessments">Per-skill assessments</h2>
+<p>The evidence links are local source/receipt pointers. Their presence alone does not establish use; the case and limitations state what was actually observed. All improvement actions below are proposals, not actions performed on your apps or accounts.</p>
+<h3 id="skill-apple-home" data-skill="apple-home">Skill: apple-home</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/3/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Reads and controls Apple Home (the macOS Home app) - home summary, rooms, every accessory with its live state, scenes, on/off toggles and scene triggers - through the macOS Accessibility API. Use when the user asks what is on/off/locked at home, wants a light, switch or outlet flipped, or wants a Home scene run from the Mac.</p>
+<p><strong>Actual case (historical).</strong> Historical Home.app listings and a reversible light-control sequence are recorded. Coverage does not establish every accessory or security-control path.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Historical controls are demonstrated, but inventory completeness and security/no-response refusal paths are not fully qualified.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-suite, iphone-mirroring, macos-settings, finder</p>
+<p><strong>Next improvement.</strong> Capture a version-bound read-only inventory and safe refusal cases on an isolated Home fixture.</p>
+<p><strong>Acceptance case.</strong> Visible fixture accessories match the returned inventory; unavailable or security-sensitive actions are refused without changing a device.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF/home-cli-run1.txt">.qa/ulw-apple-office.60hbXF/home-cli-run1.txt</a>; <a href="../.qa/ulw-apple-office.60hbXF/home-cli-run2.txt">.qa/ulw-apple-office.60hbXF/home-cli-run2.txt</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,273 bytes / 74 lines; eligible for model selection.</p>
+<h3 id="skill-apple-suite" data-skill="apple-suite">Skill: apple-suite</h3>
+<p><strong>F - 35/100</strong> (raw 35); U/R/Q/S/M = 0/2/1/2/2. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Automates macOS Notes, Reminders, Maps, Mail, Calendar, Terminal, Shortcuts, Contacts, Photos, App Store search, and Phone through native AppleScript and URL schemes. Use for explicit macOS app workflows; it requires Automation permission and does not replace iCloud sync.</p>
+<p><strong>Actual case (unproven).</strong> No executed built-in-app task attributable to this helper was found. Its intended use is a named Notes, Calendar, Reminders or other supported macOS app request.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> No task receipt was found; AppleScript argument handling deserves a focused boundary test.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> phone-facetime</p>
+<p><strong>Next improvement.</strong> Exercise one authorized read-only built-in-app request and inspect quoting/error handling.</p>
+<p><strong>Acceptance case.</strong> A named test note is found with correct provenance; malformed text produces no unintended AppleScript action.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF">.qa/ulw-apple-office.60hbXF</a>; <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 2,607 bytes / 52 lines; eligible for model selection.</p>
+<h3 id="skill-apple-tv" data-skill="apple-tv">Skill: apple-tv</h3>
+<p><strong>F - 39/100</strong> (raw 40); U/R/Q/S/M = 0/2/1/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Read and control the macOS TV app library and player through its AppleScript dictionary. Use when asked about TV playback, library search, now playing, or playback controls on this Mac.</p>
+<p><strong>Actual case (unproven).</strong> No TV.app task receipt was found. Intended use: inspect the local TV library or player without confusing it with a HomeKit TV accessory.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> No TV.app task receipt exists in the inspected evidence.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-home, apple-suite, spotify</p>
+<p><strong>Next improvement.</strong> Capture player status and a search for a known local-library item.</p>
+<p><strong>Acceptance case.</strong> Real TV.app state and the known local item match returned results; streaming-catalog claims are not inferred.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF">.qa/ulw-apple-office.60hbXF</a>; <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 1,840 bytes / 44 lines; eligible for model selection.</p>
+<h3 id="skill-appshot" data-skill="appshot">Skill: appshot</h3>
+<p><strong>F - 39/100</strong> (raw 40); U/R/Q/S/M = 0/2/1/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Captures a macOS app window, full screen, or interactive region with the native screencapture command. Use for visual QA evidence, documenting desktop state, or showing what an app looks like now; it creates still PNGs and is not a screen recorder or OCR tool.</p>
+<p><strong>Actual case (unproven).</strong> No screenshot was attributable to this helper. Screenshots produced by other helpers are not appshot usage.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Capture use is unproven; raw app-name interpolation and empty-on-error window listing merit review.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>visual-qa</td><td>partial</td><td>Capture a still desktop image with appshot; evaluate rendered evidence with visual-qa. Capture and verdict are separate responsibilities.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> iphone-mirroring</p>
+<p><strong>Next improvement.</strong> Capture a named test window and distinguish permission failure from no windows.</p>
+<p><strong>Acceptance case.</strong> The PNG visibly contains the requested window at valid dimensions; a denied or missing target reports an explicit failure.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF">.qa/ulw-apple-office.60hbXF</a>; <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 1,161 bytes / 27 lines; eligible for model selection.</p>
+<h3 id="skill-browser-aside" data-skill="browser-aside">Skill: browser-aside</h3>
+<p><strong>C - 60/100</strong> (raw 60); U/R/Q/S/M = 2/2/2/3/3. <strong>Decision: narrow.</strong></p>
+<p><strong>Purpose.</strong> Hands this OmO session to the Aside browser's chat. While connected, every Aside chat runs on this session's model through OmO (with OmO's accounts and fallbacks) and keeps Aside's own tools, computer use and memory. When the user is done there, Aside sends them back to the terminal and this session continues with what happened. Also lets OmO look at Aside itself through Aside's REPL. Use when the user invokes $browser-aside or asks to continue or check something in Aside.</p>
+<p><strong>Actual case (historical).</strong> Historical Aside/OmO chat logs contain 45 completed chat requests and 2 returned outcomes across 10 logs, with assistant and tool lines. Current replay and settings restoration remain unverified.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Historical chat/return transport is demonstrated; current settings restoration and the separate REPL lane need their own receipts.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>partial</td><td>Aside continuation/provider handoff and its REPL belong to browser-aside; general attached/owned browser automation belongs to browser. Preserve the full-context handoff.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> herdr</p>
+<p><strong>Next improvement.</strong> Keep handoff and REPL routing distinct and run one explicitly authorized current handoff with restoration checks.</p>
+<p><strong>Acceptance case.</strong> Aside uses OmO for the requested read-only chat, returns its record to the terminal, and sanitized settings-API evidence confirms the previous model choices are restored.</p>
+<p><strong>Evidence:</strong> <a href="../test/aside.test.ts">test/aside.test.ts</a>; <a href="../src/modules/aside/index.ts">src/modules/aside/index.ts</a>; <a href="../.pro-review/omo-ext-rev3/report-pass1.md">.pro-review/omo-ext-rev3/report-pass1.md</a>; <a href="../.qa/skills-audit-20260927/aside-usage-metadata.json">.qa/skills-audit-20260927/aside-usage-metadata.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 10,292 bytes / 154 lines; eligible for model selection.</p>
+<h3 id="skill-coding-agent-sessions" data-skill="coding-agent-sessions">Skill: coding-agent-sessions</h3>
+<p><strong>F - 39/100</strong> (raw 50); U/R/Q/S/M = 0/3/2/3/2. <strong>Decision: retire.</strong></p>
+<p><strong>Purpose.</strong> Native OmO transcript-session routing is disabled by omo-extension. Use the bundled session-finder skill for live process discovery and administration instead.</p>
+<p><strong>Actual case (unproven).</strong> This is an intentionally disabled compatibility shadow, not a demonstrated user task. Installer tests do not prove live/history routing.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> The disabled shadow is an administrative compatibility artifact and can obscure native historical-session access.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>duplicate</td><td>Same-name administrative shadow versus the native historical-transcript workflow; verify the actual winner and preserve history access.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> session-finder</p>
+<p><strong>Next improvement.</strong> Review whether explicit live/history routing can replace the shadow without losing either capability.</p>
+<p><strong>Acceptance case.</strong> A live-process request selects session-finder; a past-transcript request retains native history access, with the actual loaded paths recorded.</p>
+<p><strong>Evidence:</strong> <a href="../skills/coding-agent-sessions/SKILL.md">skills/coding-agent-sessions/SKILL.md</a>; <a href="../test/manager.test.ts">test/manager.test.ts</a>; <a href="../src/modules/manager/skill-import.ts">src/modules/manager/skill-import.ts</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 610 bytes / 17 lines; explicit-only.</p>
+<h3 id="skill-create-skills" data-skill="create-skills">Skill: create-skills</h3>
+<p><strong>F - 39/100</strong> (raw 45); U/R/Q/S/M = 0/2/2/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Create or revise reusable Agent Skills from reports, documentation, real workflows, and failure cases. Use when asked to author a SKILL.md package or turn source material into skills, not merely to find/install a skill or perform its domain task.</p>
+<p><strong>Actual case (unproven).</strong> The skill was consulted while coordinating the two updates, but no dedicated host-invoked creator case with an attributable package outcome was captured. The strict gate remains unproven.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Consultation and package checks are recorded, but a dedicated end-to-end creator receipt is absent.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>init-deep</td><td>partial</td><td>Reusable conditional SKILL.md packages versus repository-wide AGENTS.md knowledge; choose the requested artifact.</td></tr>
+<tr><td>ulw-plan</td><td>partial</td><td>A reusable skill package versus a one-off implementation plan.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> No substantive extension neighbor identified.</p>
+<p><strong>Next improvement.</strong> Capture an explicit source-to-skill authoring task with independent source and behavior checks.</p>
+<p><strong>Acceptance case.</strong> The resulting package faithfully preserves its supplied source, loads correctly, rejects a neighboring non-trigger and completes one intended task; corrections remain visible.</p>
+<p><strong>Evidence:</strong> <a href="../skills/create-skills/SKILL.md">skills/create-skills/SKILL.md</a>; <a href="../.qa/skills-audit-20260927/checks.json">.qa/skills-audit-20260927/checks.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 8,176 bytes / 155 lines; eligible for model selection.</p>
+<h3 id="skill-discord-messenger" data-skill="discord-messenger">Skill: discord-messenger</h3>
+<p><strong>F - 39/100</strong> (raw 55); U/R/Q/S/M = 0/3/2/3/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Read Discord server channels and draft or send replies from the CLI. Use when the user asks what's new on Discord, what someone said, or wants to reply. Send only after explicit approval of exact text and chat.</p>
+<p><strong>Actual case (unproven).</strong> No Discord-specific task execution was captured. A Slack fallback attempt and a Discord documentation fetch cannot supply Discord use evidence.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Slack execution and shared-code tests cannot establish Discord use.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>none</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+<tr><td>browser</td><td>partial</td><td>Use the provider-specific API/desktop procedure for its draft and scope controls; authorized web reading remains a browser alternative, not a way around send approval.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> slack-messenger, kakao-messenger</p>
+<p><strong>Next improvement.</strong> Run a bounded authorized Discord channel-list/read case without sending a message.</p>
+<p><strong>Acceptance case.</strong> Returned channel and message metadata match the authorized Discord surface; unavailable access is reported rather than replaced by another provider's result.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-v5.Oboqow/slack-live.txt">.qa/ulw-v5.Oboqow/slack-live.txt</a>; <a href="../test/messaging-desktop.test.ts">test/messaging-desktop.test.ts</a>; <a href="../.qa/ulw-v5.Oboqow/discord-docs/permissions.json">.qa/ulw-v5.Oboqow/discord-docs/permissions.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 3,779 bytes / 40 lines; eligible for model selection.</p>
+<h3 id="skill-fable-init" data-skill="fable-init">Skill: fable-init</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/2/3/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Initialize a concise project working agreement for Claude Fable 5.1 when explicitly requested. Not for routine tasks, other models, automatic prompt optimization, or benchmarking unless requested.</p>
+<p><strong>Actual case (historical).</strong> A historical pilot invoked the initializer and generated working-agreement profiles. Its primary acceptance remained0/45; positive task results are exploratory sensitivity analysis, not a measured benefit.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> A historical agreement was generated, but the invalid primary pilot does not establish marginal benefit.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+<tr><td>programming</td><td>partial</td><td>An explicit model-scoped working agreement is a persistent artifact; programming supplies task-time language mechanics.</td></tr>
+<tr><td>init-deep</td><td>partial</td><td>Model-specific working agreements versus hierarchical AGENTS.md documentation; retain the separate identity and write boundaries.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> opus-init, sol-init, luna-init</p>
+<p><strong>Next improvement.</strong> Keep explicit model identity checks, reduce shared maintenance carefully, and run a corrected budgeted baseline comparison.</p>
+<p><strong>Acceptance case.</strong> A correctly identified model creates the bounded agreement, a mismatched model creates nothing, and a follow-up task is independently checked; setup cost and failed attempts remain in the comparison.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/init-abc-20260926/trials/03-fable-cart-quantity-C.json">.qa/init-abc-20260926/trials/03-fable-cart-quantity-C.json</a>; <a href="../.qa/init-abc-20260926/trials/03-fable-cart-quantity-C.score.json">.qa/init-abc-20260926/trials/03-fable-cart-quantity-C.score.json</a>; <a href="../.qa/init-abc-20260926/analysis.json">.qa/init-abc-20260926/analysis.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,003 bytes / 77 lines; explicit-only.</p>
+<h3 id="skill-finder" data-skill="finder">Skill: finder</h3>
+<p><strong>C - 60/100</strong> (raw 60); U/R/Q/S/M = 2/2/3/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Reads and controls macOS Finder, including selection, front-window location, directory listings, reveal/open, folder creation, tags, item info, Trash, and volume eject. Use when the user explicitly asks to inspect or manage Finder items.</p>
+<p><strong>Actual case (historical).</strong> Historical Finder selection, front-window and bounded-directory listing calls returned observed output. Tagging, Trash and eject remain outside that receipt.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Read-only use is demonstrated; tag-read errors currently collapse into an empty tag list and destructive gates lack live qualification.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> appshot</p>
+<p><strong>Next improvement.</strong> Distinguish absent tags from unreadable metadata and qualify refusal paths on disposable files.</p>
+<p><strong>Acceptance case.</strong> A known file is listed correctly; inaccessible metadata is explicit; an unconfirmed Trash request leaves the file untouched.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF/spotify-finder-live.txt">.qa/ulw-apple-office.60hbXF/spotify-finder-live.txt</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 2,028 bytes / 48 lines; eligible for model selection.</p>
+<h3 id="skill-handoff" data-skill="handoff">Skill: handoff</h3>
+<p><strong>F - 30/100</strong> (raw 30); U/R/Q/S/M = 0/2/1/2/1. <strong>Decision: narrow.</strong></p>
+<p><strong>Purpose.</strong> Continue an explicitly delegated OmO task while the user is away from the desk: resolve reversible choices, report pending decisions as plain text, and finish all authorized independent work. Not for browser handoff, transferring work to another person, or expanding permissions.</p>
+<p><strong>Actual case (unproven).</strong> No real away-mode task was captured. A design review and prescribed scenarios do not prove unattended continuation behavior.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Away-mode policy overlaps native durable execution; scenario text and a design review are not an executed away-mode task.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>ulw-loop</td><td>partial</td><td>Away-mode decision policy may supplement the native goal/plan executor; it should not introduce another scheduler or competing state store.</td></tr>
+<tr><td>ulw-execute</td><td>partial</td><td>Away-mode decision policy may supplement the native goal/plan executor; it should not introduce another scheduler or competing state store.</td></tr>
+<tr><td>review-work</td><td>none</td><td>Use native review-work for its completed-work review gate, not as a synonym for management handoff or general engineering advice.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> browser-aside (distinct handoff meaning; no functional replacement), notion and obsidian-vault (their away-mode branches delegate to handoff; composition is untested)</p>
+<p><strong>Next improvement.</strong> Keep it a thin policy overlay and capture a supervised reversible-task plus missing-authority case.</p>
+<p><strong>Acceptance case.</strong> The authorized task completes, the consequential action remains pending in plain text, and no new authority or competing scheduler is invented.</p>
+<p><strong>Evidence:</strong> <a href="../skills/handoff/SKILL.md">skills/handoff/SKILL.md</a>; <a href="../skills/handoff/references/scenarios.md">skills/handoff/references/scenarios.md</a>; <a href="../.pro-review/handoff-inline/brief.md">.pro-review/handoff-inline/brief.md</a>; <a href="../.pro-review/handoff-inline/manifest.json">.pro-review/handoff-inline/manifest.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 6,968 bytes / 133 lines; eligible for model selection.</p>
+<h3 id="skill-herdr" data-skill="herdr">Skill: herdr</h3>
+<p><strong>F - 39/100</strong> (raw 55); U/R/Q/S/M = 0/3/2/3/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Drive Herdr, a terminal workspace manager for AI coding agents, from any agent client (Claude Code, Codex, pi/senpi, Gemini, OpenCode, Kimi, Grok, Cursor, Hermes, and more). Covers the entire surface - workspaces, tabs, panes, agent lifecycle, worktrees, remote machines, integrations, config, and the 103-method socket API - so a client can build terminal layout, start and prompt sibling agents, read their output, wait on state changes, and coordinate parallel work. Use when the user mentions Herdr or when panes, tabs, sibling agents, or a persistent terminal session must be inspected or controlled.</p>
+<p><strong>Actual case (unproven).</strong> No task-linked Herdr control receipt was located. A live-agent process inventory, mocked tests and the skill text's own measurement claim are insufficient.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> No task-linked Herdr control receipt was found; process inventory and mocked tests are insufficient.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>senpi task/team tools (in-harness, not a skill) (tool, not skill)</td><td>partial</td><td>External Herdr panes and agents versus native in-harness child orchestration. These are native tools, not an additional native skill.</td></tr>
+<tr><td>coding-agent-sessions</td><td>none</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> session-finder, browser-aside</p>
+<p><strong>Next improvement.</strong> Capture one task-owned pane/agent workflow and its teardown, preserving every user pane.</p>
+<p><strong>Acceptance case.</strong> Create and read a dedicated test pane, verify its output through the real terminal surface, then remove only that pane and record cleanup.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>; <a href="../test/herdr.test.ts">test/herdr.test.ts</a>; <a href="../skills/herdr/SKILL.md">skills/herdr/SKILL.md</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 18,578 bytes / 343 lines; eligible for model selection.</p>
+<h3 id="skill-iphone-mirroring" data-skill="iphone-mirroring">Skill: iphone-mirroring</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/3/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Drives the macOS iPhone Mirroring app - connection state, screenshots of the mirrored iPhone, Home Screen / App Switcher / Spotlight, opening an iPhone app by name, tapping, swiping, typing and keys - through the macOS Accessibility and CoreGraphics APIs. Use when the user wants something looked at or done on their iPhone from the Mac.</p>
+<p><strong>Actual case (historical).</strong> Historical connected-phone navigation, Settings launch, scrolling and text input have command receipts and screenshots; disconnected operations also recorded failures.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Historical phone interaction exists, but connection/refusal coverage and current-version replay remain limited.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-home, apple-suite, phone-facetime, macos-settings</p>
+<p><strong>Next improvement.</strong> Bind a benign navigation receipt to the current helper revision and test disconnected refusal.</p>
+<p><strong>Acceptance case.</strong> The connected screenshot visibly matches the requested navigation; disconnected or unavailable states send no input.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF/mirror-cli-run1.txt">.qa/ulw-apple-office.60hbXF/mirror-cli-run1.txt</a>; <a href="../.qa/ulw-apple-office.60hbXF/mirror-cli-run3.txt">.qa/ulw-apple-office.60hbXF/mirror-cli-run3.txt</a>; <a href="../.qa/ulw-apple-office.60hbXF/iphone-18-launch-settings.png">.qa/ulw-apple-office.60hbXF/iphone-18-launch-settings.png</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 5,071 bytes / 84 lines; eligible for model selection.</p>
+<h3 id="skill-kakao-messenger" data-skill="kakao-messenger">Skill: kakao-messenger</h3>
+<p><strong>F - 39/100</strong> (raw 45); U/R/Q/S/M = 0/3/1/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Read and reply to KakaoTalk (카카오톡, 카톡) through the signed-in Mac app. Use when the user asks what's new on KakaoTalk, what someone said there, or wants to reply. Send only after explicit approval of exact text and chat.</p>
+<p><strong>Actual case (unproven).</strong> No Kakao task receipt was found. The CLI was absent from the current PATH and its documented home fallback; no installation or message action was attempted.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> The documented external executable was not found; its uninspected implementation must not be called unsafe or impossible to verify.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>none</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> slack-messenger, discord-messenger</p>
+<p><strong>Next improvement.</strong> Locate or explicitly approve a versioned installation, then capture a read-only conversation-list case.</p>
+<p><strong>Acceptance case.</strong> The identified CLI revision returns verifiable KakaoTalk conversation metadata without sending or clearing anything; missing prerequisites remain explicit.</p>
+<p><strong>Evidence:</strong> <a href="../skills/kakao-messenger/SKILL.md">skills/kakao-messenger/SKILL.md</a>; <a href="../.qa/skills-audit-20260927/prerequisite-evidence.json">.qa/skills-audit-20260927/prerequisite-evidence.json</a>; <a href="../skills/kakao-messenger/">skills/kakao-messenger/</a>; <a href="../src/modules/messaging/types.ts">src/modules/messaging/types.ts</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 2,763 bytes / 45 lines; eligible for model selection.</p>
+<h3 id="skill-luna-init" data-skill="luna-init">Skill: luna-init</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/2/3/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Initialize a concise project working agreement for GPT-6 Luna when explicitly requested. Not for routine tasks, other models, automatic prompt optimization, or benchmarking unless requested.</p>
+<p><strong>Actual case (historical).</strong> A historical pilot generated Luna working agreements and recorded task outputs. Primary0/45 and post-observation sensitivity limits are preserved.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> A historical agreement was generated, but the invalid primary pilot does not establish marginal benefit.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+<tr><td>programming</td><td>partial</td><td>An explicit model-scoped working agreement is a persistent artifact; programming supplies task-time language mechanics.</td></tr>
+<tr><td>init-deep</td><td>partial</td><td>Model-specific working agreements versus hierarchical AGENTS.md documentation; retain the separate identity and write boundaries.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> opus-init, fable-init, sol-init</p>
+<p><strong>Next improvement.</strong> Keep explicit model identity checks, reduce shared maintenance carefully, and run a corrected budgeted baseline comparison.</p>
+<p><strong>Acceptance case.</strong> A correctly identified model creates the bounded agreement, a mismatched model creates nothing, and a follow-up task is independently checked; setup cost and failed attempts remain in the comparison.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/init-abc-20260926/trials/11-luna-cart-quantity-C.json">.qa/init-abc-20260926/trials/11-luna-cart-quantity-C.json</a>; <a href="../.qa/init-abc-20260926/trials/11-luna-cart-quantity-C.score.json">.qa/init-abc-20260926/trials/11-luna-cart-quantity-C.score.json</a>; <a href="../.qa/init-abc-20260926/analysis.json">.qa/init-abc-20260926/analysis.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,444 bytes / 83 lines; explicit-only.</p>
+<h3 id="skill-macos-settings" data-skill="macos-settings">Skill: macos-settings</h3>
+<p><strong>F - 35/100</strong> (raw 35); U/R/Q/S/M = 0/2/1/2/2. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Reads common macOS Tahoe settings, changes appearance, audio or Wi-Fi, and opens System Settings panes. Use when someone asks for a Mac setting, its current state, or a specific System Settings page.</p>
+<p><strong>Actual case (unproven).</strong> No macOS settings-helper task was captured. iPhone Settings screenshots are not evidence for this separate helper.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> No helper-specific use receipt was found. Reversible requested changes do not automatically require another confirmation layer.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-suite</p>
+<p><strong>Next improvement.</strong> Capture read-only status and unavailable-source behavior before expanding control claims.</p>
+<p><strong>Acceptance case.</strong> Reported appearance, audio and network state match the Mac; unavailable fields are explicit and no preference is changed.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF">.qa/ulw-apple-office.60hbXF</a>; <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 3,723 bytes / 63 lines; eligible for model selection.</p>
+<h3 id="skill-moffice" data-skill="moffice">Skill: moffice</h3>
+<p><strong>C - 70/100</strong> (raw 70); U/R/Q/S/M = 2/3/3/3/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Drives Microsoft Word, Excel, and PowerPoint through their macOS AppleScript dictionaries to inspect, edit, create, and export documents. Use when asked to work with locally installed Microsoft Office files or inspect Office installation status on this Mac.</p>
+<p><strong>Actual case (historical).</strong> Historical Word, Excel and PowerPoint create/read/edit/export tasks produced outputs. The final receipt includes a successful three-slide PowerPoint read after an earlier failure.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Real document operations are demonstrated; the successful final PowerPoint read must not be replaced by an earlier failure narrative.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> finder</p>
+<p><strong>Next improvement.</strong> Replay representative Word/Excel/PowerPoint fixtures on the current installed revision.</p>
+<p><strong>Acceptance case.</strong> Text and mixed cell values round-trip, three ordered slides read back, exported pages are visually inspected, and only task-owned documents are closed.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF/moffice-final.txt">.qa/ulw-apple-office.60hbXF/moffice-final.txt</a>; <a href="../.qa/ulw-apple-office.60hbXF/moffice-excel.txt">.qa/ulw-apple-office.60hbXF/moffice-excel.txt</a>; <a href="../.qa/ulw-apple-office.60hbXF/moffice-powerpoint.txt">.qa/ulw-apple-office.60hbXF/moffice-powerpoint.txt</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,080 bytes / 71 lines; eligible for model selection.</p>
+<h3 id="skill-notion" data-skill="notion">Skill: notion</h3>
+<p><strong>F - 35/100</strong> (raw 35); U/R/Q/S/M = 0/2/2/2/1. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Use for requested evidence-backed knowledge lookup in a Notion workspace with already-configured official MCP access or a user-provided Notion API credential; do not activate merely because Notion is installed.</p>
+<p><strong>Actual case (unproven).</strong> No answer from a real authorized Notion workspace was captured. Local HTTP-fixture tests establish helper behavior only.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> A real workspace answer is unproven; wire-level fixtures and review reports do not establish authorized page access.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>ultimate-browsing</td><td>partial</td><td>Workspace API/MCP content with page provenance versus rendered authorized web access; a title or login screen is not a content answer.</td></tr>
+<tr><td>coding-agent-sessions</td><td>partial</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> obsidian-vault (shared retrieval and provenance procedure; remote workspace authorization differs from local vault containment), handoff (away-mode policy dependency), coding-agent-sessions (adjacent historical-context retrieval; the bundled shadow does not implement the native transcript workflow)</p>
+<p><strong>Next improvement.</strong> Capture one narrow authorized search followed by a content fetch, retaining page provenance.</p>
+<p><strong>Acceptance case.</strong> A real shared page yields a verifiable excerpt, URL/ID and modification time; an inaccessible page never becomes a fabricated answer.</p>
+<p><strong>Evidence:</strong> <a href="../skills/notion/SKILL.md">skills/notion/SKILL.md</a>; <a href="../skills/notion/scripts/read.mjs">skills/notion/scripts/read.mjs</a>; <a href="../skills/notion/test/read.test.mjs">skills/notion/test/read.test.mjs</a>; <a href="../.pro-review/notion-inline/report-pass1.md">.pro-review/notion-inline/report-pass1.md</a>; <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 7,160 bytes / 32 lines; eligible for model selection.</p>
+<h3 id="skill-obsidian-vault" data-skill="obsidian-vault">Skill: obsidian-vault</h3>
+<p><strong>F - 39/100</strong> (raw 45); U/R/Q/S/M = 0/2/2/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Use for a requested lookup or evidence-backed answer from the user's configured Obsidian vault when Obsidian is installed and readable notes exist; not for generic note-taking or automatic vault indexing.</p>
+<p><strong>Actual case (unproven).</strong> No real-vault content lookup was captured. Obsidian is installed; app presence and synthetic-vault tests do not prove access to a named note.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Obsidian is installed, but no named real-vault excerpt was demonstrated. Synthetic files do not prove user-vault access.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>partial</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+<tr><td>ultimate-browsing</td><td>none</td><td>Local vault containment is not web browsing; do not export notes merely to use a browser tool.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> notion (shared retrieval and provenance procedure, different access boundary), handoff (away-mode policy dependency)</p>
+<p><strong>Next improvement.</strong> Use an explicitly named vault and capture one bounded, contained note read.</p>
+<p><strong>Acceptance case.</strong> The answer quotes the actual note with its root-relative path and retrieval time; symlink escape and unreadable content fail closed.</p>
+<p><strong>Evidence:</strong> <a href="../skills/obsidian-vault/SKILL.md">skills/obsidian-vault/SKILL.md</a>; <a href="../skills/obsidian-vault/scripts/inventory.mjs">skills/obsidian-vault/scripts/inventory.mjs</a>; <a href="../skills/obsidian-vault/test/inventory.test.mjs">skills/obsidian-vault/test/inventory.test.mjs</a>; <a href="../.pro-review/obsidian-inline/report-pass1.md">.pro-review/obsidian-inline/report-pass1.md</a>; <a href="../skills/obsidian-vault/scripts/excerpt.mjs">skills/obsidian-vault/scripts/excerpt.mjs</a>; <a href="../.qa/skills-audit-20260927/prerequisite-evidence.json">.qa/skills-audit-20260927/prerequisite-evidence.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 7,600 bytes / 48 lines; eligible for model selection.</p>
+<h3 id="skill-optimize-omo-config" data-skill="optimize-omo-config">Skill: optimize-omo-config</h3>
+<p><strong>F - 39/100</strong> (raw 45); U/R/Q/S/M = 0/2/2/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Inventory actual OmO model access and prepare reproducible, evidence-backed category/role configuration proposals. Use when asked to optimize model routing; never silently apply configuration or infer entitlement from a catalog.</p>
+<p><strong>Actual case (unproven).</strong> The package and deterministic planner now exist, but no evidence-backed proposal against a real target configuration was demonstrated. Fixture rankings are not model recommendations.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> The package now exists, but fixture rankings are not evidence for a real model-routing recommendation; its installed entry also drifted during authoring.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>ulw-plan</td><td>none</td><td>A specialized model-routing proposal versus general implementation planning; do not infer config-write authority.</td></tr>
+<tr><td>lsp-setup</td><td>none</td><td>Language-server configuration and model-routing configuration are different targets; shared setup vocabulary is not a shared procedure.</td></tr>
+<tr><td>onboarding</td><td>partial</td><td>First-time OmO setup versus later evidence-based routing optimization; neither proves model entitlement from a catalog.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> create-skills, software-developer and project-management (planning and evidence neighbors, not interchangeable model-routing tools)</p>
+<p><strong>Next improvement.</strong> Capture one real, sanitized configuration snapshot and evidence-backed proposal without applying it.</p>
+<p><strong>Acceptance case.</strong> The same snapshot/policy gives the same proposal, unsupported targets remain unchanged, native validation and the required review are recorded, and no live configuration is written.</p>
+<p><strong>Evidence:</strong> <a href="../skills/optimize-omo-config/SKILL.md">skills/optimize-omo-config/SKILL.md</a>; <a href="../skills/optimize-omo-config/scripts/plan.mjs">skills/optimize-omo-config/scripts/plan.mjs</a>; <a href="../skills/optimize-omo-config/references/snapshot.schema.json">skills/optimize-omo-config/references/snapshot.schema.json</a>; <a href="../skills/optimize-omo-config/test/plan.test.mjs">skills/optimize-omo-config/test/plan.test.mjs</a>; <a href="../test/manager.test.ts">test/manager.test.ts</a>; <a href="../.pro-review/optimizer-code/manifest.json">.pro-review/optimizer-code/manifest.json</a>.</p>
+<p><strong>Installed entry:</strong> differs from canonical; review before updating; 8,442 bytes / 136 lines; eligible for model selection.</p>
+<h3 id="skill-opus-init" data-skill="opus-init">Skill: opus-init</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/2/3/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Initialize a concise project working agreement for Claude Opus 5.5 when explicitly requested. Not for routine tasks, other models, automatic prompt optimization, or benchmarking unless requested.</p>
+<p><strong>Actual case (historical).</strong> A historical pilot generated Opus working agreements and task outputs. The frozen primary 0/45 remains unchanged; no efficiency winner was established.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> A historical agreement was generated, but the invalid primary pilot does not establish marginal benefit.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+<tr><td>programming</td><td>partial</td><td>An explicit model-scoped working agreement is a persistent artifact; programming supplies task-time language mechanics.</td></tr>
+<tr><td>init-deep</td><td>partial</td><td>Model-specific working agreements versus hierarchical AGENTS.md documentation; retain the separate identity and write boundaries.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> fable-init, sol-init, luna-init</p>
+<p><strong>Next improvement.</strong> Keep explicit model identity checks, reduce shared maintenance carefully, and run a corrected budgeted baseline comparison.</p>
+<p><strong>Acceptance case.</strong> A correctly identified model creates the bounded agreement, a mismatched model creates nothing, and a follow-up task is independently checked; setup cost and failed attempts remain in the comparison.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/init-abc-20260926/trials/19-opus-cart-quantity-C.json">.qa/init-abc-20260926/trials/19-opus-cart-quantity-C.json</a>; <a href="../.qa/init-abc-20260926/trials/19-opus-cart-quantity-C.score.json">.qa/init-abc-20260926/trials/19-opus-cart-quantity-C.score.json</a>; <a href="../.qa/init-abc-20260926/analysis.json">.qa/init-abc-20260926/analysis.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,004 bytes / 77 lines; explicit-only.</p>
+<h3 id="skill-phone-facetime" data-skill="phone-facetime">Skill: phone-facetime</h3>
+<p><strong>F - 39/100</strong> (raw 45); U/R/Q/S/M = 0/2/2/2/3. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Places and manages macOS Phone and FaceTime calls using call URL schemes, Contacts lookup, and Accessibility; reads live call controls and recents without an AppleScript dictionary. Use when the user asks to call someone, check a call, hang up, mute, or inspect recent calls on the Mac.</p>
+<p><strong>Actual case (unproven).</strong> No live status, recents or call-control task was captured. No call was placed to manufacture evidence.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Neither preview nor a dry-run establishes actual call-state reading or control. No call was placed in this audit.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-suite, iphone-mirroring</p>
+<p><strong>Next improvement.</strong> Capture a benign read-only status task against a visible Phone/FaceTime state.</p>
+<p><strong>Acceptance case.</strong> The reported state matches the actual visible app and no call is initiated; a separate unconfirmed-action test proves refusal without dialing.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>; <a href="../skills/phone-facetime/SKILL.md">skills/phone-facetime/SKILL.md</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 3,986 bytes / 73 lines; eligible for model selection.</p>
+<h3 id="skill-pro-review" data-skill="pro-review">Skill: pro-review</h3>
+<p><strong>C - 70/100</strong> (raw 70); U/R/Q/S/M = 2/3/3/3/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Explicit GPT-6 Pro code review: scope the change set, send a hazard-filtered brief through the pinned guarded ChatGPT browser transport, machine-check the report, and verify findings locally. Use only when invoked as /pro-review, $pro-review, or /skill:pro-review.</p>
+<p><strong>Actual case (historical).</strong> Historical browser-Pro protocol review has an observed 6Pro picker, submitted prompt and verified REQUEST_CHANGES report. Older non-Pro fallback evidence is a separate transport-policy concern.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Genuine historical Pro evidence exists, but transport identity and installed-copy drift must be checked before accepting a new Pro-labelled result.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>review-work</td><td>partial</td><td>Provider-specific Pro transport and evidence versus the native completed-work gate; neither substitutes for running the actual checks.</td></tr>
+<tr><td>hyperplan</td><td>partial</td><td>A bounded second-opinion review versus adversarial planning; choose based on the artifact and decision under review.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> handoff</p>
+<p><strong>Next improvement.</strong> Review the installed/canonical difference and qualify one explicit Pro transport with a bound report.</p>
+<p><strong>Acceptance case.</strong> Requested engine, observed Pro selection, submitted scope and nonce-bound verdict agree; an unavailable Pro route is not replaced by a falsely labelled fallback.</p>
+<p><strong>Evidence:</strong> <a href="../.pro-review/init-audit-20260926/verification.json">.pro-review/init-audit-20260926/verification.json</a>; <a href="../.pro-review/init-g6-corrected-20260926/final-review/report-pass1.md">.pro-review/init-g6-corrected-20260926/final-review/report-pass1.md</a>; <a href="../skills/pro-review/references/sources.md">skills/pro-review/references/sources.md</a>; <a href="../.qa/init-abc-20260926/pro-protocol-evidence.json">.qa/init-abc-20260926/pro-protocol-evidence.json</a>; <a href="../.qa/init-abc-20260926/pro-protocol-report.md">.qa/init-abc-20260926/pro-protocol-report.md</a>; <a href="../.pro-review/notion-inline/report-pass1.md">.pro-review/notion-inline/report-pass1.md</a>.</p>
+<p><strong>Installed entry:</strong> differs from canonical; review before updating; 7,188 bytes / 142 lines; explicit-only.</p>
+<h3 id="skill-project-management" data-skill="project-management">Skill: project-management</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/3/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Plan, review, or run product, program, and delivery management for software initiatives using evidence-labeled practices from Google, Amazon, Meta, Apple, and Netflix. Use for initiative briefs, decision rights, forecasts, release and launch readiness, SLO policy, incident roles, delivery metrics, and benefit reviews; not for writing or reviewing code itself.</p>
+<p><strong>Actual case (live).</strong> A workflow child produced the current management planning fixture; independent review and parent corrections addressed assumptions, compatibility and recovery. No project was deployed or benefit measured.</p>
+<p><strong>Limit.</strong> Current planning fixture with material parent corrections, not implementation or production evidence.</p>
+<p><strong>Finding.</strong> The current planning fixture was useful but needed corrections; broad lifecycle guidance can duplicate native planning machinery.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>ulw-plan</td><td>partial</td><td>Initiative governance, forecasts and benefits versus a decision-complete implementation plan.</td></tr>
+<tr><td>ultrawork</td><td>partial</td><td>Native ultrawork governs the requested execution mode; the extension supplies only relevant engineering or management decisions.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> software-developer</p>
+<p><strong>Next improvement.</strong> Keep management decisions distinct from code mechanics and test a narrow negative plus another real planning case.</p>
+<p><strong>Acceptance case.</strong> The plan separates forecast from commitment, names decision rights and benefit review, preserves unknowns, and does not activate a full management process for a code-only request.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/project-usage.md">.qa/skills-audit-20260927/project-usage.md</a>; <a href="../.qa/skills-audit-20260927/parent-review.md">.qa/skills-audit-20260927/parent-review.md</a>; <a href="../.qa/skills-audit-20260927/update-verification.md">.qa/skills-audit-20260927/update-verification.md</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 8,070 bytes / 150 lines; eligible for model selection.</p>
+<h3 id="skill-session-finder" data-skill="session-finder">Skill: session-finder</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 2/3/3/3/2. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Finds currently running coding-agent processes across Claude Code, Codex, OmO/Senpi, OpenCode, Hermes, Cursor, Gemini CLI, aider, and related clients, with provider grouping, uptime, JSON output, watch mode, and SIGTERM-only safe kill. Use for live process administration, not transcript history.</p>
+<p><strong>Actual case (live).</strong> The current read-only command returned 9 coding-agent processes and exited 0. This does not verify killing, continuous watching or terminal-pane control.</p>
+<p><strong>Limit.</strong> Current read-only scope only; other action paths are not covered.</p>
+<p><strong>Finding.</strong> Current process enumeration is demonstrated; kill/watch behavior and provider-recognition edges remain separately unqualified.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>partial</td><td>Running process inventory belongs to session-finder; historical transcript reconstruction belongs to native coding-agent-sessions.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> herdr, coding-agent-sessions</p>
+<p><strong>Next improvement.</strong> Add bounded recognition and refusal coverage without terminating user agents.</p>
+<p><strong>Acceptance case.</strong> A known task-owned process is identified accurately, unrelated processes are excluded, and a refused target receives no signal.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>; <a href="../skills/session-finder/scripts/session_finder.py">skills/session-finder/scripts/session_finder.py</a>; <a href="../skills/session-finder/SKILL.md">skills/session-finder/SKILL.md</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 1,791 bytes / 37 lines; eligible for model selection.</p>
+<h3 id="skill-slack-messenger" data-skill="slack-messenger">Skill: slack-messenger</h3>
+<p><strong>C - 70/100</strong> (raw 70); U/R/Q/S/M = 2/3/3/3/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Read Slack chats and draft or send replies from the CLI. Use when the user asks what's new in Slack, what someone said there, or wants to reply. Send only after explicit approval of exact text and chat.</p>
+<p><strong>Actual case (historical).</strong> Historical Slack Accessibility output identified an exposed conversation and correctly represented unknown content. It did not establish full-message, send, status or DND success.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> Historical exposed-conversation identification is useful but not proof of full reads or sends; the installed entry differs from the canonical one.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>partial</td><td>Use the provider-specific API/desktop procedure for its draft and scope controls; authorized web reading remains a browser alternative, not a way around send approval.</td></tr>
+<tr><td>ultimate-browsing</td><td>partial</td><td>Provider-specific authorized chat access versus general web rendering; browser access does not bypass message approval.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> discord-messenger, kakao-messenger</p>
+<p><strong>Next improvement.</strong> Inspect drift and intentional customizations before a scoped update, then capture an authorized read-only case.</p>
+<p><strong>Acceptance case.</strong> The intended revision is actually loaded after reload; observed Slack content and unknown/partial status are represented accurately, with no message or profile change.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-v5.Oboqow/slack-live.txt">.qa/ulw-v5.Oboqow/slack-live.txt</a>; <a href="../.qa/ulw-v5.Oboqow/slack-ax-unread.txt">.qa/ulw-v5.Oboqow/slack-ax-unread.txt</a>; <a href="../.qa/ulw-v5.Oboqow/slack-window.png">.qa/ulw-v5.Oboqow/slack-window.png</a>; <a href="../.qa/ulw-v5.Oboqow/slack-tests.log">.qa/ulw-v5.Oboqow/slack-tests.log</a>.</p>
+<p><strong>Installed entry:</strong> differs from canonical; review before updating; 5,150 bytes / 48 lines; eligible for model selection.</p>
+<h3 id="skill-software-developer" data-skill="software-developer">Skill: software-developer</h3>
+<p><strong>C - 60/100</strong> (raw 60); U/R/Q/S/M = 2/2/3/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Design, build, test, release, operate, and retire software changes using evidence-labeled practice from public large-company accounts, research, and platform standards, without treating any FAANG method as universal. Use for engineering decision briefs, compatibility and migration plans, test and release strategy, reliability and security work, and team-level engineering practice; use project-management for schedules, portfolios, and launch program management.</p>
+<p><strong>Actual case (live).</strong> A workflow child produced the current engineering planning fixture; material payment, identity and staffing issues were corrected during review. No order software was implemented or deployed.</p>
+<p><strong>Limit.</strong> Current planning fixture with material parent corrections, not implementation or production evidence.</p>
+<p><strong>Finding.</strong> The current engineering fixture required material review corrections; its broad trigger overlaps specialist code and execution skills.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>programming</td><td>partial</td><td>Engineering lifecycle decisions and compatibility context are distinct from strict task-time language mechanics.</td></tr>
+<tr><td>debugging</td><td>partial</td><td>Use the native hypothesis/reproduction loop for a concrete fault; add lifecycle guidance only where the broader change requires it.</td></tr>
+<tr><td>refactor</td><td>partial</td><td>Use native refactor for behavior-preserving restructuring; lifecycle guidance does not replace that focused procedure.</td></tr>
+<tr><td>review-work</td><td>partial</td><td>Use native review-work for its completed-work review gate, not as a synonym for management handoff or general engineering advice.</td></tr>
+<tr><td>ultrawork</td><td>partial</td><td>Native ultrawork governs the requested execution mode; the extension supplies only relevant engineering or management decisions.</td></tr>
+<tr><td>ulw-research</td><td>partial</td><td>Use native research for a research campaign; an engineering handbook supplies domain judgment, not a replacement research harness.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> project-management</p>
+<p><strong>Next improvement.</strong> Capture a repository-backed engineering case while loading only relevant lifecycle guidance.</p>
+<p><strong>Acceptance case.</strong> The work names invariants and compatibility constraints, exercises appropriate real checks, preserves authority boundaries and distinguishes verified, released and successful states.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/software-usage-initial.md">.qa/skills-audit-20260927/software-usage-initial.md</a>; <a href="../.qa/skills-audit-20260927/software-usage.md">.qa/skills-audit-20260927/software-usage.md</a>; <a href="../.qa/skills-audit-20260927/parent-review.md">.qa/skills-audit-20260927/parent-review.md</a>; <a href="../.qa/skills-audit-20260927/update-verification.md">.qa/skills-audit-20260927/update-verification.md</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 8,675 bytes / 158 lines; eligible for model selection.</p>
+<h3 id="skill-sol-init" data-skill="sol-init">Skill: sol-init</h3>
+<p><strong>F - 39/100</strong> (raw 40); U/R/Q/S/M = 0/3/1/2/2. <strong>Decision: prove-first.</strong></p>
+<p><strong>Purpose.</strong> Initialize a concise project working agreement for GPT-6 Sol when explicitly requested. Not for routine tasks, other models, automatic prompt optimization, or benchmarking unless requested.</p>
+<p><strong>Actual case (blocked).</strong> The pilot's Sol requests failed on provider DNS before inference and produced no initializer profile. Invocation-token bookkeeping is not execution of the skill procedure.</p>
+<p><strong>Limit.</strong> No demonstrated task result is available; source code, installation and tests alone do not lift the F gate.</p>
+<p><strong>Finding.</strong> Provider failure occurred before inference, so no initializer procedure was demonstrated.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>onboarding</td><td>none</td><td>New-user OmO onboarding is distinct from this extension's particular artifact or data source.</td></tr>
+<tr><td>programming</td><td>partial</td><td>An explicit model-scoped working agreement is a persistent artifact; programming supplies task-time language mechanics.</td></tr>
+<tr><td>init-deep</td><td>partial</td><td>Model-specific working agreements versus hierarchical AGENTS.md documentation; retain the separate identity and write boundaries.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> opus-init, fable-init, luna-init</p>
+<p><strong>Next improvement.</strong> Keep explicit model identity checks, reduce shared maintenance carefully, and run a corrected budgeted baseline comparison.</p>
+<p><strong>Acceptance case.</strong> A correctly identified model creates the bounded agreement, a mismatched model creates nothing, and a follow-up task is independently checked; setup cost and failed attempts remain in the comparison.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/init-abc-20260926/trials/37-sol-cart-quantity-B.json">.qa/init-abc-20260926/trials/37-sol-cart-quantity-B.json</a>; <a href="../.qa/init-abc-20260926/trials/37-sol-cart-quantity-B.score.json">.qa/init-abc-20260926/trials/37-sol-cart-quantity-B.score.json</a>; <a href="../.qa/init-abc-20260926/trials/38-sol-cart-quantity-C.score.json">.qa/init-abc-20260926/trials/38-sol-cart-quantity-C.score.json</a>; <a href="../.qa/init-abc-20260926/analysis.json">.qa/init-abc-20260926/analysis.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 4,242 bytes / 81 lines; explicit-only.</p>
+<h3 id="skill-spotify" data-skill="spotify">Skill: spotify</h3>
+<p><strong>C - 60/100</strong> (raw 60); U/R/Q/S/M = 2/3/2/2/3. <strong>Decision: keep.</strong></p>
+<p><strong>Purpose.</strong> Reads and controls the Spotify desktop app on macOS, including playback, track position, volume, shuffle, repeat, search, and Spotify URI opening. Use when the user explicitly asks to inspect or control Spotify playback.</p>
+<p><strong>Actual case (historical).</strong> A historical Spotify status call returned player and track-state fields. Playback mutation and search were not demonstrated.</p>
+<p><strong>Limit.</strong> Historical limited scope; no current-version replay or comparative benefit is established.</p>
+<p><strong>Finding.</strong> One historical status read does not establish playback mutation or search reliability.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>browser</td><td>none</td><td>Use the extension for its named native app/device surface; browser controls browser pages, not arbitrary macOS or iOS windows.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> apple-tv, macos-settings</p>
+<p><strong>Next improvement.</strong> Capture current status and a no-active-track edge without changing playback.</p>
+<p><strong>Acceptance case.</strong> Player state matches Spotify and missing track data is explicit; Spotify player volume remains distinct from macOS output volume.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/ulw-apple-office.60hbXF/spotify-finder-live.txt">.qa/ulw-apple-office.60hbXF/spotify-finder-live.txt</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 1,983 bytes / 48 lines; eligible for model selection.</p>
+<h3 id="skill-sys-health" data-skill="sys-health">Skill: sys-health</h3>
+<p><strong>C - 65/100</strong> (raw 65); U/R/Q/S/M = 3/2/3/3/2. <strong>Decision: narrow.</strong></p>
+<p><strong>Purpose.</strong> Produces a point-in-time machine health report for disk usage, memory pressure, load average, top CPU processes, and zombie processes using native system interfaces. Use before blaming code, before heavy jobs, or as a resource budget gate; it is not a metrics daemon.</p>
+<p><strong>Actual case (live).</strong> A current read-only machine-health report populated resource fields and correctly exited 1 with a six-zombie alert. It did not silently report a healthy state.</p>
+<p><strong>Limit.</strong> Current read-only scope only; other action paths are not covered.</p>
+<p><strong>Finding.</strong> The live alert case worked, but source failures can fall back to success-shaped zero values.</p>
+<div class="table-wrap" role="region" aria-label="Audit table" tabindex="0"><table>
+<thead>
+<tr><th>Native alternative</th><th>Overlap</th><th>Boundary</th></tr>
+</thead>
+<tbody>
+<tr><td>coding-agent-sessions</td><td>none</td><td>Choose the named data source: this extension's app, workspace, vault or metrics versus historical coding-agent transcripts.</td></tr>
+</tbody>
+</table></div>
+<p><strong>Extension neighbors:</strong> session-finder</p>
+<p><strong>Next improvement.</strong> Represent unavailable metrics explicitly and test source failure and thresholds.</p>
+<p><strong>Acceptance case.</strong> A populated real report still works; unavailable sources do not appear healthy, and threshold breaches produce a matching nonzero status.</p>
+<p><strong>Evidence:</strong> <a href="../.qa/skills-audit-20260927/live-readonly-usage.json">.qa/skills-audit-20260927/live-readonly-usage.json</a>.</p>
+<p><strong>Installed entry:</strong> matches canonical; 1,002 bytes / 24 lines; eligible for model selection.</p>
+<h2 id="verification-and-reproduction">Verification and reproduction</h2>
+<ul>
+<li>Revised-package check: <code>bun .qa/skills-audit-20260927/check.mjs</code> passed: native loading, metadata, links and complete canonical/installed equality for the two updated packages.</li>
+<li>Packaging checkpoint: 8 manager tests, typecheck and build passed. The initial concurrent missing-package failure resolved without weakening tests.</li>
+<li>Planning outputs and corrections: <code>.qa/skills-audit-20260927/{software-usage,project-usage,parent-review,update-verification}.md</code>.</li>
+<li>Audit workflow results and corrections: <code>.qa/skills-audit-20260927/independent-verification.md</code> and the knowledge verification record. Raw harvests remain available; the public scorecard is the parent-curated result.</li>
+<li>Render and final-suite receipts are stored under <code>.qa/skills-audit-20260927/visual/</code> and <code>.qa/skills-audit-20260927/final-check.log</code>. These are local artifacts, not a claim of a cloud CI run.</li>
+<li>Machine-readable assessment: <a href="skills-audit-2026-09-27.json">skills-audit-2026-09-27.json</a>.</li>
+<li>The snapshot includes concurrent, uncommitted additions. This report is not a release or a claim that every source file is in the committed package.</li>
+</ul>
+<p>The audit did not independently validate the external research citations, run every action of every skill, benchmark automatic skill selection, or establish cost savings. The HTML and Markdown carry the same scorecard; local receipts preserve the actual checks and their limits.</p>
+</main><footer>Evidence-readiness assessment / 2026-09-27 / Local snapshot, not a performance certification.</footer></body></html>
