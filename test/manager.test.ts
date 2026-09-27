@@ -91,6 +91,7 @@ describe("SkillManager", () => {
 			"opus-init",
 			"phone-facetime",
 			"pro-review",
+			"project-management",
 			"session-finder",
 			"slack-messenger",
 			"software-developer",
