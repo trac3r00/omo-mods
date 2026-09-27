@@ -7,7 +7,7 @@
 **An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![npm](https://img.shields.io/npm/v/omo-extension?label=npm)](https://www.npmjs.com/package/omo-extension)
-[![OmO](https://img.shields.io/badge/OmO-5.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![OmO](https://img.shields.io/badge/OmO-5.0.1%20%7C%205.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
 [![license](https://img.shields.io/npm/l/omo-extension)](LICENSE)
 
 ## What it provides
@@ -36,7 +36,7 @@ npm i -g omo-extension && omo-extension setup
 `setup` runs `omo install <the global install>` for you, so OmO loads the same
 copy that provides the `omo-extension` command. Start OmO again and the
 extension is live: status line, `/ext`, `/usage` and the rest. Requires
-Node.js 24+ and OmO 5.0.0 (or 5.0.0-0.beta.88 / beta.90); newer builds run under the
+Node.js 24+ and OmO 5.0.1 (or 5.0.0 / 5.0.0-0.beta.88 / beta.90); newer builds run under the
 guard, which switches off only what changed. Both OmO's official bun install
 (`bun add -g omo-ai`) and an npm global install are supported.
 
@@ -100,7 +100,7 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-extension upgrade            # latest release; or: omo-extension upgrade 5.0.0 / beta
+omo-extension upgrade            # latest release; or: omo-extension upgrade 5.0.1 / beta
 ```
 
 It refuses a version that has no reviewed repair recipe before changing
@@ -110,7 +110,7 @@ manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
 accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.0.0, beta.88 and beta.90.
+OmO 5.0.1, 5.0.0, beta.88 and beta.90.
 
 `omo-extension repair status` checks whether an installed engine matches a
 reviewed repair recipe. Startup checks are read-only and warn when the repaired

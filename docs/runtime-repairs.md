@@ -58,6 +58,8 @@ upstream-fixed. Already repaired files are left alone.
 
 - `omo-ai@5.0.0` with `@code-yeongyu/senpi@2026.9.26` and
   `@code-yeongyu/senpi-ai@2026.9.26`.
+- `omo-ai@5.0.1` with `@code-yeongyu/senpi@2026.9.27` and
+  `@code-yeongyu/senpi-ai@2026.9.27`.
 
 ## Maintenance workflow
 
@@ -117,6 +119,8 @@ Track the upstream fixes:
 
 - https://github.com/code-yeongyu/senpi/pull/2070
 - https://github.com/code-yeongyu/senpi/pull/1889
+- https://github.com/code-yeongyu/senpi/pull/2225 (resident session and auth block
+  follow the current token; oh-my-openagent#8762)
 
 Once a published engine passes the same behavior checks, add its reviewed
 upstream-fixed manifest. That repair then becomes a no-op on that engine rather

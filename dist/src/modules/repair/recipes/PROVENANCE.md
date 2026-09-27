@@ -9,6 +9,7 @@ runtime code. The upstream copyright and license are preserved in
 | beta.88 | `@code-yeongyu/senpi@2026.9.23-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.23-5` |
 | beta.90 | `@code-yeongyu/senpi@2026.9.24-3` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.24-3` |
 | 5.0.0 | `@code-yeongyu/senpi@2026.9.26` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.26` |
+| 5.0.1 | `@code-yeongyu/senpi@2026.9.27` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.27` |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -25,6 +26,8 @@ Official artifact identities (npm SHA-512 integrity):
   `sha512-fWnKmZ+HFGPRiWQwnqYMhwTDYGj5J3vf2rXiwUhJgGfWHftkelezUmLu0ZXjAAs8IHdHLHLmnBu5y6cGniQY7w==`
 - `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.26.tgz`:
   `sha512-y+EQ6QZLTUFiugsr9XHe+SehH9jpVmIZeeagSlDT4GMjU/HWuy1KpnQE2TOWjQQw4TrwZowR/Pz8BogA8dA+Ug==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.27.tgz`:
+  `sha512-9iSQI1Wx7LuiuJjtapqVXHapEu/bqdmn5+qs4Uh7yQvNHkVT2pVFTCsf/KG4pb81pqxoJXcMh2l3G9qcj90U5A==`
 
 The recipes also repair the omo-ai plugin's role/subagent handoff
 (`plugin/extensions/omo-task.js`), gated by the recipe's exact `omoVersion`:
@@ -35,6 +38,8 @@ The recipes also repair the omo-ai plugin's role/subagent handoff
   `sha512-IgGa2nR4/+B+NjP240NTggp1c3TxID2SwcBBKJQ9AyB/19bnuEL4ew2OsQqRLpa6HEyDbxTqDJcUpbqGEYgHjQ==`
 - `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.0.tgz`:
   `sha512-gzastje9pxo7pBJZW02Ij3Qy3gDBYgavOwt+83nYPn7Hh6VgqHdHi4/1+0WV9b1bu+V6E8sh9ODzCQNyLkRoXg==`
+- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.1.tgz`:
+  `sha512-MYeTztxehoVD06c3kEjAwSy9VhYzXV6APW7Qb82KS22efu1dEJ5yW4JYFfwLyUeAC8XBA98UYThK9mo961HoLA==`
 
 The omo-ai package declares no license. Its recipe entries hold only the
 bounded anchor strings each edit needs, never a whole plugin file; review that
@@ -76,6 +81,14 @@ and senpi-ai 2026.9.26. The core bundle chunk corresponding to beta.90's
 `chunk-UM43CBL4.js` is `chunk-QGC46CGK.js`; the recipe tool located it by 44
 matching edit anchors before deriving the new file hashes. This release has no
 superseded postimages because no 2026.9.26 recipe was previously released.
+
+The 5.0.1 recipe was ported the same way from the 5.0.0 recipe onto the
+pristine npm tree with Senpi 2026.9.27 and senpi-ai 2026.9.27. 29 of the 34
+target files are byte-identical to 5.0.0; `agent-session.js`,
+`interactive-mode.js`, `session-worker.js` and the plugin's `omo-task.js`
+changed upstream but every edit anchor still matched exactly once, and the core
+bundle chunk `chunk-QGC46CGK.js` became `chunk-3QCAGZFO.js` (44 matching
+anchors). It has no superseded postimages.
 
 The sole dependency implementation excerpt is the senpi-ai pool merge seam,
 also present in the shared bundle and worker. No unrelated third-party library

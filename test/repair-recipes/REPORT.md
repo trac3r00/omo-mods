@@ -1,5 +1,31 @@
 # Portable repair qualification
 
+## Revision 4 (2026-09-27): OmO 5.0.1 / Senpi 2026.9.27
+
+Qualified the official `omo-ai@5.0.1` full package tree (lifecycle scripts
+disabled), containing `@code-yeongyu/senpi@2026.9.27` and
+`@code-yeongyu/senpi-ai@2026.9.27`. The recipe was generated from it with:
+
+```sh
+node scripts/recipe-amend.ts 2026.9.27 "$PRISTINE_ENGINE" --new --from-recipe 2026.9.26
+```
+
+Every edit applied exactly once; `chunk-QGC46CGK.js` was relocated to
+`chunk-3QCAGZFO.js` by 44 matching anchors. No superseded postimages.
+
+| Lane | Qualification |
+| --- | --- |
+| Fresh | 34/34 pristine hashes; pristine suite 31/113 (82 fail, same red baseline as 5.0.0); `apply patched 34`; 34/34 exact after hashes; 186/186 cases passed |
+| Native | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` (5.0.1's supervisor) |
+| Revert | `revert pristine 34`; 34/34 pristine hashes restored |
+| Real layout | scripts-enabled `bun add -g omo-ai@5.0.1` (hoisted, postinstall stamp `.omo-engine-prepared` present): 34/34 pristine hashes, `pristine` -> `apply patched 34`, 34/34 after hashes |
+
+5.0.1's bundled CLI runs under Bun when Bun 1.4+ is installed, and its Bun
+extension importer rejects `import()` of a `URL` object. `native-extension.mjs`
+now imports the faux provider through `pathToFileURL(...).href`; before that fix
+the extension failed to load and the CLI lane reported
+`No credential slots available`. The same harness passes on repaired 5.0.0.
+
 ## Revision 3 (2026-09-26): OmO 5.0.0 / Senpi 2026.9.26
 
 Qualified the official `omo-ai@5.0.0` full package tree installed with lifecycle

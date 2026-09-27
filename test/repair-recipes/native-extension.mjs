@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-const { fauxAssistantMessage, fauxProvider } = await import(pathToFileURL(process.env.SENPI_TEST_PACKAGE_ROOT + "/node_modules/@earendil-works/pi-ai/dist/index.js"));
+const { fauxAssistantMessage, fauxProvider } = await import(pathToFileURL(process.env.SENPI_TEST_PACKAGE_ROOT + "/node_modules/@earendil-works/pi-ai/dist/index.js").href);
 
 export default function routingQa(pi) {
   globalThis.fetch = async (input, init) => {
