@@ -9,7 +9,7 @@ import { type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeD
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { emptyView, hitRate, SessionLogFollower, todoProgress, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { mergeAliases, type QuotaData, quotaLines, renderAgentPane, renderRoster, renderStrip, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { mergeAliases, pooledWindows, type QuotaData, quotaLines, renderAgentPane, renderRoster, renderStrip, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { agentPaneRenderer, clickedRows, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
@@ -170,7 +170,7 @@ describe("bottom strip", () => {
 		expect(tall).toContain("login-2");
 		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 6));
 		expect(short).not.toContain("login-2");
-		expect(short).toMatch(/ChatGPT \/ Codex\s+week\s+█+░+ 30%/);
+		expect(short).toMatch(/ChatGPT \/ Codex\s+week\s+█+░+ 16%/);
 		expect(short).toMatch(/Claude\s+week\s+█+░* 93%/);
 		expect(short).toContain("default blocked 2h 0m");
 		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
@@ -194,6 +194,17 @@ describe("bottom strip", () => {
 		const left = strip(quotaLines(QUOTA, 80, 0, false, "left"));
 		expect(left).toMatch(/● default\s+week\s+█+░+ 70%/);
 		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, quotaMode: "left", ended: false, now: 0 }, 200, 20))).toContain("Quota % left");
+	});
+
+	test("several accounts of one provider add up to a pooled total per window, each account an equal share", () => {
+		const detail = strip(quotaLines(QUOTA, 90, 0));
+		expect(detail).toMatch(/Σ total\s+week\s+█+░+ 16%\s+· 3h 0m · 2 accts/);
+		expect(detail).not.toMatch(/Claude[\s\S]*Σ total[\s\S]*OpenRouter/);
+		const pools = pooledWindows([
+			...(PROVIDERS[0]?.accounts ?? []).filter((a) => a.label !== "login-4"),
+			{ ...(PROVIDERS[0]?.accounts[0] as ProviderView["accounts"][number]), label: "x", windows: [{ id: "w", label: "Weekly", kind: "weekly", usedPercent: 20, resetsAt: 1 }] },
+		]);
+		expect(pools).toEqual([{ kind: "weekly", label: "Weekly", usedPercent: 17, accounts: 3, resetsAt: 1 }]);
 	});
 
 	test("a second login of the same subscription is shown once, as an alias", () => {

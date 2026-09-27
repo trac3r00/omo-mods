@@ -191,6 +191,38 @@ export function mergeAliases(accounts: readonly AccountRow[]): Array<{ account: 
 	return groups.sort((a, b) => (order.get(a.account) ?? 0) - (order.get(b.account) ?? 0)).map(({ account, aliases }) => ({ account, aliases }));
 }
 
+const KIND_ORDER: Record<string, number> = { "5h": 0, daily: 1, weekly: 2, monthly: 3, other: 4 };
+
+export interface PooledWindow {
+	kind: string;
+	label: string;
+	usedPercent: number;
+	resetsAt?: number;
+	accounts: number;
+}
+
+/**
+ * One provider's accounts pooled per window kind, each account an equal share: three accounts at
+ * 50%, 1% and 1% of their week are 17% of the pool. Aliases must be merged first so one login is
+ * not counted twice; the reset shown is the soonest, when the pool first gains room back.
+ */
+export function pooledWindows(accounts: readonly AccountRow[]): PooledWindow[] {
+	const groups = new Map<string, { kind: string; label: string; used: number[]; resets: number[] }>();
+	for (const account of accounts) {
+		for (const window of account.windows) {
+			if (window.id === "extra_usage") continue;
+			const key = window.kind === "other" ? window.id : window.kind;
+			const group = groups.get(key) ?? { kind: window.kind, label: window.label, used: [], resets: [] };
+			group.used.push(Math.max(0, Math.min(100, window.usedPercent)));
+			if (window.resetsAt !== undefined) group.resets.push(window.resetsAt);
+			groups.set(key, group);
+		}
+	}
+	return [...groups.values()]
+		.map((g) => ({ kind: g.kind, label: g.label, usedPercent: g.used.reduce((a, b) => a + b, 0) / g.used.length, accounts: g.used.length, ...(g.resets.length ? { resetsAt: Math.min(...g.resets) } : {}) }))
+		.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9));
+}
+
 function money(value: number, currency = "USD"): string {
 	return `${currency === "USD" ? "$" : `${currency} `}${value.toFixed(2)}`;
 }
@@ -210,6 +242,14 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 		const usable = merged.filter((m) => m.account.tier === "included").length;
 		const aliasNote = merged.flatMap((m) => m.aliases.map((alias) => `${alias}=${m.account.label}`)).join(" ");
 		lines.push(spread(`   ${c.bold(provider.title)}`, c.dim(`${aliasNote ? `${aliasNote} · ` : ""}${usable}/${merged.length} usable `), width));
+		if (merged.length > 1) {
+			pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
+				const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
+				const kind = pad(c.dim(WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 6)), 6);
+				const head = index === 0 ? `   ${c.teal("Σ")} ${pad(c.bold("total"), labelWidth)}` : `     ${" ".repeat(labelWidth)}`;
+				lines.push(truncateToWidth(`${head} ${kind} ${quotaBar(pool.usedPercent, barWidth, mode)} ${pct(pool.usedPercent)}${reset}${c.faint(` · ${pool.accounts} accts`)}`, width));
+			});
+		}
 		const shown = compact ? merged.filter((m, i) => m.account.active || (i === 0 && !merged.some((n) => n.account.active))) : merged;
 		for (const { account } of shown) {
 			const mark = account.active ? c.accent("●") : " ";
@@ -253,17 +293,16 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 	const pct = (used: number): string => pad(`${Math.max(0, Math.round(mode === "used" ? used : 100 - used))}%`, 4);
 	for (const provider of quota.providers) {
 		const merged = mergeAliases(provider.accounts);
-		const lead = merged.find((m) => m.account.active) ?? merged[0];
-		const tight = lead ? [...lead.account.windows].sort((a, b) => b.usedPercent - a.usedPercent)[0] : undefined;
+		const tight = [...pooledWindows(merged.map((m) => m.account))].sort((a, b) => b.usedPercent - a.usedPercent)[0];
 		const name = pad(c.bold(provider.title), nameWidth);
-		if (!lead || !tight) {
+		if (!tight) {
 			lines.push(truncateToWidth(`${name} ${c.dim("no quota reported")}`, width));
 			continue;
 		}
 		const kind = pad(c.dim(WINDOW_SHORT[tight.kind] ?? tight.label.slice(0, 5)), 5);
 		const reset = tight.resetsAt ? c.dim(` · ${formatDuration(tight.resetsAt - now)}`) : "";
 		const usable = merged.filter((m) => m.account.tier === "included").length;
-		const count = merged.length > 1 ? c.faint(` ${usable}/${merged.length}`) : "";
+		const count = merged.length > 1 ? c.faint(` · total of ${merged.length} accts${usable < merged.length ? `, ${usable} usable` : ""}`) : "";
 		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
 		for (const { account } of merged) {
 			if (account.blockedUntil && account.blockedUntil > now) lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
