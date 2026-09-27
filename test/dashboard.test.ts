@@ -524,7 +524,7 @@ describe("task stores", () => {
 
 describe("HUD in the Todo pane", () => {
 	const hud: HudSnapshot = {
-		statuses: { memory: "mem:omo-extension-3e4845ad just now (+15)", "omo-extension.usage": "⛁ codex 63%", "omo-extension.guard": "repair patched", "omo-extension.control": "⏸ paused" },
+		statuses: { "native-badge": "(😺 OmO Native by Q Kim)", memory: "mem:omo-extension-3e4845ad just now (+15)", "omo-extension.usage": "⛁ codex 63%", "omo-extension.guard": "repair patched", "omo-extension.control": "⏸ paused" },
 		context: { tokens: 549_200, window: 1_000_000, percent: 54.92 },
 		totals: { input: 132, output: 239_000, cacheRead: 47_200_000, cacheWrite: 1_900_000, cost: 23.883, latestCacheHitRate: 99.5 },
 		model: "claude-opus-5-5:high",
@@ -533,8 +533,8 @@ describe("HUD in the Todo pane", () => {
 
 	test("the slim footer keeps place, context and model, and only statuses that need attention", () => {
 		const line = strip([slimFooterLine({ cwd: `${process.env.HOME}/Developer/omo-extension`, branch: "main", model: "claude-opus-5-5:high", context: hud.context, statuses: new Map(Object.entries(hud.statuses)) }, 160)]);
-		expect(line).toContain("~/Developer/omo-extension");
-		expect(line).toContain("main");
+		expect(line).not.toContain("~/Developer/omo-extension");
+		expect(line).not.toContain("HUD ▸");
 		expect(line).toContain("549K/1M (54.9%)");
 		expect(line).toContain("⏸ paused");
 		expect(line).toContain("claude-opus-5-5:high");
@@ -545,12 +545,15 @@ describe("HUD in the Todo pane", () => {
 
 	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
 		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
-		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud, memory, ended: false, now: 1_790_485_700_000 }, 240, 12));
+		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-extension`, ended: false, now: 1_790_485_700_000 }, 240, 12));
+		expect(text).toContain("pwd ~/Developer/omo-extension main");
+		expect(text).toMatch(/Status OmO · repair patched/);
+		expect(text).not.toContain("Q Kim");
+		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ended: false, now: 0 }, 240, 12))).toContain("mem not active in this session");
 		expect(text).toContain("$23.883");
 		expect(text).toContain("CH 99.5% last");
 		expect(text).toContain("ctx 549K/1M (54.9%) · claude-opus-5-5:high");
-		expect(text).toContain("Memory omo-extension-3e4845ad just now (+15) · 1m merge(");
-		expect(text).toMatch(/Status repair patched/);
+		expect(text).toContain("mem omo-extension-3e4845ad just now (+15) · 1m merge(");
 		expect(memoryRepoFromStatus("mem:omo-extension-3e4845ad just now")).toMatch(/memory\/agents\/omo-extension-3e4845ad\/repo$/);
 		expect(memoryRepoFromStatus("mem:../../etc now")).toBeUndefined();
 	});

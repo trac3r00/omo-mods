@@ -197,6 +197,7 @@ export function sessionPaneRenderer(options) {
                 ...(state ? { watchdog: state } : {}),
                 ...(snapshot ? { hud: snapshot } : {}),
                 memory,
+                ...(current.cwd ? { cwd: current.cwd } : {}),
                 ...(current.contextWindow ? { contextWindow: current.contextWindow } : {}),
                 ended,
                 now,

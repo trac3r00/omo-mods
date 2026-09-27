@@ -42,21 +42,21 @@ export function contextText(context) {
     const tokens = context.tokens === null ? "?" : formatCompactTokens(context.tokens);
     return `${tokens}/${formatCompactTokens(context.window)} (${context.percent === null ? "?" : `${context.percent.toFixed(1)}%`})`;
 }
-function tildePath(path) {
+export function tildePath(path) {
     const home = homedir();
     return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
 }
 /**
- * The one line OmO keeps while its HUD lives in the Todo pane: where you are, which model, how
- * full the context is, and only the statuses that need attention right there (pause, timer, Aside).
+ * The one line OmO keeps while its HUD lives in the strip: how full the context is, which model, and
+ * only the statuses that need attention right there (pause, timer, Aside). Place and branch are in the strip.
  */
 export function slimFooterLine(input, width) {
     const ctx = input.context;
     const ctxText = ctx ? contextText(ctx) : "";
     const ctxColored = ctx?.percent != null && ctx.percent > 90 ? c.bad(ctxText) : ctx?.percent != null && ctx.percent > 70 ? c.warn(ctxText) : c.dim(ctxText);
-    const left = [c.accent(tildePath(input.cwd)), input.branch ? c.warn(input.branch) : "", ctxText ? ctxColored : ""].filter(Boolean).join(c.faint(" • "));
     const attention = [...input.statuses].filter(([key]) => FOOTER_STATUS_KEYS.has(key)).map(([, text]) => text.replace(/[\r\n]+/g, " ")).join("  ");
-    const right = `${attention ? `${attention}  ` : ""}${c.faint("HUD ▸ Todo pane")}  ${c.accent(input.model ?? "")}`;
+    const left = [ctxText ? ctxColored : "", attention].filter(Boolean).join("  ");
+    const right = c.accent(input.model ?? "");
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
     return truncateToWidth(`${left}${" ".repeat(gap)}${right}`, width);
 }

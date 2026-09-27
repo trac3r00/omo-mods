@@ -4,7 +4,7 @@ import type { AccountUsage } from "../usage/types.ts";
 import type { ProviderView } from "../usage/view.ts";
 import type { WatchdogState } from "../control/watch-state.ts";
 import type { QuotaMode } from "./config.ts";
-import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS } from "./hud.ts";
+import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS, tildePath } from "./hud.ts";
 import { formatDuration, formatMoney, formatTokens } from "../usage/util.ts";
 import { type FeedItem, hitRate, type SessionUsage, type SessionView, type TodoPhase, todoProgress, type TodoStatus } from "./log.ts";
 
@@ -138,18 +138,27 @@ export interface MemoryInfo {
 
 /** One line: the memory status, then the latest save when it fits. */
 function memoryLines(memory: MemoryInfo | undefined, width: number, now: number): string[] {
-	if (!memory?.status && !memory?.saves.length) return [];
-	const status = (memory.status ?? "").replace(/^mem:/, "").trim();
-	const save = memory.saves[0];
+	const status = (memory?.status ?? "").replace(/^mem:/, "").trim();
+	const save = memory?.saves[0];
+	if (!status && !save) return [truncateToWidth(`${c.bold("mem")} ${c.faint("not active in this session")}`, width)];
 	const tail = save ? c.faint(` · ${formatDuration(now - save.at)} ${save.subject}`) : "";
-	return [truncateToWidth(`${c.bold("Memory")} ${c.dim(status)}${tail}`, width)];
+	return [truncateToWidth(`${c.bold("mem")} ${c.dim(status)}${tail}`, width)];
+}
+
+function pwdLine(cwd: string | undefined, branch: string | undefined, width: number): string[] {
+	return cwd ? [truncateToWidth(`${c.bold("pwd")} ${c.accent(tildePath(cwd))}${branch ? ` ${c.warn(branch)}` : ""}`, width)] : [];
+}
+
+/** omo-ai's native badge reads "(😺 OmO Native by Q Kim)"; the strip names it plainly. */
+export function plainStatus(text: string): string {
+	return text.replace(/\(\s*\S*\s*OmO Native by Q Kim\s*\)/u, "OmO").replace(/[\r\n]+/g, " ").trim();
 }
 
 function statusLines(hud: HudSnapshot | undefined, width: number): string[] {
 	const rest = Object.entries(hud?.statuses ?? {})
 		.filter(([key]) => !SECTION_STATUS_KEYS.has(key) && !FOOTER_STATUS_KEYS.has(key))
 		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([, text]) => text.replace(/[\r\n]+/g, " ").trim())
+		.map(([, text]) => plainStatus(text))
 		.filter(Boolean);
 	return rest.length ? [truncateToWidth(`${c.bold("Status")} ${c.dim(rest.join(" · "))}`, width)] : [];
 }
@@ -366,6 +375,7 @@ export interface StripInput {
 	watchdog?: WatchdogState;
 	hud?: HudSnapshot;
 	memory?: MemoryInfo;
+	cwd?: string;
 	contextWindow?: number;
 	ended: boolean;
 	now: number;
@@ -391,9 +401,10 @@ export function renderStrip(input: StripInput, width: number, height: number, fr
 		return [head, ...warn, ...todoLines(view.todos, w, h - 1 - warn.length, frame).map((l) => l.replace(/^ {1,3}/, ""))];
 	};
 	const sessionColumn = (w: number): string[] => [
+		...pwdLine(input.cwd, input.hud?.branch, w),
 		...sessionLines(view.usage, w, input.hud, input.contextWindow),
-		...watchdogLines(input.watchdog, w, input.now),
 		...memoryLines(input.memory, w, input.now),
+		...watchdogLines(input.watchdog, w, input.now),
 		...statusLines(input.hud, w),
 	];
 	const quotaColumn = (w: number, h: number): string[] => {

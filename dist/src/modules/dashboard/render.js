@@ -1,5 +1,5 @@
 import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
-import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, SECTION_STATUS_KEYS } from "./hud.js";
+import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, SECTION_STATUS_KEYS, tildePath } from "./hud.js";
 import { formatDuration, formatMoney, formatTokens } from "../usage/util.js";
 import { hitRate, todoProgress } from "./log.js";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -129,18 +129,25 @@ export function sessionLines(usage, width, hud, contextWindow) {
 }
 /** One line: the memory status, then the latest save when it fits. */
 function memoryLines(memory, width, now) {
-    if (!memory?.status && !memory?.saves.length)
-        return [];
-    const status = (memory.status ?? "").replace(/^mem:/, "").trim();
-    const save = memory.saves[0];
+    const status = (memory?.status ?? "").replace(/^mem:/, "").trim();
+    const save = memory?.saves[0];
+    if (!status && !save)
+        return [truncateToWidth(`${c.bold("mem")} ${c.faint("not active in this session")}`, width)];
     const tail = save ? c.faint(` · ${formatDuration(now - save.at)} ${save.subject}`) : "";
-    return [truncateToWidth(`${c.bold("Memory")} ${c.dim(status)}${tail}`, width)];
+    return [truncateToWidth(`${c.bold("mem")} ${c.dim(status)}${tail}`, width)];
+}
+function pwdLine(cwd, branch, width) {
+    return cwd ? [truncateToWidth(`${c.bold("pwd")} ${c.accent(tildePath(cwd))}${branch ? ` ${c.warn(branch)}` : ""}`, width)] : [];
+}
+/** omo-ai's native badge reads "(😺 OmO Native by Q Kim)"; the strip names it plainly. */
+export function plainStatus(text) {
+    return text.replace(/\(\s*\S*\s*OmO Native by Q Kim\s*\)/u, "OmO").replace(/[\r\n]+/g, " ").trim();
 }
 function statusLines(hud, width) {
     const rest = Object.entries(hud?.statuses ?? {})
         .filter(([key]) => !SECTION_STATUS_KEYS.has(key) && !FOOTER_STATUS_KEYS.has(key))
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([, text]) => text.replace(/[\r\n]+/g, " ").trim())
+        .map(([, text]) => plainStatus(text))
         .filter(Boolean);
     return rest.length ? [truncateToWidth(`${c.bold("Status")} ${c.dim(rest.join(" · "))}`, width)] : [];
 }
@@ -342,9 +349,10 @@ export function renderStrip(input, width, height, frame = 0) {
         return [head, ...warn, ...todoLines(view.todos, w, h - 1 - warn.length, frame).map((l) => l.replace(/^ {1,3}/, ""))];
     };
     const sessionColumn = (w) => [
+        ...pwdLine(input.cwd, input.hud?.branch, w),
         ...sessionLines(view.usage, w, input.hud, input.contextWindow),
-        ...watchdogLines(input.watchdog, w, input.now),
         ...memoryLines(input.memory, w, input.now),
+        ...watchdogLines(input.watchdog, w, input.now),
         ...statusLines(input.hud, w),
     ];
     const quotaColumn = (w, h) => {
