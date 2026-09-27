@@ -542,23 +542,24 @@ describe("HUD in the Todo pane", () => {
 		updatedAt: 0,
 	};
 
-	test("the slim footer keeps place, context and model, and only statuses that need attention", () => {
-		const line = strip([slimFooterLine({ cwd: `${process.env.HOME}/Developer/omo-extension`, branch: "main", model: "claude-opus-5-5:high", context: hud.context, statuses: new Map(Object.entries(hud.statuses)) }, 160)]);
-		expect(line).not.toContain("~/Developer/omo-extension");
-		expect(line).not.toContain("HUD ▸");
-		expect(line).toContain("549K/1M (54.9%)");
+	test("the footer keeps only what needs attention where you type: a nearly full context, pause, timer, Aside", () => {
+		const statuses = new Map(Object.entries(hud.statuses));
+		const line = strip([slimFooterLine({ cwd: "/x", branch: "main", model: "claude-opus-5-5:high", context: hud.context, statuses }, 160)]);
 		expect(line).toContain("⏸ paused");
-		expect(line).toContain("claude-opus-5-5:high");
+		expect(line).not.toContain("549K/1M");
+		expect(line).not.toContain("claude-opus-5-5");
 		expect(line).not.toContain("mem:");
 		expect(line).not.toContain("repair patched");
-		expect(line).not.toContain("⛁");
+		expect(slimFooterLine({ cwd: "/x", context: hud.context, statuses: new Map() }, 160)).toBe("");
+		expect(strip([slimFooterLine({ cwd: "/x", context: { tokens: 950_000, window: 1_000_000, percent: 95 }, statuses: new Map() }, 160)])).toContain("950K/1M (95.0%)");
 	});
 
 	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
 		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
 		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-extension`, ended: false, now: 1_790_485_700_000 }, 240, 12));
 		expect(text).toContain("pwd ~/Developer/omo-extension main");
-		expect(text).toMatch(/Status OmO · repair patched/);
+		expect(text).not.toContain("Status");
+		expect(text).toMatch(/CH 99\.5% last · 96\.1% session █+░*/);
 		expect(text).not.toContain("Q Kim");
 		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, ended: false, now: 0 }, 240, 12))).toContain("mem waiting for OmO to report");
 		expect(strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { statuses: {}, updatedAt: 0 }, ended: false, now: 0 }, 240, 12))).toContain("mem not active in this session");

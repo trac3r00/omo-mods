@@ -123,12 +123,20 @@ export function sessionLines(usage: SessionUsage, width: number, hud?: HudSnapsh
 	const session = prompt > 0 ? t.cacheRead / prompt : undefined;
 	const exact = (v: number | undefined): string => (v === undefined ? "-" : `${(v * 100).toFixed(1)}%`);
 	const cache = `${c.bold("CH")} ${hitColor(t.last, exact(t.last))} ${c.dim("last ·")} ${hitColor(session, exact(session))} ${c.dim("session")}`;
-	const spark = sparkline(usage.recentHits, Math.max(0, width - visibleWidth(cache) - 2));
+	const percentFull = hud?.context?.percent ?? (usage.contextTokens !== undefined && contextWindow ? (usage.contextTokens / contextWindow) * 100 : undefined);
+	const ctxPaint = percentFull === undefined ? c.dim : percentFull > 90 ? c.bad : percentFull > 70 ? c.warn : c.ok;
 	return [
 		truncateToWidth(`${c.bold("Usage")} ${c.ok(`$${t.cost.toFixed(3)}`)} ${c.dim(`· in ${formatCompactTokens(prompt)} · out ${formatCompactTokens(t.output)} · ${usage.turns} req`)}`, width),
-		...(ctx || model ? [truncateToWidth(`${c.bold("ctx")} ${c.dim([ctx, model].filter(Boolean).join(" · "))}`, width)] : []),
-		truncateToWidth(`${cache} ${c.teal(spark)}`, width),
+		...(ctx || model ? [truncateToWidth(`${c.bold("ctx")} ${[ctx ? ctxPaint(ctx) : "", model ? c.accent(model) : ""].filter(Boolean).join(c.dim(" · "))}`, width)] : []),
+		truncateToWidth(`${cache} ${hitBar(session, Math.max(4, Math.min(24, width - visibleWidth(cache) - 1)))}`, width),
 	];
+}
+
+/** Session cache hit as a meter: filled share is the hit rate, colour green from 80%, amber from 50%. */
+function hitBar(hit: number | undefined, width: number): string {
+	if (hit === undefined) return c.faint("░".repeat(width));
+	const filled = Math.round(Math.max(0, Math.min(1, hit)) * width);
+	return `${hitColor(hit, "█".repeat(filled))}${c.faint("░".repeat(width - filled))}`;
 }
 
 export interface MemoryInfo {
@@ -159,7 +167,8 @@ function statusLines(hud: HudSnapshot | undefined, width: number): string[] {
 		.filter(([key]) => !SECTION_STATUS_KEYS.has(key) && !FOOTER_STATUS_KEYS.has(key))
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([, text]) => plainStatus(text))
-		.filter(Boolean);
+		// The OmO badge and a healthy repair say nothing actionable; the line shows only when something does.
+		.filter((text) => text && text !== "OmO" && !/^repair patched$/i.test(text));
 	return rest.length ? [truncateToWidth(`${c.bold("Status")} ${c.dim(rest.join(" · "))}`, width)] : [];
 }
 

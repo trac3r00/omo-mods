@@ -92,15 +92,14 @@ export default function dashboardModule(pi, _hub) {
                 snapshotHud(ctx);
                 const usage = ctx.getContextUsage();
                 const thinking = ctx.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
-                return [
-                    slimFooterLine({
-                        cwd: ctx.cwd,
-                        statuses: lastStatuses,
-                        ...(lastBranch ? { branch: lastBranch } : {}),
-                        ...(ctx.model ? { model: `${ctx.model.id}${thinking}` } : {}),
-                        ...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } } : {}),
-                    }, width),
-                ];
+                const line = slimFooterLine({
+                    cwd: ctx.cwd,
+                    statuses: lastStatuses,
+                    ...(lastBranch ? { branch: lastBranch } : {}),
+                    ...(ctx.model ? { model: `${ctx.model.id}${thinking}` } : {}),
+                    ...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } } : {}),
+                }, width);
+                return line ? [line] : [];
             },
             invalidate() { },
         }));
@@ -168,7 +167,12 @@ export default function dashboardModule(pi, _hub) {
         await applyHud(ctx);
         hideTodoWidget(ctx);
         // The strip is part of the session's layout from the first frame; ensure() reuses one left open by a reload.
-        if (usable(ctx) && readDashboardConfig(dataDir).todoPane)
+        const startConfig = readDashboardConfig(dataDir);
+        const owner = selfPane();
+        // The agent column opens with the strip so its roster is there to click from the first frame.
+        if (usable(ctx) && owner && startConfig.subagentPane)
+            guarded("dashboard panes at start", () => ensureRoster(dataDir, owner))();
+        else if (usable(ctx) && startConfig.todoPane)
             guarded("dashboard strip at start", () => openTodo(ctx, true))();
         if (watcher)
             return;

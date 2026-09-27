@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { color as c, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { color as c, truncateToWidth } from "../../shared/ansi.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardDir } from "./config.js";
 /** Statuses that need eyes in the input area stay in OmO's footer; everything else moves to the Todo pane. */
@@ -55,10 +55,9 @@ export function slimFooterLine(input, width) {
     const ctxText = ctx ? contextText(ctx) : "";
     const ctxColored = ctx?.percent != null && ctx.percent > 90 ? c.bad(ctxText) : ctx?.percent != null && ctx.percent > 70 ? c.warn(ctxText) : c.dim(ctxText);
     const attention = [...input.statuses].filter(([key]) => FOOTER_STATUS_KEYS.has(key)).map(([, text]) => text.replace(/[\r\n]+/g, " ")).join("  ");
-    const left = [ctxText ? ctxColored : "", attention].filter(Boolean).join("  ");
-    const right = c.accent(input.model ?? "");
-    const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
-    return truncateToWidth(`${left}${" ".repeat(gap)}${right}`, width);
+    // Context and model live in the strip; a nearly full context still warns here, where you type.
+    const urgent = ctx?.percent != null && ctx.percent > 90 ? ctxColored : "";
+    return truncateToWidth([urgent, attention].filter(Boolean).join("  "), width);
 }
 const MEMORY_REPO = (agentId) => join(homedir(), ".omo", "memory", "agents", agentId, "repo");
 /** The memory agent named in OmO's `mem:<agent> …` status, whose git repo holds the saved notes. */

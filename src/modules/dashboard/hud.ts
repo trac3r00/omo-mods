@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { color as c, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
+import { color as c, truncateToWidth } from "../../shared/ansi.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { dashboardDir } from "./config.ts";
 
@@ -69,10 +69,9 @@ export function slimFooterLine(input: { cwd: string; branch?: string; model?: st
 	const ctxText = ctx ? contextText(ctx) : "";
 	const ctxColored = ctx?.percent != null && ctx.percent > 90 ? c.bad(ctxText) : ctx?.percent != null && ctx.percent > 70 ? c.warn(ctxText) : c.dim(ctxText);
 	const attention = [...input.statuses].filter(([key]) => FOOTER_STATUS_KEYS.has(key)).map(([, text]) => text.replace(/[\r\n]+/g, " ")).join("  ");
-	const left = [ctxText ? ctxColored : "", attention].filter(Boolean).join("  ");
-	const right = c.accent(input.model ?? "");
-	const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
-	return truncateToWidth(`${left}${" ".repeat(gap)}${right}`, width);
+	// Context and model live in the strip; a nearly full context still warns here, where you type.
+	const urgent = ctx?.percent != null && ctx.percent > 90 ? ctxColored : "";
+	return truncateToWidth([urgent, attention].filter(Boolean).join("  "), width);
 }
 
 const MEMORY_REPO = (agentId: string): string => join(homedir(), ".omo", "memory", "agents", agentId, "repo");

@@ -97,8 +97,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				snapshotHud(ctx);
 				const usage = ctx.getContextUsage();
 				const thinking = ctx.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
-				return [
-					slimFooterLine(
+				const line = slimFooterLine(
 						{
 							cwd: ctx.cwd,
 							statuses: lastStatuses,
@@ -107,8 +106,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 							...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } } : {}),
 						},
 						width,
-					),
-				];
+					);
+				return line ? [line] : [];
 			},
 			invalidate(): void {},
 		}));
@@ -173,7 +172,11 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		await applyHud(ctx);
 		hideTodoWidget(ctx);
 		// The strip is part of the session's layout from the first frame; ensure() reuses one left open by a reload.
-		if (usable(ctx) && readDashboardConfig(dataDir).todoPane) guarded("dashboard strip at start", () => openTodo(ctx, true))();
+		const startConfig = readDashboardConfig(dataDir);
+		const owner = selfPane();
+		// The agent column opens with the strip so its roster is there to click from the first frame.
+		if (usable(ctx) && owner && startConfig.subagentPane) guarded("dashboard panes at start", () => ensureRoster(dataDir as string, owner))();
+		else if (usable(ctx) && startConfig.todoPane) guarded("dashboard strip at start", () => openTodo(ctx, true))();
 		if (watcher) return;
 		watcher = safeInterval("dashboard agent panes", async () => {
 			if (!dataDir || !usable(ctx)) return;
