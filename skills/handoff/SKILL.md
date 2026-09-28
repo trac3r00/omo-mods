@@ -3,7 +3,7 @@ name: handoff
 description: "Continue an explicitly delegated OmO task while the user is away from the desk: resolve reversible choices, report pending decisions as plain text, and finish all authorized independent work. Not for browser handoff, transferring work to another person, or expanding permissions."
 compatibility: "Instruction-only. Uses the host's existing task, goal, monitor, permission, and session controls."
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   evaluation: "scenario-checked; not a runtime enforcement hook"
 ---
 
@@ -20,11 +20,14 @@ Use when the user explicitly invokes this skill or delegates continuation while
 away. Take the current task, latest corrections, accepted plan, and existing
 authorizations as the scope. Do not invent another project if no objective exists.
 
-State a short receipt in ordinary output:
+State a short receipt in ordinary output, as plain text (never a `>` quote:
+OmO draws quotes in the same grey as thinking, so they read as unfinished):
 
-> Handoff active: I will finish [objective] within [scope]. I will choose
-> reversible defaults, record decisions here, and leave approval-only actions
-> pending while completing everything independent of them.
+```text
+Handoff active: I will finish [objective] within [scope]. I will choose
+reversible defaults, record decisions here, and leave approval-only actions
+pending while completing everything independent of them.
+```
 
 Do not ask the user to confirm this receipt. If no actionable objective exists,
 state that plainly and do not start speculative work.
@@ -97,17 +100,15 @@ paid account or weaker model to keep activity going.
 
 ## Plain-text reporting
 
-Use short, actionable statements rather than unattended questionnaires:
+Use short, actionable statements rather than unattended questionnaires, written
+as plain lines (not `>` quotes and not code blocks):
 
-> Decision: used [choice] because [evidence]. Reversible by [step].
-
-> Pending approval: [exact action and target]. Not performed. Completed
-> [independent work] instead.
-
-> External wait: [handle] resumes on [event]. Completed [other work] meanwhile.
-
-> Blocked branch: [failure and evidence]. Remaining dependency: [specific
-> input or capability]. No independent work remains for this branch.
+```text
+Decision: used [choice] because [evidence]. Reversible by [step].
+Pending approval: [exact action and target]. Not performed. Completed [independent work] instead.
+External wait: [handle] resumes on [event]. Completed [other work] meanwhile.
+Blocked branch: [failure and evidence]. Remaining dependency: [specific input or capability]. No independent work remains for this branch.
+```
 
 Avoid repeating the same pending question on every wake. Update the checkpoint
 only when state changes. Never describe an unapproved action as already done.

@@ -7,6 +7,7 @@ import chatModule from "./modules/chat/index.ts";
 import controlModule from "./modules/control/index.ts";
 import dashboardModule from "./modules/dashboard/index.ts";
 import guardModule, { healthReport } from "./modules/guard/index.ts";
+import handoffModule from "./modules/handoff/index.ts";
 import herdrModule from "./modules/herdr/index.ts";
 import managerModule from "./modules/manager/index.ts";
 import notifyModule from "./modules/notify/index.ts";
@@ -32,6 +33,7 @@ export const MODULES: readonly OmoExtensionModule[] = [
 	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)", register: controlModule },
 	{ id: "herdr", description: "Herdr window freeze watchdog with automatic recovery (/herdr)", register: herdrModule },
 	{ id: "todo", description: "Keeps todo checks from failing when the task text is a near miss of the list (trimmed, extended or reworded)", register: todoModule },
+	{ id: "handoff", description: "Keeps OmO's final report from being written as a quote, which OmO draws in the same grey as thinking", register: handoffModule },
 	{ id: "dashboard", description: "Herdr side panes: todo list with usage and cache on the right, subagents one page each at the bottom (/dashboard)", register: dashboardModule },
 	{ id: "chat", description: "OmO chat in the /ext dashboard, on OmO's own session host, and a way into your terminal sessions (/ext chat)", register: chatModule },
 	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return ($browser-aside, /aside)", register: asideModule },

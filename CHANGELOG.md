@@ -11,6 +11,12 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Fixed
 
+- Final reports no longer look like thinking. OmO's system prompt shows the handoff report
+  (Ask / For you / Now / Next) as a `>` quote, models copied it, and OmO draws quotes in the same
+  grey as thinking. The new `handoff` module drops the quote marker from that template each turn
+  (unchanged OmO quoted the report in 3 of 3 test runs, with the module 0 of 3), and the bundled
+  `handoff` skill gives its status lines as plain text.
+
 - Web dashboard on phones and over `/ext remote`: an open conversation fills the screen again (it
   collapsed to a short box with the composer mid-screen); every touch control is at least 44px;
   toasts stay above the composer and the on-screen keyboard; polling pauses in a background tab
