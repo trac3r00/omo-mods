@@ -40,6 +40,18 @@ Node.js 24+ and OmO 5.0.1 (or 5.0.0 / 5.0.0-0.beta.88 / beta.90); newer builds r
 guard, which switches off only what changed. Both OmO's official bun install
 (`bun add -g omo-ai`) and an npm global install are supported.
 
+For a private registry or a local release tarball, use the same two-step flow:
+
+```sh
+npm i -g omo-extension@<version>       # private registry
+npm i -g ./omo-extension-<version>.tgz # local tarball
+omo-extension setup
+```
+
+The npm global bin directory must be on `PATH`. Check it with `npm prefix -g`;
+on Unix the command directory is `<prefix>/bin`. Verify the installation before
+setup with `command -v omo-extension`.
+
 From a checkout instead: `omo install ./path/to/omo-extension` (and `npm link`
 for the command). Do not mix the two: `setup` tells you if another copy is
 still registered.
