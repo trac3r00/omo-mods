@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    env:
+      # The OmO release the extension's types and seam checks are built against.
+      OMO_AI_VERSION: 5.0.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Link the OmO engine the types come from
+        run: |
+          npm install --prefix "$RUNNER_TEMP/omo" --ignore-scripts --no-audit --no-fund "omo-ai@$OMO_AI_VERSION"
+          OMO_AI_ROOT="$RUNNER_TEMP/omo/node_modules/omo-ai" node scripts/link-host.mjs
+
+      - name: Typecheck, build, tests, skill tests
+        run: npm run check
+
+      - name: Committed dist matches the sources
+        run: git diff --exit-code -- dist
+
+      - name: Packed CLI runs from a global install
+        run: |
+          npm pack --silent
+          npm install -g --prefix "$RUNNER_TEMP/cli" ./omo-extension-*.tgz
+          "$RUNNER_TEMP/cli/bin/omo-extension" --version
+          "$RUNNER_TEMP/cli/bin/omo-extension" help > /dev/null
