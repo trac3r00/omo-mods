@@ -7,8 +7,14 @@ import type { ThemeLike } from "../src/modules/usage/render.ts";
 import type { UsageStore } from "../src/modules/usage/store.ts";
 import type { DashboardState } from "../src/modules/usage/view.ts";
 
-// Repair must remain usable even when the normal dashboard/runtime imports are broken.
-if (process.argv[2] === "repair") {
+// Repair, version and status must remain usable even when the normal dashboard/runtime imports are broken.
+if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[2] === "version") {
+	const { packageVersion } = await import("../src/modules/status.ts");
+	process.stdout.write(`omo-extension ${packageVersion()}\n`);
+} else if (process.argv[2] === "status") {
+	const { statusCommand } = await import("../src/modules/status.ts");
+	process.exitCode = await statusCommand(process.argv.slice(3));
+} else if (process.argv[2] === "repair") {
 	const { repairCommand } = await import("../src/modules/repair/index.ts");
 	process.exitCode = await repairCommand(process.argv.slice(3));
 } else if (process.argv[2] === "upgrade") {
@@ -53,6 +59,8 @@ const [
 
 const HELP = `omo-extension - add-ons for OmO
 
+  omo-extension --version                                    Print this extension's version
+  omo-extension status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
   omo-extension web [usage|skills|activity]                  Open the dashboard in your browser (chat needs a running OmO: /ext chat)
   omo-extension usage [status|json]                          Usage, quota and token stats from stored data
   omo-extension usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached

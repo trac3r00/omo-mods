@@ -1,0 +1,73 @@
+import { afterEach, expect, test } from "bun:test";
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { RepairStatus } from "../src/modules/repair/engine.ts";
+import { collectStatus, compareVersions, renderStatus } from "../src/modules/status.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function fixture(): { root: string; agentDir: string; engine: string } {
+	const base = mkdtempSync(join(tmpdir(), "omo-ext-status-"));
+	dirs.push(base);
+	const root = join(base, "ext");
+	mkdirSync(root, { recursive: true });
+	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo-extension", version: "0.4.1", omoExtension: { testedWith: ["2026.9.27"] } }));
+	const agentDir = join(base, "agent");
+	mkdirSync(agentDir, { recursive: true });
+	const modules = join(base, "global", "node_modules");
+	mkdirSync(join(modules, "omo-ai"), { recursive: true });
+	writeFileSync(join(modules, "omo-ai", "package.json"), JSON.stringify({ name: "omo-ai", version: "5.0.1" }));
+	const engine = join(modules, "@code-yeongyu", "senpi");
+	mkdirSync(engine, { recursive: true });
+	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.9.27" }));
+	return { root, agentDir, engine };
+}
+
+const repairState = (state: RepairStatus["state"]) => (engineRoot: string): RepairStatus => ({ engineRoot, state, changed: 0, detail: "" });
+
+test("versions compare numerically, and a pre-release sorts before its release", () => {
+	expect(compareVersions("0.4.10", "0.4.9")).toBeGreaterThan(0);
+	expect(compareVersions("0.4.1", "0.4.1")).toBe(0);
+	expect(compareVersions("5.0.0-0.beta.90", "5.0.0")).toBeLessThan(0);
+	expect(compareVersions("0.3.0", "0.4.1")).toBeLessThan(0);
+});
+
+test("status reports a registered, tested, repaired install as fine and names an available update", async () => {
+	const { root, agentDir, engine } = fixture();
+	writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [root] }));
+	const report = await collectStatus({ root, agentDir, latest: async () => ({ version: "0.4.2", registry: "https://registry.example/" }), engineRoot: () => engine, repair: repairState("patched") });
+	expect(report.problems).toBe(0);
+	expect(report.extension.registered).toBe(true);
+	expect(report.omo).toMatchObject({ version: "5.0.1", engine: "2026.9.27", tested: true, reviewed: true, repair: "patched" });
+	const text = renderStatus(report).join("\n");
+	expect(text).toContain("omo-extension 0.4.1");
+	expect(text).toContain("update available: 0.4.1 -> 0.4.2 on https://registry.example/");
+	expect(text).toContain("OmO 5.0.1  (engine senpi 2026.9.27)");
+	expect(text).toContain("runtime repairs patched");
+});
+
+test("status counts what needs attention and says what to run", async () => {
+	const { root, agentDir, engine } = fixture();
+	const report = await collectStatus({ root, agentDir, latest: async () => { throw new Error("offline"); }, engineRoot: () => engine, repair: repairState("pristine") });
+	expect(report.problems).toBe(2);
+	const text = renderStatus(report).join("\n");
+	expect(text).toContain("not registered with OmO; run: omo-extension setup");
+	expect(text).toContain("could not check for updates: offline");
+	expect(text).toContain("runtime repairs pristine; close OmO, then run: omo-extension repair apply");
+	const missing = await collectStatus({ root, agentDir, engineRoot: () => { throw new Error("Cannot locate omo's engine"); }, repair: repairState("patched") });
+	expect(renderStatus(missing).join("\n")).toContain("Cannot locate omo's engine");
+	expect(missing.latest).toBeUndefined();
+});
+
+test("the CLI answers --version with the package version", async () => {
+	const repo = join(import.meta.dir, "..");
+	const version = (JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { version: string }).version;
+	const { stdout } = await promisify(execFile)(process.execPath, [join(repo, "bin", "omo-extension.ts"), "--version"], { timeout: 20_000 });
+	expect(stdout.trim()).toBe(`omo-extension ${version}`);
+}, 25_000);
