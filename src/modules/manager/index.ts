@@ -11,12 +11,13 @@ function skillLabel(skill: SkillEntry): string {
 	return `${skill.name}  [${ORIGIN[skill.origin] ?? skill.origin}]${flags ? `  (${flags})` : ""}`;
 }
 
-export default function managerModule(pi: ExtensionAPI, hub: Hub): void {
+export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: typeof createManagers = createManagers): void {
 	let managers: Managers | undefined;
 	let registered = false;
+	let installed: string[] = [];
 
 	const ensure = (agentDir: string, cwd: string): Managers => {
-		managers ??= createManagers(agentDir, cwd);
+		managers ??= makeManagers(agentDir, cwd);
 		if (!registered) {
 			for (const section of managerSections(() => managers as Managers)) hub.register(section);
 			registered = true;
@@ -26,13 +27,23 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub): void {
 
 	pi.on("session_start", async (_event, ctx) => {
 		const m = ensure(ctx.agentDir, ctx.cwd);
+		installed = [];
 		if (ctx.mode !== "tui") return;
 		try {
-			const installed = m.skills.installBundled();
-			if (installed.length > 0) ctx.ui.notify(`omo-extension installed ${installed.join(", ")} into ~/.agents/skills · /reload to use them`, "info");
+			installed = m.skills.installBundled();
+			if (installed.length > 0) ctx.ui.notify(`omo-extension installed ${installed.join(", ")} into ~/.agents/skills`, "info");
 		} catch (error) {
 			ctx.ui.notify(`Could not install bundled skills: ${error instanceof Error ? error.message : String(error)}`, "warning");
 		}
+	});
+
+	pi.on("resources_discover", () => {
+		if (installed.length === 0) return;
+		return {
+			skillPaths: managers?.skills.list()
+				.filter((skill) => skill.origin === "custom" && installed.includes(skill.name))
+				.map((skill) => ({ path: skill.path, scope: "user" as const })),
+		};
 	});
 
 	async function manageSkill(skill: SkillEntry, ctx: ExtensionCommandContext, m: Managers): Promise<void> {

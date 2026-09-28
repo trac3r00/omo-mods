@@ -1,12 +1,17 @@
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.js";
 const run = promisify(execFile);
-const BUNDLED_NATIVE_OVERRIDES = new Set(["coding-agent-sessions"]);
+const BUNDLED_SOURCE = "omo-extension (bundled)";
+/** SHA-256 of each stub earlier releases shipped to hide a native skill; only exact copies are retired. */
+const RETIRED_BUNDLED_STUBS = {
+    "coding-agent-sessions": new Set(["48915840ecf8a86dd59e4d1883da999652a89b2cf43ccf7c530318a87a7bde5b"]),
+};
 async function fetchSource(source, cwd) {
     const trimmed = source.trim();
     const local = trimmed.startsWith("~") ? join(homedir(), trimmed.slice(1)) : trimmed;
@@ -103,12 +108,43 @@ function occupied(path) {
         return false;
     }
 }
-/** Bundled skills install once; explicit native overrides shadow only read-only package copies. */
+/**
+ * Moves only an untouched copy of a stub this extension shipped to the restorable trash. Identity is exact: the
+ * directory holds nothing but a SKILL.md whose bytes match a shipped stub, and any provenance record is ours.
+ * Some installs lack a provenance record, so its absence is allowed; a user's edit, extra file, symlink, or
+ * foreign source keeps the copy. Assumption: an unedited, provenance-less, byte-identical regular copy is the
+ * old install, because exact content cannot prove who put it there.
+ */
+function retireBundledStubs(manager, customPath) {
+    const imports = manager.provenance();
+    let forgotProvenance = false;
+    for (const [name, shippedHashes] of Object.entries(RETIRED_BUNDLED_STUBS)) {
+        const target = join(customPath, name);
+        const skillFile = join(target, "SKILL.md");
+        if (!existsSync(skillFile) || lstatSync(target).isSymbolicLink() || !lstatSync(skillFile).isFile())
+            continue;
+        if (readdirSync(target).join("\n") !== "SKILL.md")
+            continue;
+        if (!shippedHashes.has(createHash("sha256").update(readFileSync(skillFile)).digest("hex")))
+            continue;
+        if (target in imports && imports[target]?.source !== BUNDLED_SOURCE)
+            continue;
+        manager.remove(target);
+        if (target in imports) {
+            delete imports[target];
+            forgotProvenance = true;
+        }
+    }
+    if (forgotProvenance)
+        manager.recordProvenance(imports);
+}
+/** Bundled skills install once and never shadow a skill of the same name. */
 export function installBundledSkills(manager) {
     const bundled = join(extensionPackageRoot(), "skills");
     const custom = manager.roots().find((r) => r.origin === "custom");
     if (!custom || !existsSync(bundled))
         return [];
+    retireBundledStubs(manager, custom.path);
     const present = manager.list();
     const imports = manager.provenance();
     const installed = [];
@@ -117,14 +153,11 @@ export function installBundledSkills(manager) {
         const target = join(custom.path, name);
         if (!NAME_PATTERN.test(name) || occupied(target))
             continue;
-        const existing = present.filter((skill) => skill.enabled && skill.name === name);
-        const isNativeOverride = BUNDLED_NATIVE_OVERRIDES.has(name);
-        const nativeOnly = existing.every((skill) => skill.origin === "default" || skill.origin === "conditional");
-        if (existing.length > 0 && (!isNativeOverride || !nativeOnly))
+        if (present.some((skill) => skill.enabled && skill.name === name))
             continue;
         mkdirSync(custom.path, { recursive: true });
         cpSync(dir, target, { recursive: true, dereference: true });
-        imports[target] = { source: "omo-extension (bundled)", importedAt: Date.now() };
+        imports[target] = { source: BUNDLED_SOURCE, importedAt: Date.now() };
         installed.push(name);
     }
     if (installed.length > 0)
