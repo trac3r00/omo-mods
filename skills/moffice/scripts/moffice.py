@@ -21,7 +21,7 @@ if not __package__:
     __package__ = Path(__file__).resolve().parent.name
 
 from ._excel import excel
-from ._office import OfficeError
+from ._office import OfficeError, staged
 from ._powerpoint import powerpoint
 from ._word import word
 
@@ -104,14 +104,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: Microsoft {options.app} is not installed", file=sys.stderr)
         return 2
     try:
-        if options.app == "apps":
-            result = {"apps": apps()}
-        elif options.app == "excel":
-            result = excel(options)
-        elif options.app == "word":
-            result = word(options)
-        else:
-            result = powerpoint(options)
+        with staged(options) as mapping:
+            if options.app == "apps":
+                result = {"apps": apps()}
+            elif options.app == "excel":
+                result = excel(options)
+            elif options.app == "word":
+                result = word(options)
+            else:
+                result = powerpoint(options)
+        if isinstance(result.get("file"), str):
+            result["file"] = mapping.get(result["file"], result["file"])
     except OfficeError as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False))
         return 1

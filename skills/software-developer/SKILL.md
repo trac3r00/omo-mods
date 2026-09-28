@@ -1,9 +1,9 @@
 ---
 name: software-developer
-description: "Design, build, test, release, operate, and retire software changes using evidence-labeled practice from public large-company accounts, research, and platform standards, without treating any FAANG method as universal. Use for engineering decision briefs, compatibility and migration plans, test and release strategy, reliability and security work, and team-level engineering practice; use project-management for schedules, portfolios, and launch program management."
+description: "Design, build, test, release, operate, and retire software changes using evidence-labeled practice from public large-company accounts, research, and platform standards, without treating any FAANG method as universal. Use for engineering decision briefs, compatibility and migration plans, test and release strategy, reliability and security work, and team-level engineering practice; use project-management for schedules, portfolios, and launch program management. Language-level coding mechanics belong to programming, and diagnosing a concrete fault to debugging; a small code-only change needs none of this skill."
 compatibility: Instruction-only; adapt recommendations to the repository, team size, platform, and operational risk.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   tags:
     - software-development
     - engineering

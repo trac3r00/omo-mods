@@ -35,19 +35,62 @@ sys.dont_write_bytecode = True
 
 TAB: Final = "character id 9"
 JsonValue: TypeAlias = str | int | float | bool | None | list[str] | list[dict[str, str | int]] | dict[str, "JsonValue"]
-STATUS_BODY: Final = f"""tell application "Spotify"
+# Reading status must not launch Spotify, and a player with no loaded track has no current-track fields.
+STATUS_BODY: Final = f"""if application "Spotify" is not running then
+set answerText to my b64("not running")
+else
+tell application "Spotify"
+set stateValue to player state as text
+set trackName to ""
+set artistName to ""
+set albumName to ""
+set trackDuration to ""
+set trackPosition to ""
+set trackUrl to ""
+try
+-- Read the URL first and again last, so metadata from two different tracks is never combined.
+set trackUrl to spotify url of current track as text
+-- Re-sample the state inside the guard so it belongs to the same track as the metadata.
 set stateValue to player state as text
 set trackName to name of current track as text
 set artistName to artist of current track as text
 set albumName to album of current track as text
 set trackDuration to duration of current track as text
 set trackPosition to player position as text
+-- Spotify IDs are case-sensitive, and AppleScript text comparison ignores case by default.
+considering case
+if (spotify url of current track as text) is not trackUrl then error "track changed while reading" number 9901
+end considering
+on error errorMessage number errorNumber
+-- Only a missing current track (-1700 coercion, -1728 no such object) means "no track"; re-raise anything else.
+if errorNumber is not in {{-1700, -1728}} then error errorMessage number errorNumber
+-- Drop anything read before the track vanished so no stale metadata is reported.
+set trackName to ""
+set artistName to ""
+set albumName to ""
+set trackDuration to ""
+set trackPosition to ""
+set trackUrl to ""
+end try
+-- With no track, re-sample the state after the failure so it matches the empty metadata.
+if trackUrl is "" then
+set stateValue to player state as text
+-- Confirm the track is still absent after that sample; a track that appeared meanwhile is churn (retried once).
+try
 set trackUrl to spotify url of current track as text
+error "track changed while reading" number 9901
+on error errorMessage number errorNumber
+if errorNumber is not in {{-1700, -1728}} then error errorMessage number errorNumber
+set trackUrl to ""
+end try
+end if
 set volumeValue to sound volume as text
 set shuffleValue to shuffling as text
 set repeatValue to repeating as text
 set answerText to (my b64(stateValue) & {TAB} & my b64(trackName) & {TAB} & my b64(artistName) & {TAB} & my b64(albumName) & {TAB} & trackDuration & {TAB} & trackPosition & {TAB} & my b64(trackUrl) & {TAB} & volumeValue & {TAB} & shuffleValue & {TAB} & repeatValue)
-end tell"""
+end tell
+end if"""
+NOT_RUNNING: Final = "not running"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,21 +149,37 @@ end run"""
 
 def status() -> dict[str, JsonValue]:
     """Read Spotify's current player state."""
-    lines = run_script(STATUS_BODY)
+    try:
+        lines = run_script(STATUS_BODY)
+    except SkillError as error:
+        # A track change mid-read is retried once; a second change is reported, never merged.
+        if "(9901)" not in str(error):
+            raise
+        lines = run_script(STATUS_BODY)
     if len(lines) != 1:
         raise SkillError("Spotify returned an invalid status payload")
     fields = lines[0].split("\t")
+    if len(fields) == 1 and base64.b64decode(fields[0]).decode() == NOT_RUNNING:
+        empty: dict[str, JsonValue] = dict.fromkeys(
+            ("track_name", "artist", "album", "duration_ms", "position_seconds", "spotify_url", "volume", "shuffle", "repeat"),
+        )
+        return {"player_state": NOT_RUNNING, **empty}
     if len(fields) != 10:
         raise SkillError("Spotify returned an invalid status field count")
+
+    def text(value: str) -> str | None:
+        return base64.b64decode(value).decode() or None
+
     try:
         return {
             "player_state": base64.b64decode(fields[0]).decode(),
-            "track_name": base64.b64decode(fields[1]).decode(),
-            "artist": base64.b64decode(fields[2]).decode(),
-            "album": base64.b64decode(fields[3]).decode(),
-            "duration_ms": int(float(fields[4])),
-            "position_seconds": float(fields[5]),
-            "spotify_url": base64.b64decode(fields[6]).decode(),
+            "track_name": text(fields[1]),
+            "artist": text(fields[2]),
+            "album": text(fields[3]),
+            # AppleScript "as text" uses the system decimal separator (e.g. "153,5").
+            "duration_ms": int(float(fields[4].replace(",", "."))) if fields[4] else None,
+            "position_seconds": float(fields[5].replace(",", ".")) if fields[5] else None,
+            "spotify_url": text(fields[6]),
             "volume": int(fields[7]),
             "shuffle": fields[8].lower() == "true",
             "repeat": fields[9].lower() == "true",
@@ -129,8 +188,14 @@ def status() -> dict[str, JsonValue]:
         raise SkillError("Spotify returned malformed status values") from error
 
 
-def mutation(action: str, body: str, *args: str) -> dict[str, JsonValue]:
-    """Run one Spotify mutation and report its resulting status."""
+def mutation(action: str, body: str, *args: str, launch: bool = False) -> dict[str, JsonValue]:
+    """Run one Spotify mutation and report its resulting status.
+
+    Only playback requests (launch=True) may start Spotify; anything else refuses when it is closed,
+    because a launch can resume playback on its own.
+    """
+    if not launch:
+        body = 'if application "Spotify" is not running then error "Spotify is not running" number 9902\n' + body
     run_script(body + '\nset answerText to "done"', *args)
     return {"action": action, "status": status()}
 
@@ -164,11 +229,11 @@ def execute(args: argparse.Namespace) -> dict[str, JsonValue]:
         return status()
     if args.command == "play":
         body = 'tell application "Spotify" to play' if args.uri is None else 'tell application "Spotify" to play track (item 1 of argv)'
-        return mutation("play", body, *(() if args.uri is None else (args.uri,)))
+        return mutation("play", body, *(() if args.uri is None else (args.uri,)), launch=True)
     if args.command == "pause":
         return mutation("pause", 'tell application "Spotify" to pause')
     if args.command == "toggle":
-        return mutation("toggle", 'tell application "Spotify" to playpause')
+        return mutation("toggle", 'tell application "Spotify" to playpause', launch=True)
     if args.command in ("next", "previous"):
         command = "next track" if args.command == "next" else "previous track"
         return mutation(args.command, f'tell application "Spotify" to {command}')
@@ -181,14 +246,24 @@ def execute(args: argparse.Namespace) -> dict[str, JsonValue]:
             return {"volume": status()["volume"]}
         if not 0 <= args.value <= 100:
             raise SkillError("volume must be between 0 and 100", 2)
-        return mutation("volume", 'tell application "Spotify" to set sound volume to (((item 1 of argv) as integer) + 1)', str(args.value))
+        # Spotify stores some values one step low (set 50 reads 49), and a read inside the same script can be
+        # stale, so check a separate status read and compensate once by +1 when it is short.
+        setter = 'tell application "Spotify" to set sound volume to ((item 1 of argv) as integer)'
+        result = mutation("volume", setter, str(args.value))
+        actual = result["status"]["volume"] if isinstance(result["status"], dict) else None
+        if isinstance(actual, int) and actual < args.value < 100:
+            result = mutation("volume", setter, str(args.value + 1))
+            actual = result["status"]["volume"] if isinstance(result["status"], dict) else None
+        if actual != args.value:
+            raise SkillError(f"Spotify volume reads {actual} after requesting {args.value}; that value is not reachable exactly")
+        return {**result, "requested": args.value, "exact": True}
     if args.command in ("shuffle", "repeat"):
         property_name = "shuffling" if args.command == "shuffle" else "repeating"
         return mutation(args.command, f'tell application "Spotify" to set {property_name} to ((item 1 of argv) is "on")', args.value)
     if args.command == "open-search":
         uri = "spotify:search:" + quote(args.query, safe="")
-        return mutation("open-search", 'open location (item 1 of argv)', uri)
-    return mutation("open", 'open location (item 1 of argv)', args.uri)
+        return mutation("open-search", 'open location (item 1 of argv)', uri, launch=True)
+    return mutation("open", 'open location (item 1 of argv)', args.uri, launch=True)
 
 
 def emit(result: dict[str, JsonValue], as_json: bool) -> None:
@@ -203,8 +278,10 @@ def emit(result: dict[str, JsonValue], as_json: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run the Spotify CLI."""
     arguments = list(sys.argv[1:] if argv is None else argv)
-    as_json = "--json" in arguments
-    arguments = [argument for argument in arguments if argument != "--json"]
+    # --json is a global flag only before "--"; after it, every token is positional data.
+    end = arguments.index("--") if "--" in arguments else len(arguments)
+    as_json = "--json" in arguments[:end]
+    arguments = [argument for argument in arguments[:end] if argument != "--json"] + arguments[end:]
     try:
         result = execute(parser().parse_args(arguments))
     except SkillError as error:

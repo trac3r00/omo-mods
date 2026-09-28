@@ -2,7 +2,7 @@
 name: moffice
 description: Drives Microsoft Word, Excel, and PowerPoint through their macOS AppleScript dictionaries to inspect, edit, create, and export documents. Use when asked to work with locally installed Microsoft Office files or inspect Office installation status on this Mac.
 when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
-version: 1.0.0
+version: 1.1.0
 license: MIT
 metadata:
   agentskills:
@@ -56,15 +56,23 @@ shape on each slide, in shape order.
 - The requested source must exist except for `excel new`, `excel write`, and
   `word`/`powerpoint create`. New documents must not overwrite existing files.
   Keep copies of important files before using editing commands.
-- macOS can ask for Automation permission. Office's sandbox may also display
-  **Grant File Access** on first access to a directory. Grant it manually if
-  authorized; this skill never clicks a dialog or types into another app.
-  An AppleEvent timeout (`-1712`) or denial (`-1743`) returns an actionable
-  JSON error after at most 30 seconds. Resolve it under System Settings >
-  Privacy & Security > Automation > your terminal app > Microsoft Office app.
-  If the app was launched but could not respond, quit it after approving
-  Automation access; the helper cannot safely close it while consent is pending.
+- Office never touches your folders directly: each command copies the file into
+  a private folder inside Office's shared container
+  (`~/Library/Group Containers/UBF8T346G9.Office/omo-moffice/`), works on the
+  copy, and only after success replaces or creates the real file with one
+  rename. That container needs no sandbox **Grant File Access** prompt, so the
+  prompt does not appear for files anywhere on disk. The private folder is
+  always removed, also after a failure; a failed edit leaves the original as it was.
+- macOS can still ask once for Automation permission. A denial (`-1743`) is
+  reported as denied; a call that does not answer within 30 seconds (`-1712` or a
+  hang) is reported as "did not respond", and an app the helper launched is
+  asked to quit. If it cannot quit (a dialog is open), the error says so.
+  Resolve Automation under System Settings > Privacy & Security > Automation >
+  your terminal app > Microsoft Office app. This skill never clicks a dialog.
   See [Office AppleScript notes](references/applescript.md).
+- `word create --title` puts the title as a visible Heading 1 first line (and
+  sets the document's Title property). `word append` inserts a new paragraph at
+  the end, so existing formatting is kept.
 - Exit `0`: success. Exit `1`: document, input-data, or Office-level failure,
   with a JSON `error` on stdout even without `--json`. Exit `2`: invalid
   command/options, unsupported platform, or missing Office app.

@@ -18,15 +18,15 @@ browser automation.
 ## TV app (macOS)
 
 ```bash
-python3 scripts/apple_tv.py --json app status
-python3 scripts/apple_tv.py app search "The Big Short"
-python3 scripts/apple_tv.py app play-item "The Big Short"
-python3 scripts/apple_tv.py app play
-python3 scripts/apple_tv.py app pause
-python3 scripts/apple_tv.py app toggle
-python3 scripts/apple_tv.py app next
-python3 scripts/apple_tv.py app previous
-python3 scripts/apple_tv.py app volume 35
+python3 scripts/apple_tv.py --json status
+python3 scripts/apple_tv.py search "The Big Short"
+python3 scripts/apple_tv.py play-item "The Big Short"
+python3 scripts/apple_tv.py play
+python3 scripts/apple_tv.py pause
+python3 scripts/apple_tv.py toggle
+python3 scripts/apple_tv.py next
+python3 scripts/apple_tv.py previous
+python3 scripts/apple_tv.py volume 35
 ```
 
 `status` includes player state, volume, title, show, album, duration, and

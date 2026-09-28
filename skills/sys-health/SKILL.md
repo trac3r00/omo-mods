@@ -19,5 +19,7 @@ python3 scripts/sys_health.py --max-disk-pct 90 --max-mem-pct 85
 
 The report includes disk, memory, load, top processes, and zombie count.
 Budget breaches and zombies return exit code `1`; normal health returns `0`.
+Unavailable metrics return `null` in JSON with `status: "unavailable"` and
+exit code `2`; the text report labels them unavailable.
 The helper is read-only and uses `statvfs`, `sysctl`/`vm_stat`, `/proc`, and
 `ps` without `psutil` or vendor binaries.

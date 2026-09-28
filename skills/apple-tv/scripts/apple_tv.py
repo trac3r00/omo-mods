@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-# How to run: python3 scripts/apple_tv.py --json app status
+# How to run: python3 scripts/apple_tv.py --json status
 """Control the macOS TV app through its AppleScript dictionary.
 
 Exit codes: 0 success, 1 app-level failure, 2 usage, permission or non-macOS.

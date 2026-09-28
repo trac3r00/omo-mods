@@ -112,7 +112,8 @@ could simply omit them - so always read the report artifact itself (step 5). Rej
 report and ask for a corrected one instead of summarising an incomplete answer.
 If the Pro engine's CLI is interrupted, its detached worker and Chrome may keep
 going: run `pro-engine.mjs recover --session <id> --manifest <manifest>` to
-reattach and publish; never submit the same brief a second time.
+reattach and publish; it exits 4 while the answer is still pending. Never
+submit the same brief a second time.
 If a run stalls, sits on an approval dialog, or loses its transport, recover
 the same session rather than submitting a duplicate. Ask the user only
 for what a human must do: a login, an account choice, an approval prompt, or a

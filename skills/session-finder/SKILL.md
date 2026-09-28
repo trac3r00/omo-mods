@@ -1,8 +1,8 @@
 ---
 name: session-finder
 description: Finds currently running coding-agent processes across Claude Code, Codex, OmO/Senpi, OpenCode, Hermes, Cursor, Gemini CLI, aider, and related clients, with provider grouping, uptime, JSON output, watch mode, and SIGTERM-only safe kill. Use for live process administration, not transcript history.
-when_to_use: "Use when the user asks which coding agents are running, which client owns a process, whether an OmO host is alive, or to inspect a stuck live agent. This replaces the native coding-agent-sessions router for live process work; it does not read historical transcripts."
-version: 1.0.0
+when_to_use: "Use when the user asks which coding agents are running, which client owns a process, whether an OmO host is alive, or to inspect a stuck live agent. For past sessions or transcript history, use OmO's native coding-agent-sessions skill instead; this skill does not read transcripts."
+version: 1.1.0
 license: MIT
 metadata:
   agentskills:
@@ -31,6 +31,9 @@ transcripts are intentionally outside this skill's scope.
 
 The detector recognizes the `omo` launcher, `omo.js`, `omo-ai`, Senpi,
 `@code-yeongyu/senpi`, and the extension's session-host command paths while
-excluding this helper, grep processes, and test harnesses. The disabled
-`coding-agent-sessions` compatibility stub prevents OmO's native historical
-session router from winning the same workflow name.
+excluding this helper, grep processes, and test harnesses.
+
+Routing is split by time: running processes belong here; past sessions and
+transcripts belong to OmO's native `coding-agent-sessions` skill. Earlier
+releases shipped a disabled stub under that name; the installer now moves that
+stub to the skill manager's restorable trash so the native skill is reachable.

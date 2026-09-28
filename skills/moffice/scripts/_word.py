@@ -22,10 +22,16 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
         if file.exists():
             raise OfficeError(f"file already exists: {file}")
         body = guard(file, "documents") + """            set ownedDoc to make new document
-            set content of text object of ownedDoc to (item 2 of argv)
 """
         if args.title:
-            body += '            set value of document property "Title" of ownedDoc to (item 3 of argv)\n'
+            # A visible first-line heading (Heading 1), plus the document's Title property.
+            body += """            set content of text object of ownedDoc to ((item 3 of argv) & return & (item 2 of argv))
+            set style of paragraph 1 of ownedDoc to style heading1
+            set style of paragraph 2 of ownedDoc to style normal
+            set value of document property "Title" of ownedDoc to (item 3 of argv)
+"""
+        else:
+            body += "            set content of text object of ownedDoc to (item 2 of argv)\n"
         body += """            save as ownedDoc file name (item 1 of argv) file format format document default
             set ownedDoc to document (item 4 of argv)
             close ownedDoc saving no
@@ -43,8 +49,8 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
         content, count = run("Word", body, str(file))[0].split("\t")
         return {"text": decode(content).replace("\r", "\n").rstrip("\n"), "paragraph_count": int(count)}
     if action == "append":
-        body += """            set oldText to content of text object of ownedDoc
-            set content of text object of ownedDoc to (oldText & linefeed & (item 2 of argv))
+        body += """            -- Insert at the end: rewriting the whole text would reset every paragraph's formatting.
+            insert text (return & (item 2 of argv)) at end of text object of ownedDoc
 """
         arguments = (str(file), args.text)
         status = "appended"

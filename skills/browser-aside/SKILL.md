@@ -1,7 +1,7 @@
 ---
 name: browser-aside
-description: "Hands this OmO session to the Aside browser's chat. While connected, every Aside chat runs on this session's model through OmO (with OmO's accounts and fallbacks) and keeps Aside's own tools, computer use and memory. When the user is done there, Aside sends them back to the terminal and this session continues with what happened. Also lets OmO look at Aside itself through Aside's REPL. Use when the user invokes $browser-aside or asks to continue or check something in Aside."
-version: 2.0.0
+description: "Hands this OmO session to the Aside browser's chat. While connected, every Aside chat runs on this session's model through OmO (with OmO's accounts and fallbacks) and keeps Aside's own tools, computer use and memory. When the user is done there, Aside sends them back to the terminal and this session continues with what happened. Also lets OmO look at Aside itself through Aside's REPL. Use when the user invokes $browser-aside or asks to continue or check something in Aside. Merely mentioning or comparing Aside is not a request to hand off; general web automation belongs to browser."
+version: 2.0.1
 license: MIT
 metadata:
   agentskills:

@@ -90,8 +90,17 @@ end run"""
     return lines[1:] if len(lines) > 1 and lines[1] else []
 
 
-def path_arg(value: str, *, directory: bool = False) -> Path:
+def path_arg(value: str, *, directory: bool = False, follow_links: bool = True) -> Path:
     """Resolve a required path and report missing targets as app errors."""
+    # Path("") means the current directory; an empty operand must never become a Finder target.
+    if not value.strip():
+        raise SkillError("path must be a nonempty argument", 2)
+    if not follow_links:
+        # Destructive commands act on the named entry itself: a symlink must not redirect them to its target.
+        path = Path(value).expanduser().absolute()
+        if not path.is_symlink() and not path.exists():
+            raise SkillError(f"path not found: {path}")
+        return path
     path = Path(value).expanduser().resolve()
     if not path.exists():
         raise SkillError(f"path not found: {path}")
@@ -102,9 +111,14 @@ def path_arg(value: str, *, directory: bool = False) -> Path:
 
 def tags_for(path: Path) -> list[str]:
     """Read Finder tags from the metadata xattr."""
+    listing = subprocess.run(["/usr/bin/xattr", str(path)], capture_output=True, text=True, check=False)
+    if listing.returncode:
+        raise SkillError(listing.stderr.strip() or f"could not list metadata on {path}")
+    if ATTR not in listing.stdout.splitlines():
+        return []
     result = subprocess.run(["/usr/bin/xattr", "-px", ATTR, str(path)], capture_output=True, text=True, check=False)
     if result.returncode:
-        return []
+        raise SkillError(result.stderr.strip() or f"could not read Finder tags on {path}")
     try:
         values = plistlib.loads(bytes.fromhex(result.stdout))
     except (ValueError, plistlib.InvalidFileException) as error:
@@ -182,7 +196,7 @@ set AppleScript's text item delimiters to linefeed
 set answerText to outputLines as text
 end tell"""
         return {"path": str(path), "items": parse_rows(run_script(body, str(path), str(args.limit))), "limit": args.limit or None}
-    path = path_arg(args.path) if args.command not in ("new-folder", "eject") else None
+    path = path_arg(args.path, follow_links=args.command != "trash") if args.command not in ("new-folder", "eject") else None
     if args.command == "reveal":
         run_script('set targetAlias to POSIX file (item 1 of argv) as alias\ntell application "Finder" to reveal targetAlias', str(path))
         return {"revealed": str(path)}
@@ -224,7 +238,17 @@ end tell"""
     if args.command == "trash":
         if not args.yes:
             raise SkillError("trash requires --yes", 2)
-        run_script('set targetAlias to POSIX file (item 1 of argv) as alias\ntell application "Finder" to delete targetAlias', str(path))
+        if path.is_symlink():
+            # Finder's alias coercion follows symlinks and would trash the target; NSFileManager moves the link itself.
+            run_script(
+                "set fileURL to current application's NSURL's fileURLWithPath:(item 1 of argv)\n"
+                "set {didTrash, trashError} to current application's NSFileManager's defaultManager()'s "
+                "trashItemAtURL:fileURL resultingItemURL:(missing value) |error|:(reference)\n"
+                "if not (didTrash as boolean) then error ((trashError's localizedDescription()) as text)",
+                str(path),
+            )
+        else:
+            run_script('set targetAlias to POSIX file (item 1 of argv) as alias\ntell application "Finder" to delete targetAlias', str(path))
         return {"trashed": str(path)}
     if not args.yes:
         raise SkillError("eject requires --yes", 2)

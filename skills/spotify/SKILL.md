@@ -2,7 +2,7 @@
 name: spotify
 description: Reads and controls the Spotify desktop app on macOS, including playback, track position, volume, shuffle, repeat, search, and Spotify URI opening. Use when the user explicitly asks to inspect or control Spotify playback.
 when_to_use: "Use for explicit Spotify desktop app tasks on macOS. Playback and sound-volume changes act on the real app; run them only when the user asks."
-version: 1.0.0
+version: 1.0.2
 license: MIT
 metadata:
   agentskills:
@@ -43,5 +43,11 @@ and repeat. Successful mutating commands include the resulting status.
   returned an app-level error, always as `{"error": "..."}` on stdout.
 - Exit `2` means invalid arguments, non-macOS, missing `osascript`, or denied
   Automation permission.
-- `volume` is Spotify's own sound volume and never changes system volume.
+- Only `play`, `toggle`, `open` and `open-search` may start Spotify. Every other command (pause, next,
+  previous, seek, volume, shuffle, repeat) exits 1 with "Spotify is not running" instead of launching
+  it, because a launch can resume playback on its own. `status` never launches it.
+- `volume` is Spotify's own sound volume and never changes system volume. Setting it is verified by a separate read-back
+  (one +1 compensation when Spotify stores the value a step low); a value Spotify cannot hold (99 reads back
+  as 100) exits 1 and names the actual volume. `status` never mixes fields from two tracks: a track change
+  during the read is retried once, then reported as an error.
 - An already-running Spotify instance is never quit.
