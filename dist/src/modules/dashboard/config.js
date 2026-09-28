@@ -4,7 +4,7 @@ import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardSize } from "./autosize.js";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] };
-const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 4, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
 export const MAX_AGENT_PANES = 8;
 function clampSize(key, value) {
     const [min, max] = SIZE_LIMITS[key];
@@ -66,7 +66,7 @@ export function readSlots(dataDir, ownerPane) {
     const raw = readJson(slotsPath(dataDir, ownerPane), undefined);
     const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
     return list.flatMap((slot) => isRecord(slot) && typeof slot.paneId === "string"
-        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
+        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
         : []);
 }
 export function writeSlots(dataDir, ownerPane, slots) {

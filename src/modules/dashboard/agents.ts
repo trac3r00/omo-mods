@@ -2,37 +2,39 @@ import type { TaskActivity } from "../activity/collect.ts";
 import type { Herdr } from "../../shared/herdr.ts";
 import { type AgentSlot, agentPaneCommand, readSlots, withSlotsLock, writeSlots } from "./config.ts";
 
-/** Rows the roster keeps at the top of the agent column once agent panes stack below it. */
-export const ROSTER_ROWS = 8;
-
 export interface TilerDeps {
 	herdr: Herdr;
 	dataDir: string;
 	ownerPane: string;
-	/** The agent column's roster pane, opened on first use; agent panes stack below it. */
+	/** Opens the agent column (clock and the OmO Agents roster) on first use, so the tabs have a place to be checked from. */
 	roster?: () => Promise<string | undefined>;
 	now?: () => number;
 }
 
+const LABEL_MAX = 28;
+
+/** The tab label: the agent's state glyph and its name, short enough for Herdr's tab bar. */
+export function agentTabLabel(task: Pick<TaskActivity, "id" | "name" | "summary" | "state">): string {
+	const name = task.name && task.name !== task.id ? task.name : task.summary || task.id;
+	const glyph = task.state === "running" ? "▶" : task.state === "done" ? "✓" : task.state === "failed" ? "✗" : "·";
+	const text = `${glyph} ${name}`;
+	return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
+}
+
 /**
- * Agent panes stack top to bottom inside the persistent column, so opening or closing one never
- * changes the session pane's width: the first splits off below the roster (which keeps a few rows),
- * later ones halve the tallest agent pane.
+ * Each subagent gets its own background tab in the session's workspace, so the session's own tab keeps
+ * its layout no matter how many agents run: the roster in the agent column is where they are checked
+ * on and opened from.
  */
-async function openPane(deps: TilerDeps, slots: readonly AgentSlot[]): Promise<string | undefined> {
-	const spec = { title: "OmO Agent", command: agentPaneCommand(deps.ownerPane), size: "panel" as const, direction: "down" as const };
-	const roster = await deps.roster?.();
-	if (slots.length === 0) {
-		if (!roster) return (await deps.herdr.split({ ...spec, direction: "right" })).paneId;
-		const height = (await deps.herdr.rects(roster))[roster]?.height ?? 40;
-		if (height < ROSTER_ROWS + 8) return undefined;
-		const share = Math.min(0.9, Math.max(0.5, (height - ROSTER_ROWS) / height));
-		return (await deps.herdr.split({ ...spec, from: roster, ratio: share })).paneId;
-	}
-	const rects = await deps.herdr.rects(slots[0]?.paneId ?? "");
-	const tallest = [...slots].sort((a, b) => (rects[b.paneId]?.height ?? 0) - (rects[a.paneId]?.height ?? 0))[0];
-	if (!tallest || (rects[tallest.paneId]?.height ?? 0) < 16) return undefined;
-	return (await deps.herdr.split({ ...spec, from: tallest?.paneId, ratio: 0.5 })).paneId;
+async function openTab(deps: TilerDeps, task: TaskActivity): Promise<{ paneId: string; tabId: string }> {
+	const { workspaceId } = await deps.herdr.paneInfo(deps.ownerPane).catch(() => ({}) as { workspaceId?: string });
+	return deps.herdr.openTab({ label: agentTabLabel(task), command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
+}
+
+/** Closes the slot's tab, or its pane for a slot opened by a version that tiled agents in the column. */
+async function closeSlot(deps: TilerDeps, slot: AgentSlot): Promise<void> {
+	if (slot.tabId) await deps.herdr.closeTab(slot.tabId);
+	else await deps.herdr.close(slot.paneId);
 }
 
 async function living(deps: TilerDeps, slots: readonly AgentSlot[]): Promise<AgentSlot[]> {
@@ -41,36 +43,37 @@ async function living(deps: TilerDeps, slots: readonly AgentSlot[]): Promise<Age
 }
 
 /**
- * Gives every running subagent of the session a pane in the agent column and takes the pane away as
- * soon as its agent finishes, so no finished screen lingers to be mistaken for live work. A pane the
- * person reopened for a finished agent (`pinned`) stays until they close it; panes closed by hand are
- * forgotten. New panes open only below `max`. Returns the panes opened and closed.
+ * Gives every running subagent of the session its own tab and closes the tab as soon as its agent
+ * finishes, so no finished screen lingers to be mistaken for live work. A tab the person reopened for
+ * a finished agent (`pinned`) stays until they close it; tabs closed by hand are forgotten. New tabs
+ * open only below `max`. Returns the panes opened (with the task each shows) and the panes closed.
  */
 export async function syncAgentPanes(deps: TilerDeps, tasks: readonly TaskActivity[], max: number): Promise<{ opened: string[]; assigned: string[]; closed: string[] }> {
 	const now = deps.now?.() ?? Date.now();
-	const running = new Set(tasks.filter((task) => task.state === "running").map((task) => task.id));
+	const running = new Map(tasks.filter((task) => task.state === "running").map((task) => [task.id, task]));
 	const known = readSlots(deps.dataDir, deps.ownerPane);
-	const waiting = [...running].filter((id) => !known.some((slot) => slot.taskId === id));
+	const waiting = [...running.keys()].filter((id) => !known.some((slot) => slot.taskId === id));
 	const finished = known.filter((slot) => !slot.pinned && (!slot.taskId || !running.has(slot.taskId)));
 	if (waiting.length === 0 && finished.length === 0 && known.length === 0) return { opened: [], assigned: [], closed: [] };
 	return withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
 		let slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
 		const closed: string[] = [];
 		for (const slot of slots.filter((s) => !s.pinned && (!s.taskId || !running.has(s.taskId)))) {
-			await deps.herdr.close(slot.paneId);
+			await closeSlot(deps, slot);
 			closed.push(slot.paneId);
 		}
 		slots = slots.filter((slot) => !closed.includes(slot.paneId));
 		writeSlots(deps.dataDir, deps.ownerPane, slots);
 		const opened: string[] = [];
 		const assigned: string[] = [];
-		for (const taskId of [...running].filter((id) => !slots.some((slot) => slot.taskId === id))) {
+		const pending = [...running.values()].filter((task) => !slots.some((slot) => slot.taskId === task.id));
+		if (pending.length > 0 && slots.length < max) await deps.roster?.();
+		for (const task of pending) {
 			if (slots.length >= max) break;
-			const paneId = await openPane(deps, slots);
-			if (!paneId) break;
-			slots.push({ paneId, taskId, assignedAt: now });
+			const { paneId, tabId } = await openTab(deps, task);
+			slots.push({ paneId, tabId, taskId: task.id, assignedAt: now });
 			opened.push(paneId);
-			assigned.push(taskId);
+			assigned.push(task.id);
 			writeSlots(deps.dataDir, deps.ownerPane, slots);
 		}
 		return { opened, assigned, closed };
@@ -78,44 +81,47 @@ export async function syncAgentPanes(deps: TilerDeps, tasks: readonly TaskActivi
 }
 
 /**
- * Opens (or finds) the pane for one agent on request, e.g. a click in the roster. A finished agent's
- * pane is pinned so the tiler leaves it open; with every pane taken, the oldest pinned one is reused,
- * and if all panes show running agents the request is refused rather than hiding one.
+ * Brings one agent's tab to the front on request, e.g. a click in the roster, opening it first when
+ * needed. A finished agent's tab is pinned so the sync leaves it open; with every tab taken, the
+ * oldest pinned one is reused, and if all tabs show running agents the request is refused rather
+ * than hiding one.
  */
 export async function showAgentPane(deps: TilerDeps, task: TaskActivity, max: number): Promise<{ paneId: string; opened: boolean }> {
 	const now = deps.now?.() ?? Date.now();
-	return withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
+	const shown = await withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
 		const slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
 		const pinned = task.state !== "running";
 		const existing = slots.find((slot) => slot.taskId === task.id);
 		if (existing) {
 			existing.pinned ||= pinned;
 			writeSlots(deps.dataDir, deps.ownerPane, slots);
-			return { paneId: existing.paneId, opened: false };
+			return { slot: existing, opened: false };
 		}
 		if (slots.length < max) {
-			const paneId = await openPane(deps, slots);
-			if (!paneId) throw new Error("not enough vertical space for another agent pane; enlarge the window or minimize an open view");
-			slots.push({ paneId, taskId: task.id, assignedAt: now, ...(pinned ? { pinned: true } : {}) });
+			const { paneId, tabId } = await openTab(deps, task);
+			const slot: AgentSlot = { paneId, tabId, taskId: task.id, assignedAt: now, ...(pinned ? { pinned: true } : {}) };
+			slots.push(slot);
 			writeSlots(deps.dataDir, deps.ownerPane, slots);
-			return { paneId, opened: true };
+			return { slot, opened: true };
 		}
 		const reuse = slots.filter((slot) => slot.pinned).sort((a, b) => a.assignedAt - b.assignedAt)[0];
-		if (!reuse) throw new Error(`all ${max} agent panes show running agents · /dashboard subagents max N`);
+		if (!reuse) throw new Error(`all ${max} agent tabs show running agents · /dashboard subagents max N`);
 		reuse.taskId = task.id;
 		reuse.assignedAt = now;
 		if (pinned) reuse.pinned = true;
 		else delete reuse.pinned;
 		writeSlots(deps.dataDir, deps.ownerPane, slots);
-		return { paneId: reuse.paneId, opened: false };
+		return { slot: reuse, opened: false };
 	});
+	if (shown.slot.tabId) await deps.herdr.focusTab(shown.slot.tabId);
+	return { paneId: shown.slot.paneId, opened: shown.opened };
 }
 
 export async function closeAgentPanes(deps: TilerDeps): Promise<number> {
 	return withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
 		const slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
 		writeSlots(deps.dataDir, deps.ownerPane, []);
-		for (const slot of slots) await deps.herdr.close(slot.paneId);
+		for (const slot of slots) await closeSlot(deps, slot);
 		return slots.length;
 	});
 }

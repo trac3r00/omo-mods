@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.ts";
-import { closeAgentPanes, showAgentPane } from "./agents.ts";
+import { agentTabLabel, closeAgentPanes, showAgentPane } from "./agents.ts";
 import { AutoSizer, dashboardSize } from "./autosize.ts";
 import { CLOCK_ROWS, clockPaneStatePath, type DashboardConfig, type HudPart, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, type OwnerPointer, SIZE_LIMITS } from "./config.ts";
 import { emptyView, todoProgress, SessionLogFollower } from "./log.ts";
@@ -34,8 +34,17 @@ export interface PaneWatchOptions {
 export interface PaneRenderer {
 	render(width: number, frame: number): string[];
 	onKey(key: string): "quit" | undefined;
-	/** Asks the terminal for mouse clicks (SGR reporting), delivered through onKey. */
-	mouse?: boolean;
+	/** Asks the terminal for mouse clicks (SGR reporting), delivered through onKey; `hover` adds pointer motion. */
+	mouse?: boolean | "hover";
+}
+
+/** Left-button presses and pointer moves in SGR mouse reports (0-based cells); moves need `mouse: "hover"`. */
+export function pointerEvents(input: string): Array<{ kind: "press" | "move"; x: number; row: number }> {
+	return [...input.matchAll(/\x1b\[<(\d+);(\d+);(\d+)M/g)].flatMap((m) => {
+		const button = Number(m[1]);
+		const kind = button === 0 ? "press" : button & 32 ? "move" : undefined;
+		return kind ? [{ kind, x: Number(m[2]) - 1, row: Number(m[3]) - 1 } as const] : [];
+	});
 }
 
 /** Left-button presses in an SGR mouse report, as 0-based screen rows. */
@@ -225,6 +234,10 @@ export function sessionPaneRenderer(options: PaneWatchOptions, part: "strip" | H
 	let sessionId = "";
 	const watchdog = throttle(1_000, clock, () => (sessionId ? readWatchdogState(options.dataDir, sessionId) : undefined));
 	const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
+	// Quota pane: the provider line under the pointer, or clicked, shows each account's usage below it.
+	const quotaRows = new Map<number, string>();
+	let hovered: string | undefined;
+	let pinned: string | undefined;
 	let memory: MemoryInfo = { saves: [] };
 	let memoryAt = Number.NEGATIVE_INFINITY;
 	let memoryBusy = false;
@@ -287,10 +300,22 @@ export function sessionPaneRenderer(options: PaneWatchOptions, part: "strip" | H
 				if (sessionBeside()) todoWidth?.(now, (area) => hudColumnWidths(input, area.width, rows).todo + 2, "auto");
 				return fit(todoColumnLines(input, width, rows, frame), width, rows);
 			}
-			if (part === "quota") size?.(now, (area) => hudColumnWidths(input, area.width, rows).quota + 2, "auto");
-			return fit(part === "stats" ? sessionColumnLines(input, width) : quotaColumnLines(input, width, rows), width, rows);
+			if (part === "stats") return fit(sessionColumnLines(input, width), width, rows);
+			size?.(now, (area) => hudColumnWidths(input, area.width, rows).quota + 2, "auto");
+			const focus = hovered ?? pinned;
+			return fit(quotaColumnLines(input, width, rows, { ...(focus ? { focus } : {}), rows: quotaRows }), width, rows);
 		},
-		onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
+		onKey(key) {
+			if (key === "q" || key === "\u0003") return "quit";
+			if (part !== "quota") return undefined;
+			for (const event of pointerEvents(key)) {
+				const provider = quotaRows.get(event.row);
+				if (event.kind === "move") hovered = provider;
+				else pinned = provider && provider !== pinned ? provider : undefined;
+			}
+			return undefined;
+		},
+		...(part === "quota" ? { mouse: "hover" as const } : {}),
 	};
 }
 
@@ -341,8 +366,8 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		notice = { text: `opening ${agentLabel(task)}…`, until: clock() + 4_000 };
 		const roster = options.selfPane;
 		showAgentPane({ herdr: herdr(), dataDir: options.dataDir, ownerPane: options.ownerPane, roster: async () => roster }, task, config().maxAgentPanes)
-			.then(({ paneId, opened }) => {
-				notice = { text: `${agentLabel(task)} ${opened ? "opened" : "is"} in ${paneId}`, until: clock() + 4_000 };
+			.then(({ opened }) => {
+				notice = { text: `${agentLabel(task)}: ${opened ? "opened in a new tab" : "tab brought to the front"}`, until: clock() + 4_000 };
 			})
 			.catch((error: unknown) => {
 				notice = { text: error instanceof Error ? error.message : String(error), until: clock() + 6_000 };
@@ -367,7 +392,7 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		},
 		onKey(key) {
 			if (key === "q") {
-				// q closes the column: its agent panes, the clock pane and this roster; the session gets its width back once.
+				// q closes the column (the clock pane and this roster) and the agents' tabs; the session gets its width back once.
 				void closeAgentPanes({ herdr: herdr(), dataDir: options.dataDir, ownerPane: options.ownerPane })
 					.catch(() => 0)
 					.then(() => new ManagedPane(herdr(), clockPaneStatePath(options.dataDir)).close())
@@ -391,71 +416,65 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 const PAGE_UP = "\x1b[5~";
 const PAGE_DOWN = "\x1b[6~";
 
-/** One subagent's live work in the pane that the dashboard's tiler assigned it; it follows reassignment on its own. */
+/**
+ * One subagent's live work, filling the tab the dashboard opened for it; it follows reassignment on
+ * its own, keeps the tab's label in step with the agent's state, and leads back to the OmO session's tab.
+ */
 export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	const clock = (): number => options.now?.() ?? Date.now();
 	const owner = owners(options);
 	const title = titler(options);
 	const subagents = new Subagents(options);
-	const slotTask = throttle(1_000, clock, () => readSlots(options.dataDir, options.ownerPane).find((slot) => slot.paneId === options.selfPane)?.taskId ?? "");
+	const slot = throttle(1_000, clock, () => readSlots(options.dataDir, options.ownerPane).find((s) => s.paneId === options.selfPane));
 	let scroll = 0;
 	let maxScroll = 0;
 	let shownTask = "";
+	let tabLabel: string | undefined;
 	const herdr = new Herdr(options.run ?? defaultRunner, options.selfPane);
-	let savedHeight: number | undefined;
-	let minimizing = false;
-	const minimize = async (): Promise<void> => {
-		if (!options.selfPane || minimizing) return;
-		minimizing = true;
-		try {
-			const layout = await herdr.tabLayout(options.selfPane);
-			if (layout.zoomed) {
-				await herdr.zoom(options.selfPane, "off");
-				return;
-			}
-			const rect = layout.rects[options.selfPane];
-			if (!rect) return;
-			const target = savedHeight ?? 3;
-			await herdr.resizeTo(options.selfPane, "height", target);
-			savedHeight = savedHeight === undefined ? rect.height : undefined;
-		} finally {
-			minimizing = false;
-		}
+	const labelTab = (tabId: string | undefined, label: string): void => {
+		if (!tabId || label === tabLabel) return;
+		tabLabel = label;
+		herdr.renameTab(tabId, label).catch(() => {
+			tabLabel = undefined;
+		});
+	};
+	const backToOmo = (): void => {
+		void herdr
+			.paneInfo(options.ownerPane)
+			.then(({ tabId }) => (tabId ? herdr.focusTab(tabId) : undefined))
+			.catch(() => undefined);
 	};
 	const page = (): number => Math.max(1, Math.floor((options.rows?.() ?? 14) / 2));
 	return {
 		render(width, frame) {
 			const now = clock();
-			const taskId = slotTask();
+			const mine = slot();
+			const taskId = mine?.taskId ?? "";
 			if (taskId !== shownTask) {
 				shownTask = taskId;
 				scroll = 0;
 			}
 			const { owner: current, ended } = owner();
 			const task = taskId ? subagents.one(taskId, now, current?.cwd) : undefined;
-			title(task ? `${task.state === "running" ? "▶" : task.state === "done" ? "✓" : task.state === "failed" ? "✗" : "·"} ${agentLabel(task)}` : "OmO Agent");
+			const label = task ? agentTabLabel(task) : "OmO Agent";
+			title(task ? `${label.slice(0, 1)} ${agentLabel(task)}` : label);
+			labelTab(mine?.tabId, label);
 			const out = renderAgentPane({ ...(task ? { task } : {}), now, scroll, ended }, width, options.rows?.() ?? 14, frame);
 			maxScroll = out.maxScroll;
 			return out.lines;
 		},
 		onKey(key) {
 			if (key === "q") {
-				// q closes this pane, not just its view; the tiler forgets panes that are gone.
-				if (options.selfPane) void new Herdr(options.run ?? defaultRunner, options.selfPane).close(options.selfPane).catch(() => undefined);
+				// q closes this agent's tab, not just its view; the sync forgets tabs that are gone.
+				const tabId = slot()?.tabId;
+				if (tabId) void herdr.closeTab(tabId).catch(() => undefined);
+				else if (options.selfPane) void herdr.close(options.selfPane).catch(() => undefined);
 				return "quit";
 			}
-			if (key === "z" || key === "f") {
-				if (options.selfPane) void new Herdr(options.run ?? defaultRunner, options.selfPane).zoom(options.selfPane).catch(() => undefined);
-				return undefined;
-			}
 			if (key === "\u0003") return "quit";
+			if (key === "o") backToOmo();
 			for (const { x, row } of clickedCells(key)) {
-				if (row !== (options.rows?.() ?? 14) - 1) continue;
-				if (x >= 2 && x < 8) {
-					void minimize().catch(() => undefined);
-					continue;
-				}
-				if (x >= 11 && x < 17 && options.selfPane) void herdr.zoom(options.selfPane).catch(() => undefined);
+				if (row === (options.rows?.() ?? 14) - 1 && x < 8) backToOmo();
 			}
 			if (key === "k" || key === "\x1b[A") scroll = Math.min(maxScroll, scroll + 1);
 			else if (key === "j" || key === "\x1b[B") scroll = Math.max(0, scroll - 1);

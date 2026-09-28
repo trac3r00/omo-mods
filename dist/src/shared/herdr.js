@@ -127,8 +127,13 @@ export class Herdr {
         if (!paneId)
             throw new Error("herdr did not report the new pane id");
         await this.run(["pane", "rename", paneId, options.title]).catch(() => "");
-        const line = shellLine(options.command);
-        const marker = options.command[1] ?? options.command[0] ?? "";
+        await this.launch(paneId, options.command);
+        return { paneId, direction };
+    }
+    /** Runs `command` in a fresh pane and waits until it is really running there. */
+    async launch(paneId, command) {
+        const line = shellLine(command);
+        const marker = command[1] ?? command[0] ?? "";
         await this.run(["pane", "run", paneId, line]);
         // Herdr 0.9.1 can drop input sent to a fresh --no-focus pane before its shell is ready (herdr#4537).
         if (marker && !(await this.started(paneId, marker))) {
@@ -136,7 +141,43 @@ export class Herdr {
             if (!(await this.started(paneId, marker)))
                 throw new Error(`herdr did not start the command in pane ${paneId}`);
         }
-        return { paneId, direction };
+    }
+    /** The tab and workspace a pane lives in. */
+    async paneInfo(paneId) {
+        const pane = (await this.json(["pane", "get", paneId])).pane;
+        if (!isRecord(pane))
+            return {};
+        return { ...(typeof pane.tab_id === "string" ? { tabId: pane.tab_id } : {}), ...(typeof pane.workspace_id === "string" ? { workspaceId: pane.workspace_id } : {}) };
+    }
+    /** Opens a background tab (focus stays where it is) running `command`; returns the tab and its one pane. */
+    async openTab(options) {
+        const created = await this.json([
+            "tab", "create",
+            ...(options.workspace ? ["--workspace", options.workspace] : []),
+            ...(options.cwd ? ["--cwd", options.cwd] : []),
+            "--label", options.label, "--no-focus",
+        ]);
+        const tabId = isRecord(created.tab) && typeof created.tab.tab_id === "string" ? created.tab.tab_id : undefined;
+        const paneId = isRecord(created.root_pane) && typeof created.root_pane.pane_id === "string" ? created.root_pane.pane_id : undefined;
+        if (!tabId || !paneId)
+            throw new Error("herdr did not report the new tab");
+        try {
+            await this.launch(paneId, options.command);
+        }
+        catch (error) {
+            await this.closeTab(tabId).catch(() => undefined);
+            throw error;
+        }
+        return { tabId, paneId };
+    }
+    async closeTab(tabId) {
+        await this.run(["tab", "close", tabId]);
+    }
+    async focusTab(tabId) {
+        await this.run(["tab", "focus", tabId]);
+    }
+    async renameTab(tabId, label) {
+        await this.run(["tab", "rename", tabId, label]);
     }
     async paneOfProcess(pid) {
         const list = (await this.json(["pane", "list"])).panes;

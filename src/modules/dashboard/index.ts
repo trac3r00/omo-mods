@@ -186,12 +186,14 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		if (!quiet || created) ctx.ui.notify(created ? `Todo, session and quota HUDs are live in panes ${panes}` : `The HUD panes ${panes} are already open`, "info");
 	}
 
-	/** Gives this session's running subagents their panes; overlapping ticks are skipped rather than queued. */
+	/**
+	 * Gives this session's running subagents their tabs; overlapping ticks are skipped rather than queued.
+	 * Tabs leave the session's own layout alone, so they open in a maximized or narrow window too.
+	 */
 	async function syncAgents(ctx: ExtensionContext): Promise<{ opened: string[]; assigned: string[]; closed: string[] }> {
 		const owner = selfPane();
 		const none = { opened: [], assigned: [], closed: [] };
-		if (!dataDir || !owner || syncing || window?.zoomed) return none;
-		if (window && compactViewport(window.area)) return none;
+		if (!dataDir || !owner || syncing) return none;
 		syncing = true;
 		try {
 			const sessionId = ctx.sessionManager.getSessionId();
@@ -280,7 +282,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			await applyHud(ctx);
 			if (!readDashboardConfig(dataDir).subagentPane) return;
 			const { opened } = await syncAgents(ctx);
-			if (opened.length > 0) ctx.ui.notify(`Subagent work is live in pane${opened.length > 1 ? "s" : ""} ${opened.join(", ")}`, "info");
+			if (opened.length > 0) ctx.ui.notify(`${opened.length > 1 ? `${opened.length} subagents are` : "A subagent is"} working in ${opened.length > 1 ? "their own tabs" : "its own tab"} · OmO Agents lists them`, "info");
 		}, 3_000);
 	});
 
@@ -315,7 +317,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const describe = (config: DashboardConfig): string =>
 		[
 			`Bottom row (Todo | Session | Quota panes): ${config.todoPane ? "on - opens when OmO starts in Herdr" : "off"}`,
-			`Agent column (right: clock, roster, one live pane per subagent; stays for the session): ${config.subagentPane ? `on - up to ${config.maxAgentPanes} agent panes at once` : "off"}`,
+			`Agent column (right: clock and the OmO Agents roster; stays for the session) and one tab per running subagent, closed when it finishes: ${config.subagentPane ? `on - up to ${config.maxAgentPanes} agent tabs at once` : "off"}`,
 			`Sizes: bottom row ${config.stripHeight === "auto" ? "auto (fits its content, within the window)" : `${config.stripHeight} rows`} · agent column ${config.columnWidth === "auto" ? "auto (follows the window)" : `${config.columnWidth} cols`} (/dashboard size strip|column auto|N)`,
 			`Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,
 			`HUD: ${config.hud === "pane" ? "in the Todo pane while it is open; OmO keeps one slim line" : "OmO's own footer and todo widget"} (/dashboard hud pane|omo)`,
@@ -323,7 +325,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		].join("\n");
 
 	pi.registerCommand("dashboard", {
-		description: "Herdr panes: a bottom row of todo, session and quota panes; a right column with a clock and one live pane per subagent (omo-extension)",
+		description: "Herdr panes: a bottom row of todo, session and quota panes; a right column with a clock and the OmO Agents roster; one tab per running subagent (omo-extension)",
 		argumentHint: `[open|close|maximize|restore|status|hud pane|omo|size strip|column auto|N|quota used|left|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`,
 		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
@@ -370,8 +372,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				if (sub === "open") {
 					await openTodo(ctx, false);
 					if (readDashboardConfig(dataDir).subagentPane) await ensureRoster(dataDir, owner);
-					const { opened, assigned } = await syncAgents(ctx);
-					ctx.ui.notify(assigned.length ? `Subagent panes: ${assigned.length} assigned${opened.length ? `, opened ${opened.join(", ")}` : ""}` : "Subagent panes open when a subagent of this session is running", "info");
+					const { assigned } = await syncAgents(ctx);
+					ctx.ui.notify(assigned.length ? `Subagent tabs: ${assigned.length} opened` : "Subagent tabs open when a subagent of this session is running", "info");
 					return;
 				}
 				if (sub === "close") {
@@ -381,7 +383,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 					await rosterPane(dataDir).close();
 					await clockPane(dataDir).close();
 					await applyHud(ctx);
-					return ctx.ui.notify(todo || agents ? `Closed ${[todo ? "the HUD panes" : "", agents ? `${agents} subagent pane${agents > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}` : "No dashboard pane open", "info");
+					return ctx.ui.notify(todo || agents ? `Closed ${[todo ? "the HUD panes" : "", agents ? `${agents} subagent tab${agents > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}` : "No dashboard pane open", "info");
 				}
 				throw new Error(USAGE);
 			} catch (error) {

@@ -9,9 +9,9 @@ import { agentPaneCommand, clockPaneSpec, hudPaneSpec, rosterPaneSpec, todoPaneS
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { hudColumnWidths, mergeAliases, pooledWindows, type QuotaData, quotaLines, quotaSummaryLines, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
-import { agentPaneRenderer, clickedCells, clickedRows, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
+import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 
@@ -358,55 +358,23 @@ function fakeHerdr(selfPane = "w1:p1") {
 		}
 		if (group === "pane" && verb === "run") started.set(args[2] ?? "", (args[3] ?? "").split(" "));
 		if (group === "pane" && verb === "process-info") return JSON.stringify({ result: { process_info: { foreground_processes: [{ argv: started.get(args[3] ?? "") ?? [] }] } } });
-		if (group === "pane" && verb === "get") return JSON.stringify({ result: { pane: alive.has(args[2] ?? "") ? { pane_id: args[2], tab_id: "w1:t1" } : null } });
+		if (group === "pane" && verb === "get") return JSON.stringify({ result: { pane: alive.has(args[2] ?? "") ? { pane_id: args[2], tab_id: tabOf.get(args[2] ?? "") ?? "w1:t1", workspace_id: "w1" } : null } });
 		if (group === "pane" && verb === "close") alive.delete(args[2] ?? "");
+		if (group === "tab" && verb === "create") {
+			const pane = `w1:p${next++}`;
+			const tab = `w1:t${next++}`;
+			alive.add(pane);
+			tabOf.set(pane, tab);
+			return JSON.stringify({ result: { tab: { tab_id: tab }, root_pane: { pane_id: pane } } });
+		}
+		if (group === "tab" && verb === "close") for (const [pane, tab] of tabOf) if (tab === args[2]) alive.delete(pane);
 		return "{}";
 	};
-	return { herdr: new Herdr(run, selfPane, { startAttempts: 2, startPollMs: 0, wait: async () => undefined }), alive, widths, heights, calls, area };
+	const tabOf = new Map<string, string>();
+	return { herdr: new Herdr(run, selfPane, { startAttempts: 2, startPollMs: 0, wait: async () => undefined }), alive, widths, heights, calls, area, tabOf };
 }
 
 describe("pane sizing", () => {
-	test("minimize in an unfolded subagent restores zoom instead of resizing hidden tiles", async () => {
-		const restored = Promise.withResolvers<string[]>();
-		const calls: string[][] = [];
-		const pane = agentPaneRenderer({
-			dataDir: box(), ownerPane: "owner", selfPane: "view", sessionsDir: box(),
-			quota: () => ({ providers: [], api: [] }), rows: () => 40,
-			run: async (args) => {
-				calls.push(args);
-				if (args[1] === "zoom") restored.resolve(args);
-				return JSON.stringify({ result: { layout: { zoomed: true, area: { width: 80, height: 40 }, panes: [] } } });
-			},
-		});
-		pane.render(80, 0);
-		pane.onKey("\x1b[<0;3;40M");
-		expect(await restored.promise).toEqual(["pane", "zoom", "view", "--off"]);
-		expect(calls.some((args) => args[1] === "resize" || args[1] === "close")).toBe(false);
-	}, 5_000);
-
-	test("clicking minimize resizes only the view pane without closing the agent", async () => {
-		const resized = Promise.withResolvers<string[]>();
-		let height = 20;
-		const calls: string[][] = [];
-		const pane = agentPaneRenderer({
-			dataDir: box(), ownerPane: "owner", selfPane: "view", sessionsDir: box(),
-			quota: () => ({ providers: [], api: [] }), rows: () => height,
-			run: async (args) => {
-				calls.push(args);
-				if (args[1] === "resize") {
-					height = 3;
-					resized.resolve(args);
-				}
-				return JSON.stringify({ result: { layout: { area: { width: 80, height: 40 }, panes: [{ pane_id: "view", rect: { width: 80, height } }] } } });
-			},
-		});
-		pane.render(80, 0);
-		pane.onKey("\x1b[<0;3;20M");
-		expect(await resized.promise).toEqual(["pane", "resize", "--pane", "view", "--direction", "down", "--amount", "0.4250"]);
-		expect(calls.some((args) => args[1] === "close")).toBe(false);
-		expect(pane.render(80, 1)).toHaveLength(3);
-	}, 5_000);
-
 	test("a new pane asks Herdr for its size in cells, and resizeTo converts cells to Herdr's tab-share amount", async () => {
 		const fake = fakeHerdr();
 		const { paneId } = await fake.herdr.split({ title: "t", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 50 });
@@ -467,58 +435,54 @@ describe("dynamic sizing", () => {
 });
 
 describe("agent column", () => {
-	test("a short column defers automatic views and refuses an unreadable manual split", async () => {
+	test("each running agent opens in its own background tab of the session's workspace, up to the limit, leaving the session's layout alone", async () => {
 		const dataDir = box();
 		const fake = fakeHerdr();
-		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
-		fake.heights.set(roster, 12);
-		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster };
-		const splits = fake.calls.filter((args) => args[1] === "split").length;
-		expect(await syncAgentPanes(deps, [subagent("a", "running")], 4)).toEqual({ opened: [], assigned: [], closed: [] });
-		await expect(showAgentPane(deps, subagent("a", "running"), 4)).rejects.toThrow("not enough vertical space");
-		expect(fake.calls.filter((args) => args[1] === "split")).toHaveLength(splits);
-	});
-
-	test("the first agent splits off below the roster, later ones halve the tallest agent pane, up to the limit", async () => {
-		const dataDir = box();
-		const fake = fakeHerdr();
-		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
-		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster, now: () => 1 };
+		let rosterOpened = 0;
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => `w1:roster${++rosterOpened}`, now: () => 1 };
 		const first = await syncAgentPanes(deps, [subagent("a", "running")], 3);
-		expect(first.opened).toHaveLength(1);
-		const a = first.opened[0] ?? "";
-		expect(fake.heights.get(roster)).toBe(8);
-		expect(fake.heights.get(a)).toBe(32);
+		expect(first.assigned).toEqual(["a"]);
+		expect(rosterOpened).toBe(1);
+		const create = fake.calls.find((c) => c[0] === "tab" && c[1] === "create") ?? [];
+		expect(create).toEqual(["tab", "create", "--workspace", "w1", "--label", "▶ work a", "--no-focus"]);
+		const [a] = readSlots(dataDir, "w1:p1");
+		expect(a).toEqual({ paneId: first.opened[0] ?? "", tabId: fake.tabOf.get(first.opened[0] ?? ""), taskId: "a", assignedAt: 1 });
+		expect(fake.calls.some((c) => c[0] === "pane" && c[1] === "run" && c[2] === a?.paneId && (c[3] ?? "").includes("dashboard agent"))).toBe(true);
 		expect(await syncAgentPanes(deps, [subagent("a", "running")], 3)).toEqual({ opened: [], assigned: [], closed: [] });
 		const more = await syncAgentPanes(deps, [subagent("a", "running"), subagent("b", "running"), subagent("c", "running"), subagent("d", "running")], 3);
 		expect(more.assigned).toEqual(["b", "c"]);
-		expect(more.opened.map((id) => fake.heights.get(id)).concat(fake.heights.get(a) ?? 0).sort((x, y) => (x ?? 0) - (y ?? 0))).toEqual([8, 8, 16]);
-		expect(fake.calls.filter((c) => c[1] === "split").slice(1).every((c) => c.includes("down"))).toBe(true);
-		expect(fake.widths.get("w1:p1")).toBe(140);
+		expect(fake.calls.some((c) => c[1] === "split" || c[1] === "resize")).toBe(false);
+		expect(fake.widths.get("w1:p1")).toBe(200);
 	});
 
-	test("a finished agent's pane closes at once without touching the session's width, and close empties the column", async () => {
+	test("a finished agent's tab closes at once, a pane from the old column layout closes as a pane, and close empties the list", async () => {
 		const dataDir = box();
 		const fake = fakeHerdr();
 		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 5 };
-		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p3", taskId: "old", assignedAt: 1 }, { paneId: "w1:p4", taskId: "gone", assignedAt: 2 }, { paneId: "w1:p2", taskId: "live", assignedAt: 3 }]);
+		fake.tabOf.set("w1:p3", "w1:t3");
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p3", tabId: "w1:t3", taskId: "old", assignedAt: 1 }, { paneId: "w1:p4", taskId: "gone", assignedAt: 2 }, { paneId: "w1:p6", taskId: "legacy", assignedAt: 2 }, { paneId: "w1:p2", tabId: "w1:t2", taskId: "live", assignedAt: 3 }]);
 		fake.alive.add("w1:p3");
+		fake.alive.add("w1:p6");
 		fake.alive.add("w1:p2");
-		const result = await syncAgentPanes(deps, [subagent("old", "done"), subagent("live", "running")], 4);
-		expect(result).toEqual({ opened: [], assigned: [], closed: ["w1:p3"] });
-		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: "w1:p2", taskId: "live", assignedAt: 3 }]);
+		const result = await syncAgentPanes(deps, [subagent("old", "done"), subagent("legacy", "done"), subagent("live", "running")], 4);
+		expect(result).toEqual({ opened: [], assigned: [], closed: ["w1:p3", "w1:p6"] });
+		expect(fake.calls).toContainEqual(["tab", "close", "w1:t3"]);
+		expect(fake.calls).toContainEqual(["pane", "close", "w1:p6"]);
+		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: "w1:p2", tabId: "w1:t2", taskId: "live", assignedAt: 3 }]);
 		expect(await closeAgentPanes(deps)).toBe(1);
+		expect(fake.calls).toContainEqual(["tab", "close", "w1:t2"]);
 		expect(readSlots(dataDir, "w1:p1")).toEqual([]);
 	});
 
-	test("reopening a finished agent pins its pane, and a full column of running agents refuses", async () => {
+	test("opening an agent from the roster brings its tab to the front, pins a finished one, and a full set of running agents refuses", async () => {
 		const dataDir = box();
 		const fake = fakeHerdr();
-		const { paneId: roster } = await fake.herdr.split({ title: "r", command: ["bun", "bin.ts"], size: "side", direction: "right", cells: 60 });
-		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", roster: async () => roster, now: () => 7 };
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 7 };
 		const shown = await showAgentPane(deps, subagent("done-1", "done"), 2);
 		expect(shown.opened).toBe(true);
-		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: shown.paneId, taskId: "done-1", assignedAt: 7, pinned: true }]);
+		const tabId = fake.tabOf.get(shown.paneId);
+		expect(fake.calls.at(-1)).toEqual(["tab", "focus", tabId ?? ""]);
+		expect(readSlots(dataDir, "w1:p1")).toEqual([{ paneId: shown.paneId, tabId, taskId: "done-1", assignedAt: 7, pinned: true }]);
 		expect((await syncAgentPanes(deps, [subagent("done-1", "done"), subagent("r1", "running")], 2)).closed).toEqual([]);
 		expect(await showAgentPane(deps, subagent("done-1", "done"), 2)).toEqual({ paneId: shown.paneId, opened: false });
 		expect(await showAgentPane(deps, subagent("done-2", "done"), 2)).toEqual({ paneId: shown.paneId, opened: false });
@@ -529,7 +493,7 @@ describe("agent column", () => {
 });
 
 describe("roster and watchdog", () => {
-	test("the roster lists every agent, marks the ones with a pane, and maps clicks to rows", () => {
+	test("the roster lists every agent, marks the ones with a tab, and maps clicks to rows", () => {
 		expect(clickedRows("\x1b[<0;10;7M\x1b[<0;10;7m\x1b[<2;4;9M")).toEqual([6]);
 		expect(clickedCells("\x1b[<0;10;7M\x1b[<2;4;9M")).toEqual([{ x: 9, row: 6 }]);
 		const rows = new Map<number, string>();
@@ -542,7 +506,7 @@ describe("roster and watchdog", () => {
 		expect(text[rowOf("a")]).toContain("work a");
 		expect(text[rowOf("a")]).toContain("▣");
 		expect(text[rowOf("b")]).toContain("work b");
-		expect(text.at(-1)).toContain("click or 1-9 opens");
+		expect(text.at(-1)).toContain("click or 1-9 goes to an agent's tab");
 	});
 
 	test("the watchdog shows only when there is something to see", () => {
@@ -614,6 +578,49 @@ describe("pane processes", () => {
 		expect(renames.filter((args) => args[1] === "rename").map((args) => args.slice(2))).toEqual([["w1:p4", "OmO Todo 0/1"], ["w1:p5", "OmO Session"], ["w1:p6", "OmO Quota"]]);
 	});
 
+	test("hovering or clicking a multi-account provider in the Quota pane shows each account's usage", () => {
+		const { base } = fixture();
+		const pane = sessionPaneRenderer({ ...base, rows: () => 10, selfPane: "w1:p6" }, "quota");
+		expect(pane.mouse).toBe("hover");
+		const lines = strip(pane.render(90, 0)).split("\n");
+		expect(lines.join("\n")).not.toContain("↳");
+		const row = lines.findIndex((line) => line.includes("ChatGPT / Codex"));
+		const claude = lines.findIndex((line) => line.includes("Claude"));
+		const at = (r: number, button = 35): string => `\x1b[<${button};5;${r + 1}M`;
+		// Hover: the breakdown follows the pointer and goes when it leaves the line.
+		pane.onKey(at(row));
+		const hovered = strip(pane.render(90, 0)).split("\n");
+		expect(hovered[row + 1]).toContain("↳");
+		expect(hovered[row + 1]).toContain("default=login-4 30%");
+		expect(hovered[row + 1]).toContain("login-2 1%");
+		pane.onKey(at(claude));
+		expect(strip(pane.render(90, 0))).not.toContain("↳");
+		// Click pins it until clicked again; a one-account provider has none.
+		pane.onKey(at(row, 0));
+		pane.onKey(at(0));
+		expect(strip(pane.render(90, 0))).toContain("login-2 1%");
+		pane.onKey(at(row, 0));
+		expect(strip(pane.render(90, 0))).not.toContain("↳");
+	});
+
+	test("in a short pane the account breakdown opens right below its line, or takes the bottom rows when it would not fit there", () => {
+		const input = { view: emptyView(), quota: QUOTA, ended: false, now: 0 };
+		const rows = new Map<number, string>();
+		const lines = strip(quotaColumnLines(input, 90, 4, { focus: "chatgpt-subscription", rows })).split("\n");
+		expect(lines).toHaveLength(4);
+		expect(lines[1]).toContain("ChatGPT / Codex");
+		expect(lines[2]).toContain("login-2 1%");
+		expect(rows.get(1)).toBe("chatgpt-subscription");
+		const tight = strip(quotaColumnLines(input, 90, 2, { focus: "chatgpt-subscription", rows })).split("\n");
+		expect(tight).toHaveLength(2);
+		expect(tight[1]).toContain("login-2 1%");
+		expect(rows.size).toBe(0);
+	});
+
+	test("pointer reports decode presses and moves, ignoring other buttons and releases", () => {
+		expect(pointerEvents("\x1b[<0;3;4M\x1b[<35;7;2M\x1b[<0;3;4m\x1b[<2;1;1M")).toEqual([{ kind: "press", x: 2, row: 3 }, { kind: "move", x: 6, row: 1 }]);
+	});
+
 	test("the clock pane on top of the agent column shows the time with seconds and its zone, the date and the model badge", () => {
 		const at = Date.parse("2026-09-27T17:25:42Z");
 		const lines = strip(renderClock({ model: "claude-opus-5-5:high", now: at, timeZone: "UTC" }, 70, 3)).split("\n");
@@ -642,6 +649,32 @@ describe("pane processes", () => {
 		expect(renames.filter((args) => args[1] === "rename")).toEqual([["pane", "rename", "w1:p3", "OmO Agents 2 running"]]);
 	});
 
+	test("an agent's tab carries its state in its label, leads back to the OmO tab, and q closes the tab", async () => {
+		const { base, dataDir } = fixture();
+		const calls: string[][] = [];
+		const focused = Promise.withResolvers<string[]>();
+		const closed = Promise.withResolvers<string[]>();
+		const run = async (args: string[]): Promise<string> => {
+			calls.push(args);
+			if (args[0] === "tab" && args[1] === "focus") focused.resolve(args);
+			if (args[0] === "tab" && args[1] === "close") closed.resolve(args);
+			if (args[0] === "pane" && args[1] === "get") return JSON.stringify({ result: { pane: { pane_id: args[2], tab_id: "w1:t1", workspace_id: "w1" } } });
+			return "{}";
+		};
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", tabId: "w1:t4", taskId: "mine", assignedAt: 1 }]);
+		const pane = agentPaneRenderer({ ...base, run, rows: () => 12, selfPane: "w1:p9" });
+		const text = strip(pane.render(90, 0));
+		expect(text).toContain("← OmO");
+		expect(calls).toContainEqual(["tab", "rename", "w1:t4", "▶ do mine"]);
+		pane.render(90, 1);
+		expect(calls.filter((args) => args[0] === "tab" && args[1] === "rename")).toHaveLength(1);
+		expect(pane.onKey("\x1b[<0;3;12M")).toBeUndefined();
+		expect(await focused.promise).toEqual(["tab", "focus", "w1:t1"]);
+		expect(pane.onKey("q")).toBe("quit");
+		expect(await closed.promise).toEqual(["tab", "close", "w1:t4"]);
+		expect(calls.some((args) => args[0] === "pane" && args[1] === "close")).toBe(false);
+	}, 5_000);
+
 	test("an agent pane shows the subagent its slot names and follows reassignment", async () => {
 		const { base, dataDir, renames } = fixture();
 		const pane = agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" });
@@ -654,12 +687,6 @@ describe("pane processes", () => {
 		expect(text).toContain("hit 75%");
 		expect(renames.filter((args) => args[1] === "rename").at(-1)).toEqual(["pane", "rename", "w1:p9", "▶ do mine"]);
 		expect(later.onKey("q")).toBe("quit");
-		later.onKey("z");
-		await Promise.resolve();
-		expect(renames).toContainEqual(["pane", "zoom", "w1:p9", "--toggle"]);
-		later.onKey("\x1b[<0;12;12M");
-		await Promise.resolve();
-		expect(renames.filter((args) => args[1] === "zoom")).toHaveLength(2);
 		expect(later.onKey("\x1b[<0;3;12M")).toBeUndefined();
 		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", taskId: "anon", assignedAt: 2 }]);
 		const anon = strip(agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" }).render(90, 0));
@@ -830,9 +857,9 @@ describe("dashboard settings", () => {
 		}
 	});
 
-	test("panes default on with 4 agent panes, toggle independently, clamp the limit, and owner pointers round-trip", () => {
+	test("panes default on with 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
-		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 4, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
 		expect(readDashboardConfig(dataDir)).toEqual(defaults);
 		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
 		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);

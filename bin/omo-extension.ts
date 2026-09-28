@@ -99,8 +99,11 @@ async function watch(
 	render: (width: number, frame: number) => Promise<string[]> | string[],
 	shouldExit: () => boolean = () => false,
 	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
-	mouse = false,
+	mouse: boolean | "hover" = false,
 ): Promise<void> {
+	// 1000 reports clicks, 1003 adds pointer motion (hover), 1006 makes both SGR-encoded.
+	const mouseModes = mouse === "hover" ? ["1000", "1003", "1006"] : mouse ? ["1000", "1006"] : [];
+	const mouseSet = (on: boolean): string => mouseModes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
 	const out = process.stdout;
 	const screen = new Screen(out);
 	let frame = 0;
@@ -110,7 +113,7 @@ async function watch(
 		stopped = true;
 		try {
 			if (process.stdin.isTTY) process.stdin.setRawMode(false);
-			if (mouse) out.write("\x1b[?1000l\x1b[?1006l");
+			if (mouseModes.length) out.write(mouseSet(false));
 			screen.leave();
 		} catch {
 			// The pane is already gone; there is no terminal left to restore.
@@ -118,7 +121,7 @@ async function watch(
 		process.exit(0);
 	};
 	screen.enter();
-	if (mouse) out.write("\x1b[?1000h\x1b[?1006h");
+	if (mouseModes.length) out.write(mouseSet(true));
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
 	out.on("error", stop);
 	out.on("resize", () => screen.invalidate());

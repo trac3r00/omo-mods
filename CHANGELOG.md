@@ -14,6 +14,15 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - Every release is published as a GitHub Release on the private repository, with its
   `CHANGELOG.md` section as the notes: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`;
   `node scripts/release-notes.mjs X.Y.Z [--publish]` prints or publishes the notes by hand.
+- Dashboard Quota pane: hovering over a provider with several accounts (or clicking it to keep it
+  open) shows each account's overall usage, e.g. `↳ week  default 100% · login-2 12% · login-3 44%`.
+
+### Changed
+
+- Dashboard: each running subagent opens in its own background Herdr tab instead of a pane in the
+  agent column, so the session's tab keeps its layout. The OmO Agents roster brings an agent's tab
+  to the front (click or 1-9); `o` or `← OmO` in the tab goes back; the tab closes when its agent
+  finishes. At most 6 agent tabs by default (was 4 panes).
 
 ## [0.5.0] - 2026-09-28
 

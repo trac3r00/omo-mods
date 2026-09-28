@@ -3,15 +3,24 @@
 Checked against the live official Herdr 0.9.1 documentation for the 0.4.1
 extension package.
 
-## Pane controls
+## Subagent tabs
 
-The subagent view footer offers mouse targets for minimize and maximize.
-Minimize requests three terminal rows; Herdr may clamp this to its layout
-minimum. Click it again to restore the prior height. Maximize uses
-`pane zoom --toggle`, which also restores the tiled view. Neither action
-stops the worker. The footer stays on the last row, including empty views.
-Q closes the view; Z/F retain the native zoom toggle.
-When a subagent is maximized, its minus icon first restores the tiled layout.
+Each running subagent gets its own tab (`tab create --workspace <session's
+workspace> --no-focus`), so the session's tab keeps its layout and focus stays
+where it is. The tab's single pane runs the agent view; the view renames the
+tab when the agent's state changes (`▶`, `✓`, `✗`). The roster in the agent
+column brings a tab forward with `tab focus`; the view's `← OmO` target (or
+`o`) focuses the session's tab, found through `pane get` on the owner pane.
+A finished agent's tab is closed with `tab close` on the next sync (every
+three seconds); a tab the person reopened for a finished agent stays until
+closed. Slots written by earlier versions carry no tab id and close as panes.
+
+## Quota pane pointer
+
+The Quota pane asks for pointer motion (`?1003h`) as well as clicks. Hovering
+a provider line with several accounts shows each account's overall usage below
+it; clicking keeps it open until clicked again. Terminals without motion
+reporting (common over mobile SSH) still get the click.
 
 The main chat has native mouse controls below its editor: the square toggles
 maximize/restore, and minus restores the tiled layout. The same actions are
@@ -25,8 +34,6 @@ Zoom state is checked through Herdr's local socket every 500 ms with at most
 one request in flight. Without a socket, CLI checks run every three seconds.
 Native mouse capture is released when the widget is disposed during reload.
 
-Herdr has no documented pane-minimize command. Closing a running agent view
-is not minimization: the automatic tiler can recreate it. Use resize instead.
 
 ## Responsive sizing contract
 
@@ -53,9 +60,8 @@ size therefore affect the same measured input.
 - Native split-ratio rounding can differ by one cell. The existing sizing
   loop corrects larger differences and respects manual border drags until
   the viewport or size setting changes. It is throttled to three seconds.
-- New agent views require at least eight outer rows each. Automatic views
-  wait for space; explicit opens report insufficient space rather than
-  creating an unreadable split.
+- Agent views open in their own tabs, so they need no room in the session's
+  tab and open in focus mode and compact windows too.
 - Pane output is clipped to actual terminal-cell width, leaving the last
   column unused to prevent autowrap. CJK, combining marks, emoji, and ANSI
   color sequences are measured as display cells, not string length.
@@ -82,8 +88,6 @@ subagents or unloading restores the latest native task widget.
 - Pane commands target explicit IDs, not whichever pane has focus.
 - The runner honors Herdr's injected `HERDR_BIN_PATH` before PATH lookup,
   avoiding another installed binary or a missing PATH entry.
-- Minimize requests are serialized; clicks during an active resize are ignored.
-  Rendering the icons adds no background CLI calls.
 - Existing screen rendering suppresses unchanged frames, title updates occur
   only on change, and owner/slot/config reads are throttled.
 - Herdr exposes pane move/swap/resize/zoom, layout export/apply, agent state,

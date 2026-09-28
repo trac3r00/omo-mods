@@ -9,9 +9,9 @@ import type { PaneRect } from "../../shared/herdr.ts";
 export interface DashboardConfig {
 	/** Bottom strip with the todo list, session figures and quota, opened as soon as OmO starts in Herdr. */
 	todoPane: boolean;
-	/** A right column (roster on top, one pane per running subagent below) that stays for the session once opened. */
+	/** A right column (clock and the OmO Agents roster) that stays for the session, plus one tab per running subagent. */
 	subagentPane: boolean;
-	/** Most subagent panes open at once in the column. */
+	/** Most subagent tabs open at once. */
 	maxAgentPanes: number;
 	/** Agent column width in columns, or `auto` to follow the window. */
 	columnWidth: PaneSize;
@@ -27,7 +27,7 @@ export type QuotaMode = "used" | "left";
 
 export type PaneSize = number | "auto";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] } as const;
-const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 4, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
 export const MAX_AGENT_PANES = 8;
 
 function clampSize(key: keyof typeof SIZE_LIMITS, value: unknown): PaneSize {
@@ -49,9 +49,11 @@ export interface OwnerPointer {
 	updatedAt: number;
 }
 
-/** An agent pane in the column and the subagent it shows; the pane process finds its slot by its own Herdr pane id. */
+/** A subagent's tab and the agent it shows; the pane process in the tab finds its slot by its own Herdr pane id. */
 export interface AgentSlot {
 	paneId: string;
+	/** The Herdr tab the agent pane fills; absent for panes opened by versions that tiled agents in the column. */
+	tabId?: string;
 	taskId?: string;
 	assignedAt: number;
 	/** Opened on request for a finished agent: kept until closed by hand instead of closing when the agent ends. */
@@ -120,7 +122,7 @@ export function readSlots(dataDir: string, ownerPane: string): AgentSlot[] {
 	const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
 	return list.flatMap((slot): AgentSlot[] =>
 		isRecord(slot) && typeof slot.paneId === "string"
-			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
+			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
 			: [],
 	);
 }

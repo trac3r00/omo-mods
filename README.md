@@ -292,20 +292,20 @@ Inside [Herdr](https://herdr.dev), OmO lays out two things around your session. 
   - the stuck-turn watchdog, only while a turn runs or when it stalls, pauses or a `/timer` is set;
   - one Memory line: the memory status and its latest save;
   - one Status line with the remaining status texts.
-- **Quota:** a bar for every window of every account when it fits, otherwise one bar per provider for its tightest window of a week or longer (a 5-hour window only when the provider has nothing longer). Several accounts of one provider are also pooled into a total, weighted by plan: a ChatGPT Pro counts 20, Pro Lite 5, Plus 1. Blocked accounts are always shown. API-key providers (OpenRouter, AI gateways) get a credit bar with their balance. Bars show % used; `/dashboard quota left` shows what's left instead. When two logins of one subscription report identical windows, they appear once, with the alias named (for example `login-4=default`).
+- **Quota:** a bar for every window of every account when it fits, otherwise one bar per provider for its tightest window of a week or longer (a 5-hour window only when the provider has nothing longer). Several accounts of one provider are also pooled into a total, weighted by plan: a ChatGPT Pro counts 20, Pro Lite 5, Plus 1. Blocked accounts are always shown. API-key providers (OpenRouter, AI gateways) get a credit bar with their balance. Bars show % used; `/dashboard quota left` shows what's left instead. When two logins of one subscription report identical windows, they appear once, with the alias named (for example `login-4=default`). Hover over a provider with several accounts (the line showing `2/3 usable`), or click it to keep it open, to see each account's overall usage: `↳ week  default 100% · login-2 12% · login-3 44%`. Clicking it again closes the breakdown.
 
 Session and Quota take the width their content needs and Todo gets the rest; in a narrower window Session and Quota give way first. The dashboard opens in windows of at least 128×36 cells.
 
 **The agent column** opens on the right when OmO starts, and stays for the rest of the session. So agents starting and finishing never change your session's width, and the screen doesn't re-wrap.
 
 - **Clock:** a small pane at the top shows the time with seconds, the time zone, the date and the main model.
-- **Roster:** below it, every subagent of the session (including the ones its subagents started), what it is doing, and its tokens and cost.
-- **Agent panes:** each running agent gets its own pane below the roster, showing its work as it happens: what it says, every tool call with its arguments and whether it succeeded, and messages sent to it. A header shows its model, tokens, cost, cache hit rate, context use and todo progress.
-- **Keys in an agent pane:** ↑↓ (or j/k) scroll back, PgUp/PgDn (b/space) page, `G` follows live again, `q` closes the pane.
-- **When an agent finishes,** its pane closes at once, so a finished screen is never mistaken for live work.
-- **Reopening:** click an agent in the roster, or press `1`-`9` there. That pane stays until you close it.
-- **Closing the column:** `q` in the roster closes the column.
-- **Limit:** at most 4 agent panes are open at once by default (`/dashboard subagents max 1-8`).
+- **OmO Agents (roster):** below it, every subagent of the session (including the ones its subagents started), what it is doing, and its tokens and cost. `▣` marks the agents that have a tab open.
+- **Agent tabs:** each running agent opens in its own Herdr tab in the background (your focus stays where it is), so your session's tab keeps its layout however many agents run. The tab is labelled with the agent's state and name (`▶ librarian`), and shows its work as it happens: what it says, every tool call with its arguments and whether it succeeded, and messages sent to it. A header shows its model, tokens, cost, cache hit rate, context use and todo progress.
+- **Going to an agent:** click it in the roster, or press `1`-`9` there, and its tab comes to the front. A finished agent's tab opened this way stays until you close it.
+- **Keys in an agent tab:** ↑↓ (or j/k) scroll back, PgUp/PgDn (b/space) page, `G` follows live again, `o` (or clicking `← OmO`) goes back to your session's tab, `q` closes the tab.
+- **When an agent finishes,** its tab closes at once, so a finished screen is never mistaken for live work.
+- **Closing the column:** `q` in the roster closes the column and the agents' tabs.
+- **Limit:** at most 6 agent tabs are open at once by default (`/dashboard subagents max 1-8`).
 
 **Sizes** follow the window: the bottom row takes at most about a sixth of the height (less when its content is shorter), and the column about three tenths of the width. If you drag a pane yourself, it keeps your size until the window changes. To pin a size, use `/dashboard size strip 8-30` (rows) or `/dashboard size column 40-160` (columns); `auto` switches back to following the window.
 

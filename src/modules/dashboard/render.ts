@@ -246,12 +246,61 @@ function money(value: number, currency = "USD"): string {
 	return `${currency === "USD" ? "$" : `${currency} `}${value.toFixed(2)}`;
 }
 
+/** Which provider's per-account breakdown is open (hovered or clicked), and where each provider's line was drawn. */
+export interface QuotaFocus {
+	focus?: string;
+	/** Filled with line index -> provider id for every provider with more than one account. */
+	rows?: Map<number, string>;
+}
+
+/** An account's overall usage: its tightest window of a week or longer, else its tightest window. */
+function accountShare(account: AccountRow): { kind: string; usedPercent: number } | undefined {
+	const windows = account.windows.filter((w) => w.id !== "extra_usage");
+	const lasting = windows.filter((w) => w.kind === "weekly" || w.kind === "monthly");
+	return [...(lasting.length ? lasting : windows)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
+}
+
+/**
+ * "↳ week  default 100% · login-2 12% · login-3 44%": each account's overall usage in one glance,
+ * wrapped to `width`, for the provider line the person hovers or clicks.
+ */
+export function accountBreakdownLines(provider: ProviderView, width: number, now: number, mode: QuotaMode = "used"): string[] {
+	const merged = mergeAliases(provider.accounts);
+	const shares = merged.map((m) => accountShare(m.account));
+	const kinds = new Set(shares.map((share) => share?.kind).filter((kind) => kind !== undefined));
+	const [only] = kinds;
+	const lead = kinds.size === 1 && only ? `${c.dim(WINDOW_SHORT[only] ?? only)} ` : "";
+	const items = merged.map(({ account, aliases }, index) => {
+		const share = shares[index];
+		const name = [account.label, ...aliases].join("=");
+		const blocked = account.blockedUntil && account.blockedUntil > now ? c.warn(` blocked ${formatDuration(account.blockedUntil - now)}`) : "";
+		if (!share) return `${name} ${c.dim(account.error ? "unavailable" : "no quota")}${blocked}`;
+		const used = Math.max(0, Math.min(100, share.usedPercent));
+		const tone = used < 50 ? c.ok : used < 80 ? c.warn : c.bad;
+		const kind = kinds.size > 1 ? c.dim(` ${WINDOW_SHORT[share.kind] ?? share.kind}`) : "";
+		return `${account.active ? c.bold(name) : name} ${tone(`${Math.round(mode === "used" ? used : 100 - used)}%`)}${kind}${blocked}`;
+	});
+	const lines: string[] = [];
+	let line = `  ${c.teal("↳")} ${lead}`;
+	let empty = true;
+	for (const item of items) {
+		const next = empty ? item : `${c.faint(" · ")}${item}`;
+		if (!empty && visibleWidth(line) + visibleWidth(next) > width) {
+			lines.push(line);
+			line = `    ${item}`;
+		} else line += next;
+		empty = false;
+	}
+	lines.push(line);
+	return lines.map((l) => truncateToWidth(l, width));
+}
+
 /**
  * One bar per quota window for every account of every connected provider, then a credit bar per
  * API-key provider (`compact` keeps only each provider's active account), so the tightest window
  * and its reset are readable at a glance. Bars measure % used unless `mode` is `left`.
  */
-export function quotaLines(quota: QuotaData, width: number, now: number, compact = false, mode: QuotaMode = "used"): string[] {
+export function quotaLines(quota: QuotaData, width: number, now: number, compact = false, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
 	const labelWidth = Math.min(12, Math.max(6, ...quota.providers.flatMap((p) => p.accounts.map((a) => visibleWidth(a.label)))));
 	const barWidth = Math.max(6, Math.min(24, width - labelWidth - 31));
@@ -260,7 +309,9 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 		const merged = mergeAliases(provider.accounts);
 		const usable = merged.filter((m) => m.account.tier === "included").length;
 		const aliasNote = merged.flatMap((m) => m.aliases.map((alias) => `${alias}=${m.account.label}`)).join(" ");
+		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
 		lines.push(spread(`   ${c.bold(provider.title)}`, c.dim(`${aliasNote ? `${aliasNote} · ` : ""}${usable}/${merged.length} usable `), width));
+		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
 		if (merged.length > 1) {
 			pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
 				const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
@@ -307,7 +358,7 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
  * longer one (plus any blocked account), then one line per API-key provider. What the strip shows
  * when full quota detail would not fit.
  */
-export function quotaSummaryLines(quota: QuotaData, width: number, now: number, mode: QuotaMode = "used"): string[] {
+export function quotaSummaryLines(quota: QuotaData, width: number, now: number, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
 	const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...quota.api.map((a) => visibleWidth(a.label))));
 	// The bar gives way first, so the reset time and account count stay readable in a narrow column.
@@ -327,7 +378,9 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		const reset = tight.resetsAt ? c.dim(` · ${formatDuration(tight.resetsAt - now)}`) : "";
 		const usable = merged.filter((m) => m.account.tier === "included").length;
 		const count = merged.length > 1 ? c.faint(usable < merged.length ? ` · ${usable}/${merged.length} usable` : ` · ${merged.length} accts`) : "";
+		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
 		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
+		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
 		for (const { account } of merged) {
 			if (account.blockedUntil && account.blockedUntil > now) lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
 		}
@@ -452,9 +505,9 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 		lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
 	});
 	const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
-	if (hidden > 0 && lines.length < height - 1) lines.push(truncateToWidth(c.warn(` ${hidden} running without a pane (limit ${input.limit})`), width));
+	if (hidden > 0 && lines.length < height - 1) lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
 	while (lines.length < height - 1) lines.push("");
-	lines.push(truncateToWidth(c.faint(" click or 1-9 opens an agent · q closes this column"), width));
+	lines.push(truncateToWidth(c.faint(" click or 1-9 goes to an agent's tab · q closes this column"), width));
 	return lines.slice(0, height);
 }
 
@@ -547,11 +600,34 @@ export function todoColumnLines(input: StripInput, width: number, height: number
 }
 
 /** The Quota HUD: every window of every account when that fits `height`, else one line per provider. */
-export function quotaColumnLines(input: StripInput, width: number, height: number): string[] {
+export function quotaColumnLines(input: StripInput, width: number, height: number, interact?: QuotaFocus): string[] {
 	if (input.quota.providers.length + input.quota.api.length === 0) return [];
-	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}`;
-	const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode).map((l) => l.replace(/^ {1,3}/, ""));
-	return [head, ...(detail.length <= height - 1 ? detail : quotaSummaryLines(input.quota, width, input.now, input.quotaMode))];
+	const multi = input.quota.providers.some((p) => mergeAliases(p.accounts).length > 1);
+	// The hint only shows in the live pane (which passes `interact`), so it never widens the column.
+	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.faint(" · hover or click a provider for its accounts") : ""}`;
+	const body = (focus: string | undefined, rows: Map<number, string>): string[] => {
+		const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode, { ...(focus ? { focus } : {}), rows }).map((l) => l.replace(/^ {1,3}/, ""));
+		if (detail.length <= height - 1) return detail;
+		rows.clear();
+		return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows });
+	};
+	const rows = new Map<number, string>();
+	let lines = body(interact?.focus, rows);
+	const provider = input.quota.providers.find((p) => p.id === interact?.focus);
+	const at = [...rows].find(([, id]) => id === provider?.id)?.[0];
+	const breakdown = provider ? accountBreakdownLines(provider, width, input.now, input.quotaMode) : [];
+	// Directly below its line when it fits there (lines further down give way); otherwise the bottom rows, never cut off.
+	if (provider && lines.length > height - 1 && (at === undefined || at + breakdown.length >= height - 1)) {
+		rows.clear();
+		const keep = Math.max(0, height - 1 - breakdown.length);
+		lines = [...body(undefined, rows).slice(0, keep), ...breakdown];
+		for (const row of [...rows.keys()]) if (row >= keep) rows.delete(row);
+	} else if (provider) lines = lines.slice(0, Math.max(0, height - 1));
+	if (interact?.rows) {
+		interact.rows.clear();
+		for (const [row, id] of rows) interact.rows.set(row + 1, id);
+	}
+	return [head, ...lines];
 }
 
 /**
@@ -642,7 +718,8 @@ export interface AgentPaneInput {
 	ended?: boolean;
 }
 
-export const agentPaneControls = "  − min    □ max    · q close · z/f restore · ↑↓ scroll";
+/** The agent tab's footer; its first 8 cells ("  ← OmO") are the click target back to the session's tab. */
+export const agentPaneControls = "  ← OmO  · o back to OmO · q close tab · ↑↓ scroll · G live";
 
 export function renderAgentPane(input: AgentPaneInput, width: number, height: number, frame = 0): { lines: string[]; maxScroll: number } {
 	const { task } = input;

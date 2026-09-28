@@ -83,6 +83,9 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
         return buildDashboard({ store, ledgerDays: ledger.days(), steeringAvailable: false, analytics: analytics.data(), externalDays: external.days(), now: Date.now() });
     }
     async function watch(render, shouldExit = () => false, onKey = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined), mouse = false) {
+        // 1000 reports clicks, 1003 adds pointer motion (hover), 1006 makes both SGR-encoded.
+        const mouseModes = mouse === "hover" ? ["1000", "1003", "1006"] : mouse ? ["1000", "1006"] : [];
+        const mouseSet = (on) => mouseModes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
         const out = process.stdout;
         const screen = new Screen(out);
         let frame = 0;
@@ -94,8 +97,8 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
             try {
                 if (process.stdin.isTTY)
                     process.stdin.setRawMode(false);
-                if (mouse)
-                    out.write("\x1b[?1000l\x1b[?1006l");
+                if (mouseModes.length)
+                    out.write(mouseSet(false));
                 screen.leave();
             }
             catch {
@@ -104,8 +107,8 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
             process.exit(0);
         };
         screen.enter();
-        if (mouse)
-            out.write("\x1b[?1000h\x1b[?1006h");
+        if (mouseModes.length)
+            out.write(mouseSet(true));
         for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
             process.on(signal, stop);
         out.on("error", stop);
