@@ -9,6 +9,14 @@ const USAGE_CSS = `
 .acct .acct-body{grid-column:1/-1;min-width:0}
 .acct .ctl{grid-column:1/-1;display:flex;gap:var(--s-2);align-items:center;margin-top:var(--s-2)}
 .acct.in-use{background:var(--wash-1);margin:0 calc(var(--s-3) * -1);padding:var(--s-3);border-radius:var(--r-md)}
+.acct-overview{margin:0 0 var(--s-2);padding:0 var(--s-3);border-radius:var(--r-md);background:var(--surface-2)}
+.acct-overview > summary{min-height:var(--hit);align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}
+.acct-overview .overview-copy{min-width:0;overflow-wrap:anywhere}
+.acct-overview .disc-body{display:grid;gap:var(--s-2)}
+.acct-overview .overview-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-1) var(--s-3);font:var(--t-caption)}
+.acct-overview .overview-row b{font-weight:500;color:var(--ink)}
+.acct-overview .overview-row span{font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.acct-overview .overview-row small{grid-column:1/-1;color:var(--ink-3);font:var(--t-caption)}
 .setting{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;min-height:var(--hit)}
 .setting + .setting{box-shadow:0 -1px 0 var(--line-soft);padding-top:var(--s-2);margin-top:var(--s-2)}
 .setting .lbl{flex:1;min-width:12rem}
@@ -78,6 +86,20 @@ function insightsHtml(s, now) {
   return out;
 }
 
+function accountOverview(accounts) {
+  if (accounts.length < 2) return { usable: "", disclosure: "" };
+  const snapshots = accounts.map((account) => {
+    const windows = account.windows.filter((window) => window.id !== "extra_usage");
+    const lasting = windows.filter((window) => window.kind === "weekly" || window.kind === "monthly");
+    const tightest = [...(lasting.length ? lasting : windows)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
+    return { account, tightest };
+  });
+  const usable = accounts.filter((account) => account.tier === "included" && !account.error && !account.blockedByUs).length;
+  const summary = snapshots.map(({ account, tightest }) => account.label + " " + (tightest ? pct(tightest.usedPercent) : "–")).join(" · ");
+  const rows = snapshots.map(({ account, tightest }) => '<div class="overview-row"><b>' + esc(account.label) + "</b><span>" + (tightest ? pct(tightest.usedPercent) + " used" : "No usage reading") + "</span><small>Most-used window: " + esc(tightest ? tightest.kind : "unknown") + "</small></div>").join("");
+  return { usable: usable + "/" + accounts.length + " usable", disclosure: '<details class="disc acct-overview"><summary title="Tightest window usage: ' + esc(summary) + '">' + icon("chevron", 16, "chev") + '<span class="overview-copy">' + esc(summary) + '</span></summary><div class="disc-body">' + rows + "</div></details>" };
+}
+
 function accountRow(p, a, i, n, now) {
   const credits = a.credits ? (a.credits.kind === "extra-usage" ? "Extra usage: " : "Credits: ") + (!a.credits.enabled ? "off" : a.credits.unlimited ? "unlimited" : a.credits.balance !== undefined ? money(a.credits.balance, a.credits.currency) + " left" : a.credits.used !== undefined ? money(a.credits.used, a.credits.currency) + " used" : "on") : "";
   const unavailable = (a.models || []).filter((m) => !m.available).map((m) => m.model + (m.availableAt ? " until " + dur(m.availableAt - now) : "")).join(", ");
@@ -116,8 +138,12 @@ function renderUsage(s) {
     + '<div class="setting"><div class="lbl"><b>Paid credits</b><span>When included quota runs out.</span></div><div class="seg" role="group" aria-label="Paid credits"><button type="button" data-usage="paid" data-value="never" aria-pressed="' + (c.paidPolicy === "never") + '">Never</button><button type="button" data-usage="paid" data-value="last-resort" aria-pressed="' + (c.paidPolicy !== "never") + '">Last resort</button></div></div>'
     + '<div class="setting"><div class="lbl"><b>Server errors</b><span>' + (c.pauseOnServerError ? "Work pauses when a provider is down, instead of failing over." : "OmO's native retry handles provider outages.") + "</span></div>" + chip(c.pauseOnServerError ? "pause" : "native", c.pauseOnServerError ? "ok" : "") + "</div>" + statusChips(s.providerStatus || []);
   const cards = [card("Routing", c.steering ? "steering · " + c.routing : "observe only", settings)];
-  for (const p of s.providers) cards.push(card(p.title, p.needPercent !== undefined ? "next run needs " + p.needPercent.toFixed(1) + "%" : "", p.accounts.map((a, i) => accountRow(p, a, i, p.accounts.length, now)).join("")
-    + (p.pinReason ? '<p class="note">' + esc(p.pinReason) + "</p>" : "") + p.notes.map((n) => '<p class="note warn">' + esc(n) + "</p>").join("") + (p.manualPin ? '<div class="toolbar" style="margin-top:var(--s-3)">' + btn("Resume priority routing", 'data-auto="' + esc(p.id) + '"') + "</div>" : "")));
+  for (const p of s.providers) {
+    const overview = accountOverview(p.accounts);
+    const cap = [overview.usable, p.needPercent !== undefined ? "next run needs " + p.needPercent.toFixed(1) + "%" : ""].filter(Boolean).join(" · ");
+    cards.push(card(p.title, cap, overview.disclosure + p.accounts.map((a, i) => accountRow(p, a, i, p.accounts.length, now)).join("")
+      + (p.pinReason ? '<p class="note">' + esc(p.pinReason) + "</p>" : "") + p.notes.map((n) => '<p class="note warn">' + esc(n) + "</p>").join("") + (p.manualPin ? '<div class="toolbar" style="margin-top:var(--s-3)">' + btn("Resume priority routing", 'data-auto="' + esc(p.id) + '"') + "</div>" : "")));
+  }
   if (!s.providers.length) cards.push(card("Subscriptions", "", emptyState("gauge", "No subscription accounts", "Sign in with /login inside OmO, then refresh.")));
   const t = s.tokens, hit = (v) => v === undefined ? "–" : Math.round(v * 100) + "%";
   cards.push(card("Tokens and cache", "from your OmO session logs", '<div class="stats">' + [["Today", t.today, t.cacheHit.today], ["7 days", t.week, t.cacheHit.week], ["30 days", t.month, t.cacheHit.month]].map(([k, a, h]) => stat(k, tok(a.total), "cache " + hit(h) + " · " + money(a.cost))).join("") + stat("All time", tok(t.all.total), money(t.all.cost)) + "</div>" + dailyChart(t.daily)

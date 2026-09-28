@@ -94,6 +94,7 @@ const CHAT_CSS = `
 .model-list{display:flex;flex-direction:column;gap:var(--s-1)}
 .model-list .grp{font:var(--t-label);color:var(--ink-3);padding:var(--s-3) var(--s-3) var(--s-1)}
 body.tab-chat .body{overflow:hidden}
+@media (pointer:coarse){#chat-root .compose textarea{min-height:var(--hit)}}
 @media (min-width:768px){
   #chat-root{grid-template-columns:300px minmax(0,1fr);gap:0}
   #chat-root .pane-list,#chat-root.open .pane-list{display:flex;box-shadow:1px 0 0 var(--line-soft)}
@@ -204,7 +205,7 @@ function chatFolders(s) {
 RENDER.chat = (s) => {
   if (s.unavailable) return '<div class="screen">' + emptyState("alert", "Chat is unavailable", s.unavailable) + "</div>";
   const root = document.getElementById("chat-root");
-  if (root) { const rows = root.querySelector(".list-rows"); if (rows) rows.innerHTML = chatRows(s); return null; }
+  if (root) { const rows = root.querySelector(".list-rows"); if (rows) replaceKeepingDisclosures(rows, chatRows(s)); return null; }
   setTimeout(() => chatMount(s), 0);
   return '<div id="chat-root" class="' + (chatUI.chat ? "open" : "") + '"><style>' + CHAT_CSS + "</style>"
     + '<div class="pane-list"><div class="list-top"><div class="field-icon">' + icon("search", 18) + '<input id="chat-filter" class="field" type="search" placeholder="Search sessions" aria-label="Search sessions" value="' + esc(chatUI.filter) + '"></div>' + iconBtn("plus", "New chat", 'data-chat-new="1"', "primary") + "</div>"
@@ -283,8 +284,21 @@ HANDLERS.push(async (d, b) => {
 });
 document.addEventListener("click", (ev) => { const p = ev.target.closest(".palette .pi"); if (p) chatInsert(Number(p.dataset.pal)); });
 
+let chatComposeObserver;
+function observeChatComposer() {
+  chatComposeObserver?.disconnect();
+  const compose = document.querySelector("#chat-root .compose");
+  if (!compose) return;
+  const update = () => document.documentElement.style.setProperty("--chat-compose-h", compose.getBoundingClientRect().height + "px");
+  update();
+  chatComposeObserver = new ResizeObserver(update);
+  chatComposeObserver.observe(compose);
+}
+
 function chatClose() {
   const root = document.getElementById("chat-root");
+  chatComposeObserver?.disconnect();
+  document.documentElement.style.removeProperty("--chat-compose-h");
   root.classList.remove("open");
   document.body.classList.remove("chat-focus");
   setAppHeight();
@@ -359,6 +373,7 @@ async function chatOpen(target, opts = {}) {
     + '<label class="sr-only" for="chat-input">Message</label><textarea id="chat-input" rows="1" enterkeyhint="send" placeholder="' + (host ? "Message OmO" : "Message the terminal session") + '"></textarea>'
     + '<button type="button" class="btn primary icon go" id="chat-go" aria-label="Send"><span class="swap"><span class="s-send">' + icon("send", 20) + '</span><span class="s-stop off">' + icon("stop", 20) + "</span></span></button>"
     + '</div><div class="under"><span id="chat-hint"></span><span class="spacer"></span><span id="chat-queue"></span></div></div>';
+  observeChatComposer();
   const list = document.getElementById("chat-msgs");
   if (chatUI.earlier > 0) list.insertAdjacentHTML("beforeend", btn("Show earlier messages (" + chatUI.earlier + ")", 'id="chat-earlier"', "ghost sm earlier"));
   list.insertAdjacentHTML("beforeend", opened.messages.map((m) => chatBubble(m)).join(""));
@@ -369,7 +384,7 @@ async function chatOpen(target, opts = {}) {
   chatStatus();
   chatThumbs();
   if (draft) { document.getElementById("chat-input").value = draft; chatGrow(); }
-  const rows = root.querySelector(".list-rows"); if (rows) rows.innerHTML = chatRows(state.chat || {});
+  const rows = root.querySelector(".list-rows"); if (rows) replaceKeepingDisclosures(rows, chatRows(state.chat || {}));
   chatUI.es = new EventSource("/api/stream/chat?chat=" + encodeURIComponent(opened.chat) + "&token=" + encodeURIComponent(token));
   chatUI.es.addEventListener("chat", (ev) => { chatBanner(false); chatUI.lastSeen = Date.now(); chatEvent(JSON.parse(ev.data)); });
   chatUI.es.addEventListener("error", (ev) => { if (ev.data) chatReconnect(); else chatBanner(true); });

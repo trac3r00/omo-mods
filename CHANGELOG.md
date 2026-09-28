@@ -9,6 +9,19 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Fixed
+
+- Web dashboard on phones and over `/ext remote`: an open conversation fills the screen again (it
+  collapsed to a short box with the composer mid-screen); every touch control is at least 44px;
+  toasts stay above the composer and the on-screen keyboard; polling pauses in a background tab
+  and refreshes on return, a slow response can no longer overwrite a newer one, and a refresh
+  keeps open disclosures open.
+
+### Added
+
+- Web dashboard Usage: a provider with several accounts shows "X/Y usable" and a tap- or
+  hover-to-open summary of each account's usage, by the same rule as the Herdr Quota pane.
+
 ### Added
 
 - Every release is published as a GitHub Release on the private repository, with its

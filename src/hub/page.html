@@ -62,6 +62,7 @@ code,kbd,pre{font:var(--t-code)}
 [hidden]{display:none!important}
 .brand{min-height:var(--hit)}
 body.chat-focus .topbar,body.chat-focus .tabbar{display:none}
+@media (max-width:767px){body.chat-focus .shell{grid-template-rows:minmax(0,1fr)}}
 @media (min-width:768px){
   .tabbar{display:none}
   .topbar{padding:var(--s-3) var(--s-6);gap:var(--s-5)}
@@ -122,7 +123,7 @@ a.chip{text-decoration:none}
 .seg button:hover,.seg a:hover{color:var(--ink)}
 .seg [aria-pressed=true],.seg a.on{background:var(--surface-3);color:var(--ink)}
 .seg .count{font:var(--t-label);color:var(--ink-3)}
-@media (pointer:coarse){.seg button,.seg a{min-height:var(--hit)}}
+@media (pointer:coarse){.seg button,.seg a{min-height:var(--hit);min-width:var(--hit)}}
 
 /* primitives: Card */
 .card{background:var(--surface-1);border-radius:var(--r-lg);padding:var(--s-4);min-width:0}
@@ -186,7 +187,7 @@ details.disc > summary::-webkit-details-marker{display:none}
 details.disc > summary .chev{transition:transform var(--dur-standard) var(--ease-standard);width:16px;height:16px}
 details.disc[open] > summary .chev{transform:rotate(90deg)}
 details.disc > summary:hover{color:var(--ink)}
-@media (pointer:coarse){details.disc > summary{min-height:var(--hit)}a.chip{height:auto;min-height:var(--hit);padding:0 var(--s-3)}}
+@media (pointer:coarse){details.disc > summary{min-height:var(--hit)}a.chip{height:auto;min-height:var(--hit);padding:0 var(--s-3)}label.check input{width:var(--hit);height:var(--hit);margin:0;appearance:none;position:relative;display:grid;place-items:center;background:transparent}label.check input::before{content:"";width:18px;height:18px;border-radius:var(--r-sm);box-shadow:inset 0 0 0 1px var(--ink-3);background:var(--surface-3)}label.check input:checked::before{background:var(--accent-fill);box-shadow:none}label.check input:checked::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:9px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translate(-50%,-60%) rotate(45deg)}}
 details.disc > .disc-body{padding:var(--s-1) 0 var(--s-2) var(--s-6)}
 
 /* primitives: Sheet */
@@ -207,6 +208,7 @@ details.disc > .disc-body{padding:var(--s-1) 0 var(--s-2) var(--s-6)}
 
 /* primitives: Toast */
 #toast{position:fixed;left:50%;bottom:calc(var(--tabbar-h) + var(--s-4) + var(--safe-b));transform:translateX(-50%);z-index:30;display:none;align-items:center;gap:var(--s-3);max-width:calc(100vw - 32px);padding:var(--s-3) var(--s-4);border-radius:var(--r-md);background:var(--surface-3);box-shadow:var(--shadow-float);font:var(--t-body);animation:toast-in var(--dur-standard) var(--ease-standard)}
+body.chat-focus #toast{bottom:calc(var(--chat-compose-h, 0px) + var(--s-4))}
 #toast.show{display:flex}#toast.bad{color:var(--bad)}
 #toast .btn{min-height:32px}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
@@ -279,7 +281,7 @@ const tok = (n) => n >= 1e9 ? (n/1e9).toFixed(2)+"B" : n >= 1e6 ? (n/1e6).toFixe
 const money = (v, cur) => v === undefined || v === null ? "–" : (cur && cur !== "USD" ? cur+" " : "$") + (v < 10 ? v.toFixed(2) : v.toFixed(0));
 const dur = (ms) => { if (!(ms > 0)) return "now"; const m = Math.round(ms/60000); if (m < 60) return m+"m"; const h = Math.floor(m/60); if (h < 24) return h+"h "+(m%60)+"m"; const d = Math.floor(h/24); return d+"d "+(h%24)+"h"; };
 const kb = (b) => b > 1048576 ? (b/1048576).toFixed(1)+" MB" : Math.max(1, Math.round(b/1024)) + " KB";
-const state = {};
+const state = {}, loadEpoch = {};
 const ui = { skillFilter: "all", skillQuery: "", importOpen: false, importCandidates: null, importSource: "" };
 
 /* Icon set (DESIGN.md 5: Icon) */
@@ -350,6 +352,7 @@ function toast(msg, opts = {}) {
 async function act(section, name, body = {}, okMsg) {
   try {
     const next = await api("/api/action/" + section + "/" + name, body);
+    loadEpoch[section] = (loadEpoch[section] || 0) + 1;
     if (next && typeof next === "object" && next.state) { state[section] = next.state; render(); return next; }
     state[section] = next; render(); if (okMsg) toast(okMsg); return next;
   } catch (e) { toast(e.message, { bad: true }); throw e; }
@@ -418,6 +421,12 @@ if (window.visualViewport) visualViewport.addEventListener("resize", setAppHeigh
 addEventListener("resize", setAppHeight);
 addEventListener("orientationchange", setAppHeight);
 
+function replaceKeepingDisclosures(target, html) {
+  const open = [...target.querySelectorAll("details")].map((item) => item.open);
+  target.innerHTML = html;
+  [...target.querySelectorAll("details")].forEach((item, i) => { if (open[i] !== undefined) item.open = open[i]; });
+}
+
 function render() {
   renderTabs();
   document.body.classList.toggle("tab-chat", tab === "chat");
@@ -432,16 +441,22 @@ function render() {
   const html = RENDER[tab](s);
   if (html === null) return;
   const main = document.getElementById("main"), top = main.scrollTop;
-  main.innerHTML = html;
+  replaceKeepingDisclosures(main, html);
   main.scrollTop = top;
   if (focus && document.getElementById(focus)) { const el = document.getElementById(focus); el.focus(); if (sel && el.setSelectionRange) el.setSelectionRange(Math.min(sel[0], el.value.length), Math.min(sel[1], el.value.length)); }
   setAppHeight();
 }
 async function load(which = tab) {
   if (which === "showcase") return render();
-  try { state[which] = await api("/api/state/" + which); if (which === tab) render(); else renderTabs(); }
+  const epoch = loadEpoch[which] = (loadEpoch[which] || 0) + 1;
+  try {
+    const next = await api("/api/state/" + which);
+    if (epoch !== loadEpoch[which]) return;
+    state[which] = next;
+    if (which === tab && !document.hidden) render(); else if (which !== tab) renderTabs();
+  }
   catch (e) {
-    if (which !== tab) return;
+    if (epoch !== loadEpoch[which] || document.hidden || which !== tab) return;
     if (state[which] && /fetch|network|load failed/i.test(e.message)) { toast("Reconnecting to your Mac…"); return; }
     if (REMOTE && /token required/.test(e.message)) { localStorage.removeItem("omo-ext-device"); return showLogin(token ? "This phone was signed out. Sign in again." : ""); }
     document.getElementById("main").innerHTML = '<div class="screen">' + emptyState("alert", "Can't load this page", e.message + (token ? "" : " Open the link printed by /ext."), btn("Try again", 'id="btn-retry"', "primary", "refresh")) + "</div>";
@@ -491,8 +506,11 @@ document.addEventListener("click", async (ev) => {
 window.addEventListener("hashchange", () => { const next = location.hash.replace(/^#/, "").split("&")[0]; if (RENDER[next] && next !== tab) { tab = next; render(); load(); } });
 if (REMOTE) document.getElementById("brand-name").textContent = "OmO";
 render(); load(); for (const [id] of TABS) if (id !== tab) load(id);
-setInterval(() => { if (!document.getElementById("modal").classList.contains("open") && tab !== "showcase" && tab !== "activity") load(); }, 15000);
-setInterval(() => { if (tab === "activity") load("activity"); }, 3000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && tab !== "showcase" && !document.getElementById("modal").classList.contains("open")) load();
+});
+setInterval(() => { if (!document.hidden && !document.getElementById("modal").classList.contains("open") && tab !== "showcase" && tab !== "activity") load(); }, 15000);
+setInterval(() => { if (!document.hidden && !document.getElementById("modal").classList.contains("open") && tab === "activity") load("activity"); }, 3000);
 </script>
 </body>
 </html>
