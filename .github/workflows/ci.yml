@@ -36,6 +36,15 @@ jobs:
       - name: Install what the bundled skills' tests drive
         run: |
           brew install --cask spotify
+          # The Spotify skill test compiles against Spotify's scripting dictionary. A just-installed app can
+          # still be unregistered with Launch Services, which fails that compile at random; register it and
+          # wait until a Spotify script compiles before the tests run.
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Spotify.app
+          for i in $(seq 1 30); do
+            osacompile -o "$RUNNER_TEMP/spotify-probe.scpt" -e 'tell application "Spotify" to get player state' 2>/dev/null && break
+            sleep 1
+          done
+          osacompile -o "$RUNNER_TEMP/spotify-probe.scpt" -e 'tell application "Spotify" to get player state'
           npm install --prefix "$RUNNER_TEMP/oracle" --no-audit --no-fund @steipete/oracle@0.21.1
           echo "PRO_REVIEW_ORACLE_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
 
