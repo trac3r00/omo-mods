@@ -303,7 +303,7 @@ The evidence links are local source/receipt pointers. Their presence alone does 
 
 **Acceptance case.** A live-process request selects session-finder; a past-transcript request retains native history access, with the actual loaded paths recorded.
 
-**Evidence:** [skills/coding-agent-sessions/SKILL.md](../skills/coding-agent-sessions/SKILL.md); [test/manager.test.ts](../test/manager.test.ts); [src/modules/manager/skill-import.ts](../src/modules/manager/skill-import.ts).
+**Evidence:** [skills/coding-agent-sessions/SKILL.md at the snapshot commit](https://github.com/trac3r00/omo-extension/blob/2d5ac3b/skills/coding-agent-sessions/SKILL.md) (the stub was retired in 0.4.1); [test/manager.test.ts](../test/manager.test.ts); [src/modules/manager/skill-import.ts](../src/modules/manager/skill-import.ts).
 
 **Installed entry:** matches canonical; 610 bytes / 17 lines; explicit-only.
 

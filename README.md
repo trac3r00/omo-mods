@@ -6,9 +6,9 @@
 
 **An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
-[![npm](https://img.shields.io/npm/v/omo-extension?label=npm)](https://www.npmjs.com/package/omo-extension)
+[![release](https://img.shields.io/badge/release-0.4.1-2e7d32)](CHANGELOG.md)
 [![OmO](https://img.shields.io/badge/OmO-5.0.1%20%7C%205.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
-[![license](https://img.shields.io/npm/l/omo-extension)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
 
@@ -29,8 +29,13 @@
 
 ## Install
 
+Releases are published to a private npm registry; the public npm package
+stopped at 0.3.0 and is deprecated. Install from the registry you were given
+(or one that npm is already configured to use):
+
 ```sh
-npm i -g omo-extension && omo-extension setup
+npm i -g omo-extension --registry <registry URL> && omo-extension setup
+omo-extension status             # version, OmO registration, update check, OmO and repair state
 ```
 
 `setup` runs `omo install <the global install>` for you, so OmO loads the same
@@ -40,10 +45,10 @@ Node.js 24+ and OmO 5.0.1 (or 5.0.0 / 5.0.0-0.beta.88 / beta.90); newer builds r
 guard, which switches off only what changed. Both OmO's official bun install
 (`bun add -g omo-ai`) and an npm global install are supported.
 
-For a private registry or a local release tarball, use the same two-step flow:
+For a specific version or a local release tarball, use the same two-step flow:
 
 ```sh
-npm i -g omo-extension@<version>       # private registry
+npm i -g omo-extension@<version> --registry <registry URL>
 npm i -g ./omo-extension-<version>.tgz # local tarball
 omo-extension setup
 ```
@@ -73,6 +78,36 @@ reviewed version and re-applies the runtime repairs in one maintenance window.
 A plain `omo update`, `bun add -g omo-ai` or `npm i -g omo-ai` rewrites the engine files and removes
 the repairs until you re-apply them (`omo-extension repair status` tells you).
 
+## Uninstall
+
+1. Close OmO. To put OmO's own code back first, run `omo-extension repair revert`
+   (otherwise the repairs stay until the next OmO update replaces those files).
+2. Unregister and remove the package; `omo-extension status` prints the registered path:
+
+   ```sh
+   omo remove "$(npm prefix -g)/lib/node_modules/omo-extension"   # the path status shows
+   npm rm -g omo-extension
+   ```
+
+3. Optional: delete this extension's data (usage history, settings, dashboard state) in
+   `~/.omo/agent/omo-extension`. Bundled skills it installed stay in your skills folder
+   until you remove them with `/skills` or by hand.
+
+## Troubleshooting
+
+Start with `omo-extension status`: it exits 1 when something needs attention and says what to run.
+
+| Symptom | What to do |
+| --- | --- |
+| `not registered with OmO` | `omo-extension setup` |
+| `another copy is registered and would load twice` | `omo remove <that path>`, keep one copy |
+| `runtime repairs pristine` or `outdated` (often after an OmO update) | Close OmO, then `omo-extension repair apply` |
+| `no reviewed runtime repairs for this OmO` | Move OmO to a reviewed version with `omo-extension upgrade`, or wait for a release that supports yours |
+| `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/ext health`) |
+| `omo-extension: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
+| Dashboard panes do not open | They need OmO inside Herdr and a window of at least 128×36 cells; `/dashboard status` |
+| A dashboard change does not show | `/reload` reloads OmO's side; a pane shows new code after `/dashboard close` and `/dashboard open` |
+
 ## Inside OmO
 
 | Command | What it does |
@@ -91,7 +126,25 @@ the repairs until you re-apply them (`omo-extension repair status` tells you).
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
 
-Outside OmO: `omo-extension web`, `omo-extension usage [json]`, `omo-extension usage snapshot [--write <path>]`, `omo-extension activity --watch`, `omo-extension timer --watch`, `omo-extension herdr doctor|recover|watch`, `omo-extension slack|discord …`, `omo-extension upgrade`, `omo-extension repair status|apply`.
+### Command line
+
+`omo-extension help` prints the full list; the commands are:
+
+| Command | What it does |
+| --- | --- |
+| `omo-extension --version` | Print this extension's version |
+| `omo-extension status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
+| `omo-extension setup` | Register this global install with OmO (once, after installing) |
+| `omo-extension upgrade [version\|latest\|beta] [--no-wait]` | Update OmO and re-apply the runtime repairs in one step |
+| `omo-extension repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
+| `omo-extension web [usage\|skills\|activity]` | Open the dashboard in your browser |
+| `omo-extension usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
+| `omo-extension activity [--watch]` | Background tasks and Herdr agents |
+| `omo-extension timer [--watch]` | The running OmO timer |
+| `omo-extension herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously |
+| `omo-extension slack …`, `omo-extension discord …` | Messaging from the terminal (sends need approval) |
+| `omo-extension aside-mcp` | Read-only MCP server that Aside starts itself |
+| `omo-extension dashboard …` | Herdr pane views; `/dashboard` opens them, you do not run these by hand |
 
 The status line shows what the extension is doing without a command:
 
