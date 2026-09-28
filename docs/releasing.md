@@ -38,7 +38,13 @@ that settled first.
 8. Tag the release commit: `git tag -a vx.y.z -m "omo-extension x.y.z" <release commit>`.
 9. Verify: `npm view omo-extension@x.y.z version dist.integrity --registry <url>`, then on a machine
    that uses the registry: `npm i -g omo-extension@x.y.z && omo-extension setup && omo-extension status`.
-10. Push `main` and the tag when the release is public on GitHub: `git push origin main vx.y.z`.
+10. Push `main` and the tag: `git push origin main vx.y.z`. The tag push runs
+    `.github/workflows/release.yml`, which publishes the GitHub Release with the version's
+    `CHANGELOG.md` section as its notes. It refuses unless the repository is private
+    (`OMO_EXTENSION_PUBLIC=1` overrides), so releases stay private with the repository.
+11. Check it: `gh release view vx.y.z`. To publish or refresh a release by hand (for example after
+    fixing its notes), run `node scripts/release-notes.mjs x.y.z --publish`; without `--publish` the
+    script only prints the notes.
 
 ## Supporting a new OmO release
 

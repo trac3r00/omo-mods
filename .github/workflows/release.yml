@@ -1,0 +1,31 @@
+name: Release
+
+# Pushing a release tag (vX.Y.Z) publishes its GitHub Release with the notes from CHANGELOG.md.
+# The script refuses when the repository is not private (see docs/releasing.md).
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing release version to (re)publish, e.g. 0.5.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: node scripts/release-notes.mjs "$VERSION" --publish

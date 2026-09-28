@@ -9,6 +9,12 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Added
+
+- Every release is published as a GitHub Release on the private repository, with its
+  `CHANGELOG.md` section as the notes: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`;
+  `node scripts/release-notes.mjs X.Y.Z [--publish]` prints or publishes the notes by hand.
+
 ## [0.5.0] - 2026-09-28
 
 ### Added
