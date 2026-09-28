@@ -1,0 +1,42 @@
+[
+  {
+    "name": "opus-init",
+    "display": "Claude Opus 5.5",
+    "id": "claude-opus-5-5",
+    "title": "Opus",
+    "slug": "opus",
+    "scope": "Instruction-only: not a benchmark runner or completion gate.",
+    "identity": "Accepted exact IDs: `claude-opus-5-5`.",
+    "modelBlock": "Use the template's context-before-action and no-early-stop rules, drawn from\nOpus 5.5 guidance. Thinking is always on: do not ask for reasoning in the reply.\nPrompt when a tool applies; forced tool_choice any/tool is unsupported."
+  },
+  {
+    "name": "fable-init",
+    "display": "Claude Fable 5.1",
+    "id": "claude-fable-5-1",
+    "title": "Fable",
+    "slug": "fable",
+    "scope": "Instruction-only: not a benchmark runner or completion gate.",
+    "identity": "Accepted exact IDs: `claude-fable-5-1`.",
+    "modelBlock": "Use targeted edits, per-round read batching, and current-source lookup for\nfast-changing names. These are Fable 5.1 guidance, not a new harness loop.\nPrompt when a tool applies; forced tool_choice any/tool is unsupported."
+  },
+  {
+    "name": "sol-init",
+    "display": "GPT-6 Sol",
+    "id": "gpt-6-sol",
+    "title": "Sol",
+    "slug": "sol",
+    "scope": "Invoking this initializer writes only the requested project agreement;\nit is not a benchmark runner or completion gate. Package maintenance can\nseparately update the bundled and installed skill files.",
+    "identity": "Accepted exact ID: `gpt-6-sol`. No bare `gpt-6`\nalias is documented; do not treat it as Sol.",
+    "modelBlock": "Use the GPT-6 family guidance as a starting point: keep the outcome, evidence,\nand stop condition clear; preserve required content when shortening. The guide\ndescribes Astra-specific observations, not measured Sol behavior. No separate\nSol-only prompting rule or quality improvement is claimed."
+  },
+  {
+    "name": "luna-init",
+    "display": "GPT-6 Luna",
+    "id": "gpt-6-luna",
+    "title": "Luna",
+    "slug": "luna",
+    "scope": "Invoking this initializer writes only the requested project agreement;\nit is not a benchmark runner or completion gate. Package maintenance can\nseparately update the bundled and installed skill files.",
+    "identity": "Accepted exact ID: `gpt-6-luna`. The official page\ndocuments no `gpt-6-luna-fast` model ID; a fast service tier, preset matcher,\nor remembered alias is not a mapping to Luna. Other IDs need current provider\ncatalog or resolved request evidence mapping to `gpt-6-luna` before acceptance.",
+    "modelBlock": "Use the GPT-6 family guidance as a starting point: keep the outcome, evidence,\nand stop condition clear; preserve required content when shortening. The guide\ndescribes Astra-specific observations, not measured Luna behavior. No separate\nLuna-only prompting rule or quality improvement is claimed."
+  }
+]
