@@ -1,0 +1,92 @@
+# Changelog
+
+All notable changes to omo-extension. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
+
+Releases are published to the maintainer's private npm registry. The public npm
+package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/releasing.md).
+
+## [Unreleased]
+
+### Added
+
+- `omo-extension --version` (also `-v`, `version`).
+- `omo-extension status [--json] [--offline]`: this extension's version, whether this copy is
+  registered with OmO (and any duplicate copy), whether a newer version is published on npm's
+  configured registry, and the installed OmO with its tested and runtime-repair state. Exit 0 when
+  everything is in order (an available update included), 1 when something needs attention.
+- `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/releasing.md`, `.editorconfig`, and a
+  GitHub Actions workflow running the release checks on pull requests.
+- A publish guard: `npm publish` refuses the public npm registry unless `OMO_EXTENSION_PUBLIC=1` is set.
+
+### Fixed
+
+- The installed README's images (`docs/images` was not packed).
+- Python bytecode caches (`__pycache__/*.pyc`) are no longer tracked or shipped inside bundled skills.
+
+## [0.4.1] - 2026-09-27
+
+### Added
+
+- Runtime repairs for OmO 5.0.1 (engine senpi 2026.9.27); `omo-extension upgrade 5.0.1` is accepted.
+- Dashboard: the bottom row is three Herdr panes (Todo | Session | Quota). Session and Quota size to
+  their content, Todo takes the rest, and the row's height fits its tallest column.
+- Dashboard: a clock pane on top of the agent column (time with seconds, time zone, date, and the
+  main session's model).
+- Subagents started by subagents get their own panes, appear in the roster, and open the activity pane.
+- Bundled skills: `create-skills`, `handoff`, `notion`, `obsidian-vault`, `optimize-omo-config`;
+  expanded `software-developer` and `project-management`.
+- The four `*-init` skills are generated from one template (`scripts/build-init-skills.mjs`).
+
+### Changed
+
+- Quota: a provider's accounts are pooled per window weighted by plan (ChatGPT Pro 20, Pro Lite 5,
+  Plus 1); the one-line summary prefers a provider's weekly-or-longer window; cache hit is shown as text.
+- Bundled skill descriptions name what each skill is not for; script fixes and tests for `appshot`,
+  `finder`, `moffice`, `spotify` and `sys-health`.
+- Skills installed at session start load without a second `/reload`; the disabled
+  `coding-agent-sessions` stub is retired (live processes: `session-finder`; past sessions: OmO's own
+  `coding-agent-sessions`).
+
+### Fixed
+
+- OmO's own subagent widget is hidden only while the agent column is actually on screen.
+- Task records follow OmO's `task.state_dir`; interrupted tasks keep their own state and lost ones
+  read as stale; legacy todo lists with statuses such as `blocked` read as pending, as OmO migrates them.
+- Clock and HUD panes no longer resize before their neighbour exists (which could squeeze the chat).
+
+## [0.4.0] - 2026-09-27
+
+### Added
+
+- Herdr dashboard (`/dashboard`): a bottom strip with todo, session and quota, and a right agent
+  column with a roster and one live pane per running subagent; opens when OmO starts in Herdr.
+- Multi-account quota pooled into a total per window; `pwd` and memory lines in the strip.
+- Todo near-miss fix: an unambiguous near-miss task name is corrected to the exact list text.
+- Bundled skills: `apple-home`, `apple-suite`, `apple-tv`, `appshot`, `finder`, `iphone-mirroring`,
+  `macos-settings`, `moffice`, `phone-facetime`, `session-finder`, `spotify`, `sys-health`.
+- Runtime repairs for OmO 5.0.0 (engine senpi 2026.9.26).
+- `omo-extension upgrade` supports OmO's official bun global install as well as npm.
+
+## [0.3.0] - 2026-09-25
+
+First published release (public npm).
+
+### Added
+
+- Quota-aware account routing with forecasts, `/usage`, and the `/ext` web dashboard.
+- Activity pane and control room, quota-aware backlog, `/parallel` worktree agents.
+- Web and phone chat on OmO's session host; phone alerts and event hooks; Tailscale remote access.
+- Pause, timer, stuck-turn watchdog and laptop power safety.
+- Startup guard with engine seam checks and per-feature health.
+- Herdr status reporter and freeze watchdog.
+- Skill manager with bundled `browser-aside`, `herdr`, `pro-review`, messenger and `*-init` skills.
+- Slack and Discord messaging commands.
+- Aside browser handoff with a read-only MCP server.
+- Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
+
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/trac3r00/omo-extension/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/trac3r00/omo-extension/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/trac3r00/omo-extension/releases/tag/v0.3.0

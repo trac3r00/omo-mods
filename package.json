@@ -54,7 +54,7 @@
     "test": "bun test",
     "check": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "compat": "bun scripts/compat.ts",
-    "prepublishOnly": "npm run check && bun scripts/compat.ts latest"
+    "prepublishOnly": "node scripts/publish-guard.mjs && npm run check && bun scripts/compat.ts latest"
   },
   "omoExtension": {
     "testedWith": [
