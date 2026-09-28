@@ -4,6 +4,7 @@
   "description": "Add-ons that make OmO more powerful: quota-aware account routing with forecasts, a web and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause/timer with laptop power safety, and an update guard that keeps it safe across OmO releases.",
   "type": "module",
   "license": "MIT",
+  "author": "trac3r00 (https://github.com/trac3r00)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/trac3r00/omo-extension.git"
@@ -36,6 +37,9 @@
     "dist",
     "skills",
     "docs/runtime-repairs.md",
+    "docs/images/dashboard-usage.png",
+    "docs/images/dashboard-skills.png",
+    "CHANGELOG.md",
     "README.md",
     "LICENSE"
   ],

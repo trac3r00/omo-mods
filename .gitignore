@@ -26,4 +26,7 @@ handoff.json
 DESIGN.md
 docs/computer-use-plan.md
 .DS_Store
+__pycache__/
+*.pyc
+.ruff_cache/
 .pro-review/
