@@ -27,9 +27,6 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 - Web dashboard Usage: a provider with several accounts shows "X/Y usable" and a tap- or
   hover-to-open summary of each account's usage, by the same rule as the Herdr Quota pane.
-
-### Added
-
 - Every release is published as a GitHub Release on the private repository, with its
   `CHANGELOG.md` section as the notes: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`;
   `node scripts/release-notes.mjs X.Y.Z [--publish]` prints or publishes the notes by hand.
