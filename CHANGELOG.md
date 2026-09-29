@@ -9,6 +9,8 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-09-28
+
 ### Fixed
 
 - Final reports no longer look like thinking. OmO's system prompt shows the handoff report
@@ -122,7 +124,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/trac3r00/omo-extension/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/trac3r00/omo-extension/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/trac3r00/omo-extension/compare/v0.3.0...v0.4.0
