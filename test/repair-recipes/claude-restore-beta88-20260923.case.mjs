@@ -16,15 +16,20 @@ const files = [
 assert.equal(files.length, 3, "expected module, shared bundle and worker");
 for (const path of files) {
   const source = readFileSync(path, "utf8");
-  const start = source.indexOf("function mergeProvidedPool(");
-  let end = source.indexOf("{", start);
-  let depth = 1;
-  while (depth && ++end < source.length) {
-    if (source[end] === "{") depth++;
-    if (source[end] === "}") depth--;
-  }
-  assert.equal(depth, 0);
-  const merge = runInNewContext(`(${source.slice(start, end + 1)})`);
+  const extract = (name) => {
+    const start = source.indexOf(`function ${name}(`);
+    if (start < 0) return "";
+    let end = source.indexOf("{", start);
+    let depth = 1;
+    while (depth && ++end < source.length) {
+      if (source[end] === "{") depth++;
+      if (source[end] === "}") depth--;
+    }
+    assert.equal(depth, 0);
+    return source.slice(start, end + 1);
+  };
+  // Since senpi 2026.9.28 the merge delegates its expiry comparison to a sibling helper.
+  const merge = runInNewContext(`(() => { ${extract("hasNewerMaterial")}; return ${extract("mergeProvidedPool")}; })()`);
   test(`${path}: refreshes target, preserves newer sibling and pin`, () => {
     const blocked = { name: "default", access: "synthetic-old", expires: 1, blockReason: "auth_error" };
     const sibling = { name: "work", access: "synthetic-rotated", expires: 9, blockReason: "rate_limit" };

@@ -25,6 +25,9 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
+- OmO 5.1.0 support: runtime repairs for omo-ai 5.1.0 (engine senpi 2026.9.28-7), ported onto
+  upstream's new rejected-token retry and Claude stored-material retry; three edits that upstream
+  now covers natively were dropped. `omo-extension upgrade 5.1.0` is allowed.
 - Web dashboard Usage: a provider with several accounts shows "X/Y usable" and a tap- or
   hover-to-open summary of each account's usage, by the same rule as the Herdr Quota pane.
 - Every release is published as a GitHub Release on the private repository, with its

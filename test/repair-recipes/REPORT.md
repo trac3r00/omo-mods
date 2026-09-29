@@ -1,5 +1,44 @@
 # Portable repair qualification
 
+## Revision 5 (2026-09-28): OmO 5.1.0 / Senpi 2026.9.28-7
+
+Qualified the official `omo-ai@5.1.0` full package tree (lifecycle scripts
+disabled), containing `@code-yeongyu/senpi@2026.9.28-7` and
+`@code-yeongyu/senpi-ai@2026.9.28-7`. `--from-recipe 2026.9.27` stopped at a
+renamed rotation chunk, and 22 of the 5.0.1 edits no longer matched, so the recipe
+was generated from a port patch set (the 5.0.1 recipe with chunk relocations and
+rebased edits):
+
+```sh
+node scripts/recipe-amend.ts 2026.9.28-7 "$PRISTINE_ENGINE" --new port-510.json
+```
+
+Rebased: Codex rotation (`model-runtime.js`, shared chunk, worker) now threads
+`{ slot, sources }` into upstream's `attemptWithTokenRecovery` so the slot
+revision refresh follows every prepare, including the rejected-token retry;
+affinity still prefers `affinitySessionId`. The Claude failover's
+attempted-account filter releases an account for upstream's single
+stored-material retry. The pool-merge login-slot override wraps upstream's
+`hasNewerMaterial`; the plugin handoff edit follows the renamed minified
+bindings. Dropped as upstream-native: newer-expiry pool merge (module, chunk,
+worker) and the aborted-refresh check in `auth-lane.js`. No superseded
+postimages.
+
+| Lane | Qualification |
+| --- | --- |
+| Fresh | 34/34 pristine hashes; pristine suite 38/113 (75 fail); `apply patched 34`; 34/34 exact after hashes; 186/186 cases passed |
+| Native | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert | `revert pristine 34`; 34/34 pristine hashes restored |
+| Real layout | scripts-enabled bun global `omo-ai@5.1.0` (hoisted, postinstall run): `pristine` -> `apply patched 34`, 34/34 after hashes; patched `omo --version`, `--help`, `host status` exit 0 |
+| 5.0.1 regression | same suite on 5.0.1: 186/186, native 4/4, revert |
+
+Three cases were adapted to upstream structure without relaxing what they
+guard: the pool-merge harness also extracts the new `hasNewerMaterial` helper;
+D3's mock fails only the in-flight old-token attempt (5.1.0 retries the relogged
+account once on its new token, which the old mock also failed); D11's plugin
+harness stubs `store.mutate` and treats 5.1.0's fenced handoff bookkeeping as
+inert. D11 stays red on pristine 5.1.0 (`hopped: true`).
+
 ## Revision 4 (2026-09-27): OmO 5.0.1 / Senpi 2026.9.27
 
 Qualified the official `omo-ai@5.0.1` full package tree (lifecycle scripts

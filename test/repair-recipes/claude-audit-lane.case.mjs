@@ -220,7 +220,9 @@ test("D3: an old in-flight failure must not auth-block a freshly relogged slot",
       discard() {},
       messages: (async function* () {
         names.push(auth.accountName);
-        if (auth.accountName === "a") {
+        // Only the in-flight attempt on the old token fails; since senpi 2026.9.28-4 the engine
+        // retries the relogged account once on its stored material, and that token is valid.
+        if (auth.accountName === "a" && names.length === 1) {
           await store.modify(provider, async (current) => accounts.upsertAccount(current,
             slot("a", { access: "new-login-access", refresh: "new-login-refresh", expires: epoch + 7_200_000 })));
           throw new Error("authentication_failed: old token revoked");
@@ -230,7 +232,7 @@ test("D3: an old in-flight failure must not auth-block a freshly relogged slot",
     }),
   })));
   const saved = (await store.read(provider)).accounts[0];
-  console.log("D3", JSON.stringify(saved));
+  console.log("D3", JSON.stringify(names), JSON.stringify(saved));
   assert.equal(saved.blockReason, undefined);
 });
 

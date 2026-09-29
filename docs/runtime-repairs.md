@@ -60,6 +60,8 @@ upstream-fixed. Already repaired files are left alone.
   `@code-yeongyu/senpi-ai@2026.9.26`.
 - `omo-ai@5.0.1` with `@code-yeongyu/senpi@2026.9.27` and
   `@code-yeongyu/senpi-ai@2026.9.27`.
+- `omo-ai@5.1.0` with `@code-yeongyu/senpi@2026.9.28-7` and
+  `@code-yeongyu/senpi-ai@2026.9.28-7`.
 
 ## Maintenance workflow
 

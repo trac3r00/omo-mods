@@ -33,6 +33,7 @@
     "event:session_tree",
     "event:system_prompt_change",
     "event:thinking_level_select",
+    "event:tool_activated",
     "event:tool_call",
     "event:tool_execution_end",
     "event:tool_execution_start",
