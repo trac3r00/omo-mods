@@ -1,5 +1,5 @@
 {
-	"at": "2026-09-29T00:17:01.152Z",
+	"at": "2026-09-29T00:23:34.915Z",
 	"senpi": "2026.9.28-7",
 	"omo": "5.1.0",
 	"pass": true,
@@ -67,7 +67,7 @@
 		{
 			"name": "extension API",
 			"ok": true,
-			"detail": "156 members · +1 -0"
+			"detail": "156 members · +0 -0"
 		},
 		{
 			"name": "typecheck",
