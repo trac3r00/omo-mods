@@ -3,11 +3,12 @@ import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
-import { guarded, safeInterval } from "../../shared/timers.ts";
+import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { collectTasks, sessionTasks, taskDirs } from "../activity/collect.ts";
 import { isRecord } from "../usage/util.ts";
 import { syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { closeSessionPanes } from "./teardown.ts";
+import { isJobKey, JOB_EVENTS, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
 import { clockPaneSpec, clockPaneStatePath, type DashboardConfig, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.ts";
 import { type HudSnapshot, slimFooterLine, writeHud } from "./hud.ts";
 import { ChatWindow } from "./window.ts";
@@ -37,6 +38,27 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const rosterPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), rosterPaneStatePath(dir));
 	const clockPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), clockPaneStatePath(dir));
 	let ctxRef: ExtensionContext | undefined;
+
+	// Followed from load on: OmO sends each source's list at session_start, possibly before this module's own handler runs.
+	// OmO's own emitters treat the bus as optional (SDK hosts), so a host without one just shows no jobs.
+	const jobBook = new JobBook();
+	let jobsLive = true;
+	let jobsFlush: ReturnType<typeof setTimeout> | undefined;
+	const flushJobs = (): void => {
+		jobsFlush = undefined;
+		const owner = selfPane();
+		if (!dataDir || !owner || !ctxRef || !inHerdr()) return;
+		writeJobs(dataDir, owner, { sessionId: ctxRef.sessionManager.getSessionId(), updatedAt: Date.now(), jobs: jobBook.jobs() });
+	};
+	const jobsChanged = (): void => {
+		jobsFlush ??= safeTimeout("dashboard background jobs", flushJobs, 250);
+	};
+	const stopFollowingJobs = JOB_EVENTS.flatMap((channel) => {
+		const stop = pi.events?.on(channel, (data) => {
+			if (jobsLive && jobBook.apply(channel, data)) jobsChanged();
+		});
+		return stop ? [stop] : [];
+	});
 
 	/**
 	 * Opens the agent column on first use and keeps it. The strip is opened first when it is enabled:
@@ -200,10 +222,11 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			const sessionId = ctx.sessionManager.getSessionId();
 			const dirs = taskDirs(ctx.cwd);
 			const mine = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs);
+			const jobs = jobBook.jobs();
 			const firstRow = readSlots(dataDir, owner).length === 0;
-			if (firstRow && !mine.some((task) => task.state === "running")) return none;
+			if (firstRow && !mine.some((task) => task.state === "running") && !jobs.some(opensOwnTab)) return none;
 			publish(ctx);
-			return await syncAgentPanes(tiler(dataDir, owner), mine, readDashboardConfig(dataDir).maxAgentPanes);
+			return await syncAgentPanes(tiler(dataDir, owner), mine, readDashboardConfig(dataDir).maxAgentPanes, jobs);
 		} finally {
 			syncing = false;
 		}
@@ -216,6 +239,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		ctxRef = ctx;
 		if (!inHerdr()) return;
 		publish(ctx);
+		jobsChanged();
 		if (ctx.mode !== "tui") return;
 		hudActive = false;
 		const paneId = selfPane();
@@ -273,7 +297,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				const progress = path && follower ? todoProgress(follower.refresh().todos) : { done: 0, total: 0 };
 				const dirs = taskDirs(ctx.cwd);
 				const tasks = sessionTasks(collectTasks(Date.now(), dirs), ctx.sessionManager.getSessionId(), dirs);
-				const summary = `todo ${progress.done}/${progress.total} · agents ${tasks.filter((task) => task.state === "running").length} running`;
+				const background = jobBook.jobs().filter((job) => job.endedAt === undefined).length;
+				const summary = `todo ${progress.done}/${progress.total} · agents ${tasks.filter((task) => task.state === "running").length} running${background ? ` · ${background} background` : ""}`;
 				if (window.summary !== summary) {
 					window.summary = summary;
 					redrawWindow();
@@ -282,8 +307,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			snapshotHud(ctx);
 			await applyHud(ctx);
 			if (!readDashboardConfig(dataDir).subagentPane) return;
-			const { opened } = await syncAgents(ctx);
-			if (opened.length > 0) ctx.ui.notify(`${opened.length > 1 ? `${opened.length} subagents are` : "A subagent is"} working in ${opened.length > 1 ? "their own tabs" : "its own tab"} · OmO Agents lists them`, "info");
+			const agentTabs = (await syncAgents(ctx)).assigned.filter((key) => !isJobKey(key)).length;
+			if (agentTabs > 0) ctx.ui.notify(`${agentTabs > 1 ? `${agentTabs} subagents are` : "A subagent is"} working in ${agentTabs > 1 ? "their own tabs" : "its own tab"} · OmO Agents lists them`, "info");
 		}, 3_000);
 	});
 
@@ -302,6 +327,10 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		taskWidget = undefined;
 		redrawWindow = () => {};
 		watcher = undefined;
+		jobsLive = false;
+		for (const stop of stopFollowingJobs) stop();
+		if (jobsFlush) clearTimeout(jobsFlush);
+		jobsFlush = undefined;
 		// A reload or a switch to another session keeps the panes for the next session_start; a quit takes them along.
 		if (event.reason !== "quit" || !dataDir || !inHerdr()) return;
 		const { errors } = await closeSessionPanes(new Herdr(), dataDir);
@@ -322,7 +351,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const describe = (config: DashboardConfig): string =>
 		[
 			`Bottom row (Todo | Session | Quota panes): ${config.todoPane ? "on - opens when OmO starts in Herdr" : "off"}`,
-			`Agent column (right: clock and the OmO Agents roster; stays for the session) and one tab per running subagent, closed when it finishes: ${config.subagentPane ? `on - up to ${config.maxAgentPanes} agent tabs at once` : "off"}`,
+			`Agent column (right: clock and the OmO Agents roster with subagents and background jobs; stays for the session) and one tab per running subagent, monitor or background command, closed when it finishes: ${config.subagentPane ? `on - up to ${config.maxAgentPanes} tabs at once` : "off"}`,
 			`Sizes: bottom row ${config.stripHeight === "auto" ? "auto (fits its content, within the window)" : `${config.stripHeight} rows`} · agent column ${config.columnWidth === "auto" ? "auto (follows the window)" : `${config.columnWidth} cols`} (/dashboard size strip|column auto|N)`,
 			`Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,
 			`HUD: ${config.hud === "pane" ? "in the Todo pane while it is open; OmO keeps one slim line" : "OmO's own footer and todo widget"} (/dashboard hud pane|omo)`,

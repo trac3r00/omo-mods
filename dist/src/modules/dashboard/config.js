@@ -62,6 +62,9 @@ export function readOwner(dataDir, ownerPane) {
 function slotsPath(dataDir, ownerPane) {
     return join(dashboardDir(dataDir), "agents", `${safe(ownerPane)}.json`);
 }
+export function jobsPath(dataDir, ownerPane) {
+    return join(dashboardDir(dataDir), "jobs", `${safe(ownerPane)}.json`);
+}
 export function readSlots(dataDir, ownerPane) {
     const raw = readJson(slotsPath(dataDir, ownerPane), undefined);
     const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];

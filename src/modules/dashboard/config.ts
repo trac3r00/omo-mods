@@ -117,6 +117,10 @@ function slotsPath(dataDir: string, ownerPane: string): string {
 	return join(dashboardDir(dataDir), "agents", `${safe(ownerPane)}.json`);
 }
 
+export function jobsPath(dataDir: string, ownerPane: string): string {
+	return join(dashboardDir(dataDir), "jobs", `${safe(ownerPane)}.json`);
+}
+
 export function readSlots(dataDir: string, ownerPane: string): AgentSlot[] {
 	const raw = readJson<unknown>(slotsPath(dataDir, ownerPane), undefined);
 	const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];

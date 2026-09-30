@@ -15,6 +15,31 @@ A finished agent's tab is closed with `tab close` on the next sync (every
 three seconds); a tab the person reopened for a finished agent stays until
 closed. Slots written by earlier versions carry no tab id and close as panes.
 
+## Background job tabs
+
+OmO broadcasts its background work on its extension event bus: the terminal
+builtin's `terminal_monitor_state` (every live monitor with its command, filter,
+deadline and fire count) and `terminal_monitor_ended` (how a monitor ended), and
+`wake_source_state` snapshots per source (`terminal-background-sessions`,
+`senpi-codemode` for detached eval cells, `omo-dag`). The dashboard module
+follows these from load on and writes the session's jobs to
+`<dataDir>/dashboard/jobs/<owner pane>.json`; the roster lists them under the
+agents. Live monitors and background commands take a slot like a running
+subagent (slot key `job:<kind>:<id>`), and their tab closes on the next sync
+after the job ends. The job view reads what OmO injected into the session log:
+`senpi-monitor:notification` custom messages (`Monitor event(<description>):
+<line>`, monitors named in `details.monitors`) and `senpi-terminal:notification`
+completions with the final output.
+
+## Teardown
+
+A quit (`session_shutdown` with reason `quit`) closes the session's panes, agent
+and job tabs, and the timer and activity panes. Reload, new, resume and fork keep
+them. A killed or crashed OmO runs no shutdown code, so every view started with
+`--owner` also watches the owner pointer: when its pid has been dead for 5 s (and
+no resumed session rewrote the pointer), the view closes its own pane with
+`pane close`; a tab goes with its last pane.
+
 ## Quota pane pointer
 
 The Quota pane asks for pointer motion (`?1003h`) as well as clicks. Hovering

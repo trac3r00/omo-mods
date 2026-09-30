@@ -1,4 +1,5 @@
 import { agentPaneCommand, navigatorPaneSpec, readSlots, withSlotsLock, writeSlots } from "./config.js";
+import { jobGlyph, jobKey, opensOwnTab } from "./jobs.js";
 const LABEL_MAX = 28;
 /** The tab label: the agent's state glyph and its name, short enough for Herdr's tab bar. */
 export function agentTabLabel(task) {
@@ -7,14 +8,18 @@ export function agentTabLabel(task) {
     const text = `${glyph} ${name}`;
     return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
 }
+export function jobTabLabel(job) {
+    const text = `${jobGlyph(job)} ${job.description}`;
+    return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
+}
 /**
  * Each subagent gets its own background tab in the session's workspace, so the session's own tab keeps
  * its layout no matter how many agents run: the roster in the agent column is where they are checked
  * on and opened from.
  */
-async function openTab(deps, task) {
+async function openTab(deps, label) {
     const { workspaceId } = await deps.herdr.paneInfo(deps.ownerPane).catch(() => ({}));
-    const opened = await deps.herdr.openTab({ label: agentTabLabel(task), command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
+    const opened = await deps.herdr.openTab({ label, command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
     // The agent's work stays usable without its navigator, so a failed split only costs the shortcut back.
     await deps.herdr.split(navigatorPaneSpec(deps.ownerPane, opened.paneId, NAVIGATOR_COLUMNS)).catch(() => undefined);
     return opened;
@@ -33,14 +38,18 @@ async function living(deps, slots) {
     return slots.filter((_, index) => alive[index]);
 }
 /**
- * Gives every running subagent of the session its own tab and closes the tab as soon as its agent
- * finishes, so no finished screen lingers to be mistaken for live work. A tab the person reopened for
- * a finished agent (`pinned`) stays until they close it; tabs closed by hand are forgotten. New tabs
- * open only below `max`. Returns the panes opened (with the task each shows) and the panes closed.
+ * Gives every running subagent of the session, and every live monitor or background command, its own
+ * tab and closes the tab as soon as that work ends, so no finished screen lingers to be mistaken for
+ * live work. Subagents come first when tabs run short. A tab the person reopened for finished work
+ * (`pinned`) stays until they close it; tabs closed by hand are forgotten. New tabs open only below
+ * `max`. Returns the panes opened (with the task or job key each shows) and the panes closed.
  */
-export async function syncAgentPanes(deps, tasks, max) {
+export async function syncAgentPanes(deps, tasks, max, jobs = []) {
     const now = deps.now?.() ?? Date.now();
-    const running = new Map(tasks.filter((task) => task.state === "running").map((task) => [task.id, task]));
+    const running = new Map([
+        ...tasks.filter((task) => task.state === "running").map((task) => [task.id, agentTabLabel(task)]),
+        ...jobs.filter(opensOwnTab).map((job) => [jobKey(job), jobTabLabel(job)]),
+    ]);
     const known = readSlots(deps.dataDir, deps.ownerPane);
     const waiting = [...running.keys()].filter((id) => !known.some((slot) => slot.taskId === id));
     const finished = known.filter((slot) => !slot.pinned && (!slot.taskId || !running.has(slot.taskId)));
@@ -57,16 +66,16 @@ export async function syncAgentPanes(deps, tasks, max) {
         writeSlots(deps.dataDir, deps.ownerPane, slots);
         const opened = [];
         const assigned = [];
-        const pending = [...running.values()].filter((task) => !slots.some((slot) => slot.taskId === task.id));
+        const pending = [...running].filter(([key]) => !slots.some((slot) => slot.taskId === key));
         if (pending.length > 0 && slots.length < max)
             await deps.roster?.();
-        for (const task of pending) {
+        for (const [key, label] of pending) {
             if (slots.length >= max)
                 break;
-            const { paneId, tabId } = await openTab(deps, task);
-            slots.push({ paneId, tabId, taskId: task.id, assignedAt: now });
+            const { paneId, tabId } = await openTab(deps, label);
+            slots.push({ paneId, tabId, taskId: key, assignedAt: now });
             opened.push(paneId);
-            assigned.push(task.id);
+            assigned.push(key);
             writeSlots(deps.dataDir, deps.ownerPane, slots);
         }
         return { opened, assigned, closed };
@@ -78,20 +87,27 @@ export async function syncAgentPanes(deps, tasks, max) {
  * oldest pinned one is reused, and if all tabs show running agents the request is refused rather
  * than hiding one.
  */
-export async function showAgentPane(deps, task, max) {
+export function showAgentPane(deps, task, max) {
+    return showTab(deps, { key: task.id, label: agentTabLabel(task), closesWhenDone: task.state === "running" }, max);
+}
+/** The same for a background job; one that never opens a tab by itself (an eval cell, a DAG run) stays pinned. */
+export function showJobPane(deps, job, max) {
+    return showTab(deps, { key: jobKey(job), label: jobTabLabel(job), closesWhenDone: opensOwnTab(job) }, max);
+}
+async function showTab(deps, target, max) {
     const now = deps.now?.() ?? Date.now();
     const shown = await withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
         const slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
-        const pinned = task.state !== "running";
-        const existing = slots.find((slot) => slot.taskId === task.id);
+        const pinned = !target.closesWhenDone;
+        const existing = slots.find((slot) => slot.taskId === target.key);
         if (existing) {
             existing.pinned ||= pinned;
             writeSlots(deps.dataDir, deps.ownerPane, slots);
             return { slot: existing, opened: false };
         }
         if (slots.length < max) {
-            const { paneId, tabId } = await openTab(deps, task);
-            const slot = { paneId, tabId, taskId: task.id, assignedAt: now, ...(pinned ? { pinned: true } : {}) };
+            const { paneId, tabId } = await openTab(deps, target.label);
+            const slot = { paneId, tabId, taskId: target.key, assignedAt: now, ...(pinned ? { pinned: true } : {}) };
             slots.push(slot);
             writeSlots(deps.dataDir, deps.ownerPane, slots);
             return { slot, opened: true };
@@ -99,7 +115,7 @@ export async function showAgentPane(deps, task, max) {
         const reuse = slots.filter((slot) => slot.pinned).sort((a, b) => a.assignedAt - b.assignedAt)[0];
         if (!reuse)
             throw new Error(`all ${max} agent tabs show running agents · /dashboard subagents max N`);
-        reuse.taskId = task.id;
+        reuse.taskId = target.key;
         reuse.assignedAt = now;
         if (pinned)
             reuse.pinned = true;

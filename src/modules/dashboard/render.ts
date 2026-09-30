@@ -7,6 +7,7 @@ import type { QuotaMode } from "./config.ts";
 import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS, tildePath } from "./hud.ts";
 import { formatDuration, formatMoney, formatTokens } from "../usage/util.ts";
 import { type FeedItem, hitRate, type SessionUsage, type SessionView, type TodoPhase, todoProgress, type TodoStatus } from "./log.ts";
+import { type BackgroundJob, type JobKind, jobFailed, jobGlyph, jobKey } from "./jobs.ts";
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const BARS = "▁▂▃▄▅▆▇█";
@@ -451,8 +452,12 @@ export interface SubagentSummary {
 export interface RosterInput extends SubagentSummary {
 	now: number;
 	ended?: boolean;
-	/** Filled with screen row -> task id for the listed agents (`OMO_ROW` for the session's own tab), so a click can open the right one. */
+	/** The session's monitors, background commands, eval cells and DAG runs, listed under the agents. */
+	jobs?: readonly BackgroundJob[];
+	/** Filled with screen row -> task id or job key for the listed rows (`OMO_ROW` for the session's own tab), so a click can open the right one. */
 	rows?: Map<number, string>;
+	/** Filled with digit key -> task id or job key; numbering runs on from the agents into the jobs. */
+	keys?: Map<string, string>;
 	/** The tab this roster sits in: `OMO_ROW` for the session's tab, else the task id of the agent tab. */
 	here?: string;
 	/** A copy in an agent's tab: q closes that tab rather than the whole column. */
@@ -461,6 +466,22 @@ export interface RosterInput extends SubagentSummary {
 
 /** Row id of the OmO session's own tab in the roster, next to the agents' task ids. */
 export const OMO_ROW = "\u0000omo";
+
+export function jobIcon(job: BackgroundJob, frame: number): string {
+	if (job.endedAt !== undefined) return jobFailed(job) ? c.bad("✗") : c.ok("✓");
+	if (job.paused) return c.warn("⏸");
+	return c.teal(job.kind === "background" ? (SPINNER[frame % SPINNER.length] ?? "▶") : jobGlyph(job));
+}
+
+function jobAge(job: BackgroundJob, now: number): string {
+	return job.endedAt === undefined ? formatDuration(now - job.startedAt) : `${formatDuration(now - job.endedAt)} ago`;
+}
+
+const JOB_KINDS: Readonly<Record<JobKind, string>> = { monitor: "watch", background: "background", eval: "eval cell", dag: "DAG run" };
+
+function jobMeta(job: BackgroundJob): string {
+	return job.kind === "monitor" ? `watch · ${job.fires ?? 0} event${job.fires === 1 ? "" : "s"}` : JOB_KINDS[job.kind];
+}
 
 /** The agent column's top pane: every subagent of the session, which ones have a pane, and what they cost. */
 export interface ClockInput {
@@ -504,18 +525,38 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	if (input.notice) lines.push(truncateToWidth(` ${c.accent(input.notice)}`, width));
 	const room = Math.max(1, height - lines.length - 1);
 	input.rows?.clear();
+	input.keys?.clear();
 	const hereMark = c.accent("● here");
 	input.rows?.set(lines.length, OMO_ROW);
 	lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
 	if (tasks.length === 0) lines.push(c.dim(" no subagents yet · they appear here as they start"));
-	tasks.slice(0, Math.min(LISTED_AGENTS, room - 1)).forEach((task, index) => {
+	const jobs = input.jobs ?? [];
+	// Background jobs keep a few rows even when many agents are listed.
+	const jobRows = jobs.length > 0 ? Math.min(jobs.length + 1, Math.max(2, Math.floor((room - 1) / 2))) : 0;
+	const agents = tasks.slice(0, Math.min(LISTED_AGENTS, Math.max(0, room - 1 - jobRows)));
+	agents.forEach((task, index) => {
 		input.rows?.set(lines.length, task.id);
+		input.keys?.set(String(index + 1), task.id);
 		const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
 		const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
 		lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
 	});
 	const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
 	if (hidden > 0 && lines.length < height - 1) lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
+	if (jobs.length > 0 && lines.length < height - 2) {
+		const live = jobs.filter((job) => job.endedAt === undefined).length;
+		lines.push(truncateToWidth(` ${c.accent("◆")} ${c.bold("Background")} ${c.dim(`${live} live · ${jobs.length - live} ended`)}`, width));
+		let number = agents.length;
+		for (const job of jobs) {
+			if (lines.length >= height - 1) break;
+			const key = jobKey(job);
+			const digit = ++number <= LISTED_AGENTS ? String(number) : " ";
+			if (number <= LISTED_AGENTS) input.keys?.set(digit, key);
+			input.rows?.set(lines.length, key);
+			const where = input.here === key ? hereMark : input.paneByTask[key] ? c.teal("▣") : c.faint(jobAge(job, input.now));
+			lines.push(spread(` ${c.faint(digit)} ${jobIcon(job, frame)} ${job.description} ${c.dim(jobMeta(job))}`, `${where} `, width));
+		}
+	}
 	while (lines.length < height - 1) lines.push("");
 	lines.push(truncateToWidth(c.faint(` click or 0-9 switches tabs (0 = OmO) · q closes ${input.navigator ? "this tab" : "this column"}`), width));
 	return lines.slice(0, height);
@@ -761,5 +802,43 @@ export function renderAgentPane(input: AgentPaneInput, width: number, height: nu
 	const scroll = Math.min(input.scroll, maxScroll);
 	const rule = scroll > 0 ? spread(c.faint("─".repeat(3)), c.warn(` ↑ ${scroll} lines back · G live `), width) : c.faint("─".repeat(width));
 	const body = feed.length === 0 ? [c.dim(task.view ? "  no output yet" : "  its session log is not available yet")] : feed.slice(Math.max(0, feed.length - rows - scroll), feed.length - scroll);
+	return { lines: finish([...header, rule, ...body]), maxScroll };
+}
+
+export interface JobPaneInput {
+	job?: BackgroundJob;
+	/** What OmO was told about the job, oldest first: monitor events, a finished command's final output. */
+	events: readonly string[];
+	now: number;
+	scroll: number;
+	ended?: boolean;
+}
+
+const clockTime = (at: number, seconds = true): string => new Date(at).toTimeString().slice(0, seconds ? 8 : 5);
+
+/** A background job's tab: what it runs and watches for, whether it is still live, and what it reported to OmO. */
+export function renderJobPane(input: JobPaneInput, width: number, height: number, frame = 0): { lines: string[]; maxScroll: number } {
+	const controls = truncateToWidth(c.faint(agentPaneControls), width);
+	const finish = (lines: string[]): string[] => [...fit(lines, width, Math.max(0, height - 1)), controls].slice(0, height);
+	const { job } = input;
+	if (!job) return { lines: finish([` ${c.accent("◆")} ${c.bold("Background job")}`, "", c.dim(" this job is no longer in the session's list")]), maxScroll: 0 };
+	const how = job.ended && job.ended !== "done" ? ` (${job.ended === "disposed" ? "suspended" : job.ended})` : "";
+	const state = job.endedAt === undefined ? (job.paused ? "paused" : "live") : `ended${how}${typeof job.exitCode === "number" ? ` · exit ${job.exitCode}` : ""}`;
+	const header = [spread(` ${jobIcon(job, frame)} ${c.bold(job.description)}`, `${c.dim(`${JOB_KINDS[job.kind]} · ${state} · ${jobAge(job, input.now)}`)} `, width)];
+	if (job.command && job.command !== job.description) header.push(truncateToWidth(` ${c.dim("$")} ${job.command}`, width));
+	const facts = [
+		job.filter ? `filter ${job.filter}` : "",
+		job.persistent ? "persistent" : job.deadlineAt ? `until ${clockTime(job.deadlineAt, false)}` : "",
+		job.kind === "monitor" ? `${job.fires ?? 0} event${job.fires === 1 ? "" : "s"}${job.lastFiredAt ? `, last ${clockTime(job.lastFiredAt)}` : ""}` : "",
+		job.id,
+	].filter(Boolean);
+	header.push(truncateToWidth(` ${c.dim(facts.join(" · "))}`, width));
+	if (input.ended) header.push(c.warn(" the session that owned this job has ended"));
+	const rows = Math.max(1, height - header.length - 2);
+	const maxScroll = Math.max(0, input.events.length - rows);
+	const scroll = Math.min(input.scroll, maxScroll);
+	const rule = scroll > 0 ? spread(c.faint("─".repeat(3)), c.warn(` ↑ ${scroll} lines back · G live `), width) : c.faint("─".repeat(width));
+	const waiting = job.kind === "monitor" ? "  no events yet · lines it reports to OmO show here" : job.kind === "background" ? "  its final output shows here once it finishes" : "  nothing reported yet";
+	const body = input.events.length === 0 ? [c.dim(waiting)] : input.events.slice(Math.max(0, input.events.length - rows - scroll), input.events.length - scroll).map((line) => truncateToWidth(`  ${line}`, width));
 	return { lines: finish([...header, rule, ...body]), maxScroll };
 }

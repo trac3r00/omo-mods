@@ -3,7 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../src/modules/activity/collect.ts";
-import { closeAgentPanes, showAgentPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
+import { closeAgentPanes, showAgentPane, showJobPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
+import { type BackgroundJob, JobBook, jobKey, opensOwnTab, readJobs, writeJobs } from "../src/modules/dashboard/jobs.ts";
 import type { WatchdogState } from "../src/modules/control/watch-state.ts";
 import { agentPaneCommand, clockPaneSpec, clockPaneStatePath, hudPaneSpec, hudPaneStatePath, rosterPaneSpec, rosterPaneStatePath, todoPaneSpec, type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
 import { closeSessionPanes, leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
@@ -921,6 +922,120 @@ describe("dashboard settings", () => {
 		expect(readOwner(dataDir, "w1:p1")).toEqual({ sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
 		expect(readOwner(dataDir, "w2:p1")).toBeUndefined();
 	});
+});
+
+describe("background jobs", () => {
+	const monitor = { id: "bash_13", description: "upgrade finished", paused: false, startedAtMs: 500, command: "ssh bob 'while kill -0 9077'", filter: "^UPGRADE_EXITED", persistent: false, deadlineMs: 90_000, fireCount: 0, lastFiredAtMs: null };
+
+	test("OmO's liveness events become the session's jobs, live ones first, and an ended job keeps how it ended", () => {
+		let now = 1_000;
+		const book = new JobBook(() => now);
+		expect(book.apply("terminal_monitor_state", { activeCount: 1 })).toBe(false);
+		expect(book.apply("wake_source_state", { source: "senpi-task", activeCount: 1, items: [{ id: "t1" }] })).toBe(false);
+		book.apply("terminal_monitor_state", { activeCount: 1, monitors: [monitor] });
+		book.apply("wake_source_state", { source: "terminal-background-sessions", activeCount: 1, items: [{ id: "bash_7", description: "npm run dev", startedAtMs: 600 }] });
+		book.apply("wake_source_state", { source: "senpi-codemode", activeCount: 1, items: [{ id: "toolu_1", description: "Reading logs", startedAtMs: 700 }] });
+		expect(book.jobs().map((job) => [jobKey(job), opensOwnTab(job)])).toEqual([["job:monitor:bash_13", true], ["job:background:bash_7", true], ["job:eval:toolu_1", false]]);
+		expect(book.jobs()[0]).toMatchObject({ command: "ssh bob 'while kill -0 9077'", filter: "^UPGRADE_EXITED", deadlineAt: 90_000, fires: 0 });
+		// The monitor leaves the list before its ended event arrives; the event then fills in how it ended.
+		now = 2_000;
+		book.apply("terminal_monitor_state", { activeCount: 0, monitors: [] });
+		book.apply("terminal_monitor_ended", { id: "bash_13", description: "upgrade finished", startedAtMs: 500, endedAtMs: 1_900, reason: "killed", exitCode: null, fireCount: 2 });
+		book.apply("wake_source_state", { source: "terminal-background-sessions", activeCount: 0, items: [] });
+		const jobs = book.jobs();
+		expect(jobs.map(jobKey)).toEqual(["job:eval:toolu_1", "job:background:bash_7", "job:monitor:bash_13"]);
+		expect(jobs[2]).toMatchObject({ ended: "killed", exitCode: null, fires: 2, endedAt: 1_900 });
+		expect(jobs[1]).toMatchObject({ ended: "done", endedAt: 2_000 });
+		expect(jobs.filter(opensOwnTab)).toEqual([]);
+		const dataDir = box();
+		writeJobs(dataDir, "w1:p1", { sessionId: "s", updatedAt: 2_000, jobs });
+		expect(readJobs(dataDir, "w1:p1")).toEqual({ sessionId: "s", updatedAt: 2_000, jobs });
+		expect(readJobs(dataDir, "w2:p1")).toBeUndefined();
+	});
+
+	test("the session log files each monitor event and a finished command's final output under its job", () => {
+		const path = join(box(), "s.jsonl");
+		const at = "2026-09-30T00:51:36.541Z";
+		const notice = (customType: string, content: string, details?: unknown): string => line({ type: "custom_message", customType, content, display: false, ...(details ? { details } : {}), timestamp: at });
+		writeFileSync(path, [
+			notice("senpi-monitor:notification", "<system-reminder>Monitor event(upgrade finished): UPGRADE_EXITED 20:51:30\nwatcher completed (exit code 0)</system-reminder>", { monitors: [{ id: "bash_13", description: "upgrade finished", eventCount: 2, kinds: ["line", "summary"] }] }),
+			notice("senpi-monitor:notification", "<system-reminder>Monitor event(errors): E1\nMonitor event(deploy): ready\nMonitor event(errors): E2</system-reminder>", { monitors: [{ id: "bash_2", description: "errors" }, { id: "bash_3", description: "deploy" }] }),
+			notice("senpi-terminal:notification", "<system-reminder>Background terminal session bash_7 finished: exited (exit code 1).\nFinal output:\nbuild failed\nsee log</system-reminder>"),
+		].join(""));
+		const events = new SessionLogFollower(path).refresh().jobEvents;
+		const t = new Date(Date.parse(at)).toTimeString().slice(0, 8);
+		expect(events["job:monitor:bash_13"]).toEqual([`${t} UPGRADE_EXITED 20:51:30`, `${t} watcher completed (exit code 0)`]);
+		expect(events["job:monitor:bash_2"]).toEqual([`${t} E1`, `${t} E2`]);
+		expect(events["job:monitor:bash_3"]).toEqual([`${t} ready`]);
+		expect(events["job:background:bash_7"]).toEqual([`${t} finished: exited (exit code 1).`, "build failed", "see log"]);
+	});
+
+	test("a live monitor or background command gets its own tab like a subagent and loses it when it ends; an eval cell opens only on request", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 1 };
+		const watch: BackgroundJob = { id: "bash_13", kind: "monitor", description: "upgrade finished", startedAt: 0 };
+		const cell: BackgroundJob = { id: "toolu_1", kind: "eval", description: "Reading logs", startedAt: 0 };
+		const first = await syncAgentPanes(deps, [subagent("a", "running")], 4, [watch, cell]);
+		expect(first.assigned).toEqual(["a", "job:monitor:bash_13"]);
+		expect(fake.calls.filter((c) => c[0] === "tab" && c[1] === "create").map((c) => c[c.indexOf("--label") + 1])).toEqual(["▶ work a", "◉ upgrade finished"]);
+		const ended = await syncAgentPanes(deps, [subagent("a", "running")], 4, [{ ...watch, endedAt: 5, ended: "exit", exitCode: 0 }, cell]);
+		expect(ended.closed).toEqual([first.opened[1] ?? ""]);
+		expect((await showJobPane(deps, cell, 4)).opened).toBe(true);
+		expect(readSlots(dataDir, "w1:p1").find((slot) => slot.taskId === "job:eval:toolu_1")?.pinned).toBe(true);
+		expect((await syncAgentPanes(deps, [subagent("a", "running")], 4, [cell])).closed).toEqual([]);
+	});
+
+	test("the roster lists background jobs under the agents, numbered on from them, with a tab mark or their age", () => {
+		const rows = new Map<number, string>();
+		const keys = new Map<string, string>();
+		const jobs: BackgroundJob[] = [
+			{ id: "bash_13", kind: "monitor", description: "upgrade finished", startedAt: 0, fires: 2 },
+			{ id: "bash_7", kind: "background", description: "npm run build", startedAt: 0, endedAt: 60_000, ended: "done", exitCode: 1 },
+		];
+		const text = renderRoster({ tasks: [subagent("a", "running")], jobs, paneByTask: { "job:monitor:bash_13": "w1:p9" }, limit: 4, rows, keys, now: 120_000 }, 80, 12).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""));
+		const rowOf = (id: string): number => [...rows].find(([, key]) => key === id)?.[0] ?? -1;
+		expect(text.join("\n")).toContain("Background 1 live · 1 ended");
+		expect(text[rowOf("job:monitor:bash_13")]).toContain("2 ◉ upgrade finished watch · 2 events");
+		expect(text[rowOf("job:monitor:bash_13")]).toContain("▣");
+		expect(text[rowOf("job:background:bash_7")]).toContain("3 ✗ npm run build");
+		expect(text[rowOf("job:background:bash_7")]).toContain("ago");
+		expect(rowOf("a")).toBeLessThan(rowOf("job:monitor:bash_13"));
+		expect(Object.fromEntries(keys)).toEqual({ "1": "a", "2": "job:monitor:bash_13", "3": "job:background:bash_7" });
+	});
+
+	test("the roster opens a job's tab by its number, and the tab shows what the job runs and what it reported", async () => {
+		const root = box();
+		const dataDir = join(root, "data");
+		const sessionsDir = join(root, "sessions");
+		const taskDir = join(root, "tasks");
+		mkdirSync(join(sessionsDir, "proj"), { recursive: true });
+		mkdirSync(taskDir, { recursive: true });
+		const now = Date.parse("2026-09-30T00:52:00Z");
+		writeOwner(dataDir, "w1:p1", { sessionId: "owner-session", pid: process.pid, updatedAt: now });
+		writeFileSync(join(sessionsDir, "proj", "2026_owner-session.jsonl"), line({ type: "custom_message", customType: "senpi-monitor:notification", content: "<system-reminder>Monitor event(upgrade finished): UPGRADE_EXITED 20:51:30</system-reminder>", display: false, details: { monitors: [{ id: "bash_13", description: "upgrade finished" }] }, timestamp: "2026-09-30T00:51:36.541Z" }));
+		writeJobs(dataDir, "w1:p1", { sessionId: "owner-session", updatedAt: now, jobs: [{ id: "bash_13", kind: "monitor", description: "upgrade finished", startedAt: now - 60_000, command: "ssh bob 'while kill -0 9077'", filter: "^UPGRADE_EXITED", fires: 1 }] });
+		const fake = fakeHerdr("w1:p1");
+		const focused = Promise.withResolvers<string[]>();
+		const run = async (args: string[]): Promise<string> => {
+			if (args[0] === "tab" && args[1] === "focus") focused.resolve(args);
+			return fake.run(args);
+		};
+		const base = { dataDir, ownerPane: "w1:p1", sessionsDir, taskDir, quota: () => QUOTA, now: () => now, run };
+		const roster = rosterPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p3" });
+		expect(strip(roster.render(80, 0))).toContain("◉ upgrade finished");
+		expect(fake.calls).toContainEqual(["pane", "rename", "w1:p3", "OmO Agents · 1 background"]);
+		expect(roster.onKey("1")).toBeUndefined();
+		await focused.promise;
+		const [slot] = readSlots(dataDir, "w1:p1");
+		expect(slot?.taskId).toBe("job:monitor:bash_13");
+		const shown = strip(agentPaneRenderer({ ...base, rows: () => 14, selfPane: slot?.paneId ?? "" }).render(90, 0));
+		expect(shown).toContain("upgrade finished");
+		expect(shown).toContain("$ ssh bob 'while kill -0 9077'");
+		expect(shown).toContain("filter ^UPGRADE_EXITED");
+		expect(shown).toContain("UPGRADE_EXITED 20:51:30");
+		expect(fake.calls).toContainEqual(["tab", "rename", slot?.tabId ?? "", "◉ upgrade finished"]);
+	}, 5_000);
 });
 
 describe("teardown when OmO exits", () => {

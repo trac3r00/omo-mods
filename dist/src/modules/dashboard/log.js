@@ -1,6 +1,11 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { isRecord, num } from "../usage/util.js";
+import { jobKey } from "./jobs.js";
 const TODO_STATE_ENTRY = "senpi.todo-state";
+const MONITOR_NOTICE = "senpi-monitor:notification";
+const TERMINAL_NOTICE = "senpi-terminal:notification";
+const JOB_EVENT_LIMIT = 200;
+const FINAL_OUTPUT_LINES = 40;
 const RECENT_HITS = 24;
 const FEED_LIMIT = 400;
 const PREVIEW_KEYS = ["command", "cmd", "program", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "task_summary", "description", "op", "code"];
@@ -81,7 +86,46 @@ export function todosFromPayload(value) {
     return undefined;
 }
 export function emptyView() {
-    return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] } };
+    return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] }, jobEvents: {} };
+}
+function pushJobEvent(view, key, line) {
+    const list = (view.jobEvents[key] ??= []);
+    list.push(line);
+    if (list.length > JOB_EVENT_LIMIT)
+        list.splice(0, list.length - JOB_EVENT_LIMIT);
+}
+/**
+ * OmO reports background jobs to the session in hidden messages: monitor events, batched across
+ * monitors as "Monitor event(<description>): <line>" with the monitors named in details, and a
+ * background terminal session's completion with its final output. Each line is filed under its job.
+ */
+function foldJobNotice(view, entry, at) {
+    const lines = textOf(entry.content).replace(/<\/?system-reminder>/g, "").split("\n").map((line) => line.trimEnd()).filter((line) => line.trim());
+    const stamp = Number.isFinite(at) ? `${new Date(at).toTimeString().slice(0, 8)} ` : "";
+    if (entry.customType === MONITOR_NOTICE) {
+        const monitors = isRecord(entry.details) && Array.isArray(entry.details.monitors) ? entry.details.monitors : [];
+        const named = monitors.flatMap((m) => (isRecord(m) && typeof m.id === "string" ? [{ key: jobKey({ kind: "monitor", id: m.id }), prefix: `Monitor event(${typeof m.description === "string" ? m.description : m.id}): ` }] : []));
+        let current = named.length === 1 ? named[0]?.key : undefined;
+        for (const line of lines) {
+            const owner = named.find((monitor) => line.startsWith(monitor.prefix));
+            if (owner)
+                current = owner.key;
+            if (current)
+                pushJobEvent(view, current, `${stamp}${owner ? line.slice(owner.prefix.length) : line}`);
+        }
+        return;
+    }
+    if (entry.customType !== TERMINAL_NOTICE)
+        return;
+    const head = /^Background terminal session (\S+) finished: (.*)$/.exec(lines[0] ?? "");
+    if (!head?.[1])
+        return;
+    const key = jobKey({ kind: "background", id: head[1] });
+    pushJobEvent(view, key, `${stamp}finished: ${head[2] ?? ""}`);
+    const output = lines.indexOf("Final output:");
+    if (output >= 0)
+        for (const line of lines.slice(output + 1).slice(-FINAL_OUTPUT_LINES))
+            pushJobEvent(view, key, line);
 }
 export function applyEntry(view, entry) {
     if (!isRecord(entry))
@@ -93,6 +137,10 @@ export function applyEntry(view, entry) {
         const todos = todosFromPayload(entry.data);
         if (todos)
             view.todos = todos;
+        return;
+    }
+    if (entry.type === "custom_message") {
+        foldJobNotice(view, entry, at);
         return;
     }
     if (entry.type !== "message" || !isRecord(entry.message))

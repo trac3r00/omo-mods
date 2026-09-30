@@ -8,11 +8,12 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.ts";
-import { agentTabLabel, closeAgentPanes, showAgentPane } from "./agents.ts";
+import { agentTabLabel, closeAgentPanes, jobTabLabel, showAgentPane, showJobPane } from "./agents.ts";
+import { type BackgroundJob, isJobKey, jobKey, readJobs } from "./jobs.ts";
 import { AutoSizer, dashboardSize } from "./autosize.ts";
 import { CLOCK_ROWS, clockPaneStatePath, type DashboardConfig, type HudPart, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, type OwnerPointer, SIZE_LIMITS } from "./config.ts";
 import { emptyView, todoProgress, SessionLogFollower } from "./log.ts";
-import { agentLabel, type MemoryInfo, OMO_ROW, renderClock, type QuotaData, renderAgentPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, type StripInput, stripRowsWanted, type SubagentView, todoColumnLines } from "./render.ts";
+import { agentLabel, type MemoryInfo, OMO_ROW, renderClock, type QuotaData, renderAgentPane, renderJobPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, type StripInput, stripRowsWanted, type SubagentView, todoColumnLines } from "./render.ts";
 
 const gitLog = async (repo: string): Promise<string> => (await promisify(execFile)("git", ["-C", repo, "log", "-3", "--format=%ct%x09%s"], { timeout: 4_000 })).stdout;
 
@@ -357,11 +358,14 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	const size = sizerFor(options, "width");
 	const subagents = new Subagents(options);
 	const rows = new Map<number, string>();
+	const keys = new Map<string, string>();
 	let listed: SubagentView[] = [];
+	let jobs: readonly BackgroundJob[] = [];
 	let notice: { text: string; until: number } | undefined;
 	let sessionId = "";
 	let cwd: string | undefined;
 	const agents = throttle(1_500, clock, () => subagents.of(sessionId, clock(), cwd));
+	const jobsDoc = throttle(1_000, clock, () => readJobs(options.dataDir, options.ownerPane));
 	const herdr = (): Herdr => new Herdr(options.run ?? defaultRunner, options.ownerPane);
 	// The tab this roster sits in, looked up once Herdr answers: the navigator copy marks its agent as "here".
 	let myTab: string | undefined;
@@ -398,6 +402,23 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 				notice = { text: error instanceof Error ? error.message : String(error), until: clock() + 6_000 };
 			});
 	};
+	const openJob = (job: BackgroundJob): void => {
+		notice = { text: `opening ${job.description}…`, until: clock() + 4_000 };
+		const roster = options.selfPane;
+		showJobPane({ herdr: herdr(), dataDir: options.dataDir, ownerPane: options.ownerPane, roster: async () => roster }, job, config().maxAgentPanes)
+			.then(({ opened }) => {
+				notice = { text: `${job.description}: ${opened ? "opened in a new tab" : "tab brought to the front"}`, until: clock() + 4_000 };
+			})
+			.catch((error: unknown) => {
+				notice = { text: error instanceof Error ? error.message : String(error), until: clock() + 6_000 };
+			});
+	};
+	const openKey = (key: string | undefined): void => {
+		if (key === OMO_ROW) return goHome();
+		const job = jobs.find((entry) => jobKey(entry) === key);
+		if (job) return openJob(job);
+		open(listed.find((task) => task.id === key));
+	};
 	return {
 		render(width, frame) {
 			const now = clock();
@@ -409,14 +430,17 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			sessionId = current.sessionId;
 			cwd = current.cwd;
 			listed = agents();
+			const doc = jobsDoc();
+			jobs = doc?.sessionId === current.sessionId ? doc.jobs : [];
 			const running = listed.filter((task) => task.state === "running").length;
-			title(running ? `OmO Agents ${running} running` : "OmO Agents");
+			const background = jobs.filter((job) => job.endedAt === undefined).length;
+			title(`OmO Agents${running ? ` ${running} running` : ""}${background ? ` · ${background} background` : ""}`);
 			const slots = readSlots(options.dataDir, options.ownerPane);
 			const paneByTask = Object.fromEntries(slots.flatMap((slot) => (slot.taskId ? [[slot.taskId, slot.paneId]] : [])));
 			const note = notice && notice.until > now ? notice.text : undefined;
 			const tab = options.navigator ? tabOfSelf() : undefined;
 			const here = options.navigator ? slots.find((slot) => tab && slot.tabId === tab)?.taskId : OMO_ROW;
-			return renderRoster({ tasks: listed, paneByTask, limit: settings.maxAgentPanes, rows, now, ended, ...(note ? { notice: note } : {}), ...(here ? { here } : {}), ...(options.navigator ? { navigator: true } : {}) }, width, options.rows?.() ?? 20, frame);
+			return renderRoster({ tasks: listed, jobs, paneByTask, limit: settings.maxAgentPanes, rows, keys, now, ended, ...(note ? { notice: note } : {}), ...(here ? { here } : {}), ...(options.navigator ? { navigator: true } : {}) }, width, options.rows?.() ?? 20, frame);
 		},
 		onKey(key) {
 			if (key === "q" && options.navigator) {
@@ -442,12 +466,8 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			}
 			if (key === "\u0003") return "quit";
 			if (key === "0" || key === "o") goHome();
-			if (/^[1-9]$/.test(key)) open(listed[Number(key) - 1]);
-			for (const row of clickedRows(key)) {
-				const taskId = rows.get(row);
-				if (taskId === OMO_ROW) goHome();
-				else if (taskId) open(listed.find((task) => task.id === taskId));
-			}
+			if (/^[1-9]$/.test(key)) openKey(keys.get(key));
+			for (const row of clickedRows(key)) openKey(rows.get(row));
 			return undefined;
 		},
 		mouse: true,
@@ -467,6 +487,8 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	const title = titler(options);
 	const subagents = new Subagents(options);
 	const slot = throttle(1_000, clock, () => readSlots(options.dataDir, options.ownerPane).find((s) => s.paneId === options.selfPane));
+	const jobsDoc = throttle(1_000, clock, () => readJobs(options.dataDir, options.ownerPane));
+	let ownerSession: ReturnType<typeof sessionFollower> | undefined;
 	let scroll = 0;
 	let maxScroll = 0;
 	let shownTask = "";
@@ -496,6 +518,18 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 				scroll = 0;
 			}
 			const { owner: current, ended } = owner();
+			if (isJobKey(taskId)) {
+				// A job's reports live in the session's own log, so its tab follows that log rather than a child's.
+				const job = jobsDoc()?.jobs.find((entry) => jobKey(entry) === taskId);
+				ownerSession ??= sessionFollower(options);
+				const events = ownerSession().view?.jobEvents[taskId] ?? [];
+				const label = job ? jobTabLabel(job) : "OmO Job";
+				title(label);
+				labelTab(mine?.tabId, label);
+				const out = renderJobPane({ ...(job ? { job } : {}), events, now, scroll, ended }, width, options.rows?.() ?? 14, frame);
+				maxScroll = out.maxScroll;
+				return out.lines;
+			}
 			const task = taskId ? subagents.one(taskId, now, current?.cwd) : undefined;
 			const label = task ? agentTabLabel(task) : "OmO Agent";
 			title(task ? `${label.slice(0, 1)} ${agentLabel(task)}` : label);

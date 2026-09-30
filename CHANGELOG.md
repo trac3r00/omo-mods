@@ -9,6 +9,15 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Added
+
+- The OmO Agents roster lists the session's background work under the agents: monitors (watch
+  scripts, including persistent watchdogs), background commands, detached eval cells and DAG runs,
+  as OmO itself broadcasts them. A running monitor or background command gets its own tab like a
+  subagent, showing what it runs, its filter and deadline, how often it fired, and what it reported
+  to OmO; the tab closes when the job ends. Eval cells and DAG runs open on a click, and `1`-`9`
+  numbering runs on from the agents into the jobs.
+
 ### Fixed
 
 - Quitting or killing OmO no longer leaves its dashboard behind. A quit (`/exit`, Ctrl+C twice)

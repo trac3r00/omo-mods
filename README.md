@@ -300,13 +300,15 @@ Session and Quota take the width their content needs and Todo gets the rest; in 
 **The agent column** opens on the right when OmO starts, and stays for the rest of the session. So agents starting and finishing never change your session's width, and the screen doesn't re-wrap.
 
 - **Clock:** a small pane at the top shows the time with seconds, the time zone, the date and the main model.
-- **OmO Agents (roster):** below it, every subagent of the session (including the ones its subagents started), what it is doing, and its tokens and cost. `▣` marks the agents that have a tab open.
+- **OmO Agents (roster):** below it, every subagent of the session (including the ones its subagents started), what it is doing, and its tokens and cost. Under **Background** it lists the session's other work: monitors (watch scripts, including persistent watchdogs), background commands, detached eval cells and DAG runs, live ones first. `▣` marks the rows that have a tab open.
 - **Agent tabs:** each running agent opens in its own Herdr tab in the background (your focus stays where it is), so your session's tab keeps its layout however many agents run. The tab is labelled with the agent's state and name (`▶ librarian`), and shows its work as it happens: what it says, every tool call with its arguments and whether it succeeded, and messages sent to it. A header shows its model, tokens, cost, cache hit rate, context use and todo progress.
-- **Going to an agent:** click it in the roster, or press `1`-`9` there, and its tab comes to the front. A finished agent's tab opened this way stays until you close it.
+- **Background job tabs:** a running monitor or background command gets a tab of its own the same way (`◉ description` for a monitor, `▶ description` for a command). The tab shows what it runs, its filter and deadline, how often it fired, and what it reported to OmO: each monitor event, and a finished command's final output. It closes when the job ends. Eval cells and DAG runs open only when you click them.
+- **Going to an agent or job:** click it in the roster, or press `1`-`9` there (numbering runs on from the agents into the jobs), and its tab comes to the front. A finished one's tab opened this way stays until you close it.
 - **Keys in an agent tab:** ↑↓ (or j/k) scroll back, PgUp/PgDn (b/space) page, `G` follows live again, `o` (or clicking `← OmO`) goes back to your session's tab, `q` closes the tab.
 - **When an agent finishes,** its tab closes at once, so a finished screen is never mistaken for live work.
 - **Closing the column:** `q` in the roster closes the column and the agents' tabs.
-- **Limit:** at most 6 agent tabs are open at once by default (`/dashboard subagents max 1-8`).
+- **When OmO exits,** every pane and tab of its dashboard closes with it: at once when you quit (`/exit`, Ctrl+C twice), and about 6 seconds after the process is gone when OmO is killed or crashes. `/reload` and switching sessions keep them.
+- **Limit:** at most 6 agent and job tabs are open at once by default (`/dashboard subagents max 1-8`); subagents get a tab first.
 
 **Sizes** follow the window: the bottom row takes at most about a sixth of the height (less when its content is shorter), and the column about three tenths of the width. If you drag a pane yourself, it keeps your size until the window changes. To pin a size, use `/dashboard size strip 8-30` (rows) or `/dashboard size column 40-160` (columns); `auto` switches back to following the window.
 
