@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlink
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modules/guard/seams.ts";
+import { linkHostDeps } from "./host-deps.mjs";
 
 const root = join(import.meta.dir, "..");
 const hostLink = join(root, ".host", "senpi");
@@ -102,6 +103,8 @@ async function main(target: string): Promise<number> {
 			rmSync(hostLink, { force: true });
 			symlinkSync(engineDir, hostLink);
 		}
+		const missing = linkHostDeps(engineDir, join(root, ".host"));
+		if (missing.length) throw new Error(`the candidate's engine dependencies were not found: ${missing.join(", ")}`);
 		const versions = engineVersions(engineDir);
 		const { checks, members } = runChecks(engineDir);
 		const pass = checks.every((check) => check.ok);
@@ -116,7 +119,10 @@ async function main(target: string): Promise<number> {
 	} finally {
 		if (sandbox) {
 			rmSync(hostLink, { force: true });
-			if (original) symlinkSync(original, hostLink);
+			if (original) {
+				symlinkSync(original, hostLink);
+				linkHostDeps(realpathSync(hostLink), join(root, ".host"));
+			}
 			rmSync(sandbox, { recursive: true, force: true });
 		}
 	}

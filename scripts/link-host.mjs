@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkHostDeps } from "./host-deps.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const hostDir = join(root, ".host");
@@ -48,3 +49,5 @@ const link = join(hostDir, "senpi");
 rmSync(link, { force: true });
 symlinkSync(senpi, link);
 console.log(`${link} -> ${senpi}`);
+const missing = linkHostDeps(realpathSync(senpi), hostDir);
+if (missing.length) throw new Error(`the engine's dependencies were not found: ${missing.join(", ")}`);
