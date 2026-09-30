@@ -1,5 +1,5 @@
 import { effectivePriority, forecastAccount, type AccountForecast } from "./forecast.ts";
-import { type AnalyticsData, type ApiSpend, apiSpend, buildInsights, capBreach, type Insights, type ReadingProvenance, readingProvenance } from "./insights.ts";
+import { type AnalyticsData, type ApiSpend, apiSpend, buildInsights, capBreach, type Insights, isApiProvider, type ReadingProvenance, readingProvenance } from "./insights.ts";
 import { cacheHitRate, summarize, type LedgerSummary } from "./ledger.ts";
 import { headroomPercent } from "./policy.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.ts";
@@ -121,13 +121,31 @@ export function buildDashboard(input: {
 	}
 	const weekAgo = now - 7 * 86_400_000;
 	const firstSeenFloor = Math.min(...models.map((m) => m.firstSeen));
+	const api = snapshot.accounts.filter((a) => a.source === "api");
+	const seenApi = new Set(api.map((a) => a.provider));
+	for (const model of models) {
+		if (!model.available || !isApiProvider(model.provider) || seenApi.has(model.provider)) continue;
+		seenApi.add(model.provider);
+		api.push({
+			provider: model.provider,
+			account: "default",
+			label: model.provider === "opengateway" ? "OpenGateway" : model.provider,
+			source: "api",
+			windows: [],
+			subLimits: [],
+			models: [],
+			tier: "unknown",
+			fetchedAt: now,
+			error: "balance unavailable",
+		});
+	}
 	return {
 		generatedAt: now,
 		updatedAt: snapshot.updatedAt,
 		config,
 		steeringAvailable: input.steeringAvailable,
 		providers,
-		api: snapshot.accounts.filter((a) => a.source === "api"),
+		api,
 		tokens: {
 			...summary,
 			cacheHit: {

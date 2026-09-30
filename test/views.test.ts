@@ -49,6 +49,28 @@ function seededStore(): UsageStore {
 }
 
 describe("usage views", () => {
+	test("shows only available configured API providers without inventing credit balances", () => {
+		const store = seededStore();
+		store.saveModels({
+			"opengateway/model": { provider: "opengateway", id: "model", firstSeen: NOW, lastSeen: NOW, available: true },
+			"unused/model": { provider: "unused", id: "model", firstSeen: NOW, lastSeen: NOW, available: false },
+			"openrouter/model": { provider: "openrouter", id: "model", firstSeen: NOW, lastSeen: NOW, available: true },
+		});
+		store.mergeAccounts([{
+			provider: "openrouter", account: "default", label: "OpenRouter", source: "api",
+			windows: [], subLimits: [], models: [], tier: "included", fetchedAt: NOW,
+			credits: { kind: "api-balance", enabled: true, usable: true, balance: 12 },
+		}], NOW);
+		const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
+		expect(state.api.map(({ provider }) => provider)).toEqual(["openrouter", "opengateway"]);
+		const gateway = state.api.find(({ provider }) => provider === "opengateway");
+		expect(gateway).toMatchObject({ label: "OpenGateway", error: "balance unavailable", tier: "unknown" });
+		expect(gateway?.credits).toBeUndefined();
+		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
+		expect(renderDashboard(state, 100, plain).join("\n")).toContain("OpenGateway");
+		expect(renderDashboard(state, 100, plain).join("\n")).toContain("balance unavailable");
+	});
+
 	test("status line names the account in use, its headroom, and how many accounts still have quota", () => {
 		const state = buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW });
 		expect(statusLine(state)).toBe("⛁ codex login-3 91% 1/2");

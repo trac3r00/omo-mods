@@ -26,20 +26,21 @@ function fakeCredential(): Record<string, unknown> {
 	};
 }
 
-function harness() {
+function harness(policy?: { slots: Record<string, { env: string }> }) {
 	const dir = mkdtempSync(join(tmpdir(), "omo-ext-pool-"));
 	dirs.push(dir);
 	const repository = new CredentialSlotRepository(join(dir, "credential-pool-state.json"));
 	let credential = fakeCredential();
+	let missingCredential = false;
 	let writes = 0;
 	const runtime = {
 		loadCredentialPool: async () => ({ repository, rotation }),
-		credentials: { read: async () => credential },
-		config: { getProvider: () => undefined },
-		getAuth: async (_provider: string, overrides?: { slotName?: string }) => ({ auth: { apiKey: `access-${overrides?.slotName}` } }),
+		credentials: { read: async () => missingCredential ? undefined : credential },
+		config: { getProvider: () => policy === undefined ? undefined : { credentials: policy } },
+		getAuth: async (_provider: string, overrides?: { slotName?: string }) => overrides?.slotName === "fallback" ? undefined : { auth: { apiKey: `access-${overrides?.slotName}` } },
 	};
 	const authStorage = {
-		read: async () => credential,
+		read: async () => missingCredential ? undefined : credential,
 		// Like AuthStorage.modify: returning undefined leaves the stored credential untouched.
 		modify: async (_provider: string, fn: (current: unknown) => Promise<unknown>) => {
 			const next = await fn(credential);
@@ -52,7 +53,10 @@ function harness() {
 	};
 	const adapter = PoolAdapter.from({ modelRuntime: runtime, authStorage });
 	if (!(adapter instanceof PoolAdapter)) throw new Error(adapter.unavailable);
-	return { adapter, repository, credential: () => credential, writes: () => writes, setCredential: (next: Record<string, unknown>) => { credential = next; } };
+	return { adapter, repository, credential: () => credential, writes: () => writes, setCredential: (next: Record<string, unknown> | undefined) => {
+		missingCredential = next === undefined;
+		if (next !== undefined) credential = next;
+	} };
 }
 
 type Account = Record<string, unknown>;
@@ -162,5 +166,49 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 	test("tokens come from the runtime's refresh-safe accessor", async () => {
 		const { adapter } = harness();
 		expect(await adapter.token("chatgpt-subscription", "login-2")).toBe("access-login-2");
+	});
+
+	test("lists Claude env tokens when the stored account list is empty", async () => {
+		const { adapter, setCredential } = harness();
+		setCredential({ type: "oauth", accounts: [] });
+		const prior = process.env.CLAUDE_CODE_OAUTH_TOKEN_3;
+		process.env.CLAUDE_CODE_OAUTH_TOKEN_3 = "test-claude-env-3";
+		try {
+			expect(await adapter.slots("anthropic-subscription")).toContainEqual(
+				{ provider: "anthropic-subscription", lane: "env", name: "env-3", pinned: false },
+			);
+			expect(await adapter.token("anthropic-subscription", "env-3")).toBe("test-claude-env-3");
+		} finally {
+			if (prior === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN_3;
+			else process.env.CLAUDE_CODE_OAUTH_TOKEN_3 = prior;
+		}
+	});
+
+	test("lists Codex policy env slots alongside stored accounts", async () => {
+		const { adapter } = harness({ slots: { fallback: { env: "OMO_TEST_CODEX_POLICY_SLOT" } } });
+		const prior = process.env.OMO_TEST_CODEX_POLICY_SLOT;
+		process.env.OMO_TEST_CODEX_POLICY_SLOT = "test-codex-policy";
+		try {
+			expect((await adapter.slots("chatgpt-subscription")).map(({ lane, name }) => `${lane}/${name}`)).toEqual([
+				"stored/default", "stored/login-2", "stored/login-3", "env/fallback",
+			]);
+			expect(await adapter.token("chatgpt-subscription", "fallback")).toBe("test-codex-policy");
+		} finally {
+			if (prior === undefined) delete process.env.OMO_TEST_CODEX_POLICY_SLOT;
+			else process.env.OMO_TEST_CODEX_POLICY_SLOT = prior;
+		}
+	});
+
+	test("lists Codex env slots without a stored credential", async () => {
+		const { adapter, setCredential } = harness({ slots: { fallback: { env: "OMO_TEST_CODEX_POLICY_SLOT" } } });
+		setCredential(undefined);
+		const prior = process.env.OMO_TEST_CODEX_POLICY_SLOT;
+		process.env.OMO_TEST_CODEX_POLICY_SLOT = "test-codex-policy";
+		try {
+			expect((await adapter.slots("chatgpt-subscription")).map(({ lane, name }) => `${lane}/${name}`)).toEqual(["env/fallback"]);
+		} finally {
+			if (prior === undefined) delete process.env.OMO_TEST_CODEX_POLICY_SLOT;
+			else process.env.OMO_TEST_CODEX_POLICY_SLOT = prior;
+		}
 	});
 });
