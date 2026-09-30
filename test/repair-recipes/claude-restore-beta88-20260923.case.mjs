@@ -7,7 +7,7 @@ import test from "node:test";
 const root = qa.root + "";
 const chunks = `${root}/dist/bundle/chunks`;
 const files = [
-  `${root}/node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js`,
+  qa.enginePath("node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js"),
   ...readdirSync(chunks).filter((name) => name.endsWith(".js"))
     .map((name) => `${chunks}/${name}`)
     .filter((path) => readFileSync(path, "utf8").includes("function mergeProvidedPool(")),

@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const ENGINE = "@code-yeongyu/senpi";
 const AI = "@earendil-works/pi-ai";
+/** Installed under pi-ai's name through an npm alias, which keeps the fork's own manifest name. */
+const AI_FORK = "@code-yeongyu/senpi-ai";
 const AI_DIR = "node_modules/@earendil-works/pi-ai";
 const HASH = /^[a-f0-9]{64}$/;
 export const MAINTENANCE_NOTICE = "Offline maintenance only: stop OmO, shared hosts and background workers; do not launch OmO or run updates until finished. The cooperative lock does not block launches or package managers. Restart all consumers afterward.";
@@ -15,12 +17,12 @@ const digest = (data) => createHash("sha256").update(data).digest("hex");
 const hashOf = (data) => data === null ? null : digest(data);
 const message = (error) => error instanceof Error ? error.message : String(error);
 const missing = (error) => error.code === "ENOENT";
-function manifest(path, name) {
+function manifest(path, ...names) {
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.nlink !== 1)
         throw new Error(`Unsupported manifest layout: ${path}`);
     const data = JSON.parse(readFileSync(path, "utf8"));
-    if (data.name !== name || typeof data.version !== "string")
+    if (!names.includes(data.name) || typeof data.version !== "string")
         throw new Error(`Unexpected package: ${path}`);
     return data;
 }
@@ -86,16 +88,26 @@ export function omoPackageRoot(engineRoot) {
     }
     return undefined;
 }
-/** `root` is always the engine root; `plugin/` paths belong to the omo-ai package that owns it. */
+/**
+ * Where recipe paths under `node_modules/@earendil-works/pi-ai/` start, following Node's lookup from the engine:
+ * the engine itself when pi-ai is bundled in it (through 5.1.0), else the directory whose node_modules holds both
+ * the engine and a hoisted pi-ai (5.1.4's plain aliased dependency).
+ */
+export function aiPathBase(engineRoot) {
+    const hoisted = basename(resolve(engineRoot, "..", "..")) === "node_modules" ? [resolve(engineRoot, "..", "..", "..")] : [];
+    return [engineRoot, ...hoisted].find((base) => existsSync(join(base, AI_DIR, "package.json")));
+}
+/** `root` is always the engine root; `plugin/` paths belong to the omo-ai package that owns it, pi-ai paths to pi-ai. */
 function runtimePath(root, path) {
     // Recipes own runtime code only, not settings, credentials, or package manifests.
     if (!/^(?:dist\/|node_modules\/@earendil-works\/pi-ai\/dist\/|plugin\/extensions\/).+\.(?:js|mjs|cjs)$/.test(path)
         || path.split("/").some((part) => part === ".." || part === "." || !part)
         || path.includes("\\") || path.includes("\0") || isAbsolute(path))
         throw new Error(`Unsafe runtime path: ${path}`);
-    const base = path.startsWith("plugin/") ? omoPackageRoot(root) : root;
+    const plugin = path.startsWith("plugin/");
+    const base = plugin ? omoPackageRoot(root) : path.startsWith(`${AI_DIR}/`) ? aiPathBase(root) : root;
     if (base === undefined)
-        throw new Error(`No omo-ai package owns this engine: ${path}`);
+        throw new Error(`${plugin ? "No omo-ai package owns this engine" : "pi-ai is neither nested in nor hoisted beside this engine"}: ${path}`);
     let current = base;
     const parts = path.split("/");
     for (let i = 0; i < parts.length; i++) {
@@ -128,10 +140,11 @@ function bytes(root, path) {
 function installation(options) {
     const root = realpathSync(options.engineRoot);
     const engineVersion = manifest(join(root, "package.json"), ENGINE).version;
-    const aiRoot = join(root, AI_DIR);
-    if (realpathSync(aiRoot) !== aiRoot)
-        throw new Error("Unsupported dependency layout: pi-ai must be nested in the engine");
-    const aiVersion = manifest(join(aiRoot, "package.json"), AI).version;
+    const aiBase = aiPathBase(root);
+    const aiRoot = aiBase === undefined ? undefined : join(aiBase, AI_DIR);
+    if (aiRoot === undefined || realpathSync(aiRoot) !== aiRoot)
+        throw new Error("Unsupported dependency layout: pi-ai must be a real directory nested in the engine or hoisted beside it");
+    const aiVersion = manifest(join(aiRoot, "package.json"), AI, AI_FORK).version;
     const omoRoot = omoPackageRoot(root);
     const omoVersion = omoRoot === undefined ? undefined : manifest(join(omoRoot, "package.json"), "omo-ai").version;
     return { root, engineVersion, aiVersion, ...(omoVersion === undefined ? {} : { omoVersion }) };
@@ -306,6 +319,9 @@ function lock(state, recover) {
 }
 export async function detectLiveConsumers(root) {
     const { stdout } = await run("ps", ["-axo", "pid=,args="], { maxBuffer: 8 * 1024 * 1024 });
+    // Since senpi 2026.9.29-3 a launch may run from `<agentDir>/runtime/<build>-<install>`, a copy of this engine's bundle
+    // whose other files link back here; <install> is the hash of the engine's real path.
+    const snapshot = new RegExp(`/runtime/[A-Za-z0-9._-]+-${digest(root).slice(0, 12)}/`);
     const found = [];
     for (const line of stdout.split("\n")) {
         const match = /^\s*(\d+)\s+(.*)$/.exec(line);
@@ -313,7 +329,7 @@ export async function detectLiveConsumers(root) {
             continue;
         const command = match[2];
         const executable = command.trim().split(/\s+/, 1)[0] ?? "";
-        const engineRuntime = /(?:^|\/)(?:node|bun|deno)(?:\.\w+)?$/.test(executable) && command.includes(root);
+        const engineRuntime = /(?:^|\/)(?:node|bun|deno)(?:\.\w+)?$/.test(executable) && (command.includes(root) || snapshot.test(command));
         if (engineRuntime || /(?:^|[\s/])(?:omo|senpi)(?:\s|$|\.js)/.test(command)
             || /omo-ai\/.*(?:host|memory|worker|cli)/.test(command))
             found.push(`${match[1]} ${command}`);

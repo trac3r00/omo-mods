@@ -1,5 +1,11 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-const { fauxAssistantMessage, fauxProvider } = await import(pathToFileURL(process.env.SENPI_TEST_PACKAGE_ROOT + "/node_modules/@earendil-works/pi-ai/dist/index.js").href);
+// pi-ai as the engine loads it: bundled inside the engine through 5.1.0, hoisted beside it from 5.1.4.
+const engine = process.env.SENPI_TEST_PACKAGE_ROOT;
+const ai = [engine, resolve(engine, "../../..")].map((base) => join(base, "node_modules/@earendil-works/pi-ai"))
+  .find((dir) => existsSync(join(dir, "package.json")));
+const { fauxAssistantMessage, fauxProvider } = await import(pathToFileURL(join(ai, "dist/index.js")).href);
 
 export default function routingQa(pi) {
   globalThis.fetch = async (input, init) => {

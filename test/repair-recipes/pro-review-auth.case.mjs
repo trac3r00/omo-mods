@@ -155,6 +155,18 @@ for (const authMode of ["fail", "reject"]) {
         assert.match(body.instructions, /transformed$/);
         return Response.json({ output: [{ type: "compaction", encrypted_content: "checkpoint" }] });
       },
+      // senpi 2026.9.29-5+ compacts the subscription lane through responses v2 on the stream runner (#2378).
+      streamRunner: (model, _context, options) => lazyStream(model, async () => {
+        seen.push(qa.accountOf(options.apiKey));
+        assert.equal(model.baseUrl, "https://example.test/backend-api");
+        assert.equal(model.id, "upstream-primary");
+        assert.equal(options.headers["x-config"], "retained");
+        assert.equal(options.headers["x-extension"], "kept");
+        assert.equal(options.extraBody.custom_body, "kept");
+        const payload = await options.onPayload({ model: model.id, instructions: "Reply briefly.", input: [] }, model);
+        assert.match(payload.instructions, /transformed$/);
+        return qa.responsesV2Events(model);
+      }),
     });
     assert.ok(result);
     assert.deepEqual(seen, ["pool", "selected"]);
@@ -170,6 +182,10 @@ test("remote: legacy no-runtime endpoint still uses resolved auth", async () => 
       assert.equal(new Headers(options.headers).get("chatgpt-account-id"), "legacy");
       return Response.json({ output: [{ type: "compaction", encrypted_content: "checkpoint" }] });
     },
+    streamRunner: (model, _context, options) => lazyStream(model, async () => {
+      assert.equal(qa.accountOf(options.apiKey), "legacy");
+      return qa.responsesV2Events(model);
+    }),
   });
   assert.ok(result);
 });
@@ -189,6 +205,13 @@ test("remote: HTTP credential failure remains numeric and retries a healthy prep
         ? new Response("invalid account", { status: 401 })
         : Response.json({ output: [{ type: "compaction", encrypted_content: "checkpoint" }] });
     },
+    streamRunner: (model, _context, options) => lazyStream(model, async () => {
+      const account = qa.accountOf(options.apiKey);
+      accounts.push(account);
+      if (account !== "failed") return qa.responsesV2Events(model);
+      await options.onResponse?.({ status: 401, headers: {} }, model);
+      return qa.responsesV2Events(model, "invalid account");
+    }),
   });
   assert.ok(result);
   assert.deepEqual(accounts, ["failed", "healthy"]);
@@ -198,20 +221,32 @@ test("remote: caller cancellation aborts the selected endpoint without failover"
   const entered = Promise.withResolvers();
   const controller = new AbortController();
   let attempts = 0;
+  let requestSignal;
   f.ctx.modelRegistry.modelRuntime.requestWithCredentialRotation = async (model, options, attempt) => {
     attempts++;
     return attempt({ model, options: { apiKey: token("selected"), signal: options.signal } });
   };
   const pending = runOpenAiRemoteCompaction(f.ctx, { ...remoteEvent(), signal: controller.signal }, undefined, {
     fetch: (_url, options) => new Promise((_resolve, reject) => {
+      requestSignal = options.signal;
       options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
       entered.resolve();
+    }),
+    streamRunner: (model, _context, options) => lazyStream(model, async () => {
+      requestSignal = options.signal;
+      const aborted = new Promise((resolve) => options.signal.addEventListener("abort", resolve, { once: true }));
+      entered.resolve();
+      await aborted;
+      return qa.responsesV2Events(model, "Request was aborted", "aborted");
     }),
   });
   await entered.promise;
   controller.abort(new Error("cancelled by caller"));
-  // runWithRemoteTimeout deliberately forwards cancellation with a fresh AbortError.
-  await assert.rejects(pending, error => error.name === "AbortError");
+  // Through 5.1.0 runWithRemoteTimeout forwards the cancellation as a fresh AbortError; responses v2
+  // (5.1.4+, #2378) settles it as an aborted stream. Either way the selected request is aborted, once.
+  const outcome = await pending.then((value) => ({ value }), (error) => ({ error }));
+  assert.ok(outcome.error ? outcome.error.name === "AbortError" : outcome.value === undefined, String(outcome.error));
+  assert.equal(requestSignal.aborted, true);
   assert.equal(attempts, 1);
 });
 

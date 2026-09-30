@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const PI_AI =
-  qa.root + "/node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js";
+  qa.enginePath("node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js");
 const EXT_ACCOUNTS =
   qa.root + "/dist/core/extensions/builtin/anthropic-subscription/accounts.js";
 

@@ -190,6 +190,12 @@ test("remote endpoint selects pooled account and derives replay provenance from 
       assert.equal(headers.get("x-extension"), "kept");
       return Response.json({ output: [{ type: "compaction", encrypted_content: "checkpoint" }] });
     },
+    // senpi 2026.9.29-5+ compacts the subscription lane through responses v2 on the stream runner (#2378).
+    streamRunner: (model, _context, options) => lazyStream(model, async () => {
+      calls.push(qa.accountOf(options.apiKey));
+      assert.equal(options.headers["x-extension"], "kept");
+      return qa.responsesV2Events(model);
+    }),
   });
   assert.ok(result);
   assert.deepEqual(calls, ["pool", "selected"]);

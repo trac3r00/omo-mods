@@ -204,6 +204,14 @@ for (const status of [401, 402, 403, 429]) {
           return account === "exhausted" ? new Response("synthetic account rejection", { status })
             : Response.json({ output: [{ type: "compaction", encrypted_content: "checkpoint" }] });
         },
+        // senpi 2026.9.29-5+ compacts the subscription lane through responses v2 on the stream runner (#2378).
+        streamRunner: (model, _context, options) => lazyStream(model, async () => {
+          const account = qa.accountOf(options.apiKey);
+          attempts.push(account);
+          if (account !== "exhausted") return qa.responsesV2Events(model);
+          await options.onResponse?.({ status, headers: {} }, model);
+          return qa.responsesV2Events(model, "synthetic account rejection");
+        }),
       });
       if (pooled) {
         assert.ok(result);

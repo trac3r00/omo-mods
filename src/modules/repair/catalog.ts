@@ -4,5 +4,6 @@ import { recipe as beta90 } from "./recipes/2026.9.24-3.ts";
 import { recipe as release500 } from "./recipes/2026.9.26.ts";
 import { recipe as release501 } from "./recipes/2026.9.27.ts";
 import { recipe as release510 } from "./recipes/2026.9.28-7.ts";
+import { recipe as release514 } from "./recipes/2026.9.29-5.ts";
 
-export const RECIPES: readonly RepairRecipe[] = [beta88, beta90, release500, release501, release510];
+export const RECIPES: readonly RepairRecipe[] = [beta88, beta90, release500, release501, release510, release514];

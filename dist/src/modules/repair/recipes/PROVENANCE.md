@@ -11,11 +11,14 @@ runtime code. The upstream copyright and license are preserved in
 | 5.0.0 | `@code-yeongyu/senpi@2026.9.26` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.26` |
 | 5.0.1 | `@code-yeongyu/senpi@2026.9.27` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.27` |
 | 5.1.0 | `@code-yeongyu/senpi@2026.9.28-7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.28-7` |
+| 5.1.4 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
 SHA-256 preimages and postimages. Paths in `files` are exact paths relative to
-the engine root; the AI alias is deliberately retained, not replaced with an
+the engine root; `node_modules/@earendil-works/pi-ai/` paths follow pi-ai to
+where the engine loads it (bundled inside the engine through 5.1.0, hoisted
+beside it from 5.1.4). The AI alias is deliberately retained, not replaced with an
 older sidecar. Only three previously absent core helper files contain complete
 source. Existing modules and bundles contain unique, bounded string edits.
 
@@ -31,6 +34,10 @@ Official artifact identities (npm SHA-512 integrity):
   `sha512-9iSQI1Wx7LuiuJjtapqVXHapEu/bqdmn5+qs4Uh7yQvNHkVT2pVFTCsf/KG4pb81pqxoJXcMh2l3G9qcj90U5A==`
 - `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.28-7.tgz`:
   `sha512-0uIiN75QeZR+8V+i2EdBeZuU0vrASg4VEr6+grk810ggNxkfQk/Y8uGmTmCUIzR4T9VxeIAtxangUT+QyjnzrA==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.29-5.tgz`:
+  `sha512-eY8ysH9ITX355ZqydgocNsGYWfmcCTHWM0e1K6rTose6YeE9hKTLEqrfcpKabzcFLfSD3Rc3Lo3q/o1OOTb6qA==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi-ai/-/senpi-ai-2026.9.29-5.tgz`:
+  `sha512-b/+Ujba4khIDxnVMx7v93nYPSkWxtTeQwyR9j+Q2s1lvmHqvwybA0o7/qv2n7HVmJIkG1ZbNa7gxqGsy+KW42Q==`
 
 The recipes also repair the omo-ai plugin's role/subagent handoff
 (`plugin/extensions/omo-task.js`), gated by the recipe's exact `omoVersion`:
@@ -45,6 +52,8 @@ The recipes also repair the omo-ai plugin's role/subagent handoff
   `sha512-MYeTztxehoVD06c3kEjAwSy9VhYzXV6APW7Qb82KS22efu1dEJ5yW4JYFfwLyUeAC8XBA98UYThK9mo961HoLA==`
 - `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.0.tgz`:
   `sha512-Kt/i+zVQLpxVuezuLeqjFEtYrvljGDsCgOice5CxjWViA/ERDYZayKlyKJVb5GSsiuqcs3VEFhGls6gzKq+Vrg==`
+- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.4.tgz`:
+  `sha512-susphHTkhLcFe4bYDOhcKoKhLW789mIn/9YOGuc047mnqL69JtqaSMBm4tMkYJxsVx4lAkiJdMBs2gjZEanMMQ==`
 
 The omo-ai package declares no license. Its recipe entries hold only the
 bounded anchor strings each edit needs, never a whole plugin file; review that
@@ -108,6 +117,28 @@ merge, the aborted-refresh check), so they were dropped. Chunks were renamed:
 `chunk-SQUUL72H.js`, `rotation-stream-NATO6IMN.js` to
 `rotation-stream-Q2EVDMUU.js`, `chunk-WL5EQYNL.js` to `chunk-7X4ZMME4.js` and
 `chunk-WM5FVFAP.js` to `chunk-CXVI2YV7.js`. It has no superseded postimages.
+
+The 5.1.4 recipe was ported from the 5.1.0 recipe onto the pristine npm tree
+with Senpi 2026.9.29-5 and senpi-ai 2026.9.29-5 through a reviewed port patch
+(`recipe-amend.ts --new`). Senpi stopped bundling its dependencies (#2360), so
+senpi-ai is hoisted beside the engine under its own manifest name; the recipe
+paths are unchanged and the repair engine resolves them there. Chunks were
+renamed: `chunk-56COAYOU.js` to `chunk-63QHOG5A.js`, `chunk-SQUUL72H.js` to
+`chunk-U7BNOE23.js`, `rotation-stream-Q2EVDMUU.js` to
+`rotation-stream-EX7PWQ4S.js`, `chunk-7X4ZMME4.js` to `chunk-Z2N5372Y.js` and
+`chunk-CXVI2YV7.js` to `chunk-ZDNR3YVJ.js` (matched by string and property
+content, since `session-worker.js` carries its own copies of the same seams).
+Fifteen edits were rebased onto upstream's new text: renamed minified bindings,
+upstream's snapshot iteration of session listeners (#2328), the if/else print
+fallback notices, and the delegated bundle functions re-cut from 5.1.4. Two
+changes are new. Upstream retired the subscription lane's compact route
+(#2378), so pooled Codex remote compaction now runs upstream's responses-v2
+request inside the account rotation, with the selected account's token and
+headers driving it and deriving its replay origin. And 2026.9.29-3 (#2358) runs
+each bundled launch from a snapshot of `dist/bundle` keyed by build, not bytes,
+so `dist/bundle/cli.js` makes a repaired install run in place instead of from a
+snapshot of the stock bundle. No edit was dropped; it has no superseded
+postimages.
 
 The sole dependency implementation excerpt is the senpi-ai pool merge seam,
 also present in the shared bundle and worker. No unrelated third-party library

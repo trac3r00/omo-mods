@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { aiPathBase } from "../src/modules/repair/engine.ts";
 import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
 
 type Edit = { before: string; after: string };
@@ -49,6 +50,11 @@ function apply(text: string, edits: readonly Edit[], label: string): string {
 const omoRoot = [resolve(pristine, "../../.."), resolve(pristine, "../../omo-ai")].find((candidate) =>
 	existsSync(join(candidate, "package.json")) && JSON.parse(readFileSync(join(candidate, "package.json"), "utf8")).name === "omo-ai");
 function sourcePath(path: string): string {
+	if (path.startsWith("node_modules/")) {
+		const base = aiPathBase(pristine);
+		assert.ok(base, `pi-ai is neither nested in nor hoisted beside ${pristine}: ${path}`);
+		return join(base, path);
+	}
 	if (!path.startsWith("plugin/")) return join(pristine, path);
 	assert.ok(omoRoot, `No pristine omo-ai package owns ${pristine}: ${path}`);
 	return join(omoRoot, path);
@@ -88,7 +94,7 @@ if (newRecipe) {
 const current = (newRecipe
 	? {
 		engineVersion: version,
-		aiVersion: JSON.parse(readFileSync(join(pristine, "node_modules/@earendil-works/pi-ai/package.json"), "utf8")).version,
+		aiVersion: JSON.parse(readFileSync(sourcePath("node_modules/@earendil-works/pi-ai/package.json"), "utf8")).version,
 		files: [],
 	}
 	: parse(fromHead ? releasedSource! : readFileSync(recipePath, "utf8"))) as unknown as { engineVersion: string; aiVersion: string; omoVersion?: string; files: MutableFile[] };

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { aiPathBase } from "../src/modules/repair/engine.ts";
 
 // Read-only qualification: never writes to the engine being inspected.
 const root = resolve(process.argv[2] ?? "");
@@ -17,13 +18,18 @@ const omoRoot = [resolve(root, "../../.."), resolve(root, "../../omo-ai")].find(
 	existsSync(resolve(candidate, "package.json")) && JSON.parse(readFileSync(resolve(candidate, "package.json"), "utf8")).name === "omo-ai");
 const omoVersion = omoRoot ? JSON.parse(readFileSync(resolve(omoRoot, "package.json"), "utf8")).version : undefined;
 const target = (path: string): string => {
+	if (path.startsWith("node_modules/")) {
+		const base = aiPathBase(root);
+		assert.ok(base, `pi-ai is neither nested in nor hoisted beside ${root}: ${path}`);
+		return resolve(base, path);
+	}
 	if (!path.startsWith("plugin/")) return resolve(root, path);
 	assert.ok(omoRoot, `No omo-ai package owns ${root}: ${path}`);
 	return resolve(omoRoot, path);
 };
 const recipe = RECIPES.find((entry) => entry.engineVersion === pkg.version && (entry.omoVersion === undefined || entry.omoVersion === omoVersion));
 assert.ok(recipe, `No exact recipe for ${pkg.version} / omo-ai ${omoVersion ?? "not found"}`);
-const ai = JSON.parse(await readFile(resolve(root, "node_modules/@earendil-works/pi-ai/package.json"), "utf8"));
+const ai = JSON.parse(await readFile(target("node_modules/@earendil-works/pi-ai/package.json"), "utf8"));
 assert.equal(ai.version, recipe.aiVersion);
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 assert.equal(new Set(recipe.files.map((file) => file.path)).size, recipe.files.length, "Duplicate recipe path");

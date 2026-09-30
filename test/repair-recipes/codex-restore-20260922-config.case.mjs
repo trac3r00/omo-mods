@@ -62,7 +62,10 @@ test("billing fallback cannot return to exhausted primary after cooldown or comp
   f.advance(24 * 60 * 60_000);
   assert.equal(f.controller.notifyCompactionApplied(), false);
   assert.equal(await f.controller.maybeRestorePrimary("cooldown-expiry"), false);
-  assert.deepEqual(f.switches, [selector(sol)]);
+  // One switch and never back to the primary. Since senpi 2026.9.29 (omo#8296) an account-wide limit
+  // takes another provider's rung first: the target is pro there, sol before.
+  assert.equal(f.switches.length, 1);
+  assert.ok([selector(sol), selector(pro)].includes(f.switches[0]), f.switches[0]);
 });
 
 test("never-revert policy does not retry a recovered primary automatically", async () => {

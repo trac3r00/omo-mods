@@ -1,5 +1,55 @@
 # Portable repair qualification
 
+## Revision 6 (2026-09-29): OmO 5.1.4 / Senpi 2026.9.29-5
+
+Qualified the official `omo-ai@5.1.4` full package tree (lifecycle scripts
+disabled), containing `@code-yeongyu/senpi@2026.9.29-5` and
+`@code-yeongyu/senpi-ai@2026.9.29-5`. Senpi 2026.9.29-4 stopped bundling its
+dependencies (#2360), so senpi-ai is hoisted beside the engine in npm and bun
+global trees alike, under its own manifest name. The repair engine, the
+maintainer scripts and this harness resolve `node_modules/@earendil-works/pi-ai/`
+paths nested or hoisted. `--from-recipe 2026.9.28-7` stopped at an ambiguous
+bundle chunk (the worker bundle carries copies of the same seams) and 15 of the
+278 edits no longer matched, so the recipe was generated from a port patch set:
+
+```sh
+node .qa/port-514-build.mjs "$PRISTINE_ENGINE"   # writes .qa/port-514.json
+node scripts/recipe-amend.ts 2026.9.29-5 "$PRISTINE_ENGINE" --new .qa/port-514.json
+```
+
+Rebased: renamed minified bindings (the plugin's `gk`/`aD`, the worker's `pi2`),
+upstream's listener snapshot in `_emit` (#2328), the if/else print-mode fallback
+notices, the renamed rotation and state-store chunk imports, and the bundle
+functions that delegate to core helpers (re-cut from 5.1.4). New: upstream
+retired the subscription lane's compact route (#2378), so pooled Codex remote
+compaction now sends upstream's responses-v2 request inside
+`requestWithCredentialRotation`: the selected account's token and headers drive
+it and derive its replay origin, and a 401/402/403/429 stream error rotates. And
+2026.9.29-3 (#2358) runs every bundled launch from a snapshot of `dist/bundle`
+under `<agentDir>/runtime/<buildId>-<install>`, keyed by build rather than bytes,
+so `dist/bundle/cli.js` makes a repaired install run in place. Nothing was
+dropped as upstream-native. No superseded postimages.
+
+| Lane | Qualification |
+| --- | --- |
+| Fresh | 35/35 pristine hashes; pristine suite 38/113 (75 fail); `apply patched 35`; 35/35 exact after hashes; 186/186 cases passed |
+| Native | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert | `revert pristine 35`; 35/35 pristine hashes restored |
+| Real layout | APFS clone of the live bun global tree (hoisted senpi-ai, prepared engine), `bash .qa/real-5.1.4.sh`: `repair status` pristine; a pristine CLI launch leaves a runtime snapshot; the recipe without the `cli.js` edit fails the routing check from that snapshot and passes it with a fresh agent dir; the full recipe: `apply patched 35`, 35/35 after hashes, routing check passes, `--version` and `host status` answer; `revert pristine 35`, 35/35 pristine hashes, the CLI starts |
+| 5.1.0 regression | same suite on 5.1.0 (bundled senpi-ai): pristine 38/113, repaired 186/186, native 4/4, revert |
+
+The pooled remote-compaction cases (`codex-restore-20260922-auxiliary{,-integration}`,
+`pro-review-auth`) stub the stream runner next to their `fetch` stub, so each
+asserts the same account, header, body and provenance guarantees on whichever
+transport the engine uses. On responses v2 a cancelled request settles as an
+aborted stream rather than an `AbortError`; the cancellation case accepts either
+and still requires one attempt and an aborted request. `billing fallback cannot
+return to exhausted primary` keeps its no-return assertions; since senpi
+2026.9.29 (omo#8296) an account-wide limit falls back to another provider first,
+so it accepts either rung of its chain. That case and `legacy no-runtime
+endpoint` pass on pristine 5.1.4 as regression guards, as the billing case did
+on 5.1.0.
+
 ## Revision 5 (2026-09-28): OmO 5.1.0 / Senpi 2026.9.28-7
 
 Qualified the official `omo-ai@5.1.0` full package tree (lifecycle scripts

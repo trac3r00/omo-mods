@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { locateRepairEngine, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { detectLiveConsumers, locateRepairEngine, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 
 const roots: string[] = [];
@@ -126,6 +126,43 @@ describe("offline repair", () => {
 		}
 	});
 
+	test("pi-ai files resolve where the engine loads pi-ai: bundled inside it or hoisted beside it", async () => {
+		for (const layout of ["nested", "hoisted"] as const) {
+			const root = mkdtempSync(join(tmpdir(), "omo-repair-ai-"));
+			roots.push(root);
+			const engineRoot = join(root, "node_modules/@code-yeongyu/senpi");
+			const nested = join(engineRoot, "node_modules/@earendil-works/pi-ai");
+			const hoisted = join(root, "node_modules/@earendil-works/pi-ai");
+			put(join(engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: recipe.engineVersion }));
+			put(join(engineRoot, paths[0]!), before);
+			// Hoisted is Senpi's fork installed through an npm alias; while a bundled copy exists, Node loads that one instead.
+			put(join(hoisted, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi-ai", version: layout === "hoisted" ? recipe.aiVersion : "0.0.0-other" }));
+			put(join(hoisted, "dist/two.js"), before);
+			if (layout === "nested") {
+				put(join(nested, "package.json"), JSON.stringify({ name: "@earendil-works/pi-ai", version: recipe.aiVersion }));
+				put(join(nested, "dist/two.js"), before);
+			}
+			const loaded = layout === "nested" ? nested : hoisted;
+			const f = { engineRoot, stateRoot: join(root, "state"), recipes: [recipe], consumers: async () => [] };
+
+			expect(repairStatus(f).state).toBe("pristine");
+			expect((await repair("apply", f)).state).toBe("patched");
+			expect(readFileSync(join(loaded, "dist/two.js"), "utf8")).toBe(after);
+			expect(readFileSync(join(hoisted, "dist/two.js"), "utf8")).toBe(layout === "hoisted" ? after : before);
+			expect((await repair("revert", f)).state).toBe("pristine");
+			expect(readFileSync(join(loaded, "dist/two.js"), "utf8")).toBe(before);
+
+			if (layout === "hoisted") {
+				renameSync(hoisted, join(root, "elsewhere"));
+				symlinkSync(join(root, "elsewhere"), hoisted);
+				const snapshot = tree(root);
+				expect(repairStatus(f).state).toBe("unsupported");
+				await expect(repair("apply", { ...f, stateRoot: join(root, "state-symlink") })).rejects.toThrow(/layout/i);
+				expect(tree(root)).toEqual(snapshot);
+			}
+		}
+	});
+
 	test("reviewed fixed hashes and already patched installations are no-ops without backups", async () => {
 		for (const fixed of [false, true]) {
 			const f = fixture();
@@ -184,6 +221,22 @@ describe("offline repair", () => {
 		for (const action of ["apply", "recover", "revert"] as const) {
 			await expect(repair(action, f)).rejects.toThrow(/live consumer/i);
 			expect(existsSync(f.stateRoot)).toBe(false);
+		}
+	});
+
+	test("a launch running from this install's runtime snapshot is a live consumer", async () => {
+		const f = fixture();
+		const root = realpathSync(f.engineRoot);
+		// senpi 2026.9.29-3+ runs `<agentDir>/runtime/<build>-<install>/dist/...`, <install> hashing the engine's real path.
+		const scripts = [sha(root), sha("another install")].map((install) => join(f.root, `agent/runtime/594829a1ea03ebaf-${install.slice(0, 12)}/dist/cli-main.js`));
+		const children = scripts.map((script) => Bun.spawn([process.execPath, "-e", "console.log('ready'); setInterval(() => {}, 1e6)", script], { stdout: "pipe" }));
+		try {
+			for (const child of children) await child.stdout.getReader().read();
+			const pids = (await detectLiveConsumers(root)).map((line) => Number(line.split(" ", 1)[0]));
+			expect(pids).toContain(children[0]!.pid);
+			expect(pids).not.toContain(children[1]!.pid);
+		} finally {
+			for (const child of children) child.kill();
 		}
 	});
 

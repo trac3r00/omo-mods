@@ -46,7 +46,9 @@ Restarting only an extension is not sufficient.
 A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
 role/subagent fallback handoff). Those paths belong to the omo-ai package that
 owns the engine, nested or hoisted beside it, and the recipe then applies only
-to that exact omo-ai version (`omoVersion`).
+to that exact omo-ai version (`omoVersion`). Senpi's AI package is likewise
+repaired where the engine loads it: bundled inside the engine through OmO 5.1.0,
+hoisted beside it from 5.1.4.
 
 Support is an exact package-version and file-content contract, not a version
 range. A newer version is not presumed safe. An unknown version, modified input,
@@ -62,6 +64,8 @@ upstream-fixed. Already repaired files are left alone.
   `@code-yeongyu/senpi-ai@2026.9.27`.
 - `omo-ai@5.1.0` with `@code-yeongyu/senpi@2026.9.28-7` and
   `@code-yeongyu/senpi-ai@2026.9.28-7`.
+- `omo-ai@5.1.4` with `@code-yeongyu/senpi@2026.9.29-5` and
+  `@code-yeongyu/senpi-ai@2026.9.29-5`.
 
 ## Maintenance workflow
 
@@ -82,6 +86,12 @@ Manually:
 3. Run `omo-extension repair apply`.
 4. Start fresh OmO processes. Re-login to Claude if the account remains
    authentication-blocked.
+
+From OmO 5.1.4 each launch runs from a copy of the engine's bundle that OmO
+keeps per build under `~/.omo/agent/runtime/`. A repaired 5.1.4 runs in place
+instead, so a copy taken before the repair cannot keep running the stock code;
+after `repair revert` launches use the copy again. OmO processes running from
+such a copy count as running OmO.
 
 Use `--engine-root PATH` when the installation cannot be resolved unambiguously.
 The command must not select the extension developer's `.host` fixture as a
