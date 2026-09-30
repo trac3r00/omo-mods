@@ -1,6 +1,6 @@
 {
   "name": "omo-extension",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Add-ons that make OmO more powerful: quota-aware account routing with forecasts, a web and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause/timer with laptop power safety, and an update guard that keeps it safe across OmO releases.",
   "type": "module",
   "license": "MIT",

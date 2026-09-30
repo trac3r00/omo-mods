@@ -9,6 +9,33 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-09-30
+
+### Added
+
+- OmO 5.1.4 support: runtime repairs for omo-ai 5.1.4 (engine senpi 2026.9.29-5). Pooled Codex
+  accounts now compact through OmO's new remote-compaction request (the old route is retired
+  upstream), and a repaired install runs in place, so the engine copy OmO 5.1.4 keeps per launch
+  cannot keep running the stock code. `omo-extension upgrade 5.1.4` is allowed.
+
+- Every subagent tab gets its own OmO Agents navigator beside the agent's work: row `0 ◀ OmO` (or
+  key `0` / `o`) goes back to the session's tab, `1`-`9` or a click switch to another agent's tab,
+  and `● here` marks the tab you are on. `q` in an agent tab's navigator closes only that tab. The
+  roster in the session's tab gained the same `0 ◀ OmO` row and keys.
+
+### Fixed
+
+- The Quota pane read the wrong ChatGPT workspace for logins in other workspaces: usage was
+  requested without the login's `chatgpt-account-id`, so two Pro logins showed another
+  workspace's 100% instead of their own 50% and 65%, and Codex read `0/3 usable`.
+
+- Typechecking and `compat` work when OmO installs the engine's dependencies beside it (5.1.4):
+  `scripts/link-host.mjs` links them into `.host/deps/`.
+
+- `omo-extension repair` works when OmO installs senpi-ai beside the engine instead of inside it
+  (5.1.4 reported `unsupported` with `ENOENT .../senpi/node_modules`), and it treats OmO processes
+  running from OmO's per-launch engine copy as running.
+
 ## [0.6.0] - 2026-09-28
 
 ### Fixed
@@ -124,7 +151,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/trac3r00/omo-extension/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/trac3r00/omo-extension/compare/v0.4.0...v0.4.1
