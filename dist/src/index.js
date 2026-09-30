@@ -6,6 +6,7 @@ import chatModule from "./modules/chat/index.js";
 import companionModule from "./modules/companion/index.js";
 import controlModule from "./modules/control/index.js";
 import dashboardModule from "./modules/dashboard/index.js";
+import { backgroundOutput, JOB_OUTPUT_ENTRY } from "./modules/dashboard/log.js";
 import guardModule, { healthReport } from "./modules/guard/index.js";
 import handoffModule from "./modules/handoff/index.js";
 import herdrModule from "./modules/herdr/index.js";
@@ -56,6 +57,12 @@ export default function omoExtension(pi) {
     for (const module of MODULES)
         if (!disabled.has(module.id))
             module.register(pi, hub);
+    if (!disabled.has("dashboard"))
+        pi.on("tool_result", (event) => {
+            const output = backgroundOutput(event);
+            if (output)
+                pi.appendEntry(JOB_OUTPUT_ENTRY, output);
+        });
     pi.registerCommand("ext", {
         description: "Open the OmO Extension dashboard (chat, usage, skills, activity); /ext health, /ext update (npm update + reload), /ext reload",
         argumentHint: "[chat|usage|skills|activity|health|update|reload]",

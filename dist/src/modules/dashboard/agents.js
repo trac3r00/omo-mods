@@ -1,5 +1,5 @@
 import { agentPaneCommand, navigatorPaneSpec, readSlots, withSlotsLock, writeSlots } from "./config.js";
-import { jobGlyph, jobKey, opensOwnTab } from "./jobs.js";
+import { isJobKey, jobGlyph, jobKey, opensOwnTab } from "./jobs.js";
 const LABEL_MAX = 28;
 /** The tab label: the agent's state glyph and its name, short enough for Herdr's tab bar. */
 export function agentTabLabel(task) {
@@ -50,15 +50,16 @@ export async function syncAgentPanes(deps, tasks, max, jobs = []) {
         ...tasks.filter((task) => task.state === "running").map((task) => [task.id, agentTabLabel(task)]),
         ...jobs.filter(opensOwnTab).map((job) => [jobKey(job), jobTabLabel(job)]),
     ]);
+    const retained = (slot) => slot.pinned === true && (!isJobKey(slot.taskId) || slot.job !== undefined || jobs.some((job) => jobKey(job) === slot.taskId));
     const known = readSlots(deps.dataDir, deps.ownerPane);
     const waiting = [...running.keys()].filter((id) => !known.some((slot) => slot.taskId === id));
-    const finished = known.filter((slot) => !slot.pinned && (!slot.taskId || !running.has(slot.taskId)));
+    const finished = known.filter((slot) => !retained(slot) && (!slot.taskId || !running.has(slot.taskId)));
     if (waiting.length === 0 && finished.length === 0 && known.length === 0)
         return { opened: [], assigned: [], closed: [] };
     return withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
         let slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
         const closed = [];
-        for (const slot of slots.filter((s) => !s.pinned && (!s.taskId || !running.has(s.taskId)))) {
+        for (const slot of slots.filter((s) => !retained(s) && (!s.taskId || !running.has(s.taskId)))) {
             await closeSlot(deps, slot);
             closed.push(slot.paneId);
         }
@@ -92,7 +93,7 @@ export function showAgentPane(deps, task, max) {
 }
 /** The same for a background job; one that never opens a tab by itself (an eval cell, a DAG run) stays pinned. */
 export function showJobPane(deps, job, max) {
-    return showTab(deps, { key: jobKey(job), label: jobTabLabel(job), closesWhenDone: opensOwnTab(job) }, max);
+    return showTab(deps, { key: jobKey(job), label: jobTabLabel(job), closesWhenDone: opensOwnTab(job), job }, max);
 }
 async function showTab(deps, target, max) {
     const now = deps.now?.() ?? Date.now();
@@ -102,12 +103,14 @@ async function showTab(deps, target, max) {
         const existing = slots.find((slot) => slot.taskId === target.key);
         if (existing) {
             existing.pinned ||= pinned;
+            if (target.job)
+                existing.job = target.job;
             writeSlots(deps.dataDir, deps.ownerPane, slots);
             return { slot: existing, opened: false };
         }
         if (slots.length < max) {
             const { paneId, tabId } = await openTab(deps, target.label);
-            const slot = { paneId, tabId, taskId: target.key, assignedAt: now, ...(pinned ? { pinned: true } : {}) };
+            const slot = { paneId, tabId, taskId: target.key, assignedAt: now, ...(pinned ? { pinned: true } : {}), ...(target.job ? { job: target.job } : {}) };
             slots.push(slot);
             writeSlots(deps.dataDir, deps.ownerPane, slots);
             return { slot, opened: true };
@@ -117,6 +120,10 @@ async function showTab(deps, target, max) {
             throw new Error(`all ${max} agent tabs show running agents · /dashboard subagents max N`);
         reuse.taskId = target.key;
         reuse.assignedAt = now;
+        if (target.job)
+            reuse.job = target.job;
+        else
+            delete reuse.job;
         if (pinned)
             reuse.pinned = true;
         else

@@ -68,17 +68,21 @@ export class PoolAdapter {
     }
     async slots(provider) {
         const credential = await this.credential(provider);
-        if (!credential)
-            return [];
         if (provider === ANTHROPIC_PROVIDER) {
-            return (credential.accounts ?? []).map((account) => ({
+            const stored = (credential?.accounts ?? []).map((account) => ({
                 provider,
                 lane: "stored",
                 name: account.name,
                 ...(account.blockedUntil === undefined ? {} : { blockedUntil: account.blockedUntil }),
                 ...(account.blockReason === undefined ? {} : { blockReason: account.blockReason }),
-                pinned: credential.pinned === account.name,
+                pinned: credential?.pinned === account.name,
             }));
+            const env = Array.from({ length: 16 }, (_, index) => {
+                const name = index === 0 ? "env" : `env-${index + 1}`;
+                const variable = index === 0 ? "CLAUDE_CODE_OAUTH_TOKEN" : `CLAUDE_CODE_OAUTH_TOKEN_${index + 1}`;
+                return process.env[variable] ? [{ provider, lane: "env", name, pinned: credential?.pinned === name }] : [];
+            }).flat();
+            return [...stored, ...env];
         }
         const pool = await this.runtime.loadCredentialPool();
         const raw = await pool.rotation.listRotationSlots({
@@ -89,9 +93,7 @@ export class PoolAdapter {
             policy: this.runtime.config?.getProvider?.(provider)?.credentials,
             now: Date.now,
         }, { acquireLeases: false });
-        return raw
-            .filter((slot) => slot.lane === "stored")
-            .map((slot) => ({
+        return raw.map((slot) => ({
             provider,
             lane: slot.lane,
             name: slot.name,
@@ -102,13 +104,18 @@ export class PoolAdapter {
         }));
     }
     /**
-     * Codex tokens come from the runtime's refresh-safe accessor. The Claude lane is
+     * Stored Codex tokens come from the runtime's refresh-safe accessor; env slots
+     * use the native rotation inventory's current key. The Claude lane is
      * served by a built-in extension the core runtime cannot resolve, so its usage
      * read uses the account's stored access token only while it is still valid;
      * the Claude lane refreshes it on its next real request.
      */
     async token(provider, slotName) {
         if (provider === ANTHROPIC_PROVIDER) {
+            if (slotName === "env")
+                return process.env.CLAUDE_CODE_OAUTH_TOKEN;
+            if (/^env-(?:[2-9]|1[0-6])$/.test(slotName))
+                return process.env[`CLAUDE_CODE_OAUTH_TOKEN_${slotName.slice(4)}`];
             const account = (await this.credential(provider))?.accounts?.find((a) => a.name === slotName);
             if (!account?.access)
                 return undefined;
@@ -116,6 +123,19 @@ export class PoolAdapter {
                 throw new Error("token expired; it refreshes on the next Claude request");
             return account.access;
         }
+        const credential = await this.credential(provider);
+        const pool = await this.runtime.loadCredentialPool();
+        const slots = await pool.rotation.listRotationSlots({
+            providerId: provider,
+            credential,
+            env: (name) => process.env[name],
+            repository: pool.repository,
+            policy: this.runtime.config?.getProvider?.(provider)?.credentials,
+            now: Date.now,
+        }, { acquireLeases: false });
+        const slot = slots.find((candidate) => candidate.name === slotName);
+        if (slot?.lane === "env")
+            return slot.envKey;
         const result = await this.runtime.getAuth(provider, { slotName });
         if (!isRecord(result))
             return undefined;

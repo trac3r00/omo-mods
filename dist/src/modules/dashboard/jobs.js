@@ -5,6 +5,28 @@ import { jobsPath } from "./config.js";
  * do: the engine's modules are not a stable import surface for an extension.
  */
 export const JOB_EVENTS = ["terminal_monitor_state", "terminal_monitor_ended", "wake_source_state"];
+/** Bind once at load, then rebind after session shutdown without duplicating listeners. */
+export function followJobs(events, book, changed) {
+    let stops;
+    return {
+        start() {
+            if (stops)
+                return;
+            stops = JOB_EVENTS.flatMap((channel) => {
+                const stop = events?.on(channel, (data) => {
+                    if (book.apply(channel, data))
+                        changed();
+                });
+                return stop ? [stop] : [];
+            });
+        },
+        stop() {
+            for (const stop of stops ?? [])
+                stop();
+            stops = undefined;
+        },
+    };
+}
 /** Wake sources with work of their own. Monitors arrive with more detail on their own event, and subagents are the roster's task list. */
 const SOURCE_KINDS = { "terminal-background-sessions": "background", "senpi-codemode": "eval", "omo-dag": "dag" };
 const KINDS = new Set(["monitor", "background", "eval", "dag"]);
@@ -18,6 +40,9 @@ export function jobFailed(job) {
     return job.ended === "killed" || job.ended === "timeout" || (typeof job.exitCode === "number" && job.exitCode !== 0);
 }
 export function jobGlyph(job) {
+    // DAG wake channels report liveness, not the run's success or failure.
+    if (job.kind === "dag" && job.ended === "done" && job.endedAt !== undefined)
+        return "·";
     if (job.endedAt !== undefined)
         return jobFailed(job) ? "✗" : "✓";
     return job.kind === "monitor" ? "◉" : job.kind === "background" ? "▶" : job.kind === "eval" ? "λ" : "⋈";
@@ -60,22 +85,46 @@ export class JobBook {
     live = new Map();
     ended = [];
     now;
+    sessionId;
+    goalId;
     constructor(now = Date.now) {
         this.now = now;
+    }
+    /** A new goal retires finished history; changing session also drops that session's live inventory. */
+    setScope(sessionId, goalId) {
+        if (this.sessionId !== undefined && sessionId !== this.sessionId) {
+            this.live.clear();
+            this.ended = [];
+        }
+        else if (goalId !== this.goalId)
+            this.ended = [];
+        this.sessionId = sessionId;
+        this.goalId = goalId;
+    }
+    /** Forget a stopped session before the next one's native startup snapshots arrive. */
+    endSession() {
+        this.live.clear();
+        this.ended = [];
+        this.sessionId = undefined;
+        this.goalId = undefined;
     }
     /** Folds one event; false when it carried nothing this book tracks. */
     apply(channel, data) {
         if (!isRecord(data))
             return false;
         if (channel === "terminal_monitor_state")
-            return Array.isArray(data.monitors) && this.replace("monitor", data.monitors.flatMap((entry) => monitorOf(entry, this.now())));
+            return Array.isArray(data.monitors)
+                ? this.replace("monitor", data.monitors.flatMap((entry) => monitorOf(entry, this.now())))
+                : data.activeCount === 0 && this.replace("monitor", []);
         if (channel === "terminal_monitor_ended")
             return this.endMonitor(data);
         if (channel !== "wake_source_state" || typeof data.source !== "string")
             return false;
         const kind = SOURCE_KINDS[data.source];
-        const items = Array.isArray(data.items) ? data.items : [];
-        return kind !== undefined && this.replace(kind, items.flatMap((entry) => itemOf(kind, entry, this.now())));
+        const items = data.source === "omo-dag" ? data.channels : data.items;
+        return kind !== undefined && (Array.isArray(items)
+            ? this.replace(kind, items.flatMap((entry) => itemOf(kind, entry, this.now())))
+            : data.activeCount === 0 && this.replace(kind, []));
     }
     /** Live jobs first, then the recently ended ones, newest first. */
     jobs() {
@@ -122,7 +171,7 @@ export class JobBook {
         return true;
     }
 }
-function isJob(value) {
+export function isJob(value) {
     return isRecord(value) && typeof value.id === "string" && typeof value.kind === "string" && KINDS.has(value.kind) && typeof value.description === "string" && typeof value.startedAt === "number";
 }
 export function writeJobs(dataDir, ownerPane, doc) {

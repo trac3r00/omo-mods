@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardSize } from "./autosize.js";
+import { isJob } from "./jobs.js";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] };
 const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
 export const MAX_AGENT_PANES = 8;
@@ -54,6 +55,7 @@ export function readOwner(dataDir, ownerPane) {
         sessionId: raw.sessionId,
         pid: raw.pid,
         updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
+        ...(typeof raw.sessionDir === "string" ? { sessionDir: raw.sessionDir } : {}),
         ...(typeof raw.sessionFile === "string" ? { sessionFile: raw.sessionFile } : {}),
         ...(typeof raw.cwd === "string" ? { cwd: raw.cwd } : {}),
         ...(typeof raw.contextWindow === "number" ? { contextWindow: raw.contextWindow } : {}),
@@ -69,7 +71,7 @@ export function readSlots(dataDir, ownerPane) {
     const raw = readJson(slotsPath(dataDir, ownerPane), undefined);
     const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
     return list.flatMap((slot) => isRecord(slot) && typeof slot.paneId === "string"
-        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
+        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}) }]
         : []);
 }
 export function writeSlots(dataDir, ownerPane, slots) {

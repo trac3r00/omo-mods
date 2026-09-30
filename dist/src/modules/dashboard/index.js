@@ -2,11 +2,11 @@ import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.js";
-import { collectTasks, sessionTasks, taskDirs } from "../activity/collect.js";
+import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.js";
 import { isRecord } from "../usage/util.js";
 import { syncAgentPanes } from "./agents.js";
 import { closeSessionPanes } from "./teardown.js";
-import { isJobKey, JOB_EVENTS, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
+import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
 import { clockPaneSpec, clockPaneStatePath, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.js";
 import { slimFooterLine, writeHud } from "./hud.js";
 import { ChatWindow } from "./window.js";
@@ -36,7 +36,6 @@ export default function dashboardModule(pi, _hub) {
     // Followed from load on: OmO sends each source's list at session_start, possibly before this module's own handler runs.
     // OmO's own emitters treat the bus as optional (SDK hosts), so a host without one just shows no jobs.
     const jobBook = new JobBook();
-    let jobsLive = true;
     let jobsFlush;
     const flushJobs = () => {
         jobsFlush = undefined;
@@ -48,13 +47,8 @@ export default function dashboardModule(pi, _hub) {
     const jobsChanged = () => {
         jobsFlush ??= safeTimeout("dashboard background jobs", flushJobs, 250);
     };
-    const stopFollowingJobs = JOB_EVENTS.flatMap((channel) => {
-        const stop = pi.events?.on(channel, (data) => {
-            if (jobsLive && jobBook.apply(channel, data))
-                jobsChanged();
-        });
-        return stop ? [stop] : [];
-    });
+    const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
+    jobFeed.start();
     /**
      * Opens the agent column on first use and keeps it. The strip is opened first when it is enabled:
      * split while the session still spans the full width, it then runs under the column as well.
@@ -178,6 +172,7 @@ export default function dashboardModule(pi, _hub) {
         const contextWindow = ctx.model?.contextWindow;
         writeOwner(dataDir, owner, {
             sessionId: ctx.sessionManager.getSessionId(),
+            sessionDir: ctx.sessionManager.getSessionDir(),
             cwd: ctx.cwd,
             pid: process.pid,
             updatedAt: Date.now(),
@@ -218,7 +213,9 @@ export default function dashboardModule(pi, _hub) {
         try {
             const sessionId = ctx.sessionManager.getSessionId();
             const dirs = taskDirs(ctx.cwd);
-            const mine = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs);
+            const scope = goalScope(ctx.sessionManager.getSessionDir(), sessionId);
+            jobBook.setScope(sessionId, scope?.id);
+            const mine = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs, scope?.startedAt);
             const jobs = jobBook.jobs();
             const firstRow = readSlots(dataDir, owner).length === 0;
             if (firstRow && !mine.some((task) => task.state === "running") && !jobs.some(opensOwnTab))
@@ -234,6 +231,8 @@ export default function dashboardModule(pi, _hub) {
     pi.on("session_start", async (_event, ctx) => {
         dataDir = extensionDataDir(ctx.agentDir);
         ctxRef = ctx;
+        jobBook.setScope(ctx.sessionManager.getSessionId(), goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.id);
+        jobFeed.start();
         if (!inHerdr())
             return;
         publish(ctx);
@@ -303,7 +302,7 @@ export default function dashboardModule(pi, _hub) {
                     follower = new SessionLogFollower(path);
                 const progress = path && follower ? todoProgress(follower.refresh().todos) : { done: 0, total: 0 };
                 const dirs = taskDirs(ctx.cwd);
-                const tasks = sessionTasks(collectTasks(Date.now(), dirs), ctx.sessionManager.getSessionId(), dirs);
+                const tasks = sessionTasks(collectTasks(Date.now(), dirs), ctx.sessionManager.getSessionId(), dirs, goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.startedAt);
                 const background = jobBook.jobs().filter((job) => job.endedAt === undefined).length;
                 const summary = `todo ${progress.done}/${progress.total} · agents ${tasks.filter((task) => task.state === "running").length} running${background ? ` · ${background} background` : ""}`;
                 if (window.summary !== summary) {
@@ -335,9 +334,8 @@ export default function dashboardModule(pi, _hub) {
         taskWidget = undefined;
         redrawWindow = () => { };
         watcher = undefined;
-        jobsLive = false;
-        for (const stop of stopFollowingJobs)
-            stop();
+        jobFeed.stop();
+        jobBook.endSession();
         if (jobsFlush)
             clearTimeout(jobsFlush);
         jobsFlush = undefined;

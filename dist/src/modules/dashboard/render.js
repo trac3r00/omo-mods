@@ -362,7 +362,7 @@ export function quotaSummaryLines(quota, width, now, mode = "used", interact = {
         const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
         const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left`) : "";
         const name = pad(c.bold(account.label), nameWidth);
-        lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim("no spend yet")}${left}`, width));
+        lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${left}`, width));
     }
     return lines;
 }
@@ -405,6 +405,8 @@ function watchdogLines(state, width, now) {
 /** Row id of the OmO session's own tab in the roster, next to the agents' task ids. */
 export const OMO_ROW = "\u0000omo";
 export function jobIcon(job, frame) {
+    if (jobGlyph(job) === "·")
+        return c.dim("·");
     if (job.endedAt !== undefined)
         return jobFailed(job) ? c.bad("✗") : c.ok("✓");
     if (job.paused)
@@ -439,6 +441,7 @@ export function renderClock(input, width, height) {
 }
 export function renderRoster(input, width, height, frame = 0) {
     const { tasks } = input;
+    const jobs = input.jobs ?? [];
     const running = tasks.filter((t) => t.state === "running");
     const totals = tasks.reduce((acc, task) => {
         const { total, cost } = tokensOf(task);
@@ -457,21 +460,39 @@ export function renderRoster(input, width, height, frame = 0) {
     const hereMark = c.accent("● here");
     input.rows?.set(lines.length, OMO_ROW);
     lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
-    if (tasks.length === 0)
+    if (tasks.length === 0 && jobs.length === 0)
         lines.push(c.dim(" no subagents yet · they appear here as they start"));
-    const jobs = input.jobs ?? [];
     // Background jobs keep a few rows even when many agents are listed.
     const jobRows = jobs.length > 0 ? Math.min(jobs.length + 1, Math.max(2, Math.floor((room - 1) / 2))) : 0;
-    const agents = tasks.slice(0, Math.min(LISTED_AGENTS, Math.max(0, room - 1 - jobRows)));
-    agents.forEach((task, index) => {
-        input.rows?.set(lines.length, task.id);
-        input.keys?.set(String(index + 1), task.id);
-        const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
-        const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
-        lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
-    });
+    const groups = new Map();
+    for (const task of tasks) {
+        const key = task.dagRunId ? `dag:${task.dagRunId}` : task.teamRunId ? `team:${task.teamRunId}` : task.id;
+        const members = groups.get(key) ?? [];
+        members.push(task);
+        groups.set(key, members);
+    }
+    const agents = [];
+    for (const group of groups.values()) {
+        const first = group[0];
+        const heading = first?.dagRunId ? `DAG ${jobs.find((job) => job.kind === "dag" && job.id === first.dagRunId)?.description ?? first.dagRunId}`
+            : first?.teamRunId ? `Team ${first.teamName ?? first.teamRunId}` : undefined;
+        if (heading && lines.length + 2 <= height - 1 - jobRows)
+            lines.push(truncateToWidth(` ${c.accent("◇")} ${c.bold(heading)}`, width));
+        for (const task of group) {
+            if (agents.length >= LISTED_AGENTS || lines.length >= height - 1 - jobRows)
+                break;
+            const index = agents.length;
+            agents.push(task);
+            input.rows?.set(lines.length, task.id);
+            input.keys?.set(String(index + 1), task.id);
+            const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
+            const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
+            const identity = task.dagNodeId ?? task.teamMemberName;
+            lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
+        }
+    }
     const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
-    if (hidden > 0 && lines.length < height - 1)
+    if (hidden > 0 && lines.length < height - 1 - jobRows)
         lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
     if (jobs.length > 0 && lines.length < height - 2) {
         const live = jobs.filter((job) => job.endedAt === undefined).length;
@@ -724,7 +745,7 @@ export function renderJobPane(input, width, height, frame = 0) {
     if (!job)
         return { lines: finish([` ${c.accent("◆")} ${c.bold("Background job")}`, "", c.dim(" this job is no longer in the session's list")]), maxScroll: 0 };
     const how = job.ended && job.ended !== "done" ? ` (${job.ended === "disposed" ? "suspended" : job.ended})` : "";
-    const state = job.endedAt === undefined ? (job.paused ? "paused" : "live") : `ended${how}${typeof job.exitCode === "number" ? ` · exit ${job.exitCode}` : ""}`;
+    const state = input.archived ? "history expired" : job.endedAt === undefined ? (job.paused ? "paused" : "live") : `ended${how}${typeof job.exitCode === "number" ? ` · exit ${job.exitCode}` : ""}`;
     const header = [spread(` ${jobIcon(job, frame)} ${c.bold(job.description)}`, `${c.dim(`${JOB_KINDS[job.kind]} · ${state} · ${jobAge(job, input.now)}`)} `, width)];
     if (job.command && job.command !== job.description)
         header.push(truncateToWidth(` ${c.dim("$")} ${job.command}`, width));

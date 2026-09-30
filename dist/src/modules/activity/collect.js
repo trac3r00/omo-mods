@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { isRecord } from "../usage/util.js";
+import { isRecord, readJson } from "../usage/util.js";
 import { statsFromRecord } from "./detail.js";
 const run = promisify(execFile);
 const STALE_AFTER_MS = 6 * 3_600_000;
@@ -40,7 +40,8 @@ export function taskFromRecord(raw, fileMtime, now) {
     const model = isRecord(raw.resolved_model) ? `${raw.resolved_model.display ?? raw.resolved_model.model_id ?? ""}`.trim() : undefined;
     const modelKey = isRecord(raw.resolved_model) && typeof raw.resolved_model.provider === "string" && typeof raw.resolved_model.model_id === "string" ? `${raw.resolved_model.provider}/${raw.resolved_model.model_id}` : undefined;
     const stats = statsFromRecord(raw.run_stats);
-    const startedAt = ms(raw.started_at);
+    const startedAt = ms(raw.started_at) ?? ms(raw.created_at);
+    const owner = isRecord(raw.owner) && raw.owner.kind === "dag" ? raw.owner : undefined;
     return {
         id: raw.task_id,
         name: typeof raw.name === "string" ? raw.name : raw.task_id,
@@ -56,7 +57,22 @@ export function taskFromRecord(raw, fileMtime, now) {
         ...(typeof raw.host_pid === "number" ? { hostPid: raw.host_pid } : {}),
         ...(typeof raw.child_session_id === "string" ? { childSessionId: raw.child_session_id } : {}),
         ...(modelKey ? { modelKey } : {}),
+        ...(typeof raw.team_run_id === "string" ? { teamRunId: raw.team_run_id } : {}),
+        ...(typeof raw.team_name === "string" ? { teamName: raw.team_name } : {}),
+        ...(typeof raw.team_member_name === "string" ? { teamMemberName: raw.team_member_name } : {}),
+        ...(owner && typeof owner.runId === "string" ? { dagRunId: owner.runId } : {}),
+        ...(owner && typeof owner.nodeId === "string" ? { dagNodeId: owner.nodeId } : {}),
     };
+}
+/** The native goal store is independent of Todo and timestamps creation in Unix seconds. */
+export function goalScope(sessionDir, sessionId) {
+    if (!sessionDir)
+        return undefined;
+    const raw = readJson(join(sessionDir, "extensions", "goal", `${encodeURIComponent(sessionId)}.json`), undefined);
+    const goal = isRecord(raw) && isRecord(raw.goal) ? raw.goal : undefined;
+    return goal && typeof goal.id === "string" && typeof goal.createdAt === "number"
+        ? { id: goal.id, startedAt: goal.createdAt * 1_000 }
+        : undefined;
 }
 /** Running tasks get what they are doing right now; finished ones keep only their recorded stats. */
 export function withLive(tasks, source) {
@@ -211,7 +227,7 @@ function childSessionOf(task, dirs) {
  * The tasks one OmO session started, including subagents started by its subagents: those record the
  * spawning subagent's own session as parent and root, so they are reached through that session.
  */
-export function sessionTasks(tasks, sessionId, dirs) {
+export function sessionTasks(tasks, sessionId, dirs, startedAt) {
     const owned = new Set([sessionId]);
     const mine = new Set();
     for (let grew = true; grew;) {
@@ -226,7 +242,9 @@ export function sessionTasks(tasks, sessionId, dirs) {
                 owned.add(child);
         }
     }
-    return tasks.filter((task) => mine.has(task));
+    return tasks.filter((task) => mine.has(task) && (startedAt === undefined
+        || !["done", "failed", "cancelled", "interrupted"].includes(task.state)
+        || (task.startedAt ?? task.updatedAt) >= startedAt));
 }
 export async function collectAgents() {
     if (process.env.HERDR_ENV !== "1")
