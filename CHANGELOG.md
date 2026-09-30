@@ -17,6 +17,13 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   without running its shutdown code (killed, crashed, its pane closed), every pane closes itself
   about 6 seconds after the session's process is gone, unless a resumed session took the pane over.
 
+- `omo-extension upgrade` no longer waits forever when a launchd job keeps an OmO background
+  service alive (OmOcat's `io.omocat.agent` restarted its OmO host as soon as the upgrade stopped
+  it, and the waiting list kept showing the old PID). On macOS a user LaunchAgent that supervises a
+  service is unloaded for the upgrade and loaded again afterwards, also when the upgrade fails or is
+  cancelled with Ctrl-C. A service restarted by anything else, or still running 30 seconds after it
+  was stopped, is reported with the process behind it, and the waiting list is refreshed when it changes.
+
 ## [0.7.0] - 2026-09-30
 
 ### Added

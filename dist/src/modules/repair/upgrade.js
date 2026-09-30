@@ -1,6 +1,7 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { RECIPES } from "./catalog.js";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from "./engine.js";
@@ -8,7 +9,77 @@ import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from 
 export function isBackgroundService(processLine) {
     return /--internal-rpc-host-supervisor|--mode rpc\b|lsp-daemon\/dist\/cli\.js daemon|memory-run-supervisor|app-server/.test(processLine);
 }
+/** `launchctl list` rows are PID, last exit status (negative after a signal, `-` before any exit) and label. */
+function launchdLabel(pid, listing) {
+    return listing.split("\n").map((line) => /^\s*(\d+)\s+(?:-?\d+|-)\s+(\S+)\s*$/.exec(line))
+        .find((match) => match && Number(match[1]) === pid)?.[2];
+}
+/** A launchd PID alone is insufficient: only a loaded user plist can be safely booted out temporarily. */
+export function parseLaunchAgent(pid, listing, printed, home) {
+    const label = launchdLabel(pid, listing);
+    if (!label || label.startsWith("application."))
+        return undefined;
+    const path = /^\s*path = (.+?)\s*$/m.exec(printed)?.[1];
+    if (!path || !path.endsWith(".plist"))
+        return undefined;
+    const plistPath = resolve(path);
+    const within = relative(join(home, "Library", "LaunchAgents"), plistPath);
+    if (!within || within.startsWith("..") || within.startsWith("/"))
+        return undefined;
+    return { label, plistPath };
+}
+/** Walk to launchd's direct child rather than mistaking an RPC host's immediate parent for its job. */
+export async function findServiceSupervisor(pid) {
+    if (process.platform !== "darwin")
+        return { parent: "unknown" };
+    const { stdout } = await run("ps", ["-axo", "pid=,ppid="]);
+    const parents = new Map();
+    for (const line of stdout.split("\n")) {
+        const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+        if (match)
+            parents.set(Number(match[1]), Number(match[2]));
+    }
+    const parentPid = parents.get(pid);
+    const command = parentPid ? await run("ps", ["-p", String(parentPid), "-o", "command="]).then(({ stdout: text }) => text.trim(), () => "<exited>") : "unknown";
+    const parent = parentPid ? `${parentPid} ${command}` : "unknown";
+    let ancestor = pid;
+    const visited = new Set();
+    while (parents.has(ancestor) && parents.get(ancestor) !== 1 && !visited.has(ancestor)) {
+        visited.add(ancestor);
+        ancestor = parents.get(ancestor) ?? 0;
+    }
+    if (parents.get(ancestor) !== 1)
+        return { parent };
+    const listing = (await run("launchctl", ["list"])).stdout;
+    const label = launchdLabel(ancestor, listing);
+    if (!label || label.startsWith("application."))
+        return { parent };
+    const domain = `gui/${process.getuid?.() ?? 0}`;
+    const printed = await run("launchctl", ["print", `${domain}/${label}`]).then(({ stdout: text }) => text, () => "");
+    const job = parseLaunchAgent(ancestor, listing, printed, homedir());
+    return job ? { parent, job } : { parent };
+}
+export function pauseLaunchAgent(job) {
+    execFileSync("launchctl", ["bootout", `gui/${process.getuid?.() ?? 0}/${job.label}`]);
+}
+export function restoreLaunchAgent(job) {
+    execFileSync("launchctl", ["bootstrap", `gui/${process.getuid?.() ?? 0}`, job.plistPath]);
+}
+/** Explicitly signal service PIDs after the supervisor has been paused and OmO's stop commands run. */
+export function stopServicesByPid(running) {
+    for (const line of running) {
+        const pid = Number(/^\s*(\d+)/.exec(line)?.[1]);
+        if (pid && isBackgroundService(line)) {
+            try {
+                process.kill(pid, "SIGTERM");
+            }
+            catch { /* already gone after the stop commands */ }
+        }
+    }
+}
 const USAGE = "omo-extension upgrade [version|latest|beta] [--no-wait]";
+/** Polls (2s apart) a stopped service gets to exit: an RPC host pair can outlive its first SIGTERM for a while. */
+const STOPPING_POLLS = 15;
 /**
  * Moves OmO to a version that has a reviewed repair recipe and applies it in the same maintenance
  * window: an update alone would leave OmO's stock account code running until the repair is re-applied.
@@ -24,39 +95,103 @@ export async function upgradeOmo(argv, deps) {
         return 2;
     }
     const current = deps.current();
-    let announced = false;
-    let stopped = false;
-    for (;;) {
-        const running = await deps.consumers();
-        if (running.length === 0)
-            break;
-        if (!stopped && running.every(isBackgroundService)) {
-            deps.write(`Every OmO window is closed; stopping ${running.length} OmO background service${running.length === 1 ? "" : "s"} (they start again with OmO).\n`);
-            await deps.stopServices(running);
-            stopped = true;
-            continue;
+    const paused = [];
+    const handled = new Set();
+    let lastRunning = "";
+    let rounds = 0;
+    let stalled = 0;
+    const restorePaused = () => {
+        let failed = false;
+        for (const job of paused.splice(0).reverse()) {
+            try {
+                deps.restoreJob(job);
+                deps.write(`Restored launchd job ${job.label}.\n`);
+            }
+            catch {
+                failed = true;
+                const path = `'${job.plistPath.replaceAll("'", "'\\''")}'`;
+                deps.write(`Could not restore launchd job ${job.label}; run: launchctl bootstrap gui/${process.getuid?.() ?? 0} ${path}\n`);
+            }
         }
-        if (noWait || !announced) {
+        return failed;
+    };
+    const interrupted = () => {
+        restorePaused();
+        process.exit(130);
+    };
+    process.on("SIGINT", interrupted);
+    process.on("SIGTERM", interrupted);
+    try {
+        for (;;) {
+            const running = await deps.consumers();
+            if (running.length === 0)
+                break;
             const windows = running.filter((line) => !isBackgroundService(line));
-            deps.write(`${noWait ? "OmO is still running" : "Waiting for OmO to close"}: close ${windows.length > 0 ? `every OmO window (${windows.length} open)` : "the OmO background services below"}; background services are stopped for you once no window is left.${noWait ? "" : " Ctrl-C cancels."}\n  ${running.join("\n  ")}\n`);
-            announced = true;
+            const snapshot = [...running].sort().join("\n");
+            if ((windows.length > 0 || handled.size > 0 || noWait) && snapshot !== lastRunning) {
+                deps.write(`${noWait ? "OmO is still running" : "Waiting for OmO to close"}: close ${windows.length > 0 ? `every OmO window (${windows.length} open)` : "the OmO background services below"}; background services are stopped for you once no window is left.${noWait ? "" : " Ctrl-C cancels."}\n  ${running.join("\n  ")}\n`);
+                lastRunning = snapshot;
+            }
+            if (windows.length > 0) {
+                if (noWait)
+                    return 1;
+                await deps.wait(2_000);
+                continue;
+            }
+            const fresh = running.filter((line) => {
+                const pid = Number(/^\s*(\d+)/.exec(line)?.[1]);
+                return pid > 0 && !handled.has(pid);
+            });
+            if (fresh.length > 0) {
+                const supervisors = await Promise.all(fresh.map((line) => deps.supervisor(Number(/^\s*(\d+)/.exec(line)?.[1]))));
+                if (handled.size > 0 && (rounds >= 3 || supervisors.every(({ job }) => !job))) {
+                    deps.write(`OmO background service restarted by ${supervisors[0]?.parent ?? "an unknown process"}; stop that process first, then retry the upgrade.\n`);
+                    return 1;
+                }
+                for (const { job } of supervisors) {
+                    if (job && !paused.some((entry) => entry.label === job.label)) {
+                        deps.pauseJob(job);
+                        paused.push(job);
+                        deps.write(`Paused launchd job ${job.label} (it restarts its OmO host as soon as the host stops); it starts again after the upgrade.\n`);
+                    }
+                }
+                deps.write(`Every OmO window is closed; stopping ${fresh.length} OmO background service${fresh.length === 1 ? "" : "s"} (they start again with OmO).\n`);
+                await deps.stopServices(fresh);
+                for (const line of fresh)
+                    handled.add(Number(/^\s*(\d+)/.exec(line)?.[1]));
+                rounds++;
+                stalled = 0;
+                continue;
+            }
+            if (++stalled >= STOPPING_POLLS) {
+                const pid = Number(/^\s*(\d+)/.exec(running[0] ?? "")?.[1]);
+                const { parent } = await deps.supervisor(pid);
+                deps.write(`OmO background service is still running under ${parent}; stop that process first, then retry the upgrade.\n`);
+                return 1;
+            }
+            if (noWait)
+                return 1;
+            await deps.wait(2_000);
         }
-        if (noWait)
-            return 1;
-        await deps.wait(2_000);
+        if (current.version === target)
+            deps.write(`omo-ai ${target} is already installed; applying the repair.\n`);
+        else {
+            deps.write(`Installing omo-ai ${target} with ${current.manager} into ${current.prefix} (was ${current.version}) ...\n`);
+            await deps.install(current, target);
+        }
+        const result = await deps.apply();
+        if (result.state !== "patched" && result.state !== "fixed") {
+            deps.write(`Runtime repairs: ${result.state}. ${result.detail}\n`);
+            return 2;
+        }
+        deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
     }
-    if (current.version === target)
-        deps.write(`omo-ai ${target} is already installed; applying the repair.\n`);
-    else {
-        deps.write(`Installing omo-ai ${target} with ${current.manager} into ${current.prefix} (was ${current.version}) ...\n`);
-        await deps.install(current, target);
+    finally {
+        process.off("SIGINT", interrupted);
+        process.off("SIGTERM", interrupted);
+        if (restorePaused())
+            throw new Error("One or more launchd jobs could not be restored; run the printed bootstrap command.");
     }
-    const result = await deps.apply();
-    if (result.state !== "patched" && result.state !== "fixed") {
-        deps.write(`Runtime repairs: ${result.state}. ${result.detail}\n`);
-        return 2;
-    }
-    deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
     deps.write(`Done: OmO ${target} is running the repaired Codex/Claude account code. Start OmO again.\n`);
     return 0;
 }
@@ -112,20 +247,15 @@ export async function upgradeCommand(argv, overrides = {}) {
             }),
             apply: () => repair("apply", { engineRoot: locateRepairEngine(), recipes: RECIPES }),
             wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+            supervisor: findServiceSupervisor,
+            pauseJob: pauseLaunchAgent,
+            restoreJob: restoreLaunchAgent,
             stopServices: async (running) => {
                 // OmO's own stop commands first; a service without one (the LSP daemon) gets SIGTERM.
                 for (const args of [["host", "stop"], ["app-server", "daemon", "stop"]]) {
                     await run("omo", args, { timeout: 30_000 }).catch(() => undefined);
                 }
-                for (const line of running) {
-                    const pid = Number(/^\s*(\d+)/.exec(line)?.[1]);
-                    if (pid && isBackgroundService(line)) {
-                        try {
-                            process.kill(pid, "SIGTERM");
-                        }
-                        catch { /* already gone after the stop commands */ }
-                    }
-                }
+                stopServicesByPid(running);
             },
             write: (text) => process.stdout.write(text),
             ...overrides,

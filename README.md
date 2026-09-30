@@ -176,6 +176,7 @@ bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
 accounts and this extension's registration are untouched. Reviewed builds:
 OmO 5.1.4, 5.1.0, 5.0.1, 5.0.0, beta.88 and beta.90.
+On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
 `omo-extension repair status` checks whether an installed engine matches a
 reviewed repair recipe. Startup checks are read-only and warn when the repaired

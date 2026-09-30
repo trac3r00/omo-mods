@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RepairStatus } from "../src/modules/repair/engine.ts";
-import { classifyInstall, installCommand, upgradeOmo, type UpgradeDeps } from "../src/modules/repair/upgrade.ts";
+import { classifyInstall, installCommand, parseLaunchAgent, upgradeOmo, type UpgradeDeps } from "../src/modules/repair/upgrade.ts";
 
 function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): UpgradeDeps & { calls: string[] } {
 	const calls: string[] = [];
@@ -15,6 +15,9 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 		install: async (target, version) => { calls.push(`install ${target.prefix} ${version}`); },
 		apply: async (): Promise<RepairStatus> => { calls.push("apply"); return { engineRoot: "/engine", state: "patched", changed: 34, detail: "" }; },
 		wait: async () => { calls.push("wait"); },
+		supervisor: async () => ({ parent: "9170 /bun /src/omocat/src/cli.ts start" }),
+		pauseJob: (job) => { calls.push(`pause ${job.label}`); },
+		restoreJob: (job) => { calls.push(`restore ${job.label}`); },
 		stopServices: async () => { calls.push("stop"); },
 		write: () => undefined,
 		...overrides,
@@ -46,6 +49,117 @@ describe("omo-extension upgrade", () => {
 		const d = deps({ running: [[service, lsp], []], stopServices: async (lines) => { d.calls.push(`stop ${lines.length}`); } });
 		expect(await upgradeOmo([], d)).toBe(0);
 		expect(d.calls).toEqual(["stop 2", "install /prefix 5.0.0-0.beta.90", "apply"]);
+	});
+
+	test("reports a respawned service instead of waiting forever when its parent cannot be paused", async () => {
+		const oldHost = "89898 /bun /omo-ai/cli.js --mode rpc";
+		const newHost = "9176 /bun /omo-ai/cli.js --mode rpc";
+		let polls = 0;
+		const output: string[] = [];
+		const d = deps({
+			consumers: async () => {
+				if (++polls > 6) throw new Error("unbounded consumer polling");
+				return polls === 1 ? [oldHost] : [newHost];
+			},
+			write: (text) => { output.push(text); },
+		});
+		expect(await upgradeOmo([], d)).toBe(1);
+		expect(polls).toBeLessThanOrEqual(6);
+		expect(d.calls).toEqual(["stop"]);
+		expect(output.join("")).toContain("9170 /bun /src/omocat/src/cli.ts start");
+	});
+
+	test("pauses a supervising job before stopping a respawned host and restores it after repair", async () => {
+		const job = { label: "io.omocat.agent", plistPath: "/Users/me/Library/LaunchAgents/io.omocat.agent.plist" };
+		const oldHost = "89898 /bun /omo-ai/cli.js --mode rpc";
+		const newHost = "9176 /bun /omo-ai/cli.js --mode rpc";
+		const output: string[] = [];
+		const d = deps({
+			running: [[oldHost], [newHost], []],
+			supervisor: async () => ({ parent: "9170 /bun omocat start", job }),
+			write: (text) => { output.push(text); },
+		});
+		expect(await upgradeOmo([], d)).toBe(0);
+		expect(d.calls).toEqual(["pause io.omocat.agent", "stop", "stop", "install /prefix 5.0.0-0.beta.90", "apply", "restore io.omocat.agent"]);
+		expect(output.join("")).toContain("Paused launchd job io.omocat.agent");
+		expect(output.join("")).toContain("Restored launchd job io.omocat.agent");
+	});
+
+	test("restores the paused job when installation throws", async () => {
+		const job = { label: "io.omocat.agent", plistPath: "/Users/me/Library/LaunchAgents/io.omocat.agent.plist" };
+		const d = deps({
+			running: [["89898 /bun /omo-ai/cli.js --mode rpc"], []],
+			supervisor: async () => ({ parent: "9170 /bun omocat start", job }),
+			install: async () => { throw new Error("install failed"); },
+		});
+		await expect(upgradeOmo([], d)).rejects.toThrow("install failed");
+		expect(d.calls).toEqual(["pause io.omocat.agent", "stop", "restore io.omocat.agent"]);
+	});
+
+	test("restores the paused job when repair refuses the installation", async () => {
+		const job = { label: "io.omocat.agent", plistPath: "/Users/me/Library/LaunchAgents/io.omocat.agent.plist" };
+		const d = deps({
+			running: [["89898 /bun /omo-ai/cli.js --mode rpc"], []],
+			supervisor: async () => ({ parent: "9170 /bun omocat start", job }),
+			apply: async () => ({ engineRoot: "/engine", state: "unsupported", changed: 0, detail: "x" }),
+		});
+		expect(await upgradeOmo([], d)).toBe(2);
+		expect(d.calls.at(-1)).toBe("restore io.omocat.agent");
+	});
+
+	test("prints a manual bootstrap command when restoring a paused job fails", async () => {
+		const job = { label: "io.omocat.agent", plistPath: "/Users/me/Library/LaunchAgents/io.omocat.agent.plist" };
+		const output: string[] = [];
+		const d = deps({
+			running: [["89898 /bun /omo-ai/cli.js --mode rpc"], []],
+			supervisor: async () => ({ parent: "9170 /bun omocat start", job }),
+			restoreJob: () => { throw new Error("bootstrap failed"); },
+			write: (text) => { output.push(text); },
+		});
+		await expect(upgradeOmo([], d)).rejects.toThrow("could not be restored");
+		expect(output.join("")).toContain("launchctl bootstrap gui/");
+		expect(output.join("")).toContain("'/Users/me/Library/LaunchAgents/io.omocat.agent.plist'");
+	});
+
+	test("a stopped service that is slow to exit gets time before the upgrade names what keeps it running", async () => {
+		const host = "89898 /bun /omo-ai/cli.js --mode rpc";
+		let polls = 0;
+		const output: string[] = [];
+		const d = deps({
+			consumers: async () => {
+				if (++polls > 40) throw new Error("unbounded consumer polling");
+				return [host];
+			},
+			write: (text) => { output.push(text); },
+		});
+		expect(await upgradeOmo([], d)).toBe(1);
+		expect(polls).toBeGreaterThan(10);
+		expect(d.calls.filter((call) => call === "stop")).toHaveLength(1);
+		expect(output.join("")).toContain("still running under 9170 /bun /src/omocat/src/cli.ts start");
+	});
+
+	test("reprints the waiting list when a running window changes", async () => {
+		const output: string[] = [];
+		const d = deps({
+			running: [["100 omo"], ["101 omo"], []],
+			write: (text) => { output.push(text); },
+		});
+		expect(await upgradeOmo([], d)).toBe(0);
+		expect(output.filter((text) => text.startsWith("Waiting for OmO to close"))).toHaveLength(2);
+		expect(output.join("")).toContain("101 omo");
+	});
+
+	test("parses launchctl output but excludes GUI apps and plists outside user LaunchAgents", () => {
+		const listing = "PID\tStatus\tLabel\n9170\t1\tio.omocat.agent\n1234\t0\tapplication.com.apple.Terminal.123.123";
+		const printed = "gui/501/io.omocat.agent = {\n\tpath = /Users/me/Library/LaunchAgents/io.omocat.agent.plist\n\tstate = running\n\tpid = 9170\n}";
+		expect(parseLaunchAgent(9170, listing, printed, "/Users/me")).toEqual({
+			label: "io.omocat.agent",
+			plistPath: "/Users/me/Library/LaunchAgents/io.omocat.agent.plist",
+		});
+		// A job last ended by a signal lists a negative status, as io.omocat.agent does after a SIGTERM.
+		expect(parseLaunchAgent(9170, listing.replace("9170\t1\t", "9170\t-15\t"), printed, "/Users/me")?.label).toBe("io.omocat.agent");
+		expect(parseLaunchAgent(1234, listing, printed, "/Users/me")).toBeUndefined();
+		expect(parseLaunchAgent(9170, listing, printed.replace("/Users/me/Library/LaunchAgents/", "/Library/LaunchDaemons/"), "/Users/me")).toBeUndefined();
 	});
 
 	test("while an OmO window is open nothing is stopped; the upgrade waits for the window", async () => {
