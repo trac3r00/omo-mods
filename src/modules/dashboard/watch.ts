@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../activity/collect.ts";
+import { collectTasks, goalScope, sessionTasks, taskDirs, taskFromRecord } from "../activity/collect.ts";
 import { SessionLocator } from "../activity/detail.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { type HerdrRunner, defaultRunner, Herdr, ManagedPane } from "../../shared/herdr.ts";
@@ -136,9 +136,9 @@ class Subagents {
 		return tokens !== undefined && window ? { ...task, view, live: { contextTokens: tokens, contextPercent: Math.min(100, (tokens / window) * 100) } } : { ...task, view };
 	}
 
-	of(sessionId: string, now: number, cwd?: string): SubagentView[] {
+	of(sessionId: string, now: number, cwd?: string, startedAt?: number): SubagentView[] {
 		const roots = this.roots(cwd);
-		return sessionTasks(collectTasks(now, roots), sessionId, roots)
+		return sessionTasks(collectTasks(now, roots), sessionId, roots, startedAt)
 			.filter((task) => task.state !== "stale")
 			.map((task) => this.enrich(task, roots));
 	}
@@ -364,7 +364,9 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	let notice: { text: string; until: number } | undefined;
 	let sessionId = "";
 	let cwd: string | undefined;
-	const agents = throttle(1_500, clock, () => subagents.of(sessionId, clock(), cwd));
+	let agentScope = "";
+	let agentsAt = Number.NEGATIVE_INFINITY;
+	let agentList: SubagentView[] = [];
 	const jobsDoc = throttle(1_000, clock, () => readJobs(options.dataDir, options.ownerPane));
 	const herdr = (): Herdr => new Herdr(options.run ?? defaultRunner, options.ownerPane);
 	// The tab this roster sits in, looked up once Herdr answers: the navigator copy marks its agent as "here".
@@ -429,9 +431,16 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 
 			sessionId = current.sessionId;
 			cwd = current.cwd;
-			listed = agents();
+			const scope = goalScope(current.sessionDir, sessionId);
+			const scopeKey = `${sessionId}:${scope?.id ?? ""}`;
+			if (scopeKey !== agentScope || now - agentsAt >= 1_500) {
+				agentList = subagents.of(sessionId, now, cwd, scope?.startedAt);
+				agentScope = scopeKey;
+				agentsAt = now;
+			}
+			listed = agentList;
 			const doc = jobsDoc();
-			jobs = doc?.sessionId === current.sessionId ? doc.jobs : [];
+			jobs = doc?.sessionId === current.sessionId ? doc.jobs.filter((job) => !scope || job.endedAt === undefined || job.startedAt >= scope.startedAt) : [];
 			const running = listed.filter((task) => task.state === "running").length;
 			const background = jobs.filter((job) => job.endedAt === undefined).length;
 			title(`OmO Agents${running ? ` ${running} running` : ""}${background ? ` · ${background} background` : ""}`);
@@ -520,13 +529,14 @@ export function agentPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			const { owner: current, ended } = owner();
 			if (isJobKey(taskId)) {
 				// A job's reports live in the session's own log, so its tab follows that log rather than a child's.
-				const job = jobsDoc()?.jobs.find((entry) => jobKey(entry) === taskId);
+				const currentJob = jobsDoc()?.jobs.find((entry) => jobKey(entry) === taskId);
+				const job = currentJob ?? mine?.job;
 				ownerSession ??= sessionFollower(options);
 				const events = ownerSession().view?.jobEvents[taskId] ?? [];
 				const label = job ? jobTabLabel(job) : "OmO Job";
 				title(label);
 				labelTab(mine?.tabId, label);
-				const out = renderJobPane({ ...(job ? { job } : {}), events, now, scroll, ended }, width, options.rows?.() ?? 14, frame);
+				const out = renderJobPane({ ...(job ? { job } : {}), events, now, scroll, ended, archived: !currentJob && !!job }, width, options.rows?.() ?? 14, frame);
 				maxScroll = out.maxScroll;
 				return out.lines;
 			}

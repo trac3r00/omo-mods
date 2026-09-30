@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { isRecord, num } from "../usage/util.ts";
 import { jobKey } from "./jobs.ts";
+import type { ToolResultEvent } from "@code-yeongyu/senpi";
 
 export type TodoStatus = "pending" | "in_progress" | "completed" | "abandoned";
 
@@ -45,6 +46,18 @@ const MONITOR_NOTICE = "senpi-monitor:notification";
 const TERMINAL_NOTICE = "senpi-terminal:notification";
 const JOB_EVENT_LIMIT = 200;
 const FINAL_OUTPUT_LINES = 40;
+export const JOB_OUTPUT_ENTRY = "omo-extension.job-output";
+
+/** Native tool results can arrive before the terminal completion notice. */
+export function backgroundOutput(event: ToolResultEvent): { id: string; lines: string[] } | undefined {
+	if (event.toolName !== "bash" && event.toolName !== "bash_output") return;
+	const details = isRecord(event.details) ? event.details : undefined;
+	if (event.toolName === "bash" && details?.background !== true) return;
+	const id = event.toolName === "bash" ? details?.bash_id : event.input.bash_id;
+	if (typeof id !== "string") return;
+	const lines = textOf(event.content).split("\n").slice(-FINAL_OUTPUT_LINES);
+	return lines.some((line) => line.trim()) ? { id, lines } : undefined;
+}
 const RECENT_HITS = 24;
 const FEED_LIMIT = 400;
 const PREVIEW_KEYS = ["command", "cmd", "program", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "task_summary", "description", "op", "code"];
@@ -164,6 +177,15 @@ export function applyEntry(view: SessionView, entry: unknown): void {
 	if (entry.type === "custom" && entry.customType === TODO_STATE_ENTRY) {
 		const todos = todosFromPayload(entry.data);
 		if (todos) view.todos = todos;
+		return;
+	}
+	if (entry.type === "custom" && entry.customType === JOB_OUTPUT_ENTRY) {
+		const data = isRecord(entry.data) ? entry.data : undefined;
+		if (typeof data?.id === "string" && Array.isArray(data.lines)) {
+			for (const line of data.lines.slice(-FINAL_OUTPUT_LINES)) {
+				if (typeof line === "string") pushJobEvent(view, jobKey({ kind: "background", id: data.id }), line);
+			}
+		}
 		return;
 	}
 	if (entry.type === "custom_message") {

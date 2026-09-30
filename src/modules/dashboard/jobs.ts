@@ -7,6 +7,26 @@ import { jobsPath } from "./config.ts";
  */
 export const JOB_EVENTS = ["terminal_monitor_state", "terminal_monitor_ended", "wake_source_state"] as const;
 
+/** Bind once at load, then rebind after session shutdown without duplicating listeners. */
+export function followJobs(events: { on(channel: string, receive: (data: unknown) => void): (() => void) | undefined } | undefined, book: JobBook, changed: () => void): { start(): void; stop(): void } {
+	let stops: Array<() => void> | undefined;
+	return {
+		start() {
+			if (stops) return;
+			stops = JOB_EVENTS.flatMap((channel) => {
+				const stop = events?.on(channel, (data) => {
+					if (book.apply(channel, data)) changed();
+				});
+				return stop ? [stop] : [];
+			});
+		},
+		stop() {
+			for (const stop of stops ?? []) stop();
+			stops = undefined;
+		},
+	};
+}
+
 export type JobKind = "monitor" | "background" | "eval" | "dag";
 
 /** Wake sources with work of their own. Monitors arrive with more detail on their own event, and subagents are the roster's task list. */
@@ -52,6 +72,8 @@ export function jobFailed(job: BackgroundJob): boolean {
 }
 
 export function jobGlyph(job: BackgroundJob): string {
+	// DAG wake channels report liveness, not the run's success or failure.
+	if (job.kind === "dag" && job.ended === "done" && job.endedAt !== undefined) return "·";
 	if (job.endedAt !== undefined) return jobFailed(job) ? "✗" : "✓";
 	return job.kind === "monitor" ? "◉" : job.kind === "background" ? "▶" : job.kind === "eval" ? "λ" : "⋈";
 }
@@ -95,20 +117,44 @@ export class JobBook {
 	private readonly live = new Map<string, BackgroundJob>();
 	private ended: BackgroundJob[] = [];
 	private readonly now: () => number;
+	private sessionId: string | undefined;
+	private goalId: string | undefined;
 
 	constructor(now: () => number = Date.now) {
 		this.now = now;
 	}
 
+	/** A new goal retires finished history; changing session also drops that session's live inventory. */
+	setScope(sessionId: string, goalId?: string): void {
+		if (this.sessionId !== undefined && sessionId !== this.sessionId) {
+			this.live.clear();
+			this.ended = [];
+		} else if (goalId !== this.goalId) this.ended = [];
+		this.sessionId = sessionId;
+		this.goalId = goalId;
+	}
+
+	/** Forget a stopped session before the next one's native startup snapshots arrive. */
+	endSession(): void {
+		this.live.clear();
+		this.ended = [];
+		this.sessionId = undefined;
+		this.goalId = undefined;
+	}
+
 	/** Folds one event; false when it carried nothing this book tracks. */
 	apply(channel: string, data: unknown): boolean {
 		if (!isRecord(data)) return false;
-		if (channel === "terminal_monitor_state") return Array.isArray(data.monitors) && this.replace("monitor", data.monitors.flatMap((entry) => monitorOf(entry, this.now())));
+		if (channel === "terminal_monitor_state") return Array.isArray(data.monitors)
+			? this.replace("monitor", data.monitors.flatMap((entry) => monitorOf(entry, this.now())))
+			: data.activeCount === 0 && this.replace("monitor", []);
 		if (channel === "terminal_monitor_ended") return this.endMonitor(data);
 		if (channel !== "wake_source_state" || typeof data.source !== "string") return false;
 		const kind = SOURCE_KINDS[data.source];
-		const items = Array.isArray(data.items) ? data.items : [];
-		return kind !== undefined && this.replace(kind, items.flatMap((entry) => itemOf(kind, entry, this.now())));
+		const items = data.source === "omo-dag" ? data.channels : data.items;
+		return kind !== undefined && (Array.isArray(items)
+			? this.replace(kind, items.flatMap((entry) => itemOf(kind, entry, this.now())))
+			: data.activeCount === 0 && this.replace(kind, []));
 	}
 
 	/** Live jobs first, then the recently ended ones, newest first. */
@@ -154,7 +200,7 @@ export class JobBook {
 	}
 }
 
-function isJob(value: unknown): value is BackgroundJob {
+export function isJob(value: unknown): value is BackgroundJob {
 	return isRecord(value) && typeof value.id === "string" && typeof value.kind === "string" && KINDS.has(value.kind) && typeof value.description === "string" && typeof value.startedAt === "number";
 }
 

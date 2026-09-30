@@ -4,11 +4,11 @@ import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
-import { collectTasks, sessionTasks, taskDirs } from "../activity/collect.ts";
+import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.ts";
 import { isRecord } from "../usage/util.ts";
 import { syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { closeSessionPanes } from "./teardown.ts";
-import { isJobKey, JOB_EVENTS, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
+import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
 import { clockPaneSpec, clockPaneStatePath, type DashboardConfig, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.ts";
 import { type HudSnapshot, slimFooterLine, writeHud } from "./hud.ts";
 import { ChatWindow } from "./window.ts";
@@ -42,7 +42,6 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	// Followed from load on: OmO sends each source's list at session_start, possibly before this module's own handler runs.
 	// OmO's own emitters treat the bus as optional (SDK hosts), so a host without one just shows no jobs.
 	const jobBook = new JobBook();
-	let jobsLive = true;
 	let jobsFlush: ReturnType<typeof setTimeout> | undefined;
 	const flushJobs = (): void => {
 		jobsFlush = undefined;
@@ -53,12 +52,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const jobsChanged = (): void => {
 		jobsFlush ??= safeTimeout("dashboard background jobs", flushJobs, 250);
 	};
-	const stopFollowingJobs = JOB_EVENTS.flatMap((channel) => {
-		const stop = pi.events?.on(channel, (data) => {
-			if (jobsLive && jobBook.apply(channel, data)) jobsChanged();
-		});
-		return stop ? [stop] : [];
-	});
+	const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
+	jobFeed.start();
 
 	/**
 	 * Opens the agent column on first use and keeps it. The strip is opened first when it is enabled:
@@ -183,6 +178,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const contextWindow = ctx.model?.contextWindow;
 		writeOwner(dataDir, owner, {
 			sessionId: ctx.sessionManager.getSessionId(),
+			sessionDir: ctx.sessionManager.getSessionDir(),
 			cwd: ctx.cwd,
 			pid: process.pid,
 			updatedAt: Date.now(),
@@ -221,7 +217,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		try {
 			const sessionId = ctx.sessionManager.getSessionId();
 			const dirs = taskDirs(ctx.cwd);
-			const mine = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs);
+			const scope = goalScope(ctx.sessionManager.getSessionDir(), sessionId);
+			jobBook.setScope(sessionId, scope?.id);
+			const mine = sessionTasks(collectTasks(Date.now(), dirs), sessionId, dirs, scope?.startedAt);
 			const jobs = jobBook.jobs();
 			const firstRow = readSlots(dataDir, owner).length === 0;
 			if (firstRow && !mine.some((task) => task.state === "running") && !jobs.some(opensOwnTab)) return none;
@@ -237,6 +235,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		dataDir = extensionDataDir(ctx.agentDir);
 		ctxRef = ctx;
+		jobBook.setScope(ctx.sessionManager.getSessionId(), goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.id);
+		jobFeed.start();
 		if (!inHerdr()) return;
 		publish(ctx);
 		jobsChanged();
@@ -296,7 +296,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				if (path && follower?.path !== path) follower = new SessionLogFollower(path);
 				const progress = path && follower ? todoProgress(follower.refresh().todos) : { done: 0, total: 0 };
 				const dirs = taskDirs(ctx.cwd);
-				const tasks = sessionTasks(collectTasks(Date.now(), dirs), ctx.sessionManager.getSessionId(), dirs);
+				const tasks = sessionTasks(collectTasks(Date.now(), dirs), ctx.sessionManager.getSessionId(), dirs, goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.startedAt);
 				const background = jobBook.jobs().filter((job) => job.endedAt === undefined).length;
 				const summary = `todo ${progress.done}/${progress.total} · agents ${tasks.filter((task) => task.state === "running").length} running${background ? ` · ${background} background` : ""}`;
 				if (window.summary !== summary) {
@@ -327,8 +327,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		taskWidget = undefined;
 		redrawWindow = () => {};
 		watcher = undefined;
-		jobsLive = false;
-		for (const stop of stopFollowingJobs) stop();
+		jobFeed.stop();
+		jobBook.endSession();
 		if (jobsFlush) clearTimeout(jobsFlush);
 		jobsFlush = undefined;
 		// A reload or a switch to another session keeps the panes for the next session_start; a quit takes them along.

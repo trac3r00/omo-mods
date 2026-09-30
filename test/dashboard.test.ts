@@ -2,15 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../src/modules/activity/collect.ts";
+import { collectTasks, goalScope, sessionTasks, taskDirs, taskFromRecord } from "../src/modules/activity/collect.ts";
 import { closeAgentPanes, showAgentPane, showJobPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
-import { type BackgroundJob, JobBook, jobKey, opensOwnTab, readJobs, writeJobs } from "../src/modules/dashboard/jobs.ts";
+import { type BackgroundJob, followJobs, JobBook, jobGlyph, jobKey, opensOwnTab, readJobs, writeJobs } from "../src/modules/dashboard/jobs.ts";
 import type { WatchdogState } from "../src/modules/control/watch-state.ts";
 import { agentPaneCommand, clockPaneSpec, clockPaneStatePath, hudPaneSpec, hudPaneStatePath, rosterPaneSpec, rosterPaneStatePath, todoPaneSpec, type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
 import { closeSessionPanes, leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
 import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
-import { emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
+import { backgroundOutput, JOB_OUTPUT_ENTRY, emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
 import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
@@ -265,6 +265,20 @@ describe("bottom strip", () => {
 		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0%/);
 	});
 
+	test("an API balance error appears in compact quota without a fabricated credit bar or lost providers", () => {
+		const unavailable: AccountUsage = {
+			provider: "opengateway", account: "default", label: "OpenGateway", source: "api",
+			windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: 0, error: "balance unavailable",
+		};
+		const quota: QuotaData = { ...QUOTA, api: [...QUOTA.api, unavailable] };
+		const lines = strip(quotaSummaryLines(quota, 90, 0)).split("\n");
+		expect(lines.find((line) => line.includes("OpenGateway"))).toMatch(/OpenGateway\s+balance unavailable/);
+		expect(lines.find((line) => line.includes("OpenGateway"))).not.toMatch(/[█░]\s*\d+%/);
+		expect(lines.join("\n")).toContain("OpenRouter");
+		expect(lines.join("\n")).toContain("Claude");
+		expect(strip(quotaLines(quota, 90, 0, true))).toContain("balance unavailable");
+	});
+
 	test("finished phases collapse before the list turns into a window", () => {
 		const todos = [
 			{ name: "Finished", tasks: [{ content: "alpha", status: "completed" as const }, { content: "bravo", status: "completed" as const }] },
@@ -497,6 +511,38 @@ describe("agent column", () => {
 		expect(readSlots(dataDir, "w1:p1").map((s) => [s.taskId, s.pinned === true])).toEqual([["done-2", true], ["r1", false]]);
 		writeSlots(dataDir, "w1:p1", readSlots(dataDir, "w1:p1").map((s) => (s.pinned ? { paneId: s.paneId, taskId: "r2", assignedAt: 8 } : s)));
 		await expect(showAgentPane(deps, subagent("done-3", "done"), 2)).rejects.toThrow("show running agents");
+	});
+
+	test("a new goal can hide completed roster history without closing a pinned finished agent", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const deps = { herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 3_000 };
+		const shown = await showAgentPane(deps, subagent("old", "done"), 2);
+		const active = subagent("active", "running", { sessions: ["s"], startedAt: 1_000 });
+		const visible = sessionTasks([subagent("old", "done", { sessions: ["s"], startedAt: 1_000 }), active], "s", [], 2_000);
+		expect(visible.map((task) => task.id)).toEqual(["active"]);
+		expect((await syncAgentPanes(deps, visible, 2)).closed).toEqual([]);
+		expect(readSlots(dataDir, "w1:p1").find((slot) => slot.taskId === "old")).toMatchObject({ paneId: shown.paneId, pinned: true });
+	});
+
+	test("an expired legacy pinned job without metadata releases its ghost slot while valid pins remain", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr();
+		const archived: BackgroundJob = { id: "saved", kind: "eval", description: "review logs", startedAt: 1_000 };
+		const slots = [
+			{ paneId: "w1:p10", tabId: "w1:t10", taskId: "job:eval:expired", assignedAt: 1_000, pinned: true },
+			{ paneId: "w1:p11", tabId: "w1:t11", taskId: "finished-agent", assignedAt: 1_000, pinned: true },
+			{ paneId: "w1:p12", tabId: "w1:t12", taskId: "job:eval:saved", assignedAt: 1_000, pinned: true, job: archived },
+		];
+		for (const slot of slots) {
+			fake.alive.add(slot.paneId);
+			fake.tabOf.set(slot.paneId, slot.tabId);
+		}
+		writeSlots(dataDir, "w1:p1", slots);
+		const result = await syncAgentPanes({ herdr: fake.herdr, dataDir, ownerPane: "w1:p1" }, [], 3);
+		expect(result.closed).toEqual(["w1:p10"]);
+		expect(fake.calls).toContainEqual(["tab", "close", "w1:t10"]);
+		expect(readSlots(dataDir, "w1:p1").map((slot) => slot.taskId)).toEqual(["finished-agent", "job:eval:saved"]);
 	});
 });
 
@@ -816,6 +862,59 @@ describe("task stores", () => {
 		writeFileSync(join(logs, "2026-09-27T11-59-00.000Z_file-name-id.jsonl"), `${JSON.stringify({ type: "session", version: 3, id: "child-session" })}\n`);
 		expect(sessionTasks(collectTasks(now, [tasks]), "main", [tasks]).map((t) => t.id).sort()).toEqual(["st_child", "st_grandchild", "st_great"]);
 	});
+
+	test("a new goal hides old completed tasks without hiding earlier active work or treating Todo as task history", () => {
+		const tasks = [
+			subagent("old", "done", { startedAt: 1_000, sessions: ["s"] }),
+			subagent("active", "running", { startedAt: 1_000, sessions: ["s"] }),
+			subagent("new", "done", { startedAt: 3_000, sessions: ["s"] }),
+		];
+		expect(sessionTasks(tasks, "s", [], 2_000).map((task) => task.id)).toEqual(["active", "new"]);
+		expect(sessionTasks(tasks, "next-session", [], 2_000)).toEqual([]);
+	});
+
+	test("native team and DAG ownership fields survive task collection", () => {
+		const task = taskFromRecord({
+			task_id: "st_member", status: "running", parent_session_id: "s", updated_at: new Date(2_000).toISOString(),
+			team_run_id: "team-1", team_name: "squad", team_member_name: "reviewer",
+			owner: { kind: "dag", runId: "dag-1", nodeId: "review", fingerprint: "hash" },
+		}, 2_000, 2_000);
+		expect(task).toMatchObject({ teamRunId: "team-1", teamName: "squad", teamMemberName: "reviewer", dagRunId: "dag-1", dagNodeId: "review" });
+	});
+
+	test("the native goal store scopes completed agents independently of Todo resets and session rebinding", () => {
+		const root = box();
+		const sessionDir = join(root, "sessions");
+		const taskDir = join(root, "tasks");
+		const dataDir = join(root, "data");
+		const log = join(sessionDir, "2026_s.jsonl");
+		mkdirSync(join(sessionDir, "extensions", "goal"), { recursive: true });
+		mkdirSync(taskDir, { recursive: true });
+		const goal = (id: string, createdAt: number): void => writeFileSync(join(sessionDir, "extensions", "goal", "s.json"), JSON.stringify({ version: 1, goal: { id, createdAt } }));
+		const record = (id: string, status: string): void => writeFileSync(join(taskDir, `${id}.json`), JSON.stringify({
+			task_id: id, task_summary: id, status, parent_session_id: "s", root_session_id: "s", created_at: new Date(1_000).toISOString(), updated_at: new Date(10_000).toISOString(),
+		}));
+		record("finished", "completed");
+		record("working", "running");
+		goal("goal-one", 0);
+		writeFileSync(log, todoState([{ name: "A", tasks: [{ content: "t", status: "completed" }] }]));
+		writeOwner(dataDir, "w1:p1", { sessionId: "s", sessionFile: log, sessionDir, pid: process.pid, updatedAt: 10_000 });
+		let now = 10_000;
+		const roster = rosterPaneRenderer({ dataDir, ownerPane: "w1:p1", sessionsDir: sessionDir, taskDir, quota: () => QUOTA, now: () => now, rows: () => 14 });
+		expect(strip(roster.render(90, 0))).toContain("finished");
+		writeFileSync(log, todoState([]));
+		now = 12_000;
+		expect(strip(roster.render(90, 1))).toContain("finished");
+		goal("goal-two", 5);
+		expect(goalScope(sessionDir, "s")).toEqual({ id: "goal-two", startedAt: 5_000 });
+		const next = strip(roster.render(90, 2));
+		expect(next).not.toContain("finished");
+		expect(next).toContain("working");
+		writeOwner(dataDir, "w1:p1", { sessionId: "other", sessionDir, pid: process.pid, updatedAt: 12_000 });
+		now = 14_000;
+		const switched = strip(roster.render(90, 3));
+		expect(switched).not.toContain("working");
+	});
 });
 
 describe("HUD in the Todo pane", () => {
@@ -953,6 +1052,91 @@ describe("background jobs", () => {
 		expect(readJobs(dataDir, "w2:p1")).toBeUndefined();
 	});
 
+	test("count-only snapshots retain known jobs and native DAG channels replace only their source", () => {
+		let now = 2_000;
+		const book = new JobBook(() => now);
+		book.apply("wake_source_state", { source: "senpi-codemode", activeCount: 1, items: [{ id: "cell", description: "review", startedAtMs: 1_000 }] });
+		book.apply("wake_source_state", { source: "senpi-codemode", activeCount: 1 });
+		expect(book.jobs().find((job) => job.id === "cell")?.endedAt).toBeUndefined();
+		expect(book.apply("wake_source_state", { source: "senpi-task", activeCount: 1, channels: [{ id: "st_1", description: "reviewer" }] })).toBe(false);
+		book.apply("wake_source_state", { source: "omo-dag", activeCount: 1, channels: [{ id: "dag-1", description: "pipeline", startedAtMs: 1_500 }] });
+		expect(book.jobs().find((job) => job.id === "dag-1")).toMatchObject({ kind: "dag", description: "pipeline" });
+		now = 3_000;
+		book.apply("wake_source_state", { source: "omo-dag", activeCount: 0, channels: [] });
+		expect(book.jobs().find((job) => job.id === "dag-1")).toMatchObject({ endedAt: 3_000, ended: "done" });
+		const endedDag = book.jobs().find((job) => job.id === "dag-1")!;
+		expect(jobGlyph(endedDag)).toBe("·");
+		expect(strip(renderRoster({ tasks: [], jobs: [endedDag], paneByTask: {}, limit: 6, now }, 90, 8))).not.toContain("✓");
+		book.apply("wake_source_state", { source: "senpi-codemode", activeCount: 0 });
+		expect(book.jobs().find((job) => job.id === "cell")?.endedAt).toBe(3_000);
+	});
+
+	test("a new goal clears only completed job history while a session rebind discards old live jobs", () => {
+		const book = new JobBook(() => 3_000);
+		book.setScope("session", "goal-1");
+		book.apply("wake_source_state", { source: "terminal-background-sessions", activeCount: 1, items: [{ id: "live", startedAtMs: 1_000 }] });
+		book.apply("wake_source_state", { source: "omo-dag", activeCount: 1, channels: [{ id: "finished", startedAtMs: 1_000 }] });
+		book.apply("wake_source_state", { source: "omo-dag", activeCount: 0, channels: [] });
+		book.setScope("session", "goal-2");
+		expect(book.jobs().map((job) => job.id)).toEqual(["live"]);
+		book.setScope("next-session", "goal-3");
+		expect(book.jobs()).toEqual([]);
+	});
+
+	test("count-only monitor snapshots preserve live work until the count is zero", () => {
+		const book = new JobBook(() => 3_000);
+		book.apply("terminal_monitor_state", { activeCount: 1, monitors: [monitor] });
+		book.apply("terminal_monitor_state", { activeCount: 1 });
+		expect(book.jobs().filter(opensOwnTab).map((job) => job.id)).toEqual([monitor.id]);
+		book.apply("terminal_monitor_state", { activeCount: 0 });
+		expect(book.jobs().filter(opensOwnTab)).toEqual([]);
+		expect(book.jobs()[0]).toMatchObject({ id: monitor.id, endedAt: 3_000, ended: "done" });
+	});
+
+	test("session shutdown and next start restore native subscriptions exactly once", () => {
+		const listeners = new Map<string, Set<(data: unknown) => void>>();
+		const events = {
+			on(channel: string, receive: (data: unknown) => void): () => void {
+				const set = listeners.get(channel) ?? new Set();
+				set.add(receive);
+				listeners.set(channel, set);
+				return () => set.delete(receive);
+			},
+		};
+		const book = new JobBook(() => 2_000);
+		let changed = 0;
+		const feed = followJobs(events, book, () => { changed++; });
+		const publish = (id: string): void => {
+			for (const receive of listeners.get("wake_source_state") ?? []) receive({ source: "terminal-background-sessions", activeCount: 1, items: [{ id }] });
+		};
+		feed.start();
+		feed.stop();
+		book.endSession();
+		publish("ignored");
+		expect(book.jobs()).toEqual([]);
+		feed.start();
+		feed.start();
+		publish("restored");
+		book.setScope("next-session", "goal-2");
+		expect(book.jobs().map((job) => job.id)).toEqual(["restored"]);
+		expect(changed).toBe(1);
+	});
+
+	test("the roster groups native DAG and team members with their actual work", () => {
+		const tasks = [
+			subagent("node", "running", { summary: "run checks", dagRunId: "dag-1", dagNodeId: "checks" }),
+			subagent("member", "running", { summary: "review patch", teamRunId: "team-1", teamName: "squad", teamMemberName: "reviewer" }),
+		];
+		const jobs: BackgroundJob[] = [{ id: "dag-1", kind: "dag", description: "pipeline", startedAt: 0 }];
+		const rows = new Map<number, string>();
+		const text = strip(renderRoster({ tasks, jobs, paneByTask: {}, limit: 6, rows, now: 2_000 }, 90, 18));
+		expect(text).toContain("DAG pipeline");
+		expect(text).toContain("checks · run checks");
+		expect(text).toContain("Team squad");
+		expect(text).toContain("reviewer · review patch");
+		expect([...rows.values()]).toEqual([OMO_ROW, "node", "member", "job:dag:dag-1"]);
+	});
+
 	test("the session log files each monitor event and a finished command's final output under its job", () => {
 		const path = join(box(), "s.jsonl");
 		const at = "2026-09-30T00:51:36.541Z";
@@ -970,6 +1154,29 @@ describe("background jobs", () => {
 		expect(events["job:background:bash_7"]).toEqual([`${t} finished: exited (exit code 1).`, "build failed", "see log"]);
 	});
 
+	test("native background tool output reaches the job view before completion", () => {
+		const result = backgroundOutput({
+			type: "tool_result", toolName: "bash", toolCallId: "call", input: {},
+			content: [{ type: "text", text: "JOB_WORK_READY" }],
+			details: { bash_id: "bash_7", background: true }, isError: false,
+		});
+		expect(result).toEqual({ id: "bash_7", lines: ["JOB_WORK_READY"] });
+		const path = join(box(), "s.jsonl");
+		writeFileSync(path, line({ type: "custom", customType: JOB_OUTPUT_ENTRY, data: result }));
+		const follower = new SessionLogFollower(path);
+		expect(follower.refresh().jobEvents["job:background:bash_7"]).toEqual(["JOB_WORK_READY"]);
+		const update = backgroundOutput({
+			type: "tool_result", toolName: "bash_output", toolCallId: "next", input: { bash_id: "bash_7" },
+			content: [{ type: "text", text: "JOB_PROGRESS" }], details: {}, isError: false,
+		});
+		appendFileSync(path, line({ type: "custom", customType: JOB_OUTPUT_ENTRY, data: update }));
+		expect(follower.refresh().jobEvents["job:background:bash_7"]).toEqual(["JOB_WORK_READY", "JOB_PROGRESS"]);
+		expect(backgroundOutput({
+			type: "tool_result", toolName: "bash", toolCallId: "foreground", input: {},
+			content: [{ type: "text", text: "UNRELATED" }], details: {}, isError: false,
+		})).toBeUndefined();
+	});
+
 	test("a live monitor or background command gets its own tab like a subagent and loses it when it ends; an eval cell opens only on request", async () => {
 		const dataDir = box();
 		const fake = fakeHerdr();
@@ -984,6 +1191,22 @@ describe("background jobs", () => {
 		expect((await showJobPane(deps, cell, 4)).opened).toBe(true);
 		expect(readSlots(dataDir, "w1:p1").find((slot) => slot.taskId === "job:eval:toolu_1")?.pinned).toBe(true);
 		expect((await syncAgentPanes(deps, [subagent("a", "running")], 4, [cell])).closed).toEqual([]);
+	});
+
+	test("a pinned eval tab retains its last known job details after source history expires", async () => {
+		const root = box();
+		const dataDir = join(root, "data");
+		writeOwner(dataDir, "w1:p1", { sessionId: "session", pid: process.pid, updatedAt: 1_000 });
+		const fake = fakeHerdr();
+		const job: BackgroundJob = { id: "cell", kind: "eval", description: "review logs", command: "bun test", startedAt: 500 };
+		const shown = await showJobPane({ herdr: fake.herdr, dataDir, ownerPane: "w1:p1", now: () => 1_000 }, job, 2);
+		writeJobs(dataDir, "w1:p1", { sessionId: "session", updatedAt: 2_000, jobs: [] });
+		const pane = agentPaneRenderer({ dataDir, ownerPane: "w1:p1", sessionsDir: join(root, "sessions"), taskDir: join(root, "tasks"), quota: () => QUOTA, rows: () => 12, selfPane: shown.paneId, now: () => 2_000 });
+		const text = strip(pane.render(90, 0));
+		expect(text).toContain("review logs");
+		expect(text).toContain("bun test");
+		expect(text).toContain("history expired");
+		expect(text).not.toContain("no longer in the session's list");
 	});
 
 	test("the roster lists background jobs under the agents, numbered on from them, with a tab mark or their age", () => {

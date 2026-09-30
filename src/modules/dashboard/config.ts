@@ -5,6 +5,7 @@ import type { PaneSpec } from "../../shared/herdr.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { dashboardSize } from "./autosize.ts";
 import type { PaneRect } from "../../shared/herdr.ts";
+import { isJob, type BackgroundJob } from "./jobs.ts";
 
 export interface DashboardConfig {
 	/** Bottom strip with the todo list, session figures and quota, opened as soon as OmO starts in Herdr. */
@@ -42,6 +43,7 @@ export function startSize(config: DashboardConfig, key: "columnWidth" | "stripHe
 /** What the pane processes follow: the session a Herdr pane currently hosts, rewritten on /new, /resume and model changes. */
 export interface OwnerPointer {
 	sessionId: string;
+	sessionDir?: string;
 	cwd?: string;
 	sessionFile?: string;
 	pid: number;
@@ -58,6 +60,8 @@ export interface AgentSlot {
 	assignedAt: number;
 	/** Opened on request for a finished agent: kept until closed by hand instead of closing when the agent ends. */
 	pinned?: boolean;
+	/** Last known job detail for a pinned tab after the source's finished-history window expires. */
+	job?: BackgroundJob;
 }
 
 export function dashboardDir(dataDir: string): string {
@@ -107,6 +111,7 @@ export function readOwner(dataDir: string, ownerPane: string): OwnerPointer | un
 		sessionId: raw.sessionId,
 		pid: raw.pid,
 		updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
+		...(typeof raw.sessionDir === "string" ? { sessionDir: raw.sessionDir } : {}),
 		...(typeof raw.sessionFile === "string" ? { sessionFile: raw.sessionFile } : {}),
 		...(typeof raw.cwd === "string" ? { cwd: raw.cwd } : {}),
 		...(typeof raw.contextWindow === "number" ? { contextWindow: raw.contextWindow } : {}),
@@ -126,7 +131,7 @@ export function readSlots(dataDir: string, ownerPane: string): AgentSlot[] {
 	const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
 	return list.flatMap((slot): AgentSlot[] =>
 		isRecord(slot) && typeof slot.paneId === "string"
-			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}) }]
+			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}) }]
 			: [],
 	);
 }
