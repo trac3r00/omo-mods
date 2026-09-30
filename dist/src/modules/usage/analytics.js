@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { isRecord, num, readJson, writeJsonAtomic } from "./util.js";
 export function emptyPerf() {
@@ -129,6 +129,7 @@ export class Analytics {
         }
         const seen = this.seen;
         let added = 0;
+        let changed = !existsSync(this.statePath);
         this.caughtUp = true;
         for (const path of listSessions(this.sessionsDir)) {
             if (performance.now() > deadline) {
@@ -148,7 +149,10 @@ export class Analytics {
                 ? previous
                 : { size: 0, offset: 0, project: projectFromDir(basename(dirname(path))), sessionId: basename(path, ".jsonl").split("_").pop() ?? rel, keys: [] };
             if (size === base.offset) {
-                this.doc.files[rel] = { ...base, size };
+                if (!previous) {
+                    this.doc.files[rel] = { ...base, size };
+                    changed = true;
+                }
                 continue;
             }
             const chunk = readRange(path, base.offset, Math.min(size, base.offset + MAX_CHUNK_BYTES));
@@ -182,9 +186,10 @@ export class Analytics {
                 added++;
             }
             this.doc.files[rel] = { ...state, size, offset: base.offset + Buffer.byteLength(chunk.slice(0, end + 1)) };
+            changed = true;
         }
-        this.prune(now);
-        writeJsonAtomic(this.statePath, this.doc);
+        if (this.prune(now) || changed)
+            writeJsonAtomic(this.statePath, this.doc);
         return added;
     }
     record(file, sample) {
@@ -203,21 +208,31 @@ export class Analytics {
         };
     }
     prune(now) {
+        let changed = false;
         const hourFloor = hourKey(now - HOURLY_DAYS * 86_400_000);
         for (const key of Object.keys(this.doc.hourly))
-            if (key < hourFloor)
+            if (key < hourFloor) {
                 delete this.doc.hourly[key];
+                changed = true;
+            }
         const dayFloor = dayKey(now - DAILY_DAYS * 86_400_000);
         for (const days of Object.values(this.doc.projects))
             for (const key of Object.keys(days))
-                if (key < dayFloor)
+                if (key < dayFloor) {
                     delete days[key];
+                    changed = true;
+                }
         for (const key of Object.keys(this.doc.models))
-            if (key < dayFloor)
+            if (key < dayFloor) {
                 delete this.doc.models[key];
+                changed = true;
+            }
         const sessions = Object.values(this.doc.sessions).sort((a, b) => b.last - a.last);
-        for (const stale of sessions.slice(SESSION_LIMIT))
+        for (const stale of sessions.slice(SESSION_LIMIT)) {
             delete this.doc.sessions[stale.sessionId];
+            changed = true;
+        }
+        return changed;
     }
     data() {
         return { hourly: this.doc.hourly, projects: this.doc.projects, models: this.doc.models, sessions: this.doc.sessions };

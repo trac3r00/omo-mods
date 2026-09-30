@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analytics, cacheSavings, emptyPerf, hourKey, parseAssistant, type PerfAggregate, projectFromDir, summarizePerf, usageBlocks } from "../src/modules/usage/analytics.ts";
@@ -42,6 +42,51 @@ describe("message parsing", () => {
 });
 
 describe("Analytics scan", () => {
+	test("an empty initial scan creates its state only once", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		dirs.push(root);
+		const state = join(root, "analytics.json");
+		const analytics = new Analytics(join(root, "sessions"), state);
+
+		expect(analytics.scan(T0)).toBe(0);
+		const inode = statSync(state).ino;
+		expect(analytics.scan(T0)).toBe(0);
+		expect(statSync(state).ino).toBe(inode);
+	});
+
+	test("an unchanged scan keeps the persisted state file intact", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		dirs.push(root);
+		const sessions = join(root, "sessions");
+		mkdirSync(sessions);
+		writeFileSync(join(sessions, "s1.jsonl"), `${user(T0)}\n${assistant(T0 + 2_000)}\n`);
+		const state = join(root, "analytics.json");
+		const analytics = new Analytics(sessions, state);
+		expect(analytics.scan(T0 + 60_000)).toBe(1);
+		const inode = statSync(state).ino;
+
+		expect(analytics.scan(T0 + 60_000)).toBe(0);
+		expect(statSync(state).ino).toBe(inode);
+		expect(analytics.data().sessions.s1?.perf.requests).toBe(1);
+	});
+
+	test("an unchanged session still persists retention pruning", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		dirs.push(root);
+		const sessions = join(root, "sessions");
+		mkdirSync(sessions);
+		writeFileSync(join(sessions, "s1.jsonl"), `${user(T0)}\n${assistant(T0 + 2_000)}\n`);
+		const state = join(root, "analytics.json");
+		const analytics = new Analytics(sessions, state);
+		expect(analytics.scan(T0 + 60_000)).toBe(1);
+		const inode = statSync(state).ino;
+
+		expect(analytics.scan(T0 + 15 * 86_400_000)).toBe(0);
+		expect(analytics.data().hourly[hourKey(T0)]).toBeUndefined();
+		expect(statSync(state).ino).not.toBe(inode);
+		expect(new Analytics(sessions, state).data().hourly[hourKey(T0)]).toBeUndefined();
+	});
+
 	test("scans incrementally, de-duplicates forked copies, and groups by hour, project, model and session", () => {
 		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
 		dirs.push(root);
