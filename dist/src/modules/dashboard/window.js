@@ -13,6 +13,7 @@ export class ChatWindow {
     busy = false;
     reading = false;
     width = 0;
+    mousePressMode;
     readSocket;
     options;
     constructor(options) {
@@ -113,11 +114,30 @@ export class ChatWindow {
         const mode = event.x >= 1 && event.x <= 3 ? "off" : event.x >= 5 && event.x <= 7 ? "toggle" : undefined;
         if (!mode)
             return;
-        if (event.type === "click")
-            void this.action(mode);
-        if (event.type === "press" || event.type === "release" || event.type === "click")
-            return { handled: true, render: false };
-        return;
+        switch (event.type) {
+            case "press":
+                this.mousePressMode = mode;
+                void this.action(mode);
+                break;
+            case "click": {
+                const suppressClick = this.mousePressMode === mode;
+                this.mousePressMode = undefined;
+                if (!suppressClick)
+                    void this.action(mode);
+                break;
+            }
+            case "release":
+                return { handled: true, render: false };
+            case "move":
+            case "drag":
+            case "wheel":
+                return;
+            default: {
+                const exhaustive = event.type;
+                return exhaustive;
+            }
+        }
+        return { handled: true, render: false };
     }
     invalidate() { }
 }

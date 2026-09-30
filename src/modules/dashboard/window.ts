@@ -26,6 +26,7 @@ export class ChatWindow implements Component {
 	private busy = false;
 	private reading = false;
 	private width = 0;
+	private mousePressMode: "on" | "off" | "toggle" | undefined;
 	private readonly readSocket;
 	private readonly options: ChatWindowOptions;
 
@@ -117,9 +118,29 @@ export class ChatWindow implements Component {
 		if (event.button !== "left" || event.y !== 0 || event.x >= this.width) return;
 		const mode = event.x >= 1 && event.x <= 3 ? "off" : event.x >= 5 && event.x <= 7 ? "toggle" : undefined;
 		if (!mode) return;
-		if (event.type === "click") void this.action(mode);
-		if (event.type === "press" || event.type === "release" || event.type === "click") return { handled: true, render: false };
-		return;
+		switch (event.type) {
+			case "press":
+				this.mousePressMode = mode;
+				void this.action(mode);
+				break;
+			case "click": {
+				const suppressClick = this.mousePressMode === mode;
+				this.mousePressMode = undefined;
+				if (!suppressClick) void this.action(mode);
+				break;
+			}
+			case "release":
+				return { handled: true, render: false };
+			case "move":
+			case "drag":
+			case "wheel":
+				return;
+			default: {
+				const exhaustive: never = event.type;
+				return exhaustive;
+			}
+		}
+		return { handled: true, render: false };
 	}
 
 	invalidate(): void {}

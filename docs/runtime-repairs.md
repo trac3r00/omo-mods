@@ -42,6 +42,9 @@ Restarting only an extension is not sufficient.
   documented cache contract), there is no warm cache left to protect, so it
   follows the automatic pin to your preferred account again.
 - Account-switch notices do not contain credentials or personal identifiers.
+- Native mouse controls on OmO 5.1.4: standard cursor-position queries work
+  under Herdr, renderer changes transfer widget capture leases, and widget
+  remounts retain capture until the widget is explicitly removed.
 
 A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
 role/subagent fallback handoff). Those paths belong to the omo-ai package that
@@ -49,6 +52,10 @@ owns the engine, nested or hoisted beside it, and the recipe then applies only
 to that exact omo-ai version (`omoVersion`). Senpi's AI package is likewise
 repaired where the engine loads it: bundled inside the engine through OmO 5.1.0,
 hoisted beside it from 5.1.4.
+The 5.1.4 mouse repair also requires the exact
+`@code-yeongyu/senpi-tui@2026.9.29-5` package behind the
+`@earendil-works/pi-tui` alias, nested or hoisted beside the engine. Both the
+dependency modules and the native CLI's inlined implementations are repaired.
 
 Support is an exact package-version and file-content contract, not a version
 range. A newer version is not presumed safe. An unknown version, modified input,

@@ -108,12 +108,16 @@ test.each([
 
 test("native mouse controls capture only their own cells", async () => {
 	const f = fixture();
+	const actions: string[] = [];
+	f.window.action = async (mode) => { actions.push(mode); };
 	f.window.render(80);
 	const event: TuiMouseEvent = { type: "press", button: "left", x: 6, y: 0, screenX: 6, screenY: 30, width: 80, height: 1, shift: false, ctrl: false, alt: false };
 	expect(f.window.handleMouse(event)?.handled).toBe(true);
 	expect(f.window.handleMouse({ ...event, x: 30 })).toBeUndefined();
 	expect(f.window.handleMouse({ ...event, y: 1 })).toBeUndefined();
-	expect(f.calls).toEqual([]);
+	expect(f.window.handleMouse({ ...event, button: "right" })).toBeUndefined();
+	expect(f.window.handleMouse({ ...event, x: 80, screenX: 80 })).toBeUndefined();
+	expect(actions).toEqual(["toggle"]);
 	const changed = Promise.withResolvers<void>();
 	const window = new ChatWindow({ herdr: f.herdr, paneId: "main", changed: async () => changed.resolve(), redraw: () => {}, error: (message) => changed.reject(new Error(message)) });
 	window.render(80);
@@ -122,6 +126,33 @@ test("native mouse controls capture only their own cells", async () => {
 	expect(f.calls).toContainEqual(["pane", "zoom", "main", "--toggle"]);
 	expect(window.maximized).toBe(true);
 }, 5_000);
+
+test("native zoom press survives a streamed redraw before release", () => {
+	const f = fixture();
+	const actions: string[] = [];
+	f.window.action = async (mode) => { actions.push(mode); };
+	f.window.render(80);
+	const press: TuiMouseEvent = { type: "press", button: "left", x: 6, y: 0, screenX: 6, screenY: 30, width: 80, height: 1, shift: false, ctrl: false, alt: false };
+
+	f.window.handleMouse(press);
+	f.window.summary = "streamed response";
+	f.window.render(80);
+
+	expect(actions).toEqual(["toggle"]);
+});
+
+test("native zoom press and synthesized click dispatch only once", () => {
+	const f = fixture();
+	const actions: string[] = [];
+	f.window.action = async (mode) => { actions.push(mode); };
+	f.window.render(80);
+	const press: TuiMouseEvent = { type: "press", button: "left", x: 6, y: 0, screenX: 6, screenY: 30, width: 80, height: 1, shift: false, ctrl: false, alt: false };
+
+	f.window.handleMouse(press);
+	f.window.handleMouse({ ...press, type: "click" });
+
+	expect(actions).toEqual(["toggle"]);
+});
 
 test("hidden dashboard sizing leaves the tiled layout alone during zoom", async () => {
 	const f = fixture();

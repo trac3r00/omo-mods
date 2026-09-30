@@ -535,7 +535,7 @@ export const recipe = {
         {
             "path": "dist/modes/interactive/interactive-mode.js",
             "beforeSha256": "b25fff5d383616e4ac81275a5b2d53eae60ed65d6704510266c8703a775e1ea2",
-            "afterSha256": "379365cdb5a02ed497db68c6f23fdffc145330322487e88a57dae7cb2da23a9c",
+            "afterSha256": "ff60cd43908418029ac60e5b1cee66f3c74e09eb1471bb53035987ef1bee2da1",
             "edits": [
                 {
                     "before": "m \"../../core/compaction/branch-summarization.js\";\nimport { AssistantEditError, assistantTextEquals } from \"../../core/edited",
@@ -548,13 +548,44 @@ export const recipe = {
                 {
                     "before": "lers();\n    }\n}\n//# sourceMappingURL=interactive-mode.js.map",
                     "after": "lers();\n    }\n}\n//# sourceMappingURL=interactive-mode.js.map\n"
+                },
+                {
+                    "before": "        this.pauseQuestionMouseCapture();\n        previousUi.stop({ preserveScreen: true });",
+                    "after": "        const nextUi = createInteractiveTui({\n            tuiMode: mode,\n            showHardwareCursor,\n            logDirectory: getAgentDir(),\n            terminal,\n            onRightClickPaste: this.onRightClickPaste,\n            fullscreenCopyOnSelect: this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.() ?? true,\n            mouse: this.terminalMouseMode !== \"off\",\n        });\n        this.pauseQuestionMouseCapture();\n        previousUi.transferMouseCaptureTo(nextUi);\n        previousUi.stop({ preserveScreen: true });"
+                },
+                {
+                    "before": "        if (TuiLayouts.isViewportTUI(previousUi))\n            previousUi.setLayoutRoot(undefined);\n        const nextUi = createInteractiveTui({\n            tuiMode: mode,\n            showHardwareCursor,\n            logDirectory: getAgentDir(),\n            terminal,\n            onRightClickPaste: this.onRightClickPaste,\n            fullscreenCopyOnSelect: this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.() ?? true,\n            mouse: this.terminalMouseMode !== \"off\",\n        });\n        nextUi.setClearOnShrink(clearOnShrink);",
+                    "after": "        if (TuiLayouts.isViewportTUI(previousUi))\n            previousUi.setLayoutRoot(undefined);\n        nextUi.setClearOnShrink(clearOnShrink);"
+                },
+                {
+                    "before": "    renderWidgetContainer(container, widgets, spacerWhenEmpty, leadingSpacer) {\n        container.clear();",
+                    "after": "    renderWidgetContainer(container, widgets, spacerWhenEmpty, leadingSpacer) {\n        container.detachAll();"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "379365cdb5a02ed497db68c6f23fdffc145330322487e88a57dae7cb2da23a9c",
+                    "edits": [
+                        {
+                            "before": "        this.pauseQuestionMouseCapture();\n        previousUi.stop({ preserveScreen: true });",
+                            "after": "        const nextUi = createInteractiveTui({\n            tuiMode: mode,\n            showHardwareCursor,\n            logDirectory: getAgentDir(),\n            terminal,\n            onRightClickPaste: this.onRightClickPaste,\n            fullscreenCopyOnSelect: this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.() ?? true,\n            mouse: this.terminalMouseMode !== \"off\",\n        });\n        this.pauseQuestionMouseCapture();\n        previousUi.transferMouseCaptureTo(nextUi);\n        previousUi.stop({ preserveScreen: true });"
+                        },
+                        {
+                            "before": "        if (TuiLayouts.isViewportTUI(previousUi))\n            previousUi.setLayoutRoot(undefined);\n        const nextUi = createInteractiveTui({\n            tuiMode: mode,\n            showHardwareCursor,\n            logDirectory: getAgentDir(),\n            terminal,\n            onRightClickPaste: this.onRightClickPaste,\n            fullscreenCopyOnSelect: this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.() ?? true,\n            mouse: this.terminalMouseMode !== \"off\",\n        });\n        nextUi.setClearOnShrink(clearOnShrink);",
+                            "after": "        if (TuiLayouts.isViewportTUI(previousUi))\n            previousUi.setLayoutRoot(undefined);\n        nextUi.setClearOnShrink(clearOnShrink);"
+                        },
+                        {
+                            "before": "    renderWidgetContainer(container, widgets, spacerWhenEmpty, leadingSpacer) {\n        container.clear();",
+                            "after": "    renderWidgetContainer(container, widgets, spacerWhenEmpty, leadingSpacer) {\n        container.detachAll();"
+                        }
+                    ]
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/chunk-63QHOG5A.js",
             "beforeSha256": "73f833db0cccb60d3458852949f4b127b906608a95e2a19dcd55cc2705fb3a42",
-            "afterSha256": "316e111fa69b884ebe6070690850050ae48b7b854fd88aed8a5befa270709ec0",
+            "afterSha256": "637468de9843821ec6cced59f02a3481339e46667b4a600035921632bf9b147a",
             "edits": [
                 {
                     "before": "{ __piWorkerThreads.markAsUncloneable = () => {}; } }\nimport{InvalidSidecarStoreError,Unsuppor",
@@ -771,6 +802,29 @@ export const recipe = {
                 {
                     "before": "            providerId: model.provider,\n            modelId: model.id,\n",
                     "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+                },
+                {
+                    "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,mouse:this.terminalMouseMode!==\"off\"})",
+                    "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
+                },
+                {
+                    "before": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}",
+                    "after": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.detachAll(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "316e111fa69b884ebe6070690850050ae48b7b854fd88aed8a5befa270709ec0",
+                    "edits": [
+                        {
+                            "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,mouse:this.terminalMouseMode!==\"off\"})",
+                            "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
+                        },
+                        {
+                            "before": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}",
+                            "after": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.detachAll(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}"
+                        }
+                    ]
                 }
             ]
         },
@@ -1370,7 +1424,88 @@ export const recipe = {
                     "after": "snapshot=void 0;/* omo-extension repair: run the repaired install in place; a runtime snapshot of this build taken before the repair would keep running the stock bundle */"
                 }
             ]
+        },
+        {
+            "path": "node_modules/@earendil-works/pi-tui/dist/terminal.js",
+            "beforeSha256": "0f65c1dc5135222b711854aa6584143eed10ced03f66acc6b11d37a8f7bbe608",
+            "afterSha256": "69d9f6db5d6f9cd873bcb1ae2cfd86972c9ab76591faf77226af8e52a2e489dc",
+            "edits": [
+                {
+                    "before": "export function parseCursorPositionResponse(sequence) {\n    const match = /^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);\n    return match\n        ? {\n            row: Number(match[1]),\n            column: Number(match[2]),\n            ...(match[3] === undefined ? {} : { page: Number(match[3]) }),\n        }\n        : undefined;\n}",
+                    "after": "export function parseCursorPositionResponse(sequence) {\n    const match = /^\\x1b\\[(?:\\?)?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);\n    return match\n        ? {\n            row: Number(match[1]),\n            column: Number(match[2]),\n            ...(match[3] === undefined ? {} : { page: Number(match[3]) }),\n        }\n        : undefined;\n}"
+                },
+                {
+                    "before": "    issueCursorQuery() {\n        if (!this.keyboardNegotiationSettled || !this.cursorQuery || this.cursorQuery.issued)\n            return;\n        this.cursorQuery.issued = true;\n        this.rawWrite(\"\\x1b[?6n\");\n        const pending = this.cursorQuery;\n        if (pending?.tmuxPane !== undefined) {\n            void queryTmuxCursorPosition(pending.tmuxPane, pending.deadline, this.tmuxExecFile).then((position) => {\n                if (this.cursorQuery !== pending)\n                    return;\n                if (Date.now() >= pending.deadline)\n                    this.cursorQueryTimedOut = true;\n                this.settleCursorQuery(this.cursorQueryTimedOut ? undefined : position);\n            });\n        }\n    }",
+                    "after": "    issueCursorQuery() {\n        if (!this.keyboardNegotiationSettled || !this.cursorQuery || this.cursorQuery.issued)\n            return;\n        this.cursorQuery.issued = true;\n        this.rawWrite(\"\\x1b[6n\");\n        const pending = this.cursorQuery;\n        if (pending?.tmuxPane !== undefined) {\n            void queryTmuxCursorPosition(pending.tmuxPane, pending.deadline, this.tmuxExecFile).then((position) => {\n                if (this.cursorQuery !== pending)\n                    return;\n                if (Date.now() >= pending.deadline)\n                    this.cursorQueryTimedOut = true;\n                this.settleCursorQuery(this.cursorQueryTimedOut ? undefined : position);\n            });\n        }\n    }"
+                }
+            ]
+        },
+        {
+            "path": "node_modules/@earendil-works/pi-tui/dist/tui.js",
+            "beforeSha256": "46566d3fa2fb05c776bfb1bfd7c454e76d9a3ceaad072fa33a7850b9bf6c1a44",
+            "afterSha256": "5ffa30e44d5eb7d55ea2280f10d762ea949919b312b2d913004c6cfcaefefa8d",
+            "edits": [
+                {
+                    "before": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, reason);\n        if (first) {\n            this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n                this.placementEpoch++;\n                this.mouseExternalWritePending = true;\n            });\n            this.applyMouseTracking(this.mouseCaptureEnabled);\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            if (!this.mouseLeases.delete(token))\n                return;\n            if (this.mouseLeases.size === 0)\n                this.applyMouseTracking(false);\n        };\n    }\n    resetMouseCaptureState()",
+                    "after": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const lease = { reason, owner: this };\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, lease);\n        if (first) {\n            this.syncMouseCaptureState();\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            const owner = lease.owner;\n            if (!owner.mouseLeases.delete(token))\n                return;\n            if (owner.mouseLeases.size === 0)\n                owner.applyMouseTracking(false);\n        };\n    }\n    transferMouseCaptureTo(nextUi) {\n        for (const [token, lease] of this.mouseLeases) {\n            nextUi.mouseLeases.set(token, lease);\n            lease.owner = nextUi;\n        }\n        this.mouseLeases.clear();\n    }\n    syncMouseCaptureState() {\n        if (!this.mouseCaptureEnabled || this.stopped)\n            return;\n        this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n            this.placementEpoch++;\n            this.mouseExternalWritePending = true;\n        });\n        this.applyMouseTracking(this.mouseCaptureEnabled);\n    }\n    resetMouseCaptureState()"
+                },
+                {
+                    "before": "    start() {\n        this.stopped = false;\n        this.renderRequested = false;\n        this.inputRenderPending = false;\n        this.#lastCursorVisibility = undefined;\n        this.beforeTerminalStart();\n        this.terminal.start((data) => this.handleTerminalInput(data), () => this.requestRender());\n        this.afterTerminalStart();\n        if (process.env.TMUX)\n            this.terminal.write(ENABLE_FOCUS_REPORTING);\n        this.#setCursorVisibility(false);\n        if (this.terminalColorSchemeNotificationsEnabled) {\n            this.terminal.write(\"\\x1b[?2031h\");\n        }\n        this.queryCellSize();\n        this.requestRender();\n    }",
+                    "after": "    start() {\n        this.stopped = false;\n        this.renderRequested = false;\n        this.inputRenderPending = false;\n        this.#lastCursorVisibility = undefined;\n        this.beforeTerminalStart();\n        this.terminal.start((data) => this.handleTerminalInput(data), () => this.requestRender());\n        this.afterTerminalStart();\n        this.syncMouseCaptureState();\n        if (process.env.TMUX)\n            this.terminal.write(ENABLE_FOCUS_REPORTING);\n        this.#setCursorVisibility(false);\n        if (this.terminalColorSchemeNotificationsEnabled) {\n            this.terminal.write(\"\\x1b[?2031h\");\n        }\n        this.queryCellSize();\n        this.requestRender();\n    }"
+                }
+            ]
+        },
+        {
+            "path": "dist/bundle/chunks/chunk-HEKLJWA4.js",
+            "beforeSha256": "434bf88de5b61bbf33a2b86c10eeb45a27f6a9826524e48eaa1c4c612b30d252",
+            "afterSha256": "4cc23a64d7536d3dde05a8e92f21d626634925d3e1552f4b6cb6820c212eb9aa",
+            "edits": [
+                {
+                    "before": "function parseCursorPositionResponse(sequence){let match=/^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);return match?{row:Number(match[1]),column:Number(match[2]),...match[3]===void 0?{}:{page:Number(match[3])}}:void 0}",
+                    "after": "function parseCursorPositionResponse(sequence){let match=/^\\x1b\\[(?:\\?)?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);return match?{row:Number(match[1]),column:Number(match[2]),...match[3]===void 0?{}:{page:Number(match[3])}}:void 0}"
+                },
+                {
+                    "before": "function isKeyboardProtocolNegotiationSequencePrefix(sequence){return sequence===\"\\x1B[\"||/^\\x1b\\[\\?[\\d;]*$/.test(sequence)}",
+                    "after": "function isKeyboardProtocolNegotiationSequencePrefix(sequence){return sequence===\"\\x1B[\"||/^\\x1b\\[(?:\\?)?[\\d;]*$/.test(sequence)}"
+                },
+                {
+                    "before": "issueCursorQuery(){if(!this.keyboardNegotiationSettled||!this.cursorQuery||this.cursorQuery.issued)return;this.cursorQuery.issued=!0,this.rawWrite(\"\\x1B[?6n\");let pending=this.cursorQuery;pending?.tmuxPane!==void 0&&queryTmuxCursorPosition(pending.tmuxPane,pending.deadline,this.tmuxExecFile).then(position=>{this.cursorQuery===pending&&(Date.now()>=pending.deadline&&(this.cursorQueryTimedOut=!0),this.settleCursorQuery(this.cursorQueryTimedOut?void 0:position))})}",
+                    "after": "issueCursorQuery(){if(!this.keyboardNegotiationSettled||!this.cursorQuery||this.cursorQuery.issued)return;this.cursorQuery.issued=!0,this.rawWrite(\"\\x1B[6n\");let pending=this.cursorQuery;pending?.tmuxPane!==void 0&&queryTmuxCursorPosition(pending.tmuxPane,pending.deadline,this.tmuxExecFile).then(position=>{this.cursorQuery===pending&&(Date.now()>=pending.deadline&&(this.cursorQueryTimedOut=!0),this.settleCursorQuery(this.cursorQueryTimedOut?void 0:position))})}"
+                },
+                {
+                    "before": "acquireMouseCapture(reason){let token=Symbol(reason),first=this.mouseLeases.size===0;return this.mouseLeases.set(token,reason),first&&(this.mouseWriteUnsubscribe??=this.terminal.observeExternalWrites?.(()=>{this.placementEpoch++,this.mouseExternalWritePending=!0}),this.applyMouseTracking(this.mouseCaptureEnabled),this.calibrateMouseAnchor()),()=>{this.mouseLeases.delete(token)&&this.mouseLeases.size===0&&this.applyMouseTracking(!1)}}",
+                    "after": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const lease = { reason, owner: this };\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, lease);\n        if (first) {\n            this.syncMouseCaptureState();\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            const owner = lease.owner;\n            if (!owner.mouseLeases.delete(token))\n                return;\n            if (owner.mouseLeases.size === 0)\n                owner.applyMouseTracking(false);\n        };\n    }\n    transferMouseCaptureTo(nextUi) {\n        for (const [token, lease] of this.mouseLeases) {\n            nextUi.mouseLeases.set(token, lease);\n            lease.owner = nextUi;\n        }\n        this.mouseLeases.clear();\n    }\n    syncMouseCaptureState() {\n        if (!this.mouseCaptureEnabled || this.stopped)\n            return;\n        this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n            this.placementEpoch++;\n            this.mouseExternalWritePending = true;\n        });\n        this.applyMouseTracking(this.mouseCaptureEnabled);\n    }\n\n"
+                },
+                {
+                    "before": "start(){this.stopped=!1,this.renderRequested=!1,this.inputRenderPending=!1,this.#lastCursorVisibility=void 0,this.beforeTerminalStart(),this.terminal.start(data=>this.handleTerminalInput(data),()=>this.requestRender()),this.afterTerminalStart(),process.env.TMUX&&this.terminal.write(ENABLE_FOCUS_REPORTING),this.#setCursorVisibility(!1),this.terminalColorSchemeNotificationsEnabled&&this.terminal.write(\"\\x1B[?2031h\"),this.queryCellSize(),this.requestRender()}",
+                    "after": "start(){this.stopped=!1,this.renderRequested=!1,this.inputRenderPending=!1,this.#lastCursorVisibility=void 0,this.beforeTerminalStart(),this.terminal.start(data=>this.handleTerminalInput(data),()=>this.requestRender()),this.afterTerminalStart(),this.syncMouseCaptureState(),process.env.TMUX&&this.terminal.write(ENABLE_FOCUS_REPORTING),this.#setCursorVisibility(!1),this.terminalColorSchemeNotificationsEnabled&&this.terminal.write(\"\\x1B[?2031h\"),this.queryCellSize(),this.requestRender()}"
+                },
+                {
+                    "before": "resetMouseCaptureState(){this.mouseLeases.clear(),",
+                    "after": "resetMouseCaptureState(preserveLeases=!1){preserveLeases||this.mouseLeases.clear(),"
+                },
+                {
+                    "before": "this.beforeTerminalStop(options),this.resetMouseCaptureState(),",
+                    "after": "this.beforeTerminalStop(options),this.resetMouseCaptureState(!0),"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "7cb7d0c2f2bf47be7dd4b021dc259f517cbdb846a7036645c13ee276a6cc1766",
+                    "edits": [
+                        {
+                            "before": "resetMouseCaptureState(){this.mouseLeases.clear(),",
+                            "after": "resetMouseCaptureState(preserveLeases=!1){preserveLeases||this.mouseLeases.clear(),"
+                        },
+                        {
+                            "before": "this.beforeTerminalStop(options),this.resetMouseCaptureState(),",
+                            "after": "this.beforeTerminalStop(options),this.resetMouseCaptureState(!0),"
+                        }
+                    ]
+                }
+            ]
         }
     ],
-    "omoVersion": "5.1.4"
+    "omoVersion": "5.1.4",
+    "tuiVersion": "2026.9.29-5"
 };

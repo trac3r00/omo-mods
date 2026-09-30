@@ -14,5 +14,7 @@ export type RepairRecipe = {
 	aiVersion: string;
 	/** Required when any path starts with `plugin/`: those files belong to the omo-ai package owning the engine. */
 	omoVersion?: string;
+	/** Required when any path targets `node_modules/@earendil-works/pi-tui/`. */
+	tuiVersion?: string;
 	files: readonly RepairFile[];
 };

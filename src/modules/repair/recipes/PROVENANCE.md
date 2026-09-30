@@ -140,9 +140,20 @@ so `dist/bundle/cli.js` makes a repaired install run in place instead of from a
 snapshot of the stock bundle. No edit was dropped; it has no superseded
 postimages.
 
-The sole dependency implementation excerpt is the senpi-ai pool merge seam,
-also present in the shared bundle and worker. No unrelated third-party library
-implementation is included. Native supervisor QA consumes a separately supplied
+The 5.1.4 mouse revision additionally targets the MIT-licensed
+`@earendil-works/pi-tui` alias, resolving to
+`@code-yeongyu/senpi-tui@2026.9.29-5`. Its bounded edits accept standard and
+private cursor-position replies, request standard cursor positions, and transfer
+capture leases across renderer replacement. The CLI's inlined TUI implementation
+in `chunk-HEKLJWA4.js` receives the same changes. Modular and bundled
+`renderWidgetContainer` detach components during remount rather than disposing
+components still held in the widget map; explicit replacement/removal remains
+responsible for disposal. The changed interactive-mode and main bundle entries
+retain upgrade edits from their earlier reviewed postimages.
+
+Dependency implementation excerpts are the senpi-ai pool merge seam and the
+senpi-tui cursor/capture seams, also present in their native bundles. No unrelated
+third-party library implementation is included. Native supervisor QA consumes a separately supplied
 official OmO supervisor path; that implementation is not vendored.
 
 See `test/repair-recipes/REPORT.md` for qualification commands and results.
