@@ -7,7 +7,7 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 export interface Suggestion {
 	readonly id: string;
 	readonly sessionId: string;
-	readonly evidence: Pick<Alert, "kind" | "title" | "body" | "at" | "sessionId" | "sessionFile" | "cwd" | "link">;
+	readonly evidence: Pick<Alert, "kind" | "title" | "body" | "at" | "sessionId" | "sessionFile" | "entryId" | "cwd" | "link">;
 	readonly next: string;
 	readonly command?: string;
 }
@@ -36,6 +36,7 @@ export function readCompanion(path: string): CompanionState {
 		Number.isFinite(item.evidence.at) && typeof item.evidence.kind === "string" && isAlertKind(item.evidence.kind) &&
 		(item.evidence.sessionId === undefined || typeof item.evidence.sessionId === "string") &&
 		(item.evidence.sessionFile === undefined || typeof item.evidence.sessionFile === "string") &&
+		(item.evidence.entryId === undefined || typeof item.evidence.entryId === "string") &&
 		(item.evidence.cwd === undefined || typeof item.evidence.cwd === "string") &&
 		(item.evidence.link === undefined || typeof item.evidence.link === "string") &&
 		(item.command === undefined || typeof item.command === "string"),
@@ -54,7 +55,8 @@ export function writeCompanion(path: string, state: CompanionState): void {
 
 export function suggest(state: CompanionState, sessionId: string, alert: Alert, next: string, command?: string): { state: CompanionState; added?: Suggestion } {
 	if (!state.enabled) return { state };
-	const key = createHash("sha256").update(JSON.stringify([sessionId, alert.kind, alert.title, alert.body])).digest("hex").slice(0, 20);
+	const identity = alert.kind === "done" && alert.entryId ? [sessionId, alert.kind, alert.entryId] : [sessionId, alert.kind, alert.title, alert.body];
+	const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 20);
 	if (state.seen.includes(key)) return { state };
 	const evidence = {
 		kind: alert.kind,
@@ -63,6 +65,7 @@ export function suggest(state: CompanionState, sessionId: string, alert: Alert, 
 		at: alert.at,
 		...(alert.sessionId ? { sessionId: alert.sessionId } : {}),
 		...(alert.sessionFile ? { sessionFile: alert.sessionFile } : {}),
+		...(alert.entryId ? { entryId: alert.entryId } : {}),
 		...(alert.cwd ? { cwd: alert.cwd } : {}),
 		...(alert.link ? { link: alert.link } : {}),
 	};

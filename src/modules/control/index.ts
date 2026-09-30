@@ -87,7 +87,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 		}
 		ctx.ui.notify(`Watchdog: ${body}`, "warning");
 		if (inHerdr()) void herdr.notify("OmO looks stuck", body, "request");
-		emitAlert({ kind: "stall", title: "OmO looks stuck", body, urgent: true });
+		emitAlert({ kind: "stall", title: "OmO looks stuck", body, urgent: true, sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd });
 	}
 
 	const timerFile = (): string => timerPath(dataDir ?? "");

@@ -66,10 +66,11 @@ export default function notifyModule(pi: ExtensionAPI, _hub: Hub): void {
 	let turnStartedAt: number | undefined;
 	const dedupe = new Dedupe();
 
-	const where = (): Pick<Alert, "sessionId" | "sessionFile" | "cwd"> => {
+	const where = (): Pick<Alert, "sessionId" | "sessionFile" | "entryId" | "cwd"> => {
 		if (!ctxRef) return {};
 		const file = ctxRef.sessionManager.getSessionFile?.();
-		return { sessionId: ctxRef.sessionManager.getSessionId(), cwd: ctxRef.cwd, ...(file ? { sessionFile: file } : {}) };
+		const entryId = ctxRef.sessionManager.getLeafId();
+		return { sessionId: ctxRef.sessionManager.getSessionId(), cwd: ctxRef.cwd, ...(file ? { sessionFile: file } : {}), ...(entryId ? { entryId } : {}) };
 	};
 	const withLink = async (alert: Alert): Promise<Alert> => {
 		const link = ctxRef ? await chatLink(extensionDataDir(ctxRef.agentDir), alert.sessionId).catch(() => undefined) : undefined;
@@ -78,39 +79,53 @@ export default function notifyModule(pi: ExtensionAPI, _hub: Hub): void {
 	const label = (): string => ctxRef?.sessionManager.getSessionName?.() || (ctxRef ? basename(ctxRef.cwd) : "OmO");
 
 	let unsubscribeBlocked: (() => void) | undefined;
+	let unsubscribeAlerts: (() => void) | undefined;
 
-	onAlert((alert) => {
-		if (!path) return;
-		const push = dedupe.fresh(alert);
-		void withLink({ ...where(), ...alert }).then((full) => deliver(readNotifyConfig(path as string), full, push));
-	});
-
-	pi.on("session_start", async (_event, ctx) => {
+	function bindSession(ctx: ExtensionContext): void {
 		ctxRef = ctx;
 		path = notifyConfigPath(ctx.agentDir);
+		unsubscribeAlerts?.();
+		unsubscribeAlerts = onAlert((alert) => {
+			if (!path) return;
+			const config = readNotifyConfig(path);
+			const push = dedupe.fresh(alert);
+			void withLink({ ...where(), ...alert }).then((full) => deliver(config, full, push));
+		});
 		unsubscribeBlocked?.();
 		unsubscribeBlocked = pi.events.on("herdr:blocked", (data: unknown) => {
 			if (!isRecord(data) || data.active !== true) return;
 			const what = typeof data.label === "string" && data.label ? data.label : "a question";
-			emitAlert({ kind: "blocked", title: `OmO needs you · ${label()}`, body: `Waiting on ${what}.`, urgent: true });
+			emitAlert({ ...where(), kind: "blocked", title: `OmO needs you · ${label()}`, body: `Waiting on ${what}.`, urgent: true });
 		});
+	}
+	pi.on("session_start", async (_event, ctx) => bindSession(ctx));
+	pi.on("session_resumed", async (_event, ctx) => bindSession(ctx));
+
+	pi.on("session_shutdown", async () => {
+		unsubscribeAlerts?.();
+		unsubscribeBlocked?.();
+		unsubscribeAlerts = undefined;
+		unsubscribeBlocked = undefined;
+		ctxRef = undefined;
+		path = undefined;
+		turnStartedAt = undefined;
 	});
 
 	pi.on("agent_start", async (_event, ctx) => {
-		ctxRef = ctx;
+		bindSession(ctx);
 		turnStartedAt = Date.now();
-		emitAlert({ kind: "busy", title: `OmO working · ${label()}`, body: "A turn started." });
+		emitAlert({ ...where(), kind: "busy", title: `OmO working · ${label()}`, body: "A turn started." });
 	});
 
 	pi.on("agent_settled", async (_event, ctx) => {
 		ctxRef = ctx;
 		const started = turnStartedAt;
 		turnStartedAt = undefined;
-		emitAlert({ kind: "idle", title: `OmO idle · ${label()}`, body: "Ready for the next message." });
+		emitAlert({ ...where(), kind: "idle", title: `OmO idle · ${label()}`, body: "Ready for the next message." });
 		if (started === undefined || !path) return;
 		const ran = Date.now() - started;
 		if (ran < readNotifyConfig(path).doneAfterSeconds * 1_000) return;
-		emitAlert({ kind: "done", title: `OmO finished · ${label()}`, body: `The turn finished after ${ran < 60_000 ? `${Math.max(1, Math.round(ran / 1_000))}s` : formatDuration(ran)}.` });
+		emitAlert({ ...where(), kind: "done", title: `OmO finished · ${label()}`, body: `The turn finished after ${ran < 60_000 ? `${Math.max(1, Math.round(ran / 1_000))}s` : formatDuration(ran)}.` });
 	});
 
 	pi.registerCommand("notify", {
@@ -119,12 +134,12 @@ export default function notifyModule(pi: ExtensionAPI, _hub: Hub): void {
 		getArgumentCompletions: (prefix) =>
 			["ntfy", "ntfy-token", "pushover", "off", "events", "hook", "done-after", "test"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
-			ctxRef = ctx;
-			path = notifyConfigPath(ctx.agentDir);
-			const config = readNotifyConfig(path);
+			bindSession(ctx);
+			const configPath = notifyConfigPath(ctx.agentDir);
+			const config = readNotifyConfig(configPath);
 			const [verb = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
 			const save = (next: NotifyConfig, message: string): void => {
-				writeNotifyConfig(path as string, next);
+				writeNotifyConfig(configPath, next);
 				ctx.ui.notify(message, "info");
 			};
 			try {

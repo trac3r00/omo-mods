@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
 import companionModule from "../src/modules/companion/index.ts";
+import notifyModule from "../src/modules/notify/index.ts";
 import { companionStatePath, readCompanion } from "../src/modules/companion/store.ts";
 import { emitAlert } from "../src/shared/alerts.ts";
 
@@ -45,7 +46,7 @@ function fixture(sessionId = "session-1") {
 	if (!handler || !start || !stop) throw new Error("companion did not register its handlers");
 	shutdowns.push(() => stop({}, ctx));
 	return {
-		agentDir, notices, state: () => readCompanion(companionStatePath(agentDir, sessionId)),
+		agentDir, notices, ctx, state: () => readCompanion(companionStatePath(agentDir, sessionId)),
 		path: companionStatePath(agentDir, sessionId),
 		start: () => start({}, ctx),
 		stop: () => stop({}, ctx),
@@ -178,6 +179,61 @@ test("offers one review after a tool-backed run settles without claiming task su
 	});
 	expect(app.state().suggestions[0]?.evidence.body).toContain("leaf-1");
 	expect(app.notices.at(-1)?.level).toBe("info");
+});
+
+test("native settlement and notification advice share one source entry", async () => {
+	// Given
+	const app = fixture();
+	await app.start();
+	await app.run("on");
+	await app.event("agent_end", { type: "agent_end", messages: [{ role: "toolResult" }] });
+	// When
+	emitAlert({ kind: "done", title: "Notification completion", body: "A completed turn", sessionId: "session-1", entryId: "leaf-1" });
+	await app.event("agent_settled", { type: "agent_settled" });
+	// Then
+	expect(app.state().suggestions).toHaveLength(1);
+	expect(app.state().suggestions[0]?.evidence.entryId).toBe("leaf-1");
+});
+
+test("native blocked notifications reach only their source companion and unsubscribe on shutdown", async () => {
+	// Given
+	const app = fixture();
+	await app.start();
+	await app.run("on");
+	const events = new Map<string, EventHandler>();
+	let blocked: ((data: unknown) => void) | undefined;
+	const pi = {
+		on: (name: string, handler: EventHandler) => events.set(name, handler),
+		registerCommand: () => {},
+		events: {
+			on: (_name: string, handler: (data: unknown) => void) => {
+				blocked = handler;
+				return () => { blocked = undefined; };
+			},
+		},
+	};
+	notifyModule(pi as never, new Hub(0));
+	const start = events.get("session_start");
+	const stop = events.get("session_shutdown");
+	if (!start || !stop) throw new Error("notification lifecycle is not registered");
+	shutdowns.push(() => stop({}, app.ctx));
+	await start({}, app.ctx);
+	// When
+	blocked?.({ active: true, label: "Choose a branch" });
+	// Then
+	expect(app.state().suggestions).toHaveLength(1);
+	expect(app.state().suggestions[0]?.evidence).toMatchObject({ kind: "blocked", sessionId: "session-1", entryId: "leaf-1" });
+	await stop({}, app.ctx);
+	expect(blocked).toBeUndefined();
+	await app.event("session_shutdown", {});
+	app.ctx.sessionManager.getSessionId = () => "session-2";
+	await app.event("session_start", { reason: "new" });
+	await app.run("on");
+	await start({ reason: "new" }, app.ctx);
+	blocked?.({ active: true, label: "Choose a branch" });
+	const next = readCompanion(companionStatePath(app.agentDir, "session-2"));
+	expect(next.suggestions).toHaveLength(1);
+	expect(next.suggestions[0]?.evidence.sessionId).toBe("session-2");
 });
 
 test("deduplicates settled review after dismissal and ignores later runs while off", async () => {

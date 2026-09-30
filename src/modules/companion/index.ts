@@ -57,14 +57,16 @@ export default function companionModule(pi: ExtensionAPI, _hub: Hub): void {
 		}
 	}
 
-	pi.on("session_start", async (_event, ctx) => {
+	function bindSession(ctx: ExtensionContext): void {
 		current = ctx;
 		unsubscribe?.();
 		// The shared alert bus has no emitter context. Never assign an unlabeled alert to the last active session.
 		unsubscribe = onAlert((alert) => {
 			if (current && alert.sessionId) record(alert, current);
 		});
-	});
+	}
+	pi.on("session_start", async (_event, ctx) => bindSession(ctx));
+	pi.on("session_resumed", async (_event, ctx) => bindSession(ctx));
 
 	pi.on("agent_end", async (event, ctx) => {
 		const sessionId = ctx.sessionManager.getSessionId();
@@ -81,7 +83,7 @@ export default function companionModule(pi: ExtensionAPI, _hub: Hub): void {
 		record({
 			kind: "done", title: "OmO run settled",
 			body: `Session entry ${entryId} settled after tool activity. The final result needs review.`,
-			at: Date.now(), sessionId, cwd: ctx.cwd, ...(sessionFile ? { sessionFile } : {}),
+			at: Date.now(), sessionId, entryId, cwd: ctx.cwd, ...(sessionFile ? { sessionFile } : {}),
 		}, ctx);
 	});
 
@@ -97,7 +99,7 @@ export default function companionModule(pi: ExtensionAPI, _hub: Hub): void {
 		argumentHint: "[on|off|status|list|dismiss <n|all>|snooze <minutes|off>]",
 		getArgumentCompletions: (prefix) => ["on", "off", "status", "list", "dismiss", "snooze"].filter((word) => word.startsWith(prefix.trim())).map((word) => ({ value: word, label: word })),
 		handler: async (args, ctx) => {
-			current = ctx;
+			bindSession(ctx);
 			const path = companionStatePath(ctx.agentDir, ctx.sessionManager.getSessionId());
 			const state = readCompanion(path);
 			const [verb = "status", ...rest] = args.trim().split(/\s+/).filter(Boolean);

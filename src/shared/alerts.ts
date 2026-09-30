@@ -11,6 +11,7 @@ export interface Alert {
 	urgent?: boolean;
 	sessionId?: string;
 	sessionFile?: string;
+	entryId?: string;
 	cwd?: string;
 	link?: string;
 }

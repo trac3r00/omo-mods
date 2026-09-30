@@ -54,7 +54,7 @@ export default function companionModule(pi, _hub) {
             active.ui.notify(`Companion: ${result.added.evidence.title}\n${result.added.next}${result.added.command ? ` ${result.added.command}` : ""}\n/companion list for evidence`, "info");
         }
     }
-    pi.on("session_start", async (_event, ctx) => {
+    function bindSession(ctx) {
         current = ctx;
         unsubscribe?.();
         // The shared alert bus has no emitter context. Never assign an unlabeled alert to the last active session.
@@ -62,7 +62,9 @@ export default function companionModule(pi, _hub) {
             if (current && alert.sessionId)
                 record(alert, current);
         });
-    });
+    }
+    pi.on("session_start", async (_event, ctx) => bindSession(ctx));
+    pi.on("session_resumed", async (_event, ctx) => bindSession(ctx));
     pi.on("agent_end", async (event, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
         worked.delete(sessionId);
@@ -80,7 +82,7 @@ export default function companionModule(pi, _hub) {
         record({
             kind: "done", title: "OmO run settled",
             body: `Session entry ${entryId} settled after tool activity. The final result needs review.`,
-            at: Date.now(), sessionId, cwd: ctx.cwd, ...(sessionFile ? { sessionFile } : {}),
+            at: Date.now(), sessionId, entryId, cwd: ctx.cwd, ...(sessionFile ? { sessionFile } : {}),
         }, ctx);
     });
     pi.on("session_shutdown", async () => {
@@ -94,7 +96,7 @@ export default function companionModule(pi, _hub) {
         argumentHint: "[on|off|status|list|dismiss <n|all>|snooze <minutes|off>]",
         getArgumentCompletions: (prefix) => ["on", "off", "status", "list", "dismiss", "snooze"].filter((word) => word.startsWith(prefix.trim())).map((word) => ({ value: word, label: word })),
         handler: async (args, ctx) => {
-            current = ctx;
+            bindSession(ctx);
             const path = companionStatePath(ctx.agentDir, ctx.sessionManager.getSessionId());
             const state = readCompanion(path);
             const [verb = "status", ...rest] = args.trim().split(/\s+/).filter(Boolean);

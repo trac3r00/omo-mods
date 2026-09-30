@@ -33,7 +33,7 @@ export default function backlogModule(pi, _hub) {
         }));
         const body = `${item.prompt.slice(0, 120)} · on ${agent.branch} (${trigger}). /parallel list to follow it.`;
         ctxRef?.ui.notify(`Backlog: started ${body}`, "info");
-        emitAlert({ kind: "backlog", title: "OmO started a backlog task", body });
+        emitAlert({ kind: "backlog", title: "OmO started a backlog task", body, ...(ctxRef ? { sessionId: ctxRef.sessionManager.getSessionId(), cwd: ctxRef.cwd } : {}) });
         return agent.branch;
     }
     async function tick() {

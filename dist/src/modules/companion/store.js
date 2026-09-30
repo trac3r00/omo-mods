@@ -18,6 +18,7 @@ export function readCompanion(path) {
         Number.isFinite(item.evidence.at) && typeof item.evidence.kind === "string" && isAlertKind(item.evidence.kind) &&
         (item.evidence.sessionId === undefined || typeof item.evidence.sessionId === "string") &&
         (item.evidence.sessionFile === undefined || typeof item.evidence.sessionFile === "string") &&
+        (item.evidence.entryId === undefined || typeof item.evidence.entryId === "string") &&
         (item.evidence.cwd === undefined || typeof item.evidence.cwd === "string") &&
         (item.evidence.link === undefined || typeof item.evidence.link === "string") &&
         (item.command === undefined || typeof item.command === "string")) : [];
@@ -34,7 +35,8 @@ export function writeCompanion(path, state) {
 export function suggest(state, sessionId, alert, next, command) {
     if (!state.enabled)
         return { state };
-    const key = createHash("sha256").update(JSON.stringify([sessionId, alert.kind, alert.title, alert.body])).digest("hex").slice(0, 20);
+    const identity = alert.kind === "done" && alert.entryId ? [sessionId, alert.kind, alert.entryId] : [sessionId, alert.kind, alert.title, alert.body];
+    const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 20);
     if (state.seen.includes(key))
         return { state };
     const evidence = {
@@ -44,6 +46,7 @@ export function suggest(state, sessionId, alert, next, command) {
         at: alert.at,
         ...(alert.sessionId ? { sessionId: alert.sessionId } : {}),
         ...(alert.sessionFile ? { sessionFile: alert.sessionFile } : {}),
+        ...(alert.entryId ? { entryId: alert.entryId } : {}),
         ...(alert.cwd ? { cwd: alert.cwd } : {}),
         ...(alert.link ? { link: alert.link } : {}),
     };

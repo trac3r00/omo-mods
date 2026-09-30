@@ -84,7 +84,7 @@ export default function controlModule(pi, _hub) {
         ctx.ui.notify(`Watchdog: ${body}`, "warning");
         if (inHerdr())
             void herdr.notify("OmO looks stuck", body, "request");
-        emitAlert({ kind: "stall", title: "OmO looks stuck", body, urgent: true });
+        emitAlert({ kind: "stall", title: "OmO looks stuck", body, urgent: true, sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd });
     }
     const timerFile = () => timerPath(dataDir ?? "");
     const timerPane = () => new ManagedPane(herdr, join(dataDir ?? "", "control", "timer-pane.json"));
