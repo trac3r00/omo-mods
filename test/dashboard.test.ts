@@ -9,7 +9,7 @@ import { agentPaneCommand, clockPaneSpec, hudPaneSpec, rosterPaneSpec, todoPaneS
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
@@ -451,7 +451,12 @@ describe("agent column", () => {
 		expect(await syncAgentPanes(deps, [subagent("a", "running")], 3)).toEqual({ opened: [], assigned: [], closed: [] });
 		const more = await syncAgentPanes(deps, [subagent("a", "running"), subagent("b", "running"), subagent("c", "running"), subagent("d", "running")], 3);
 		expect(more.assigned).toEqual(["b", "c"]);
-		expect(fake.calls.some((c) => c[1] === "split" || c[1] === "resize")).toBe(false);
+		// Each agent tab gets its own navigator, split beside the agent's pane; the session's tab is never split or resized.
+		const agentPanes = readSlots(dataDir, "w1:p1").map((slot) => slot.paneId);
+		const splits = fake.calls.filter((c) => c[0] === "pane" && c[1] === "split");
+		expect(splits.map((c) => c[3])).toEqual(agentPanes);
+		expect(fake.calls.filter((c) => c[0] === "pane" && c[1] === "run" && (c[3] ?? "").includes("dashboard roster") && (c[3] ?? "").includes("--nav"))).toHaveLength(3);
+		expect(fake.calls.some((c) => c[1] === "resize")).toBe(false);
 		expect(fake.widths.get("w1:p1")).toBe(200);
 	});
 
@@ -506,8 +511,17 @@ describe("roster and watchdog", () => {
 		expect(text[rowOf("a")]).toContain("work a");
 		expect(text[rowOf("a")]).toContain("▣");
 		expect(text[rowOf("b")]).toContain("work b");
-		expect(text.at(-1)).toContain("click or 1-9 goes to an agent's tab");
+		expect(text[rowOf(OMO_ROW)]).toContain("OmO");
+		expect(rowOf(OMO_ROW)).toBeLessThan(rowOf("a"));
+		expect(text.at(-1)).toContain("0 = OmO");
+		expect(text.at(-1)).toContain("q closes this column");
+		// The copy in an agent's tab marks that agent as the current tab, and q closes only that tab.
+		const nav = renderRoster({ tasks, paneByTask: { a: "w1:p5" }, limit: 4, rows, now: 0, here: "a", navigator: true }, 70, 12).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""));
+		expect(nav[rowOf("a")]).toContain("here");
+		expect(nav[rowOf(OMO_ROW)]).not.toContain("here");
+		expect(nav.at(-1)).toContain("q closes this tab");
 	});
+
 
 	test("the watchdog shows only when there is something to see", () => {
 		const base = { minutes: 10, action: "notify" as const, mode: "running" as const, busy: true, lastProgressAt: 0, inTool: false, stalled: false, retries: 0, updatedAt: 290_000 };
@@ -673,6 +687,41 @@ describe("pane processes", () => {
 		expect(pane.onKey("q")).toBe("quit");
 		expect(await closed.promise).toEqual(["tab", "close", "w1:t4"]);
 		expect(calls.some((args) => args[0] === "pane" && args[1] === "close")).toBe(false);
+	}, 5_000);
+
+	test("the roster goes back to the OmO tab by click, 0 or o; the navigator copy in an agent's tab closes only that tab", async () => {
+		const { base } = fixture();
+		const calls: string[][] = [];
+		let wake = Promise.withResolvers<void>();
+		const run = async (args: string[]): Promise<string> => {
+			calls.push(args);
+			wake.resolve();
+			if (args[0] === "pane" && args[1] === "get") return JSON.stringify({ result: { pane: { pane_id: args[2], tab_id: args[2] === "w1:p1" ? "w1:t1" : "w1:t7", workspace_id: "w1" } } });
+			return "{}";
+		};
+		const until = async (done: () => boolean): Promise<void> => {
+			while (!done()) {
+				wake = Promise.withResolvers<void>();
+				await wake.promise;
+			}
+		};
+		const focused = (): string[] => calls.filter((c) => c[0] === "tab" && c[1] === "focus").map((c) => c[2] ?? "");
+		const home = rosterPaneRenderer({ ...base, run, rows: () => 12, selfPane: "w1:p2" });
+		expect(strip(home.render(70, 0))).toContain("◀ OmO");
+		expect(home.onKey("0")).toBeUndefined();
+		expect(home.onKey("o")).toBeUndefined();
+		await until(() => focused().length === 2);
+		expect(focused()).toEqual(["w1:t1", "w1:t1"]);
+		const nav = rosterPaneRenderer({ ...base, run, rows: () => 12, selfPane: "w1:p7", navigator: true });
+		const omoRow = strip(nav.render(70, 0)).split("\n").findIndex((line) => line.includes("◀ OmO"));
+		expect(omoRow).toBeGreaterThan(0);
+		nav.onKey(`\x1b[<0;5;${omoRow + 1}M`);
+		await until(() => focused().length === 3);
+		expect(focused().at(-1)).toBe("w1:t1");
+		expect(nav.onKey("q")).toBe("quit");
+		await until(() => calls.some((c) => c[0] === "tab" && c[1] === "close"));
+		expect(calls).toContainEqual(["tab", "close", "w1:t7"]);
+		expect(calls.some((c) => c[0] === "pane" && c[1] === "close")).toBe(false);
 	}, 5_000);
 
 	test("an agent pane shows the subagent its slot names and follows reassignment", async () => {

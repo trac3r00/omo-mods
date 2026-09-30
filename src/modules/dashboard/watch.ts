@@ -12,7 +12,7 @@ import { agentTabLabel, closeAgentPanes, showAgentPane } from "./agents.ts";
 import { AutoSizer, dashboardSize } from "./autosize.ts";
 import { CLOCK_ROWS, clockPaneStatePath, type DashboardConfig, type HudPart, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, type OwnerPointer, SIZE_LIMITS } from "./config.ts";
 import { emptyView, todoProgress, SessionLogFollower } from "./log.ts";
-import { agentLabel, type MemoryInfo, renderClock, type QuotaData, renderAgentPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, type StripInput, stripRowsWanted, type SubagentView, todoColumnLines } from "./render.ts";
+import { agentLabel, type MemoryInfo, OMO_ROW, renderClock, type QuotaData, renderAgentPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, type StripInput, stripRowsWanted, type SubagentView, todoColumnLines } from "./render.ts";
 
 const gitLog = async (repo: string): Promise<string> => (await promisify(execFile)("git", ["-C", repo, "log", "-3", "--format=%ct%x09%s"], { timeout: 4_000 })).stdout;
 
@@ -29,6 +29,8 @@ export interface PaneWatchOptions {
 	taskDir?: string;
 	/** Reads the memory repo's latest saves (`git log`); injectable so tests need no repo. */
 	memoryLog?: (repo: string) => Promise<string>;
+	/** The roster runs as the navigator copy inside an agent's tab (`dashboard roster --nav`). */
+	navigator?: boolean;
 }
 
 export interface PaneRenderer {
@@ -361,6 +363,29 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	let cwd: string | undefined;
 	const agents = throttle(1_500, clock, () => subagents.of(sessionId, clock(), cwd));
 	const herdr = (): Herdr => new Herdr(options.run ?? defaultRunner, options.ownerPane);
+	// The tab this roster sits in, looked up once Herdr answers: the navigator copy marks its agent as "here".
+	let myTab: string | undefined;
+	let myTabAsked = Number.NEGATIVE_INFINITY;
+	const tabOfSelf = (): string | undefined => {
+		if (!myTab && options.selfPane && clock() - myTabAsked >= 3_000) {
+			myTabAsked = clock();
+			herdr()
+				.paneInfo(options.selfPane)
+				.then(({ tabId }) => {
+					myTab = tabId;
+				})
+				.catch(() => undefined);
+		}
+		return myTab;
+	};
+	const goHome = (): void => {
+		void herdr()
+			.paneInfo(options.ownerPane)
+			.then(({ tabId }) => (tabId ? herdr().focusTab(tabId) : undefined))
+			.catch((error: unknown) => {
+				notice = { text: error instanceof Error ? error.message : String(error), until: clock() + 6_000 };
+			});
+	};
 	const open = (task: SubagentView | undefined): void => {
 		if (!task) return;
 		notice = { text: `opening ${agentLabel(task)}…`, until: clock() + 4_000 };
@@ -386,11 +411,25 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			listed = agents();
 			const running = listed.filter((task) => task.state === "running").length;
 			title(running ? `OmO Agents ${running} running` : "OmO Agents");
-			const paneByTask = Object.fromEntries(readSlots(options.dataDir, options.ownerPane).flatMap((slot) => (slot.taskId ? [[slot.taskId, slot.paneId]] : [])));
+			const slots = readSlots(options.dataDir, options.ownerPane);
+			const paneByTask = Object.fromEntries(slots.flatMap((slot) => (slot.taskId ? [[slot.taskId, slot.paneId]] : [])));
 			const note = notice && notice.until > now ? notice.text : undefined;
-			return renderRoster({ tasks: listed, paneByTask, limit: settings.maxAgentPanes, rows, now, ended, ...(note ? { notice: note } : {}) }, width, options.rows?.() ?? 20, frame);
+			const tab = options.navigator ? tabOfSelf() : undefined;
+			const here = options.navigator ? slots.find((slot) => tab && slot.tabId === tab)?.taskId : OMO_ROW;
+			return renderRoster({ tasks: listed, paneByTask, limit: settings.maxAgentPanes, rows, now, ended, ...(note ? { notice: note } : {}), ...(here ? { here } : {}), ...(options.navigator ? { navigator: true } : {}) }, width, options.rows?.() ?? 20, frame);
 		},
 		onKey(key) {
+			if (key === "q" && options.navigator) {
+				// In an agent's tab, q closes that tab (the agent's view with it), never the session's column.
+				const self = options.selfPane;
+				if (self) {
+					void herdr()
+						.paneInfo(self)
+						.then(({ tabId }) => (tabId ? herdr().closeTab(tabId) : undefined))
+						.catch(() => undefined);
+				}
+				return "quit";
+			}
 			if (key === "q") {
 				// q closes the column (the clock pane and this roster) and the agents' tabs; the session gets its width back once.
 				void closeAgentPanes({ herdr: herdr(), dataDir: options.dataDir, ownerPane: options.ownerPane })
@@ -402,10 +441,12 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 				return "quit";
 			}
 			if (key === "\u0003") return "quit";
+			if (key === "0" || key === "o") goHome();
 			if (/^[1-9]$/.test(key)) open(listed[Number(key) - 1]);
 			for (const row of clickedRows(key)) {
 				const taskId = rows.get(row);
-				if (taskId) open(listed.find((task) => task.id === taskId));
+				if (taskId === OMO_ROW) goHome();
+				else if (taskId) open(listed.find((task) => task.id === taskId));
 			}
 			return undefined;
 		},

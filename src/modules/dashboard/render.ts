@@ -451,9 +451,16 @@ export interface SubagentSummary {
 export interface RosterInput extends SubagentSummary {
 	now: number;
 	ended?: boolean;
-	/** Filled with screen row -> task id for the listed agents, so a click can open the right one. */
+	/** Filled with screen row -> task id for the listed agents (`OMO_ROW` for the session's own tab), so a click can open the right one. */
 	rows?: Map<number, string>;
+	/** The tab this roster sits in: `OMO_ROW` for the session's tab, else the task id of the agent tab. */
+	here?: string;
+	/** A copy in an agent's tab: q closes that tab rather than the whole column. */
+	navigator?: boolean;
 }
+
+/** Row id of the OmO session's own tab in the roster, next to the agents' task ids. */
+export const OMO_ROW = "\u0000omo";
 
 /** The agent column's top pane: every subagent of the session, which ones have a pane, and what they cost. */
 export interface ClockInput {
@@ -497,17 +504,20 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	if (input.notice) lines.push(truncateToWidth(` ${c.accent(input.notice)}`, width));
 	const room = Math.max(1, height - lines.length - 1);
 	input.rows?.clear();
+	const hereMark = c.accent("● here");
+	input.rows?.set(lines.length, OMO_ROW);
+	lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
 	if (tasks.length === 0) lines.push(c.dim(" no subagents yet · they appear here as they start"));
-	tasks.slice(0, Math.min(LISTED_AGENTS, room)).forEach((task, index) => {
+	tasks.slice(0, Math.min(LISTED_AGENTS, room - 1)).forEach((task, index) => {
 		input.rows?.set(lines.length, task.id);
-		const where = input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
+		const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
 		const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
 		lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
 	});
 	const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
 	if (hidden > 0 && lines.length < height - 1) lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
 	while (lines.length < height - 1) lines.push("");
-	lines.push(truncateToWidth(c.faint(" click or 1-9 goes to an agent's tab · q closes this column"), width));
+	lines.push(truncateToWidth(c.faint(` click or 0-9 switches tabs (0 = OmO) · q closes ${input.navigator ? "this tab" : "this column"}`), width));
 	return lines.slice(0, height);
 }
 

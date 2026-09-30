@@ -277,6 +277,7 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
                     contextWindow: (key) => (key ? Object.values(store.models()).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
                     rows: () => process.stdout.rows || 40,
                     ...(process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {}),
+                    ...(argv.includes("--nav") ? { navigator: true } : {}),
                 };
                 const pane = view === "clock" ? clockPaneRenderer(options)
                     : view === "roster" ? rosterPaneRenderer(options)

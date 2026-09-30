@@ -1,6 +1,6 @@
 import type { TaskActivity } from "../activity/collect.ts";
 import type { Herdr } from "../../shared/herdr.ts";
-import { type AgentSlot, agentPaneCommand, readSlots, withSlotsLock, writeSlots } from "./config.ts";
+import { type AgentSlot, agentPaneCommand, navigatorPaneSpec, readSlots, withSlotsLock, writeSlots } from "./config.ts";
 
 export interface TilerDeps {
 	herdr: Herdr;
@@ -28,8 +28,14 @@ export function agentTabLabel(task: Pick<TaskActivity, "id" | "name" | "summary"
  */
 async function openTab(deps: TilerDeps, task: TaskActivity): Promise<{ paneId: string; tabId: string }> {
 	const { workspaceId } = await deps.herdr.paneInfo(deps.ownerPane).catch(() => ({}) as { workspaceId?: string });
-	return deps.herdr.openTab({ label: agentTabLabel(task), command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
+	const opened = await deps.herdr.openTab({ label: agentTabLabel(task), command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
+	// The agent's work stays usable without its navigator, so a failed split only costs the shortcut back.
+	await deps.herdr.split(navigatorPaneSpec(deps.ownerPane, opened.paneId, NAVIGATOR_COLUMNS)).catch(() => undefined);
+	return opened;
 }
+
+/** Starting width of an agent tab's navigator; the roster then keeps the agent column's width setting. */
+const NAVIGATOR_COLUMNS = 48;
 
 /** Closes the slot's tab, or its pane for a slot opened by a version that tiled agents in the column. */
 async function closeSlot(deps: TilerDeps, slot: AgentSlot): Promise<void> {

@@ -217,3 +217,11 @@ export function rosterPaneSpec(ownerPane: string, clockPane: string, columnRows:
 export function agentPaneCommand(ownerPane: string): string[] {
 	return paneCommand("agent", ownerPane);
 }
+
+/**
+ * The roster copy beside an agent's work in its tab: a pane lives in one tab only, so each agent tab
+ * gets its own navigator to go back to OmO's tab or on to another agent's.
+ */
+export function navigatorPaneSpec(ownerPane: string, agentPane: string, columns: number): PaneSpec {
+	return { title: "OmO Agents", command: [...paneCommand("roster", ownerPane), "--nav"], size: "side", direction: "right", from: agentPane, cells: columns };
+}
