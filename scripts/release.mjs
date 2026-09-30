@@ -315,6 +315,12 @@ function cutMaintenance(plan, flags) {
 		run("git", ["add", "-A"], worktree, false);
 		run("git", ["commit", "--allow-empty", "-m", `${commit.subject}${commit.body ? `\n\n${commit.body}` : ""}\n\n(cherry picked from commit ${commit.sha})`], worktree, false);
 	}
+	// The gate (npm run check, publish guard, compat) runs from scripts/, which the package does not ship:
+	// the branch takes main's tooling so a fix to the gate itself (e.g. which OmO `compat latest` means) applies.
+	if (!dryRun) {
+		run("git", ["checkout", "main", "--", "scripts"], worktree, false);
+		if (git(["status", "--porcelain", "--", "scripts"], worktree)) run("git", ["commit", "-m", "build(release): release tooling from main", "--", "scripts"], worktree, false);
+	} else run("git", ["checkout", "main", "--", "scripts"], worktree, true);
 	// Notes: the bullets the compat commits wrote into Unreleased on main, else their subjects.
 	const bullets = plan.compat.flatMap((commit) => addedBullets(git(["show", "--format=", commit.sha, "--", "CHANGELOG.md"]), git(["show", `${commit.sha}:CHANGELOG.md`])));
 	const bare = plan.compat.filter((commit) => !commit.files.includes("CHANGELOG.md"));
