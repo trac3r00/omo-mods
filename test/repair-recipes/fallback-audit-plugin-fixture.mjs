@@ -60,7 +60,8 @@ export function pluginFixture(source, SettingsManager) {
         }
         // The pure resolver reads alias/default-chain objects and a forbidden-key
         // Set. Evaluate their literal initializers, not empty replacements.
-        const init = new RegExp(`\\b${missing}=(new Set\\(\\[|\\{|/)`).exec(source);
+        const identifier = missing.replaceAll("$", "\\$");
+        const init = new RegExp(`(?<![\\w$])${identifier}=(new Set\\(\\[|\\{|/)`).exec(source);
         assert.ok(init, `literal initializer for ${missing}`);
         const open = init.index + init[0].length - 1;
         if (source[open] === "/") {
@@ -116,7 +117,7 @@ export function pluginFixture(source, SettingsManager) {
     const method = original.replace(/^async#\w+\(/, "async handoff(").replaceAll("this.#", "this._");
     const methodName = /^async#(\w+)/.exec(original)?.[1];
     assert.ok(methodName);
-    const helpers = declarations.filter(({ name }) => name !== methodName && new RegExp(`\\b${name}\\(`).test(original));
+    const helpers = declarations.filter(({ name }) => name !== methodName && new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$")}\\(`).test(original));
     const instance = new Function(dependency, ...helpers.map(({ name }) => name), `return ({${method}});`)(
       entry => invoke(dependency, [entry]),
       ...helpers.map(({ name }) => (...args) => invoke(name, args)),

@@ -73,6 +73,8 @@ upstream-fixed. Already repaired files are left alone.
   `@code-yeongyu/senpi-ai@2026.9.28-7`.
 - `omo-ai@5.1.4` with `@code-yeongyu/senpi@2026.9.29-5` and
   `@code-yeongyu/senpi-ai@2026.9.29-5`.
+- `omo-ai@5.1.5` with the same Senpi, AI and TUI versions as 5.1.4;
+  its changed plugin has separate exact hashes and rebased edits.
 
 ## Maintenance workflow
 

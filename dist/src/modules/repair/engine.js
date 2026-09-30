@@ -241,7 +241,7 @@ function readJournal(state, root, recipes) {
         throw new Error("Invalid repair journal");
     const seen = new Set();
     const recipesForJournal = recipes.filter((recipe) => recipe.engineVersion === journal.engineVersion && recipe.aiVersion === journal.aiVersion);
-    if (recipesForJournal.length !== 1)
+    if (!recipesForJournal.length)
         throw new Error("Journal recipe is not recognized");
     for (const file of journal.files) {
         runtimePath(root, file.path);
@@ -249,13 +249,16 @@ function readJournal(state, root, recipes) {
             || !Number.isInteger(file.mode) || file.mode < 0 || file.mode > 0o777)
             throw new Error("Invalid journal entry");
         seen.add(file.path);
-        const reviewed = recipesForJournal[0].files.find((entry) => entry.path === file.path);
-        // A transaction may start or end at an earlier reviewed postimage of the same recipe.
-        const known = (hash) => reviewed?.superseded?.some((entry) => entry.afterSha256 === hash) ?? false;
-        if (!reviewed || (reviewed.beforeSha256 !== file.before && !known(file.before))
-            || (reviewed.afterSha256 !== file.after && !known(file.after)))
-            throw new Error("Journal hashes are not reviewed");
     }
+    // OmO releases can share an engine build. Match the entire transaction to one
+    // reviewed recipe, including older postimages, rather than guessing its owner.
+    if (!recipesForJournal.some((recipe) => journal.files.every((file) => {
+        const reviewed = recipe.files.find((entry) => entry.path === file.path);
+        const known = (hash) => reviewed?.superseded?.some((entry) => entry.afterSha256 === hash) ?? false;
+        return reviewed !== undefined && (reviewed.beforeSha256 === file.before || known(file.before))
+            && (reviewed.afterSha256 === file.after || known(file.after));
+    })))
+        throw new Error("Journal hashes are not reviewed");
     return journal;
 }
 export function repairStatus(options) {

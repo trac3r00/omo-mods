@@ -1,5 +1,31 @@
 # Portable repair qualification
 
+## Revision 7 (2026-09-30): OmO 5.1.5 / Senpi 2026.9.29-5
+
+Qualified the official `omo-ai@5.1.5` tree installed with lifecycle scripts
+disabled. It retains 5.1.4's exact engine, AI and TUI packages. All 38 pristine
+file hashes matched; only the plugin entry required new hashes and rebased
+`Ib`/`SF` minified bindings. The plugin fixture now escapes `$`-prefixed
+identifiers when resolving literal initializers and helper calls; assertions
+are unchanged. Before repair, the role-policy and no-turn-retry cases fail.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine | 38/38 exact before hashes; 38/113 tests pass, 75 fail |
+| Repaired | `apply patched 38`; 38/38 exact after hashes and syntax checks; 186/186 tests pass |
+| Native | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert | `revert pristine 38`; all 38 official preimages restored |
+| Local checks | 56/56 repair, location, TUI and upgrade regression tests; typecheck and build exit 0 |
+| Live install | Built CLI recognizes 5.1.5 and reports `outdated`; apply refuses live consumers without changing runtime files |
+
+Commands: `node scripts/repair-qa-verify.ts "$ENGINE" before|after`,
+`SENPI_TEST_PACKAGE_ROOT="$ENGINE" node --test --test-timeout=60000
+--test-reporter=spec test/repair-recipes/*.case.mjs`, and
+`SENPI_TEST_PACKAGE_ROOT="$ENGINE" OMO_TEST_MEMORY_SUPERVISOR="$SUPERVISOR"
+node test/repair-recipes/native.mjs`. Apply/revert use the real repair engine
+and catalog with isolated state and an empty consumer list only for the
+isolated installation.
+
 ## Revision 6 (2026-09-29): OmO 5.1.4 / Senpi 2026.9.29-5
 
 Qualified the official `omo-ai@5.1.4` full package tree (lifecycle scripts

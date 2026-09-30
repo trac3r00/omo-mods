@@ -49,6 +49,19 @@ function tree(root: string): Record<string, string> {
 }
 
 describe("offline repair", () => {
+	test("journals remain usable when another OmO recipe shares the engine version", async () => {
+		const f = fixture();
+		const sibling: RepairRecipe = {
+			...recipe,
+			omoVersion: "5.1.5",
+			files: recipe.files.map((file) => ({ ...file, afterSha256: sha("different reviewed postimage") })),
+		};
+		expect((await repair("apply", f)).state).toBe("patched");
+		f.recipes = [sibling, recipe];
+		expect(repairStatus(f).state).toBe("patched");
+		expect((await repair("revert", f)).state).toBe("pristine");
+	});
+
 	test("status is read-only; pristine -> patched -> noop -> reverted", async () => {
 		const f = fixture();
 		expect(repairStatus(f).state).toBe("pristine");
