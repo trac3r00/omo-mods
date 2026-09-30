@@ -9,6 +9,11 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Added
+
+- OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
+  `omo-extension upgrade 5.1.6` is allowed.
+
 ## [0.8.0] - 2026-09-30
 
 ### Added

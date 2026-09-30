@@ -14,6 +14,7 @@ const lane = await qa.load(lanePath + "auth-lane.js");
 const { runFailover } = await qa.load(lanePath + "failover.js");
 const { classifySdkError } = await qa.load(lanePath + "errors.js");
 const { appendLoginSlot } = await qa.load("node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js");
+const { resolvePromptCacheTtlSeconds } = await qa.load("node_modules/@earendil-works/pi-ai/dist/utils/prompt-cache-ttl.js");
 const { AuthStorage } = await qa.load("dist/core/auth-storage.js");
 const registry = await qa.load(lanePath + "session-registry.js");
 const binding = await qa.load(lanePath + "session-reattach.js");
@@ -275,14 +276,15 @@ test("D4: a blocked sticky account falls through to the usable global pin", asyn
   assert.deepEqual(names, ["b"]);
 });
 
-for (const [idleMinutes, expected] of [[4, "a"], [6, "b"]]) {
-  test(`a session idle ${idleMinutes} minutes ${expected === "a" ? "keeps its warm account" : "follows the automatic pin: the SDK's 5-minute cache is cold"}`, async () => {
+const claudeCacheSeconds = resolvePromptCacheTtlSeconds({ api: "claude-sdk-oauth" });
+for (const [idleSeconds, expected] of [[claudeCacheSeconds - 60, "a"], [claudeCacheSeconds + 60, "b"]]) {
+  test(`a session idle ${idleSeconds} seconds ${expected === "a" ? "keeps its warm account" : "follows the automatic pin after the SDK cache expires"}`, async () => {
     const credential = {
       ...pool([slot("a"), slot("b")], "b"),
       autoPin: "b",
-      sessionAccounts: { "idle-session": { name: "a", at: epoch - idleMinutes * 60_000 } },
+      sessionAccounts: { "idle-session": { name: "a", at: epoch - idleSeconds * 1_000 } },
     };
-    const { store } = storage(`idle-${idleMinutes}`, credential);
+    const { store } = storage(`idle-${idleSeconds}`, credential);
     setup(store);
     const names = [];
     await collect(lane.queryWithAuthLane(request({ sessionId: "idle-session", createAttempt: attemptNames(names) })));
