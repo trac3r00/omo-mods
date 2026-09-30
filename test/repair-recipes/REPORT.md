@@ -1,5 +1,40 @@
 # Portable repair qualification
 
+## Revision 8 (2026-09-30): OmO 5.1.6 / Senpi 2026.9.30
+
+Qualified the official `omo-ai@5.1.6` package, with
+`@code-yeongyu/senpi`, senpi-ai and senpi-tui all at `2026.9.30`.
+The pristine npm tree was installed with lifecycle scripts disabled;
+the second lane used `bun add -g omo-ai@5.1.6` under a separate
+`BUN_INSTALL`. Both trees were disposable and had hoisted AI and TUI aliases.
+The first `--new --from-recipe 2026.9.29-5` stopped at an ambiguous
+rotation-stream bundle chunk before writing a recipe. A reviewed port patch
+set under the disposable sandbox explicitly relocated four chunks and rebased
+the main chunk's rotation/state-store import names, the plugin's `Ib`/`SF`
+bindings and the CLI's awaited snapshot call. The second `--new` amender
+exited 0 and generated all hashes for 38 files and 297 bounded edits; no
+edits were upstream-native or dropped. See `PROVENANCE.md` for the moves.
+
+The first repaired run passed 185/186 cases: a Claude session idle six
+minutes stays on its account under senpi-ai 2026.9.30 because its SDK now
+declares a one-hour subscription cache rather than five minutes. The test
+now derives its warm/cold boundaries from that installed SDK's documented
+TTL, retaining the assertion that a warm session stays and a cold session
+follows the automatic pin. The focused Claude case passed 23/23 and the
+full repaired suite then passed 186/186.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | 38/38 exact before hashes; 38/113 cases pass, 75 fail |
+| Repaired npm | `apply patched 38`; 38/38 exact after hashes and syntax checks; 186/186 cases pass |
+| Native npm | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | `revert pristine 38`; 38/38 exact official preimages restored |
+| Real Bun global | 38/38 before; `apply patched 38`; 38/38 exact after hashes and syntax checks; patched `omo --version` reports 5.1.6 / engine 2026.9.30 and `--help` succeeds; `host status` returns its expected offline exit 3 with `reachable:false`; `revert pristine 38`; 38/38 before hashes restored |
+
+Apply and revert in each lane used the real `repair()` API with
+`consumers: async () => []` and a separate scratch `stateRoot` under
+`$TMPDIR`. No installed OmO process or live runtime was modified.
+
 ## Revision 7 (2026-09-30): OmO 5.1.5 / Senpi 2026.9.29-5
 
 Qualified the official `omo-ai@5.1.5` tree installed with lifecycle scripts

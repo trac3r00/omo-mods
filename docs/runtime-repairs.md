@@ -38,13 +38,14 @@ Restarting only an extension is not sufficient.
   tier. A pin set any other way (OmO's account command, a manual edit) no longer
   matches `autoPin` and switches live sessions immediately. Once a session has
   been idle longer than its prompt cache lives (GPT-5.6+ on the ChatGPT or
-  OpenAI lanes: 30 minutes; the Claude subscription: 5 minutes; from pi-ai's
+  OpenAI lanes: 30 minutes; the Claude subscription: up to one hour; from pi-ai's
   documented cache contract), there is no warm cache left to protect, so it
   follows the automatic pin to your preferred account again.
 - Account-switch notices do not contain credentials or personal identifiers.
-- Native mouse controls on OmO 5.1.4: standard cursor-position queries work
-  under Herdr, renderer changes transfer widget capture leases, and widget
-  remounts retain capture until the widget is explicitly removed.
+- Native mouse controls on OmO 5.1.4 and later reviewed builds: standard
+  cursor-position queries work under Herdr, renderer changes transfer widget
+  capture leases, and widget remounts retain capture until the widget is
+  explicitly removed.
 
 A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
 role/subagent fallback handoff). Those paths belong to the omo-ai package that
@@ -52,8 +53,8 @@ owns the engine, nested or hoisted beside it, and the recipe then applies only
 to that exact omo-ai version (`omoVersion`). Senpi's AI package is likewise
 repaired where the engine loads it: bundled inside the engine through OmO 5.1.0,
 hoisted beside it from 5.1.4.
-The 5.1.4 mouse repair also requires the exact
-`@code-yeongyu/senpi-tui@2026.9.29-5` package behind the
+The mouse repair also requires the exact matching version of
+`@code-yeongyu/senpi-tui` behind the
 `@earendil-works/pi-tui` alias, nested or hoisted beside the engine. Both the
 dependency modules and the native CLI's inlined implementations are repaired.
 
@@ -75,6 +76,9 @@ upstream-fixed. Already repaired files are left alone.
   `@code-yeongyu/senpi-ai@2026.9.29-5`.
 - `omo-ai@5.1.5` with the same Senpi, AI and TUI versions as 5.1.4;
   its changed plugin has separate exact hashes and rebased edits.
+- `omo-ai@5.1.6` with `@code-yeongyu/senpi@2026.9.30`,
+  `@code-yeongyu/senpi-ai@2026.9.30` and
+  `@code-yeongyu/senpi-tui@2026.9.30`.
 
 ## Maintenance workflow
 

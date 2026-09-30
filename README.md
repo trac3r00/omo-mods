@@ -7,7 +7,7 @@
 **An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-0.8.0-2e7d32)](CHANGELOG.md)
-[![OmO](https://img.shields.io/badge/OmO-5.1.5%20%7C%205.1.4%20%7C%205.1.0%20%7C%205.0.1%20%7C%205.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![OmO](https://img.shields.io/badge/OmO-5.1.6%20%7C%205.1.5%20%7C%205.1.4%20%7C%205.1.0%20%7C%205.0.1%20%7C%205.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -48,7 +48,7 @@ omo-extension status             # version, OmO registration, update check, OmO 
 `setup` runs `omo install <the global install>` for you, so OmO loads the same
 copy that provides the `omo-extension` command. Start OmO again and the
 extension is live: status line, `/ext`, `/usage` and the rest. Requires
-Node.js 24+ and OmO 5.1.5 (or 5.1.4 / 5.1.0 / 5.0.1 / 5.0.0 / 5.0.0-0.beta.88 / beta.90); newer builds run under the
+Node.js 24+ and OmO 5.1.6 (or 5.1.5 / 5.1.4 / 5.1.0 / 5.0.1 / 5.0.0 / 5.0.0-0.beta.88 / beta.90); newer builds run under the
 guard, which switches off only what changed. Both OmO's official bun install
 (`bun add -g omo-ai`) and an npm global install are supported.
 
@@ -204,7 +204,7 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-extension upgrade            # latest release; or: omo-extension upgrade 5.1.5 / beta
+omo-extension upgrade            # latest release; or: omo-extension upgrade 5.1.6 / beta
 ```
 
 It refuses a version that has no reviewed repair recipe before changing
@@ -214,7 +214,7 @@ manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
 accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.1.5, 5.1.4, 5.1.0, 5.0.1, 5.0.0, beta.88 and beta.90.
+OmO 5.1.6, 5.1.5, 5.1.4, 5.1.0, 5.0.1, 5.0.0, beta.88 and beta.90.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
 Not willing to wait? `omo-extension upgrade --force`, or `f` while it waits,
@@ -263,7 +263,7 @@ Remote access stays on until `/ext remote off`, and any open OmO window serves i
 
 - **Uses every account, in the best order.** Codex (ChatGPT) and Claude subscription accounts drain top to bottom. Until you set an order, autopilot drains the account whose weekly quota resets soonest first, because quota left at a reset is lost. Set your own order with the up/down buttons in the Usage tab or `/usage priority`, and yours wins.
 - **Forecasts.** From recent readings it projects when each account runs out at the current pace (`at this pace Weekly runs out ~Thu 03:26`), and it notices when a weekly window is about to reset mostly unused. The status line shows the forecast for the active account when it's within 12 hours.
-- **Keeps the cache warm.** The extension switches accounts only at the start of a new run, and only when the current account can't cover what a run usually costs. It learns that cost from your own usage. A running conversation keeps one account and one prompt cache for as long as it can; once it has sat idle longer than the provider keeps a cache (30 minutes for GPT-5.6+, 5 minutes for the Claude subscription), it moves back to your preferred account at no cache cost.
+- **Keeps the cache warm.** The extension switches accounts only at the start of a new run, and only when the current account can't cover what a run usually costs. It learns that cost from your own usage. A running conversation keeps one account and one prompt cache for as long as it can; once it has sat idle longer than the provider keeps a cache (30 minutes for GPT-5.6+, up to an hour for the Claude subscription), it moves back to your preferred account at no cache cost.
 - **Included quota before paid.** Codex credits and Claude extra usage are spent only after every account's included quota is gone. Set `paid never` to rule them out entirely.
 - **Server errors pause instead of switching.** A 5xx, overload or stream stall stops the turn instead of hopping to another account or model, since hopping can't fix an outage and only throws the cache away. Quota and auth errors still fall through natively: next account first, then your model fallback chain.
 - **Tracks everything.** Per account: 5h, weekly and monthly windows, credits, sub-model limits (reserve pools, per-model availability), the OpenCode Go rolling, weekly and monthly windows, and API balances for OpenRouter and the Vercel AI Gateway. From your session logs: tokens, cache-hit rate and cost per day and per model.

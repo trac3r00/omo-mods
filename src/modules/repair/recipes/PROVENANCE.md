@@ -13,6 +13,7 @@ runtime code. The upstream copyright and license are preserved in
 | 5.1.0 | `@code-yeongyu/senpi@2026.9.28-7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.28-7` |
 | 5.1.4 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
 | 5.1.5 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
+| 5.1.6 | `@code-yeongyu/senpi@2026.9.30` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.30` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -37,8 +38,14 @@ Official artifact identities (npm SHA-512 integrity):
   `sha512-0uIiN75QeZR+8V+i2EdBeZuU0vrASg4VEr6+grk810ggNxkfQk/Y8uGmTmCUIzR4T9VxeIAtxangUT+QyjnzrA==`
 - `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.29-5.tgz`:
   `sha512-eY8ysH9ITX355ZqydgocNsGYWfmcCTHWM0e1K6rTose6YeE9hKTLEqrfcpKabzcFLfSD3Rc3Lo3q/o1OOTb6qA==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.30.tgz`:
+  `sha512-kZytzsSaS9rxHJdtAnUNR7muAJTqRw7kGKLW/nAvJ0fds+hPSR+SNmFSZAy4vnCqV0JYropl/srdHBuSJtYI5g==`
 - `https://registry.npmjs.org/@code-yeongyu/senpi-ai/-/senpi-ai-2026.9.29-5.tgz`:
   `sha512-b/+Ujba4khIDxnVMx7v93nYPSkWxtTeQwyR9j+Q2s1lvmHqvwybA0o7/qv2n7HVmJIkG1ZbNa7gxqGsy+KW42Q==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi-ai/-/senpi-ai-2026.9.30.tgz`:
+  `sha512-C/SoHMrM7UDADFWzlGpwBaMfq9ZTQkollISV5TEO+FioGZ4XU+1QQUC7kOV8oq2eN803jYQn15Z+rsMb2LKnwg==`
+- `https://registry.npmjs.org/@code-yeongyu/senpi-tui/-/senpi-tui-2026.9.30.tgz`:
+  `sha512-g4gSM36uXK8UzFQAb1qrxn35pbD1GqYc+EaWYZ320KXfctDU9zB9vQv+BEsQsyl42eGO/lxqrZIcOtehBtCJDw==`
 
 The recipes also repair the omo-ai plugin's role/subagent handoff
 (`plugin/extensions/omo-task.js`), gated by the recipe's exact `omoVersion`:
@@ -57,6 +64,8 @@ The recipes also repair the omo-ai plugin's role/subagent handoff
   `sha512-susphHTkhLcFe4bYDOhcKoKhLW789mIn/9YOGuc047mnqL69JtqaSMBm4tMkYJxsVx4lAkiJdMBs2gjZEanMMQ==`
 - `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.5.tgz`:
   `sha512-0WbG4logYQzcDeW5up8ofzULQnEvaTqEy8tqeWKWhFZFs9iOJWiISZ3Hn6GMJkC/HpRAKkuimRSyTETFcfBi/Q==`
+- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.6.tgz`:
+  `sha512-NhP5D2K9zvB3QG8jNSAA4y79mIq1+4HbBrRAXYON2CL3UA/GhLCHGqMbWyVoV/tHLFd9mopIm4rGLogGPSbl2Q==`
 
 The omo-ai package declares no license. Its recipe entries hold only the
 bounded anchor strings each edit needs, never a whole plugin file; review that
@@ -153,6 +162,8 @@ in `chunk-HEKLJWA4.js` receives the same changes. Modular and bundled
 components still held in the widget map; explicit replacement/removal remains
 responsible for disposal. The changed interactive-mode and main bundle entries
 retain upgrade edits from their earlier reviewed postimages.
+OmO 5.1.6 uses the same alias with
+`@code-yeongyu/senpi-tui@2026.9.30`.
 
 Dependency implementation excerpts are the senpi-ai pool merge seam and the
 senpi-tui cursor/capture seams, also present in their native bundles. No unrelated
@@ -167,3 +178,14 @@ Only `plugin/extensions/omo-task.js` changes: its two bounded edits use the
 new minified `Ib`/`SF` bindings and independently reviewed pre/post hashes.
 Repair journals are matched against a complete reviewed transaction because
 multiple OmO releases now share one engine version.
+
+OmO 5.1.6 ports the 5.1.4 edits onto the pristine Senpi 2026.9.30, senpi-ai
+2026.9.30 and senpi-tui 2026.9.30 packages. Four bundle files moved:
+`chunk-63QHOG5A.js` to `chunk-I77ENHCQ.js`, `chunk-U7BNOE23.js` to
+`chunk-VNYUGCC7.js`, `chunk-ZDNR3YVJ.js` to `chunk-RMVQ5YRX.js`, and
+`rotation-stream-EX7PWQ4S.js` to `rotation-stream-DIKK7U57.js`. The port
+rebases the rotation and state-store import hashes in the main chunk, the
+plugin's `Ib`/`SF` minified bindings, and the CLI's awaited runtime snapshot.
+The latter still needs its run-in-place repair: an old snapshot would
+otherwise hide the patched bundle. All remaining bounded edits match the new
+upstream bytes exactly once; no repair was dropped as upstream-native.
