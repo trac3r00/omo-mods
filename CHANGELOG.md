@@ -18,6 +18,12 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   to OmO; the tab closes when the job ends. Eval cells and DAG runs open on a click, and `1`-`9`
   numbering runs on from the agents into the jobs.
 
+- `omo-extension upgrade --force`, or pressing `f` while the upgrade waits, closes every running
+  OmO process instead of waiting: SIGTERM, then SIGKILL after 10 seconds. A supervising
+  LaunchAgent is paused and restored as without it, and a session resumed during the install is
+  closed before the repair applies. It never closes the OmO session it runs in, and gives up after
+  three rounds if OmO keeps starting again.
+
 ### Fixed
 
 - Quitting or killing OmO no longer leaves its dashboard behind. A quit (`/exit`, Ctrl+C twice)

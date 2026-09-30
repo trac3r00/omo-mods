@@ -28,6 +28,12 @@ export interface UpgradeDeps {
 	restoreJob(job: LaunchAgent): void;
 	/** Stops OmO background services only; called once no OmO window is left. */
 	stopServices(running: readonly string[]): Promise<void>;
+	/** SIGTERM to each pid, then SIGKILL to those still alive after `graceMs`; resolves to the pids that needed SIGKILL. */
+	terminate(pids: readonly number[], graceMs: number): Promise<number[]>;
+	/** This process and its ancestors: --force must never close the OmO session the upgrade runs in. */
+	ownAncestry(): Promise<ReadonlySet<number>>;
+	/** Reads single keys from an interactive terminal; returns the function that stops reading, or undefined without one. */
+	listenForKeys?(onKey: (key: string) => void): (() => void) | undefined;
 	write(text: string): void;
 }
 
@@ -59,15 +65,20 @@ export function parseLaunchAgent(pid: number, listing: string, printed: string, 
 	return { label, plistPath };
 }
 
-/** Walk to launchd's direct child rather than mistaking an RPC host's immediate parent for its job. */
-export async function findServiceSupervisor(pid: number): Promise<{ parent: string; job?: LaunchAgent }> {
-	if (process.platform !== "darwin") return { parent: "unknown" };
+async function processParents(): Promise<Map<number, number>> {
 	const { stdout } = await run("ps", ["-axo", "pid=,ppid="]);
 	const parents = new Map<number, number>();
 	for (const line of stdout.split("\n")) {
 		const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
 		if (match) parents.set(Number(match[1]), Number(match[2]));
 	}
+	return parents;
+}
+
+/** Walk to launchd's direct child rather than mistaking an RPC host's immediate parent for its job. */
+export async function findServiceSupervisor(pid: number): Promise<{ parent: string; job?: LaunchAgent }> {
+	if (process.platform !== "darwin") return { parent: "unknown" };
+	const parents = await processParents();
 	const parentPid = parents.get(pid);
 	const command = parentPid ? await run("ps", ["-p", String(parentPid), "-o", "command="]).then(({ stdout: text }) => text.trim(), () => "<exited>") : "unknown";
 	const parent = parentPid ? `${parentPid} ${command}` : "unknown";
@@ -105,10 +116,66 @@ export function stopServicesByPid(running: readonly string[]): void {
 	}
 }
 
-const USAGE = "omo-extension upgrade [version|latest|beta] [--no-wait]";
+/** SIGTERM first, so OmO can save its session and close its panes; whatever is still alive after `graceMs` gets SIGKILL. */
+export async function terminateProcesses(pids: readonly number[], graceMs: number): Promise<number[]> {
+	const alive = (pid: number): boolean => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (error) {
+			return (error as NodeJS.ErrnoException).code === "EPERM";
+		}
+	};
+	for (const pid of pids) {
+		try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ }
+	}
+	const until = Date.now() + graceMs;
+	while (pids.some(alive) && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+	const survivors = pids.filter(alive);
+	for (const pid of survivors) {
+		try { process.kill(pid, "SIGKILL"); } catch { /* exited in the meantime */ }
+	}
+	// A killed process lingers until it is reaped; returning at once let the next poll count it again.
+	const gone = Date.now() + 2_000;
+	while (survivors.some(alive) && Date.now() < gone) await new Promise((done) => setTimeout(done, 100));
+	return survivors;
+}
+
+/** Fails rather than guessing: without the process tree, --force could not tell its own OmO session apart. */
+export async function ownAncestry(): Promise<ReadonlySet<number>> {
+	const parents = await processParents();
+	const chain = new Set<number>();
+	for (let pid = process.pid; pid > 1 && !chain.has(pid); pid = parents.get(pid) ?? 0) chain.add(pid);
+	return chain;
+}
+
+/** Raw mode hands over each key at once, Ctrl-C included (as a key, not a signal). */
+export function listenForKeys(onKey: (key: string) => void): (() => void) | undefined {
+	const input = process.stdin;
+	if (!input.isTTY) return undefined;
+	const listener = (data: Buffer): void => onKey(data.toString("utf8"));
+	input.setRawMode(true);
+	input.on("data", listener);
+	input.resume();
+	return () => {
+		input.off("data", listener);
+		input.setRawMode(false);
+		input.pause();
+	};
+}
+
+const USAGE = "omo-extension upgrade [version|latest|beta] [--no-wait | --force]";
 
 /** Polls (2s apart) a stopped service gets to exit: an RPC host pair can outlive its first SIGTERM for a while. */
 const STOPPING_POLLS = 15;
+
+/** How long force-closed OmO processes get to save and close before SIGKILL. */
+const FORCE_GRACE_MS = 10_000;
+
+/** Force rounds before giving up on OmO that keeps starting again, e.g. a session resumed in its pane. */
+const FORCE_ROUNDS = 3;
+
+const pidOf = (line: string): number => Number(/^\s*(\d+)/.exec(line)?.[1]);
 
 /**
  * Moves OmO to a version that has a reviewed repair recipe and applies it in the same maintenance
@@ -116,8 +183,9 @@ const STOPPING_POLLS = 15;
  */
 export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Promise<number> {
 	const noWait = argv.includes("--no-wait");
+	const force = argv.includes("--force");
 	const specs = argv.filter((arg) => !arg.startsWith("--"));
-	if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && arg !== "--no-wait")) throw new Error(USAGE);
+	if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && arg !== "--no-wait" && arg !== "--force") || (force && noWait)) throw new Error(USAGE);
 	const target = await deps.resolveVersion(specs[0] ?? "latest");
 	if (!deps.reviewedVersions.includes(target)) {
 		deps.write(`omo-ai ${target} has no reviewed repair recipe yet (reviewed: ${deps.reviewedVersions.join(", ")}). Nothing was changed: on ${target} the Codex/Claude account fixes would not be active.\n`);
@@ -129,6 +197,14 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 	let lastRunning = "";
 	let rounds = 0;
 	let stalled = 0;
+	let forcing = force;
+	let forceRounds = 0;
+	let stopKeys: (() => void) | undefined;
+	// Raw mode must end before the installer inherits the terminal, and on every way out.
+	const keysDone = (): void => {
+		stopKeys?.();
+		stopKeys = undefined;
+	};
 	const restorePaused = (): boolean => {
 		let failed = false;
 		for (const job of paused.splice(0).reverse()) {
@@ -144,19 +220,61 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 		return failed;
 	};
 	const interrupted = (): never => {
+		keysDone();
 		restorePaused();
 		process.exit(130);
+	};
+	const supervisorsOf = (lines: readonly string[]): Promise<Array<{ parent: string; job?: LaunchAgent }>> => Promise.all(lines.map((line) => deps.supervisor(pidOf(line))));
+	const pauseJobs = (supervisors: ReadonlyArray<{ job?: LaunchAgent }>): void => {
+		for (const { job } of supervisors) {
+			if (job && !paused.some((entry) => entry.label === job.label)) {
+				deps.pauseJob(job);
+				paused.push(job);
+				deps.write(`Paused launchd job ${job.label} (it restarts its OmO host as soon as the host stops); it starts again after the upgrade.\n`);
+			}
+		}
+	};
+	/** Closes every running OmO process for --force or the f key; false when it has to give up instead. */
+	const forceClose = async (running: readonly string[]): Promise<boolean> => {
+		const own = await deps.ownAncestry();
+		const mine = running.filter((line) => own.has(pidOf(line)));
+		if (mine.length > 0) {
+			deps.write(`--force cannot close the OmO session this upgrade runs in; run omo-extension upgrade from a terminal outside OmO:\n  ${mine.join("\n  ")}\n`);
+			return false;
+		}
+		if (++forceRounds > FORCE_ROUNDS) {
+			deps.write(`OmO keeps starting again after being closed ${FORCE_ROUNDS} times; stop what restarts it, then retry:\n  ${running.join("\n  ")}\n`);
+			return false;
+		}
+		const services = running.filter(isBackgroundService);
+		pauseJobs(await supervisorsOf(services));
+		deps.write(`Force-closing ${running.length} OmO process${running.length === 1 ? "" : "es"} (SIGTERM, then SIGKILL after ${FORCE_GRACE_MS / 1_000}s; their sessions can be resumed later):\n  ${running.join("\n  ")}\n`);
+		if (services.length > 0) await deps.stopServices(services);
+		const killed = await deps.terminate(running.map(pidOf).filter((pid) => pid > 0), FORCE_GRACE_MS);
+		if (killed.length > 0) deps.write(`Killed with SIGKILL: ${killed.join(", ")}.\n`);
+		return true;
 	};
 	process.on("SIGINT", interrupted);
 	process.on("SIGTERM", interrupted);
 	try {
+		if (!force && !noWait) {
+			stopKeys = deps.listenForKeys?.((key) => {
+				if (key === "\u0003") interrupted();
+				else if (key === "f" || key === "F") forcing = true;
+			});
+		}
+		const hint = noWait ? " --force closes them instead." : ` Ctrl-C cancels.${stopKeys ? " Press f to force-close them now." : " Rerun with --force to close them now."}`;
 		for (;;) {
 			const running = await deps.consumers();
 			if (running.length === 0) break;
+			if (forcing) {
+				if (!(await forceClose(running))) return 1;
+				continue;
+			}
 			const windows = running.filter((line) => !isBackgroundService(line));
 			const snapshot = [...running].sort().join("\n");
 			if ((windows.length > 0 || handled.size > 0 || noWait) && snapshot !== lastRunning) {
-				deps.write(`${noWait ? "OmO is still running" : "Waiting for OmO to close"}: close ${windows.length > 0 ? `every OmO window (${windows.length} open)` : "the OmO background services below"}; background services are stopped for you once no window is left.${noWait ? "" : " Ctrl-C cancels."}\n  ${running.join("\n  ")}\n`);
+				deps.write(`${noWait ? "OmO is still running" : "Waiting for OmO to close"}: close ${windows.length > 0 ? `every OmO window (${windows.length} open)` : "the OmO background services below"}; background services are stopped for you once no window is left.${hint}\n  ${running.join("\n  ")}\n`);
 				lastRunning = snapshot;
 			}
 			if (windows.length > 0) {
@@ -165,42 +283,41 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 				continue;
 			}
 			const fresh = running.filter((line) => {
-				const pid = Number(/^\s*(\d+)/.exec(line)?.[1]);
+				const pid = pidOf(line);
 				return pid > 0 && !handled.has(pid);
 			});
 			if (fresh.length > 0) {
-				const supervisors = await Promise.all(fresh.map((line) => deps.supervisor(Number(/^\s*(\d+)/.exec(line)?.[1]))));
+				const supervisors = await supervisorsOf(fresh);
 				if (handled.size > 0 && (rounds >= 3 || supervisors.every(({ job }) => !job))) {
 					deps.write(`OmO background service restarted by ${supervisors[0]?.parent ?? "an unknown process"}; stop that process first, then retry the upgrade.\n`);
 					return 1;
 				}
-				for (const { job } of supervisors) {
-					if (job && !paused.some((entry) => entry.label === job.label)) {
-						deps.pauseJob(job);
-						paused.push(job);
-						deps.write(`Paused launchd job ${job.label} (it restarts its OmO host as soon as the host stops); it starts again after the upgrade.\n`);
-					}
-				}
+				pauseJobs(supervisors);
 				deps.write(`Every OmO window is closed; stopping ${fresh.length} OmO background service${fresh.length === 1 ? "" : "s"} (they start again with OmO).\n`);
 				await deps.stopServices(fresh);
-				for (const line of fresh) handled.add(Number(/^\s*(\d+)/.exec(line)?.[1]));
+				for (const line of fresh) handled.add(pidOf(line));
 				rounds++;
 				stalled = 0;
 				continue;
 			}
 			if (++stalled >= STOPPING_POLLS) {
-				const pid = Number(/^\s*(\d+)/.exec(running[0] ?? "")?.[1]);
-				const { parent } = await deps.supervisor(pid);
-				deps.write(`OmO background service is still running under ${parent}; stop that process first, then retry the upgrade.\n`);
+				const { parent } = await deps.supervisor(pidOf(running[0] ?? ""));
+				deps.write(`OmO background service is still running under ${parent}; stop that process (or rerun with --force to kill it), then retry the upgrade.\n`);
 				return 1;
 			}
 			if (noWait) return 1;
 			await deps.wait(2_000);
 		}
+		keysDone();
 		if (current.version === target) deps.write(`omo-ai ${target} is already installed; applying the repair.\n`);
 		else {
 			deps.write(`Installing omo-ai ${target} with ${current.manager} into ${current.prefix} (was ${current.version}) ...\n`);
 			await deps.install(current, target);
+		}
+		// A session resumed while the package was installing would make the repair refuse; forcing closes it first.
+		if (forcing) {
+			const late = await deps.consumers();
+			if (late.length > 0 && !(await forceClose(late))) return 1;
 		}
 		const result = await deps.apply();
 		if (result.state !== "patched" && result.state !== "fixed") {
@@ -209,6 +326,7 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 		}
 		deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
 	} finally {
+		keysDone();
 		process.off("SIGINT", interrupted);
 		process.off("SIGTERM", interrupted);
 		if (restorePaused()) throw new Error("One or more launchd jobs could not be restored; run the printed bootstrap command.");
@@ -281,6 +399,9 @@ export async function upgradeCommand(argv: readonly string[], overrides: Partial
 				}
 				stopServicesByPid(running);
 			},
+			terminate: terminateProcesses,
+			ownAncestry,
+			listenForKeys,
 			write: (text) => process.stdout.write(text),
 			...overrides,
 		});

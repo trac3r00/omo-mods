@@ -60,7 +60,7 @@ async function dashboardMain() {
   omo-extension timer [--watch]                              The running OmO timer
   omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
   omo-extension setup                                        Register this npm install with OmO (once, after npm i -g omo-extension)
-  omo-extension upgrade [version|latest|beta] [--no-wait]    Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close
+  omo-extension upgrade [version|latest|beta] [--no-wait|--force]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it
   omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
   omo-extension slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-extension discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft

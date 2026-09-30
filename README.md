@@ -178,6 +178,12 @@ accounts and this extension's registration are untouched. Reviewed builds:
 OmO 5.1.4, 5.1.0, 5.0.1, 5.0.0, beta.88 and beta.90.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
+Not willing to wait? `omo-extension upgrade --force`, or `f` while it waits,
+closes every running OmO process instead: SIGTERM first, so sessions are saved
+and dashboards close, then SIGKILL after 10 seconds for anything still running.
+Sessions can be resumed afterwards. It never closes the OmO session it runs in
+(run it from a plain terminal), and it stops if OmO keeps starting again.
+
 `omo-extension repair status` checks whether an installed engine matches a
 reviewed repair recipe. Startup checks are read-only and warn when the repaired
 code is not what runs. Applying a repair is an explicit offline operation: stop

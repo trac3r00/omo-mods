@@ -19,6 +19,8 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 		pauseJob: (job) => { calls.push(`pause ${job.label}`); },
 		restoreJob: (job) => { calls.push(`restore ${job.label}`); },
 		stopServices: async () => { calls.push("stop"); },
+		terminate: async (pids) => { calls.push(`terminate ${pids.join(",")}`); return []; },
+		ownAncestry: async () => new Set([1]),
 		write: () => undefined,
 		...overrides,
 	};
@@ -136,6 +138,75 @@ describe("omo-extension upgrade", () => {
 		expect(polls).toBeGreaterThan(10);
 		expect(d.calls.filter((call) => call === "stop")).toHaveLength(1);
 		expect(output.join("")).toContain("still running under 9170 /bun /src/omocat/src/cli.ts start");
+	});
+
+	test("--force closes open windows and services instead of waiting, then upgrades", async () => {
+		const window = "4242 /bun /omo-ai/node_modules/@code-yeongyu/senpi/dist/cli-main.js";
+		const service = "52968 /bun /omo-ai/node_modules/@code-yeongyu/senpi/dist/cli-main.js --mode rpc --multi-session";
+		const output: string[] = [];
+		const d = deps({ running: [[window, service], []], write: (text) => { output.push(text); } });
+		expect(await upgradeOmo(["--force"], d)).toBe(0);
+		expect(d.calls).toEqual(["stop", "terminate 4242,52968", "install /prefix 5.0.0-0.beta.90", "apply"]);
+		expect(output.join("")).toContain("Force-closing 2 OmO processes");
+	});
+
+	test("pressing f while the upgrade waits force-closes the windows, and the keys are released before installing", async () => {
+		const window = "4242 /bun /omo-ai/node_modules/@code-yeongyu/senpi/dist/cli-main.js";
+		const log: string[] = [];
+		const output: string[] = [];
+		let press: ((key: string) => void) | undefined;
+		const d = deps({
+			running: [[window], [window], []],
+			listenForKeys: (onKey) => {
+				press = onKey;
+				log.push("keys on");
+				return () => log.push("keys off");
+			},
+			wait: async () => {
+				log.push("wait");
+				press?.("f");
+			},
+			terminate: async (pids) => {
+				log.push(`terminate ${pids.join(",")}`);
+				return [4242];
+			},
+			install: async () => { log.push("install"); },
+			write: (text) => { output.push(text); },
+		});
+		expect(await upgradeOmo([], d)).toBe(0);
+		expect(log).toEqual(["keys on", "wait", "terminate 4242", "keys off", "install"]);
+		expect(output.join("")).toContain("Press f to force-close them now.");
+		expect(output.join("")).toContain("Killed with SIGKILL: 4242.");
+		// Without a terminal to read keys from, the waiting line points at the flag instead.
+		const plain: string[] = [];
+		await upgradeOmo([], deps({ running: [[window], []], write: (text) => { plain.push(text); } }));
+		expect(plain.join("")).toContain("Rerun with --force to close them now.");
+	});
+
+	test("--force never closes the OmO session the upgrade runs in", async () => {
+		const output: string[] = [];
+		const d = deps({ running: [["4242 /bun /omo-ai/cli-main.js"]], ownAncestry: async () => new Set([4242, 1]), write: (text) => { output.push(text); } });
+		expect(await upgradeOmo(["--force"], d)).toBe(1);
+		expect(d.calls).toEqual([]);
+		expect(output.join("")).toContain("cannot close the OmO session this upgrade runs in");
+	});
+
+	test("--force gives up on OmO that keeps starting again instead of killing it forever", async () => {
+		let pid = 5000;
+		const d = deps({ consumers: async () => [`${pid++} /bun /omo-ai/cli-main.js -r`] });
+		expect(await upgradeOmo(["--force"], d)).toBe(1);
+		expect(d.calls.filter((call) => call.startsWith("terminate"))).toHaveLength(3);
+		expect(d.calls).not.toContain("apply");
+	});
+
+	test("with --force, a session resumed while installing is closed before the repair applies", async () => {
+		const d = deps({ running: [["4242 omo"], [], ["4343 omo -r"], []] });
+		expect(await upgradeOmo(["--force"], d)).toBe(0);
+		expect(d.calls).toEqual(["terminate 4242", "install /prefix 5.0.0-0.beta.90", "terminate 4343", "apply"]);
+	});
+
+	test("--force and --no-wait together are refused", async () => {
+		await expect(upgradeOmo(["--force", "--no-wait"], deps())).rejects.toThrow("--no-wait | --force");
 	});
 
 	test("reprints the waiting list when a running window changes", async () => {
