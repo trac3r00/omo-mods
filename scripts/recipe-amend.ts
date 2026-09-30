@@ -1,6 +1,6 @@
 // Maintainer tool: append reviewed edits to a repair recipe and keep in-place upgrades working.
 //
-//   node scripts/recipe-amend.ts ENGINE_VERSION PRISTINE_ENGINE_ROOT [--new|--check|--from-head] PATCH.json...
+//   node scripts/recipe-amend.ts ENGINE_VERSION ENGINE_ROOT [--new|--check|--from-head|--check --from-postimage] PATCH.json...
 //
 // PATCH.json is { "files": [{ "path": "...", "edits": [{ "before": "...", "after": "..." }] }] }.
 // New files may instead provide { "path": "...", "content": "...", "edits": [] }.
@@ -13,22 +13,28 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { aiPathBase } from "../src/modules/repair/engine.ts";
+import { aiPathBase, tuiPathBase } from "../src/modules/repair/engine.ts";
 import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
 
 type Edit = { before: string; after: string };
 type MutableFile = { path: string; beforeSha256: string | null; afterSha256: string; edits: Edit[]; content?: string; superseded?: { afterSha256: string; edits: Edit[] }[] };
 
-const [version, pristineArg, ...args] = process.argv.slice(2);
+const [version, pristineArg, ...rawArgs] = process.argv.slice(2);
+const fromPostimage = rawArgs.includes("--from-postimage");
+const args = rawArgs.filter((arg) => arg !== "--from-postimage");
 const newRecipe = args[0] === "--new";
 const portFromRecipe = newRecipe && args[1] === "--from-recipe" ? args[2] : undefined;
 const check = args[0] === "--check";
 const fromHead = check || args[0] === "--from-head";
 const patchPaths = newRecipe ? args.slice(portFromRecipe === undefined ? 1 : 3) : fromHead ? args.slice(1) : args;
-assert.ok(version && pristineArg && (patchPaths.length || portFromRecipe), "Usage: node scripts/recipe-amend.ts ENGINE_VERSION PRISTINE_ENGINE_ROOT [--new [--from-recipe ENGINE_VERSION] | --check | --from-head] PATCH.json...");
+assert.ok(version && pristineArg && (patchPaths.length || portFromRecipe), "Usage: node scripts/recipe-amend.ts ENGINE_VERSION ENGINE_ROOT [--new [--from-recipe ENGINE_VERSION] | --check [--from-postimage] | --from-head] PATCH.json...");
+assert.ok(!fromPostimage || check, "--from-postimage requires --check and is read-only");
 const repo = resolve(import.meta.dirname, "..");
 const recipePath = join(repo, "src/modules/repair/recipes", `${version}.ts`);
 const pristine = resolve(pristineArg);
+const TUI_DIR = "node_modules/@earendil-works/pi-tui";
+const TUI = "@earendil-works/pi-tui";
+const TUI_FORK = "@code-yeongyu/senpi-tui";
 const HEADER = '// Senpi-derived repair data; see ../THIRD_PARTY_NOTICES.md and ./PROVENANCE.md.\nimport type { RepairRecipe } from "../types.ts";\n\nexport const recipe = ';
 const FOOTER = " as const satisfies RepairRecipe;\n";
 
@@ -50,6 +56,11 @@ function apply(text: string, edits: readonly Edit[], label: string): string {
 const omoRoot = [resolve(pristine, "../../.."), resolve(pristine, "../../omo-ai")].find((candidate) =>
 	existsSync(join(candidate, "package.json")) && JSON.parse(readFileSync(join(candidate, "package.json"), "utf8")).name === "omo-ai");
 function sourcePath(path: string): string {
+	if (path.startsWith(`${TUI_DIR}/`)) {
+		const base = tuiPathBase(pristine);
+		assert.ok(base, `pi-tui is neither nested in nor hoisted beside ${pristine}: ${path}`);
+		return join(base, path);
+	}
 	if (path.startsWith("node_modules/")) {
 		const base = aiPathBase(pristine);
 		assert.ok(base, `pi-ai is neither nested in nor hoisted beside ${pristine}: ${path}`);
@@ -75,8 +86,19 @@ function relocatedChunkPath(path: string, edits: readonly Edit[]): string {
 	console.log(`Relocated ${path} -> ${best.path} (${best.matches} matching edit anchors)`);
 	return best.path;
 }
-function postimage(file: MutableFile): string {
+function postimage(file: MutableFile, releasedFile?: RepairFile): string {
 	const source = sourcePath(file.path);
+	if (fromPostimage && releasedFile) {
+		const current = readFileSync(source, "utf8");
+		if (file.beforeSha256 !== null && sha(current) === file.beforeSha256) return apply(current, file.edits, file.path);
+		const appended = file.edits.slice(releasedFile.edits.length);
+		if (sha(current) === releasedFile.afterSha256) return apply(current, appended, file.path);
+		const prior = releasedFile.superseded?.find((entry) => entry.afterSha256 === sha(current));
+		assert.ok(prior, `Installed bytes are not a reviewed postimage: ${file.path}`);
+		const normalized = apply(current, prior.edits, `${file.path} (prior postimage)`);
+		assert.equal(sha(normalized), releasedFile.afterSha256, `Prior postimage does not reach the released postimage: ${file.path}`);
+		return apply(normalized, appended, file.path);
+	}
 	if (file.beforeSha256 === null) {
 		assert.ok(!existsSync(source) && typeof file.content === "string", `Content contract: ${file.path}`);
 		return file.content;
@@ -97,7 +119,7 @@ const current = (newRecipe
 		aiVersion: JSON.parse(readFileSync(sourcePath("node_modules/@earendil-works/pi-ai/package.json"), "utf8")).version,
 		files: [],
 	}
-	: parse(fromHead ? releasedSource! : readFileSync(recipePath, "utf8"))) as unknown as { engineVersion: string; aiVersion: string; omoVersion?: string; files: MutableFile[] };
+	: parse(fromHead ? releasedSource! : readFileSync(recipePath, "utf8"))) as unknown as { engineVersion: string; aiVersion: string; omoVersion?: string; tuiVersion?: string; files: MutableFile[] };
 assert.equal(current.engineVersion, version);
 const released = newRecipe ? { files: [] as MutableFile[] } : parse(releasedSource!);
 const addedPrior = new Map<string, { afterSha256: string; editsBefore: number }[]>();
@@ -138,11 +160,18 @@ for (const patch of [...recipePatches, ...patchPaths.map((patchPath) =>
 if (current.files.some((file) => file.path.startsWith("plugin/"))) {
 	current.omoVersion = JSON.parse(readFileSync(join(omoRoot!, "package.json"), "utf8")).version;
 }
+if (current.files.some((file) => file.path.startsWith(`${TUI_DIR}/`))) {
+	const base = tuiPathBase(pristine);
+	assert.ok(base, `pi-tui is neither nested in nor hoisted beside ${pristine}`);
+	const packageJson = JSON.parse(readFileSync(join(base, TUI_DIR, "package.json"), "utf8"));
+	assert.ok([TUI, TUI_FORK].includes(packageJson.name), `Unexpected pi-tui package: ${packageJson.name}`);
+	assert.equal(typeof packageJson.version, "string", "pi-tui package has no exact version");
+	current.tuiVersion = packageJson.version;
+}
 for (const file of current.files) {
-	const text = postimage(file);
-	file.afterSha256 = sha(text);
 	const before = released.files.find((entry: RepairFile) => entry.path === file.path);
-	delete file.superseded;
+	const text = postimage(file, before);
+	file.afterSha256 = sha(text);
 	if (newRecipe) continue;
 	if (!before) {
 		const priors = addedPrior.get(file.path) ?? [];
@@ -156,7 +185,10 @@ for (const file of current.files) {
 		}
 		continue;
 	}
-	if (before.afterSha256 === file.afterSha256) continue;
+	if (before.afterSha256 === file.afterSha256) {
+		file.superseded = before.superseded?.map((entry) => ({ afterSha256: entry.afterSha256, edits: [...entry.edits] }));
+		continue;
+	}
 	let upgrade: Edit[];
 	if (file.beforeSha256 === null) {
 		upgrade = [{ before: before.content!, after: file.content! }];
@@ -166,10 +198,13 @@ for (const file of current.files) {
 			`Released edits must stay a prefix so installations can upgrade in place: ${file.path}`);
 		upgrade = file.edits.slice(prefix);
 	}
-	const releasedText = postimage({ ...file, edits: [...before.edits], ...(before.content === undefined ? {} : { content: before.content }) } as MutableFile);
+	const releasedText = postimage({ ...file, edits: [...before.edits], ...(before.content === undefined ? {} : { content: before.content }) } as MutableFile, before);
 	assert.equal(sha(releasedText), before.afterSha256, `Released postimage mismatch: ${file.path}`);
 	assert.equal(sha(apply(releasedText, upgrade, `${file.path} (upgrade)`)), file.afterSha256, `Upgrade does not reach the new postimage: ${file.path}`);
-	file.superseded = [{ afterSha256: before.afterSha256, edits: upgrade }];
+	file.superseded = [
+		...(before.superseded ?? []).map((entry) => ({ afterSha256: entry.afterSha256, edits: [...entry.edits, ...upgrade] })),
+		{ afterSha256: before.afterSha256, edits: upgrade },
+	];
 }
 
 const result = `${HEADER}${JSON.stringify(current, null, 2)}${FOOTER}`;
