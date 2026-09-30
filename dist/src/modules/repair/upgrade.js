@@ -137,7 +137,10 @@ export function listenForKeys(onKey) {
         input.pause();
     };
 }
-const USAGE = "omo-extension upgrade [version|latest|beta] [--no-wait | --force]";
+const USAGE = "omo-extension upgrade [version|latest|beta|installed] [--no-wait | --force | --when-idle]";
+/** --when-idle runs unattended in the background: it polls gently and gives up after a day rather than lingering. */
+const IDLE_POLL_MS = 15_000;
+const IDLE_DEADLINE_MS = 24 * 60 * 60 * 1_000;
 /** Polls (2s apart) a stopped service gets to exit: an RPC host pair can outlive its first SIGTERM for a while. */
 const STOPPING_POLLS = 15;
 /** How long force-closed OmO processes get to save and close before SIGKILL. */
@@ -152,10 +155,15 @@ const pidOf = (line) => Number(/^\s*(\d+)/.exec(line)?.[1]);
 export async function upgradeOmo(argv, deps) {
     const noWait = argv.includes("--no-wait");
     const force = argv.includes("--force");
+    const whenIdle = argv.includes("--when-idle");
     const specs = argv.filter((arg) => !arg.startsWith("--"));
-    if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && arg !== "--no-wait" && arg !== "--force") || (force && noWait))
+    const flags = ["--no-wait", "--force", "--when-idle"];
+    if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && !flags.includes(arg)) || [noWait, force, whenIdle].filter(Boolean).length > 1)
         throw new Error(USAGE);
-    const target = await deps.resolveVersion(specs[0] ?? "latest");
+    const spec = specs[0] ?? "latest";
+    const target = spec === "installed" ? deps.current().version : await deps.resolveVersion(spec);
+    const pollMs = whenIdle ? IDLE_POLL_MS : 2_000;
+    const giveUpAt = whenIdle ? Date.now() + IDLE_DEADLINE_MS : Number.POSITIVE_INFINITY;
     if (!deps.reviewedVersions.includes(target)) {
         deps.write(`omo-ai ${target} has no reviewed repair recipe yet (reviewed: ${deps.reviewedVersions.join(", ")}). Nothing was changed: on ${target} the Codex/Claude account fixes would not be active.\n`);
         return 2;
@@ -229,7 +237,7 @@ export async function upgradeOmo(argv, deps) {
     process.on("SIGINT", interrupted);
     process.on("SIGTERM", interrupted);
     try {
-        if (!force && !noWait) {
+        if (!force && !noWait && !whenIdle) {
             stopKeys = deps.listenForKeys?.((key) => {
                 if (key === "\u0003")
                     interrupted();
@@ -237,11 +245,15 @@ export async function upgradeOmo(argv, deps) {
                     forcing = true;
             });
         }
-        const hint = noWait ? " --force closes them instead." : ` Ctrl-C cancels.${stopKeys ? " Press f to force-close them now." : " Rerun with --force to close them now."}`;
+        const hint = whenIdle ? " Nothing is closed for you: this runs by itself once you are done." : noWait ? " --force closes them instead." : ` Ctrl-C cancels.${stopKeys ? " Press f to force-close them now." : " Rerun with --force to close them now."}`;
         for (;;) {
             const running = await deps.consumers();
             if (running.length === 0)
                 break;
+            if (Date.now() >= giveUpAt) {
+                deps.write("OmO stayed open for a whole day; the repair is armed again the next time OmO starts.\n");
+                return 1;
+            }
             if (forcing) {
                 if (!(await forceClose(running)))
                     return 1;
@@ -256,7 +268,7 @@ export async function upgradeOmo(argv, deps) {
             if (windows.length > 0) {
                 if (noWait)
                     return 1;
-                await deps.wait(2_000);
+                await deps.wait(pollMs);
                 continue;
             }
             const fresh = running.filter((line) => {
@@ -285,7 +297,7 @@ export async function upgradeOmo(argv, deps) {
             }
             if (noWait)
                 return 1;
-            await deps.wait(2_000);
+            await deps.wait(pollMs);
         }
         keysDone();
         if (current.version === target)
@@ -373,9 +385,13 @@ export async function upgradeCommand(argv, overrides = {}) {
             pauseJob: pauseLaunchAgent,
             restoreJob: restoreLaunchAgent,
             stopServices: async (running) => {
-                // OmO's own stop commands first; a service without one (the LSP daemon) gets SIGTERM.
+                // OmO's own stop commands first - from the install being repaired, not whichever omo is on PATH;
+                // a service without one (the LSP daemon) gets SIGTERM.
+                const omo = omoPackageRoot(locateRepairEngine());
+                const script = omo ? join(omo, "bin", "omo.js") : undefined;
+                const [command, ...prefix] = script && existsSync(script) ? [process.execPath, script] : ["omo"];
                 for (const args of [["host", "stop"], ["app-server", "daemon", "stop"]]) {
-                    await run("omo", args, { timeout: 30_000 }).catch(() => undefined);
+                    await run(command, [...prefix, ...args], { timeout: 30_000 }).catch(() => undefined);
                 }
                 stopServicesByPid(running);
             },

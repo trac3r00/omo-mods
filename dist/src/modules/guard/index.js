@@ -1,16 +1,20 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { health } from "../../shared/health.js";
 import { inHerdr } from "../../shared/herdr.js";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
-import { setBackgroundErrorSink } from "../../shared/timers.js";
+import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.js";
 import { PoolAdapter } from "../usage/pool.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { RECIPES } from "../repair/catalog.js";
 import { startupRepairStatus } from "../repair/index.js";
+import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair } from "../repair/auto.js";
+import { processAlive } from "../herdr/runtime.js";
 import { engineVersions, findEngineDir, probeSeams } from "./seams.js";
 const STATUS_KEY = "omo-extension.guard";
+const STARTUP_NOTICE_MS = 1_500;
 const run = promisify(execFile);
 let repairReport = "Runtime repairs: not inspected yet.";
 let repairState = "unknown";
@@ -52,6 +56,37 @@ export function repairNotice(repair) {
         : "The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run `omo-extension upgrade` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.";
     return `Runtime repairs: ${repair.state}. ${repair.detail} ${fix}`;
 }
+export function autoRepairNotice(repair, action) {
+    if (action.kind === "done")
+        return `Runtime repairs were re-applied automatically after OmO closed (armed ${action.record.armedAt}); the Codex/Claude account fixes are active.`;
+    if (action.kind !== "arm" && action.kind !== "armed")
+        return undefined;
+    return `Runtime repairs: ${repair.state}. OmO's stock multi-account code runs in this session; the Codex/Claude account fixes are re-applied automatically once every OmO window is closed (nothing is closed for you). Log: ${action.kind === "armed" ? action.record.log : "repair/auto.log in the extension data folder"}. OMO_EXTENSION_AUTO_REPAIR=0 turns this off.`;
+}
+/** Arms, reports or leaves alone the automatic re-apply; undefined falls back to the manual repair notice. */
+function autoRepair(repair, engineDir, dataDir) {
+    const paths = autoRepairPaths(dataDir);
+    const record = readJson(paths.record, undefined);
+    const action = autoRepairAction(repair, record, processAlive, autoRepairEnabled());
+    if (action.kind === "none")
+        return repair.state === "patched" || repair.state === "fixed" ? { text: undefined, level: "info" } : undefined;
+    if (action.kind === "done")
+        clearAutoRepair(dataDir);
+    if (action.kind === "arm") {
+        const root = extensionPackageRoot();
+        const built = join(root, "dist", "bin", "omo-extension.js");
+        const cli = existsSync(built) ? built : join(root, "bin", "omo-extension.ts");
+        try {
+            const armed = armAutoRepair({ dataDir, engineRoot: engineDir, command: process.execPath, args: [cli, "upgrade", "installed", "--when-idle"], alive: processAlive });
+            return { text: autoRepairNotice(repair, armed ? { kind: "armed", record: armed } : action), level: "info" };
+        }
+        catch (error) {
+            health.recordError("repair auto-apply", error);
+            return undefined;
+        }
+    }
+    return { text: autoRepairNotice(repair, action), level: "info" };
+}
 export default function guardModule(pi, _hub) {
     let ctxRef;
     const refreshStatus = () => {
@@ -71,9 +106,15 @@ export default function guardModule(pi, _hub) {
         const repair = startupRepairStatus(engineDir);
         repairState = repair.state;
         repairReport = `Runtime repairs: ${repair.state}. ${repair.detail}`;
-        const repairWarning = repairNotice(repair);
-        if (ctx.hasUI && repairWarning)
-            ctx.ui.notify(repairWarning, "warning");
+        const auto = engineDir ? autoRepair(repair, engineDir, extensionDataDir(ctx.agentDir)) : undefined;
+        if (auto?.text?.startsWith("Runtime repairs: "))
+            repairState = `${repair.state}, re-applied when OmO closes`;
+        const repairWarning = auto ?? { text: repairNotice(repair), level: "warning" };
+        const { text, level } = repairWarning;
+        // OmO 5.1 drops some notices sent while the session is still starting (seen live: a notice sent one tick
+        // into session_start never rendered), so the repair notice waits until startup has settled.
+        if (ctx.hasUI && text)
+            safeTimeout("guard repair notice", () => ctx.ui.notify(text, level), STARTUP_NOTICE_MS);
         applyChecks(health, {
             seams: engineDir ? probeSeams(engineDir) : [],
             poolReady: PoolAdapter.from(ctx.modelRegistry) instanceof PoolAdapter,

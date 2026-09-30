@@ -33,6 +33,18 @@ describe("omo-extension upgrade", () => {
 		expect(d.calls).toEqual(["install /prefix 5.0.0-0.beta.90", "apply"]);
 	});
 
+	test("--when-idle re-applies the installed version's repair after the user closes OmO, closing nothing itself", async () => {
+		let listened = false;
+		const window = "4100 /bun /omo-ai/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js";
+		const waits: number[] = [];
+		const d = deps({ running: [[window], [window], []], listenForKeys: () => { listened = true; return undefined; }, wait: async (ms) => { waits.push(ms); d.calls.push("wait"); } });
+		expect(await upgradeOmo(["installed", "--when-idle"], d)).toBe(0);
+		expect(d.calls).toEqual(["wait", "wait", "apply"]);
+		expect(listened).toBe(false);
+		expect(waits.every((ms) => ms >= 10_000)).toBe(true);
+		await expect(upgradeOmo(["--when-idle", "--force"], deps())).rejects.toThrow("upgrade");
+	});
+
 	test("refuses a version with no reviewed recipe before installing anything", async () => {
 		const d = deps();
 		expect(await upgradeOmo(["5.0.0-0.beta.91"], d)).toBe(2);

@@ -56,6 +56,12 @@ function globalOmoEntries() {
 }
 /** Resolve from the real omo executable and Node's dependency search, never from .host. */
 export function locateRepairEngine(entry) {
+    // Set for the automatic repair job: it must repair the engine the arming session runs on, not whichever omo is on PATH.
+    const pinned = entry ? undefined : process.env.OMO_EXTENSION_ENGINE_ROOT;
+    if (pinned) {
+        manifest(join(pinned, "package.json"), ENGINE);
+        return realpathSync(pinned);
+    }
     const entries = entry ? [entry] : [
         ...(process.argv[1] ? [process.argv[1]] : []),
         ...(process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => join(dir, "omo")),
@@ -361,6 +367,22 @@ export async function detectLiveConsumers(root) {
     }
     return found;
 }
+/**
+ * `node --check` when Node is on PATH. OmO installs with bun and runs on it, so a machine may have no Node:
+ * there Bun's own parser rejects the same syntax errors, in process.
+ */
+export async function syntaxCheck(path) {
+    try {
+        await run("node", ["--check", path]);
+        return;
+    }
+    catch (error) {
+        const bun = globalThis.Bun;
+        if (error.code !== "ENOENT" || !bun)
+            throw error;
+        new bun.Transpiler({ loader: "js" }).transformSync(readFileSync(path, "utf8"));
+    }
+}
 async function requireOffline(options, root) {
     const consumers = await (options.consumers ?? detectLiveConsumers)(root);
     if (consumers.length)
@@ -492,7 +514,7 @@ export async function repair(action, options) {
             const staged = join(staging, `${i}.${file.path.endsWith(".cjs") ? "cjs" : "mjs"}`);
             durableWrite(staged, file.output);
             try {
-                await run("node", ["--check", staged]);
+                await syntaxCheck(staged);
             }
             catch (error) {
                 throw new Error(`Staged syntax check failed: ${file.path}: ${message(error)}`);
