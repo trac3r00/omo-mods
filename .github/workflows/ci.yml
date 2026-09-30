@@ -11,15 +11,15 @@ permissions:
 jobs:
   check:
     runs-on: macos-latest
-    env:
-      # The OmO release the extension's types and seam checks are built against.
-      OMO_AI_VERSION: 5.0.1
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+
+      - name: Build against the newest OmO with a reviewed repair recipe
+        run: echo "OMO_AI_VERSION=$(node scripts/upstream-check.mjs --newest-reviewed)" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:

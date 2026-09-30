@@ -1,0 +1,57 @@
+name: Upstream OmO
+
+# Watches omo-ai releases. When upstream publishes an OmO without a reviewed runtime-repair recipe,
+# opens (or refreshes) one issue per version with the port-and-release steps, because an OmO update
+# without a recipe leaves the Codex/Claude account fixes off (docs/releasing.md, "Versioning").
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Compare upstream with the reviewed recipes
+        id: status
+        run: |
+          node scripts/upstream-check.mjs
+          node scripts/upstream-check.mjs --json > "$RUNNER_TEMP/upstream.json"
+
+      - name: Open an issue per OmO release that needs a recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+          const status = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/upstream.json`, "utf8"));
+          const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+          for (const { version, engine, published } of status.unreviewed) {
+            const title = `OmO ${version} needs a reviewed repair recipe`;
+            const open = JSON.parse(gh("issue", "list", "--state", "all", "--search", `"${title}" in:title`, "--json", "number,title"));
+            if (open.some((issue) => issue.title === title)) continue;
+            const previous = status.newestReviewed;
+            const body = [
+              `omo-ai ${version} (engine @code-yeongyu/senpi ${engine ?? "?"}) was published ${published ?? "recently"}; the newest reviewed recipe is for ${previous}.`,
+              "",
+              "Until a recipe ships, users who update OmO run its stock multi-account code. Release policy: OmO compatibility ships at once as a patch.",
+              "",
+              "1. Port: `node scripts/recipe-amend.ts " + (engine ?? "<engine>") + " <pristine engine> --new --from-recipe <previous engine>` and qualify (test/repair-recipes/REPORT.md).",
+              "2. Register it in `src/modules/repair/catalog.ts`, run `npm run compat -- " + version + "`, add the Unreleased changelog line.",
+              "3. Release: `node scripts/release.mjs plan`, then `node scripts/release.mjs cut --publish --push`.",
+            ].join("\n");
+            gh("issue", "create", "--title", title, "--body", body);
+            console.log(`opened: ${title}`);
+          }
+          EOF
