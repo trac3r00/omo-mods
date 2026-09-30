@@ -24,7 +24,6 @@
     "event:session_before_tree",
     "event:session_compact",
     "event:session_compact_failed",
-    "event:session_control_wake",
     "event:session_extensions_removed",
     "event:session_info_changed",
     "event:session_parked",
