@@ -1,3 +1,4 @@
+import { health } from "../../shared/health.js";
 import { openInBrowser } from "../../shared/open.js";
 import { createManagers, managerSections } from "./section.js";
 const ORIGIN = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
@@ -21,15 +22,20 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
     pi.on("session_start", async (_event, ctx) => {
         const m = ensure(ctx.agentDir, ctx.cwd);
         installed = [];
-        if (ctx.mode !== "tui")
+        // Every session people work in gets the bundled skills, including the RPC and app-server hosts that
+        // IDEs and companion apps drive; one-shot print/json runs (subagent children among them) do not.
+        if (ctx.mode === "print" || ctx.mode === "json")
             return;
         try {
             installed = m.skills.installBundled();
-            if (installed.length > 0)
+            if (installed.length > 0 && ctx.hasUI)
                 ctx.ui.notify(`omo-extension installed ${installed.join(", ")} into ~/.agents/skills`, "info");
         }
         catch (error) {
-            ctx.ui.notify(`Could not install bundled skills: ${error instanceof Error ? error.message : String(error)}`, "warning");
+            if (ctx.hasUI)
+                ctx.ui.notify(`Could not install bundled skills: ${error instanceof Error ? error.message : String(error)}`, "warning");
+            else
+                health.recordError("bundled skills", error);
         }
     });
     pi.on("resources_discover", () => {

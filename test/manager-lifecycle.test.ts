@@ -45,3 +45,22 @@ test("publishes skills installed after the reload resource scan", async () => {
 	}));
 	expect(names.every((name) => existsSync(join(custom, name, "SKILL.md")))).toBe(true);
 });
+
+test("app-server and RPC hosts get the bundled skills without a UI; one-shot print runs do not", async () => {
+	for (const [mode, expected] of [["print", false], ["app-server", true]] as const) {
+		const root = mkdtempSync(join(tmpdir(), "omo-ext-manager-mode-"));
+		dirs.push(root);
+		const custom = join(root, "custom");
+		const skills = new SkillManager(join(root, "agent"), root, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);
+		const pi = { on: (name: string, handler: Handler) => handlers.set(name, handler), registerCommand: () => undefined };
+		managerModule(pi as never, new Hub(0), () => ({ skills }));
+		await handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, {
+			agentDir: join(root, "agent"),
+			cwd: root,
+			mode,
+			hasUI: false,
+			ui: { notify: () => { throw new Error("no UI to notify"); } },
+		});
+		expect(existsSync(join(custom, "handoff", "SKILL.md"))).toBe(expected);
+	}
+});
