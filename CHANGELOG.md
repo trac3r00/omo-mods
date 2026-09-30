@@ -9,6 +9,8 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-09-30
+
 ### Added
 
 - Opt-in `/companion` advice from source-linked session events, with duplicate
@@ -31,6 +33,15 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   three rounds if OmO keeps starting again.
 
 ### Fixed
+
+- OmO 5.1.5 runtime repairs: the changed plugin's role-policy and no-turn-retry
+  edits now have exact reviewed hashes. Repair journals remain usable when
+  several OmO releases share the same engine build.
+- Native mouse capture survives renderer replacement, widget remounts and TUI
+  stop/start; standard cursor-position replies work under Herdr.
+- Quota reporting includes configured providers and native environment accounts.
+- Agent and background-job views follow their native lifecycle, closing finished
+  job tabs without closing the owning session's view.
 
 - Unchanged analytics scans retain their persisted state instead of rewriting it;
   new messages and retention pruning still update it.
@@ -189,7 +200,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/trac3r00/omo-extension/compare/v0.4.1...v0.5.0

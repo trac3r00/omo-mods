@@ -12,6 +12,7 @@ runtime code. The upstream copyright and license are preserved in
 | 5.0.1 | `@code-yeongyu/senpi@2026.9.27` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.27` |
 | 5.1.0 | `@code-yeongyu/senpi@2026.9.28-7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.28-7` |
 | 5.1.4 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
+| 5.1.5 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -54,6 +55,8 @@ The recipes also repair the omo-ai plugin's role/subagent handoff
   `sha512-Kt/i+zVQLpxVuezuLeqjFEtYrvljGDsCgOice5CxjWViA/ERDYZayKlyKJVb5GSsiuqcs3VEFhGls6gzKq+Vrg==`
 - `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.4.tgz`:
   `sha512-susphHTkhLcFe4bYDOhcKoKhLW789mIn/9YOGuc047mnqL69JtqaSMBm4tMkYJxsVx4lAkiJdMBs2gjZEanMMQ==`
+- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.5.tgz`:
+  `sha512-0WbG4logYQzcDeW5up8ofzULQnEvaTqEy8tqeWKWhFZFs9iOJWiISZ3Hn6GMJkC/HpRAKkuimRSyTETFcfBi/Q==`
 
 The omo-ai package declares no license. Its recipe entries hold only the
 bounded anchor strings each edit needs, never a whole plugin file; review that
@@ -157,3 +160,10 @@ third-party library implementation is included. Native supervisor QA consumes a 
 official OmO supervisor path; that implementation is not vendored.
 
 See `test/repair-recipes/REPORT.md` for qualification commands and results.
+
+OmO 5.1.5 retains the 5.1.4 engine, AI and TUI packages. Its recipe reuses
+those exact entries, including superseded postimages for in-place upgrades.
+Only `plugin/extensions/omo-task.js` changes: its two bounded edits use the
+new minified `Ib`/`SF` bindings and independently reviewed pre/post hashes.
+Repair journals are matched against a complete reviewed transaction because
+multiple OmO releases now share one engine version.

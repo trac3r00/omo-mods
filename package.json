@@ -1,6 +1,6 @@
 {
   "name": "omo-extension",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Make complex OmO ideas and features easy to use and automate routine work through native workflows, with quota-aware routing, warm caches, live agent control, interactive feedback, and reliable upgrades for the best OmO performance.",
   "type": "module",
   "license": "MIT",
