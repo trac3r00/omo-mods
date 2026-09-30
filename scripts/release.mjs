@@ -13,7 +13,7 @@
 //   the features stay batched; the branch is then merged back into main.
 // `cut` commits and tags locally; publishing (--publish) and pushing (--push) are separate opt-ins.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -297,19 +297,23 @@ function cutMaintenance(plan, flags) {
 			continue;
 		}
 		try {
-			run("git", ["cherry-pick", "-x", commit.sha], worktree, dryRun);
+			run("git", ["cherry-pick", "--no-commit", commit.sha], worktree, dryRun);
 		} catch {
-			const conflicted = git(["diff", "--name-only", "--diff-filter=U"], worktree).split("\n").filter(Boolean);
-			if (conflicted.length && conflicted.every((file) => file.startsWith("dist/"))) {
-				// dist/ is build output and is rebuilt by `npm run check` before the release commit.
-				run("git", ["checkout", "--theirs", "--", ...conflicted], worktree, false);
-				run("git", ["add", "--", ...conflicted], worktree, false);
-				run("git", ["-c", "core.editor=true", "cherry-pick", "--continue"], worktree, false);
-				continue;
-			}
-			run("git", ["cherry-pick", "--abort"], worktree, false);
-			throw new Error(`cherry-pick of ${commit.sha.slice(0, 7)} "${commit.subject}" conflicts in ${conflicted.join(", ")}; the compat change depends on unreleased work. Worktree kept at ${worktree}`);
+			// Conflicts are sorted out below.
 		}
+		if (dryRun) continue;
+		// The release writes its own changelog section, and the gate rebuilds dist/: neither may block a pick.
+		const conflicted = git(["diff", "--name-only", "--diff-filter=U"], worktree).split("\n").filter(Boolean);
+		const blocking = conflicted.filter((file) => file !== "CHANGELOG.md" && !file.startsWith("dist/"));
+		if (blocking.length) {
+			run("git", ["cherry-pick", "--abort"], worktree, false);
+			throw new Error(`cherry-pick of ${commit.sha.slice(0, 7)} "${commit.subject}" conflicts in ${blocking.join(", ")}; the compat change depends on unreleased work. Worktree kept at ${worktree}`);
+		}
+		const distConflicts = conflicted.filter((file) => file.startsWith("dist/"));
+		if (distConflicts.length) run("git", ["checkout", "--theirs", "--", ...distConflicts], worktree, false);
+		if (commit.files.includes("CHANGELOG.md")) run("git", ["checkout", "HEAD", "--", "CHANGELOG.md"], worktree, false);
+		run("git", ["add", "-A"], worktree, false);
+		run("git", ["commit", "--allow-empty", "-m", `${commit.subject}${commit.body ? `\n\n${commit.body}` : ""}\n\n(cherry picked from commit ${commit.sha})`], worktree, false);
 	}
 	// Notes: the bullets the compat commits wrote into Unreleased on main, else their subjects.
 	const bullets = plan.compat.flatMap((commit) => addedBullets(git(["show", "--format=", commit.sha, "--", "CHANGELOG.md"]), git(["show", `${commit.sha}:CHANGELOG.md`])));
@@ -372,6 +376,10 @@ async function main(args) {
 	if (git(["rev-parse", "--abbrev-ref", "HEAD"]) !== "main") throw new Error("cut runs from main");
 	const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
 	if (dirty && !dryRun) throw new Error(`commit or stash these first:\n${dirty}`);
+	// Checked before anything changes: a gate that fails halfway leaves a release commit without its merge.
+	for (const [path, fix] of [["node_modules/.bin/tsc", "bun install"], [".host/senpi", "npm run link-host"]]) {
+		if (!existsSync(join(root, path))) throw new Error(`${path} is missing; run \`${fix}\` first`);
+	}
 	const branches = plan.lane === "maintenance" ? cutMaintenance(plan, { dryRun, publish, registry }) : cutMain(plan, { dryRun, publish, registry });
 	if (push) run("git", ["push", "origin", "main", ...branches, `v${plan.next}`], root, dryRun);
 	process.stdout.write(`\n${dryRun ? "dry run: nothing changed" : `released ${plan.next}${publish ? ` to ${registry}` : " (not published: add --publish)"}${push ? ", pushed" : " (not pushed: add --push)"}`}\n`);
