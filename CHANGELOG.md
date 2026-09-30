@@ -11,8 +11,6 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
-- OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
-  `omo-extension upgrade 5.1.6` is allowed.
 - Runtime repairs come back by themselves after an OmO update: a session on an
   unrepaired engine starts one background job that waits until every OmO window
   is closed (it never closes one), then re-applies the reviewed repair; the next
@@ -26,6 +24,13 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   notices sent while a session is starting.
 - Runtime repairs apply on machines without Node (OmO's bun install): staged
   files are syntax-checked with Bun's parser there.
+
+## [0.8.1] - 2026-09-30
+
+### Added
+
+- OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
+  `omo-extension upgrade 5.1.6` is allowed.
 
 ## [0.8.0] - 2026-09-30
 
@@ -218,7 +223,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
