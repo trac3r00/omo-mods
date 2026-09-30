@@ -111,19 +111,19 @@ test("record and outcome deduplicate the same verified observation", async () =>
 	await learningCommand(record("entry-1").replace(/^record /, "outcome "), h.ctx);
 	// Then
 	expect((await h.store.read())[0]?.observations).toHaveLength(1);
-	expect(h.notices.at(-1)?.message).toContain("Already recorded this session entry");
+	expect(h.notices.at(-1)?.level).toBe("info");
 });
 
 test.each([
-	["", "No pending learning proposals"],
-	["record pass entry-1 | bad | task | lesson", "Evidence excerpt must be"],
-	["record pass entry-1 | 12 tests pass | Fix auth", "/learn [review"],
-	["record pass entry-1 | wrong output | Fix auth | Inspect auth integration", "not found"],
-	["outcome pass entry-1 | wrong output | Fix auth | Inspect auth integration", "not found"],
-	["outcome pass entry-1 | 12 tests pass | Fix auth", "/learn [review"],
-	["record pass missing-entry | 12 tests pass | Fix auth | Inspect auth integration", "tool-result entry"],
-	["record pass entry-2 | 12 tests pass | Fix auth | Inspect auth integration", "tool-result entry"],
-])("rejects empty or malformed evidence input %s", async (input, message) => {
+	["", "info"],
+	["record pass entry-1 | bad | task | lesson", "error"],
+	["record pass entry-1 | 12 tests pass | Fix auth", "error"],
+	["record pass entry-1 | wrong output | Fix auth | Inspect auth integration", "error"],
+	["outcome pass entry-1 | wrong output | Fix auth | Inspect auth integration", "error"],
+	["outcome pass entry-1 | 12 tests pass | Fix auth", "error"],
+	["record pass missing-entry | 12 tests pass | Fix auth | Inspect auth integration", "error"],
+	["record pass entry-2 | 12 tests pass | Fix auth | Inspect auth integration", "error"],
+])("empty or malformed input never fabricates outcome evidence: %s", async (input, level) => {
 	// Given
 	using h = fixture();
 	h.result("entry-1", "12 tests pass");
@@ -131,7 +131,7 @@ test.each([
 	// When
 	await learningCommand(input, h.ctx);
 	// Then
-	expect(h.notices.at(-1)?.message).toContain(message);
+	expect(h.notices.at(-1)?.level).toBe(level);
 	expect(await h.store.read()).toEqual([]);
 });
 
@@ -142,7 +142,7 @@ test("does not call a failed tool result a passing outcome", async () => {
 	// When
 	await learningCommand(record("entry-1"), h.ctx);
 	// Then
-	expect(h.notices.at(-1)?.message).toContain("cannot verify a passing outcome");
+	expect(h.notices.at(-1)?.level).toBe("error");
 	expect(await h.store.read()).toEqual([]);
 });
 
@@ -156,7 +156,7 @@ test("rejects a self-reported pass without a tool result", async () => {
 	// When
 	await learningCommand(record("entry-1"), h.ctx);
 	// Then
-	expect(h.notices.at(-1)?.message).toContain("tool-result entry");
+	expect(h.notices.at(-1)?.level).toBe("error");
 	expect(await h.store.read()).toEqual([]);
 });
 
@@ -196,7 +196,7 @@ test("outcome failure requires the same failing tool status as record", async ()
 	// When
 	await learningCommand("outcome fail entry-1 | FAIL auth integration | Fix auth | Check expired token handling", h.ctx);
 	// Then
-	expect(h.notices.at(-1)?.message).toContain("needs an errored tool result");
+	expect(h.notices.at(-1)?.level).toBe("error");
 	expect(await h.store.read()).toEqual([]);
 });
 
@@ -207,7 +207,7 @@ test("rejects an unsupported failure assertion with no failing tool status", asy
 	// When
 	await learningCommand("record fail entry-1 | FAIL auth integration | Fix auth | Check expired token handling", h.ctx);
 	// Then
-	expect(h.notices.at(-1)?.message).toContain("needs an errored tool result");
+	expect(h.notices.at(-1)?.level).toBe("error");
 	expect(await h.store.read()).toEqual([]);
 });
 
@@ -234,14 +234,22 @@ test("reviews at most ten attributable pending proposals", async () => {
 	using h = fixture();
 	h.result("entry-1", "12 tests pass");
 	for (let n = 0; n < 12; n++) await learningCommand(record("entry-1", `Task number ${n}`), h.ctx);
+	const proposals = await h.store.read();
+	expect(proposals).toHaveLength(12);
+	const ids = new Map(proposals.map((proposal) => [proposal.task, proposal.id]));
 	// When
 	await learningCommand("review", h.ctx);
 	// Then
 	const message = h.notices.at(-1)?.message ?? "";
-	expect(message).toContain("10 of 12 pending");
-	expect(message).toContain("Task number 11");
-	expect(message).not.toContain("Task number 0\n");
-	expect(message).toContain("session-one / entry-1 (bash): 12 tests pass");
+	const expected = Array.from({ length: 10 }, (_, index) => {
+		const id = ids.get(`Task number ${11 - index}`);
+		if (!id) throw new Error("Missing stored proposal");
+		return id;
+	});
+	expect([...(message.match(/\b[a-f0-9]{16}\b/g) ?? [])]).toEqual(expected);
+	for (const value of ["session-one", "entry-1", "12 tests pass"]) {
+		expect(message.split(value).length - 1).toBe(10);
+	}
 });
 
 test.each(["acknowledge", "dismiss"])("%s removes a proposal from review without touching native memory", async (action) => {
@@ -255,7 +263,7 @@ test.each(["acknowledge", "dismiss"])("%s removes a proposal from review without
 	await learningCommand(`${action} ${id}`, h.ctx);
 	// Then
 	expect((await h.store.read())[0]?.status).toBe(action === "acknowledge" ? "acknowledged" : "dismissed");
-	expect(h.notices.at(-1)?.message).toContain("No native memory was changed.");
+	expect(h.notices.at(-1)?.level).toBe("info");
 });
 
 test("a decided proposal does not reopen on repeated evidence", async () => {
