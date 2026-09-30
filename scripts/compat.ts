@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modules/guard/seams.ts";
 import { linkHostDeps } from "./host-deps.mjs";
+import { newestVersion, omoDistTags } from "./omo-versions.mjs";
 
 const root = join(import.meta.dir, "..");
 const hostLink = join(root, ".host", "senpi");
@@ -26,12 +27,9 @@ function sh(command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv 
 	return { ok: result.status === 0, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
-async function latestBeta(): Promise<string> {
-	const response = await fetch("https://registry.npmjs.org/omo-ai");
-	if (!response.ok) throw new Error(`npm registry answered ${response.status}`);
-	const tags = ((await response.json()) as { "dist-tags": Record<string, string> })["dist-tags"];
-	const version = tags.beta ?? tags.latest;
-	if (!version) throw new Error("omo-ai has no beta or latest tag");
+async function newestOmo(): Promise<string> {
+	const version = newestVersion((await omoDistTags()).distTags);
+	if (!version) throw new Error("omo-ai has no dist-tags");
 	return version;
 }
 
@@ -94,7 +92,7 @@ async function main(target: string): Promise<number> {
 		if (!original) throw new Error("no .host/senpi link; run npm run link-host first");
 		engineDir = realpathSync(hostLink);
 	} else {
-		const version = target === "latest" ? await latestBeta() : target;
+		const version = target === "latest" ? await newestOmo() : target;
 		process.stdout.write(`installing omo-ai@${version} into a sandbox…\n`);
 		({ sandbox, engineDir } = installCandidate(version));
 	}
