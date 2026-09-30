@@ -1,5 +1,5 @@
 {
-	"at": "2026-09-30T00:22:59.978Z",
+	"at": "2026-09-30T17:17:03.582Z",
 	"senpi": "2026.9.28-7",
 	"omo": "5.1.0",
 	"pass": true,
@@ -77,7 +77,7 @@
 		{
 			"name": "tests",
 			"ok": true,
-			"detail": "478 pass, 0 fail"
+			"detail": "581 pass, 0 fail"
 		}
 	]
 }
