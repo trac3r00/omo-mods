@@ -110,6 +110,38 @@ Start with `omo-extension status`: it exits 1 when something needs attention and
 
 ## Inside OmO
 
+### Companion and learning
+
+`/companion on` enables session-local, evidence-linked next actions. Completed
+tool-backed runs get a review reminder, not a claim that the task succeeded.
+`/companion list` shows sources; `dismiss <n|all>`, `snooze <minutes|off>`, and
+`off` control suggestions. It never starts models, tools, or backlog tasks.
+
+`/learn outcome <pass|fail> <entry-id> | <exact output excerpt> | <task> | <lesson>`
+records a user-written lesson proposal backed by a tool result or a completed
+native shell execution on the current session branch. Passing and failing claims
+must match execution status. Passing tool results need an explicit zero exit code;
+use a completed native shell execution if the tool omits its status.
+`/learn review` shows pending proposals with their
+source session and entry; repeated evidence is deduplicated. Use OmO's native
+memory explicitly to save a useful lesson, then `/learn acknowledge <id>`, or
+`/learn dismiss <id>`. This is a local proposal journal, not automatic prompt
+rewriting or a replacement memory service. `/learn record` remains an alias.
+
+### Document review
+
+`/review <project-file>` opens Markdown or HTML in a local browser page. Select
+exact text, attach comments, then **Send review** to send one batch to the
+originating OmO session using its existing model and tools. A busy session receives
+a follow-up; sending while idle starts its normal agent turn.
+
+The preview cannot run document scripts. Files must resolve inside the project,
+be valid UTF-8 and no larger than 1 MiB. Changed files, repeated sends, and a
+different originating session cannot receive stale feedback. The local
+token-protected listener expires after 20 minutes and closes with the session.
+Opening and composing a review make no model calls; explicit Send can consume
+normal model quota. This comments on a snapshot, not a direct-edit document editor.
+
 | Command | What it does |
 | --- | --- |
 | `/ext [tab]` | Opens the dashboard in your browser (tabs: chat, usage, skills, activity); `/ext health` lists engine checks and background errors; `/ext update` updates and reloads; `/ext remote on\|off\|pair\|devices` opens it to your phone over Tailscale |

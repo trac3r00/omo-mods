@@ -4,14 +4,17 @@ import activityModule from "./modules/activity/index.ts";
 import asideModule from "./modules/aside/index.ts";
 import backlogModule from "./modules/backlog/index.ts";
 import chatModule from "./modules/chat/index.ts";
+import companionModule from "./modules/companion/index.ts";
 import controlModule from "./modules/control/index.ts";
 import dashboardModule from "./modules/dashboard/index.ts";
 import guardModule, { healthReport } from "./modules/guard/index.ts";
 import handoffModule from "./modules/handoff/index.ts";
 import herdrModule from "./modules/herdr/index.ts";
+import learningModule from "./modules/learning/index.ts";
 import managerModule from "./modules/manager/index.ts";
 import notifyModule from "./modules/notify/index.ts";
 import remoteModule, { remoteCommand, remoteService } from "./modules/remote/index.ts";
+import reviewModule from "./modules/review/index.ts";
 import todoModule from "./modules/todo/index.ts";
 import usageModule from "./modules/usage/index.ts";
 import worktreesModule from "./modules/worktrees/index.ts";
@@ -40,6 +43,9 @@ export const MODULES: readonly OmoExtensionModule[] = [
 	{ id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)", register: backlogModule },
 	{ id: "remote", description: "Phone access to the dashboard and chat over Tailscale, served by any open OmO window (/ext remote)", register: remoteModule },
 	{ id: "notify", description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (/notify)", register: notifyModule },
+	{ id: "companion", description: "Opt-in evidence-linked next actions without automatic model calls (/companion)", register: companionModule },
+	{ id: "learning", description: "Review attributable lessons from explicitly verified task outcomes (/learn)", register: learningModule },
+	{ id: "review", description: "Interactive local document comments sent once to the originating session (/review)", register: reviewModule },
 	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)", register: worktreesModule },
 ];
 

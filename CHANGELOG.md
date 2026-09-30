@@ -11,6 +11,12 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
+- Opt-in `/companion` advice from source-linked session events, with duplicate
+  suppression, dismissal and snooze; no automatic model or tool calls.
+- `/learn outcome` and `/learn review` for user-written lesson proposals backed
+  by exact tool or native shell evidence, with provenance and deduplication.
+- `/review` opens a script-isolated local Markdown/HTML preview and sends exact
+  selected-text comments once to the originating OmO session.
 - The OmO Agents roster lists the session's background work under the agents: monitors (watch
   scripts, including persistent watchdogs), background commands, detached eval cells and DAG runs,
   as OmO itself broadcasts them. A running monitor or background command gets its own tab like a
@@ -26,6 +32,8 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Fixed
 
+- Unchanged analytics scans retain their persisted state instead of rewriting it;
+  new messages and retention pruning still update it.
 - Quitting or killing OmO no longer leaves its dashboard behind. A quit (`/exit`, Ctrl+C twice)
   closes the session's Todo, Session and Quota panes, the clock, the OmO Agents roster, its agent
   tabs, and the timer and activity panes; `/reload` and switching sessions keep them. When OmO dies

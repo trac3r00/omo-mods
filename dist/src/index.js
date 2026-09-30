@@ -3,14 +3,17 @@ import activityModule from "./modules/activity/index.js";
 import asideModule from "./modules/aside/index.js";
 import backlogModule from "./modules/backlog/index.js";
 import chatModule from "./modules/chat/index.js";
+import companionModule from "./modules/companion/index.js";
 import controlModule from "./modules/control/index.js";
 import dashboardModule from "./modules/dashboard/index.js";
 import guardModule, { healthReport } from "./modules/guard/index.js";
 import handoffModule from "./modules/handoff/index.js";
 import herdrModule from "./modules/herdr/index.js";
+import learningModule from "./modules/learning/index.js";
 import managerModule from "./modules/manager/index.js";
 import notifyModule from "./modules/notify/index.js";
 import remoteModule, { remoteCommand, remoteService } from "./modules/remote/index.js";
+import reviewModule from "./modules/review/index.js";
 import todoModule from "./modules/todo/index.js";
 import usageModule from "./modules/usage/index.js";
 import worktreesModule from "./modules/worktrees/index.js";
@@ -32,6 +35,9 @@ export const MODULES = [
     { id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)", register: backlogModule },
     { id: "remote", description: "Phone access to the dashboard and chat over Tailscale, served by any open OmO window (/ext remote)", register: remoteModule },
     { id: "notify", description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (/notify)", register: notifyModule },
+    { id: "companion", description: "Opt-in evidence-linked next actions without automatic model calls (/companion)", register: companionModule },
+    { id: "learning", description: "Review attributable lessons from explicitly verified task outcomes (/learn)", register: learningModule },
+    { id: "review", description: "Interactive local document comments sent once to the originating session (/review)", register: reviewModule },
     { id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)", register: worktreesModule },
 ];
 const TABS = ["chat", "usage", "skills", "activity"];
