@@ -6,11 +6,18 @@
 
 **An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
-[![release](https://img.shields.io/badge/release-0.5.0-2e7d32)](CHANGELOG.md)
+[![release](https://img.shields.io/badge/release-0.7.0-2e7d32)](CHANGELOG.md)
 [![OmO](https://img.shields.io/badge/OmO-5.1.4%20%7C%205.1.0%20%7C%205.0.1%20%7C%205.0.0%20%7C%20beta.88%20%7C%20beta.90-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
+
+**Mission:** make complex ideas and features work easily and automatically so you
+can get the best performance from OmO. The extension connects native capabilities
+into practical workflows, automates approved routine work, and keeps quota,
+context, agent activity and human feedback visible. Performance means useful
+results with less friction, reliable execution and efficient use of accounts and
+caches, not more background model calls.
 
 | | Module | What you get |
 | --- | --- | --- |

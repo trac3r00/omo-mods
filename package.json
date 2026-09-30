@@ -1,7 +1,7 @@
 {
   "name": "omo-extension",
   "version": "0.7.0",
-  "description": "Add-ons that make OmO more powerful: quota-aware account routing with forecasts, a web and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause/timer with laptop power safety, and an update guard that keeps it safe across OmO releases.",
+  "description": "Make complex OmO ideas and features easy to use and automate routine work through native workflows, with quota-aware routing, warm caches, live agent control, interactive feedback, and reliable upgrades for the best OmO performance.",
   "type": "module",
   "license": "MIT",
   "author": "trac3r00 (https://github.com/trac3r00)",
