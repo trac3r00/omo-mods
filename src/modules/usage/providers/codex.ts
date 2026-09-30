@@ -114,9 +114,26 @@ export function parseWhamUsage(body: unknown, account: string, displayName: unkn
 	};
 }
 
+/**
+ * The workspace a login belongs to, from its token's claims. Without it the usage endpoint answers for
+ * the user's default workspace, so two logins of one person in different workspaces both read the
+ * other workspace's quota (seen live: 100% instead of 50% and 65%). OmO's own quota check sends it too.
+ */
+export function whamHeaders(token: string): Record<string, string> {
+	const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": "codex_cli_rs" };
+	try {
+		const claims: unknown = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
+		const auth = isRecord(claims) ? claims["https://api.openai.com/auth"] : undefined;
+		if (isRecord(auth) && typeof auth.chatgpt_account_id === "string" && auth.chatgpt_account_id) headers["chatgpt-account-id"] = auth.chatgpt_account_id;
+	} catch {
+		// Not a JWT: the endpoint still answers, for the default workspace.
+	}
+	return headers;
+}
+
 export async function fetchWhamUsage(token: string, signal?: AbortSignal): Promise<unknown> {
 	const response = await fetch(WHAM_USAGE_URL, {
-		headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": "codex_cli_rs" },
+		headers: whamHeaders(token),
 		...(signal ? { signal } : {}),
 	});
 	if (!response.ok) throw new Error(`usage endpoint returned HTTP ${response.status}`);

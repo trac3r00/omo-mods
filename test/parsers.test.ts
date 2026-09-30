@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseAnthropicUsage } from "../src/modules/usage/providers/anthropic.ts";
 import { parseOpenRouter, parseVercelCredits } from "../src/modules/usage/providers/api-credits.ts";
-import { parseWhamUsage, windowKindForSeconds } from "../src/modules/usage/providers/codex.ts";
+import { parseWhamUsage, whamHeaders, windowKindForSeconds } from "../src/modules/usage/providers/codex.ts";
 
 const NOW = 1_790_145_000_000;
 
@@ -40,6 +40,13 @@ describe("codex usage", () => {
 		expect(windowKindForSeconds(18000)).toBe("5h");
 		expect(windowKindForSeconds(604800)).toBe("weekly");
 		expect(windowKindForSeconds(undefined)).toBe("other");
+	});
+
+	test("usage is requested for the login's own workspace", () => {
+		const jwt = (claims: object): string => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+		expect(whamHeaders(jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "ws-login-3" } }))["chatgpt-account-id"]).toBe("ws-login-3");
+		expect(whamHeaders(jwt({}))["chatgpt-account-id"]).toBeUndefined();
+		expect(whamHeaders("not-a-jwt").Authorization).toBe("Bearer not-a-jwt");
 	});
 
 	test("exhausted main limit without credits is exhausted; sub-model reserve and model availability survive", () => {
