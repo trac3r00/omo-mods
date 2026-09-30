@@ -90,6 +90,18 @@ OmO windows to close, stops OmO's background services (`omo host stop`,
 (`bun add -g` for the official bun global layout, npm with the existing prefix
 for an npm global install), then applies the recipe.
 
+Automatically: a session that starts on an engine a reviewed recipe covers, with
+the repairs not applied (`pristine` or `outdated`, typically after `omo update`),
+starts one detached `omo-extension upgrade installed --when-idle` job pinned to
+that engine (`OMO_EXTENSION_ENGINE_ROOT`). It never closes a window: it waits
+until no OmO window is left (15-second polls, gives up after a day and is armed
+again by the next session), stops OmO's background services with that install's
+own `omo`, applies the recipe, and the next session reports the result once. The
+record and log live in `<agent dir>/omo-extension/repair/auto.{json,log}`; a record
+whose process is alive keeps other windows from starting a second job.
+`OMO_EXTENSION_AUTO_REPAIR=0` turns it off. `unsupported`, `mixed` and
+`recovery-needed` are never handled automatically.
+
 Manually:
 
 1. Inspect with `omo-extension repair status`.

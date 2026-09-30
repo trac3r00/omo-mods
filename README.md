@@ -28,7 +28,7 @@ caches, not more background model calls.
 | Control | **control**, **notify** | `/pause`, `/timer`, a stuck-turn watchdog, low-battery pause and resume after wake. Push to ntfy or Pushover and shell hooks for blocked, done, paused, stall, incident and cap events. |
 | Messaging | **slack**, **discord**, **kakao** | Read chats and draft replies from the CLI through official APIs (desktop app as fallback); Slack can also open conversations and preview/confirm status or DND changes. Sending and status/DND changes need your explicit approval; no test messages, ever. |
 | Skills | **manager** | Browse, edit, import (GitHub, raw URL, folder), fork, disable and restore skills. Bundled skills for the messengers, Aside, pro review, Apple Home, iPhone Mirroring, Microsoft Office (Word, Excel, PowerPoint) and per-model working agreements (Opus, Fable, Sol, Luna). |
-| Safety | **guard**, **repair** | An engine check on every start: an OmO update can only switch off the one feature it broke, never the session. Reviewed runtime repairs for the Claude and Codex account code, applied offline and re-applied by `omo-extension upgrade`. |
+| Safety | **guard**, **repair** | An engine check on every start: an OmO update can only switch off the one feature it broke, never the session. Reviewed runtime repairs for the Claude and Codex account code, applied offline, and re-applied by themselves once OmO is closed after an OmO update. |
 
 <p align="center">
   <img src="docs/images/dashboard-skills.png" alt="Skills tab: OmO default, custom, imported and project skills with import and collision checks" width="880">
@@ -83,7 +83,8 @@ shared session host pick it up when they restart or run `/ext reload`.
 Updating **OmO** is a different thing: `omo-extension upgrade` moves OmO to a
 reviewed version and re-applies the runtime repairs in one maintenance window.
 A plain `omo update`, `bun add -g omo-ai` or `npm i -g omo-ai` rewrites the engine files and removes
-the repairs until you re-apply them (`omo-extension repair status` tells you).
+the repairs; the next OmO session notices and re-applies them by itself once you have closed every
+OmO window (see "Runtime repairs" below). `omo-extension repair status` shows the state.
 
 ## Uninstall
 
@@ -108,7 +109,7 @@ Start with `omo-extension status`: it exits 1 when something needs attention and
 | --- | --- |
 | `not registered with OmO` | `omo-extension setup` |
 | `another copy is registered and would load twice` | `omo remove <that path>`, keep one copy |
-| `runtime repairs pristine` or `outdated` (often after an OmO update) | Close OmO, then `omo-extension repair apply` |
+| `runtime repairs pristine` or `outdated` (often after an OmO update) | Nothing: they are re-applied automatically once every OmO window is closed (footer: `re-applied when OmO closes`; log in `~/.omo/agent/omo-extension/repair/auto.log`). With `OMO_EXTENSION_AUTO_REPAIR=0`: close OmO, then `omo-extension repair apply` |
 | `no reviewed runtime repairs for this OmO` | Move OmO to a reviewed version with `omo-extension upgrade`, or wait for a release that supports yours |
 | `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/ext health`) |
 | `omo-extension: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
@@ -174,7 +175,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `omo-extension --version` | Print this extension's version |
 | `omo-extension status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
 | `omo-extension setup` | Register this global install with OmO (once, after installing) |
-| `omo-extension upgrade [version\|latest\|beta] [--no-wait]` | Update OmO and re-apply the runtime repairs in one step |
+| `omo-extension upgrade [version\|latest\|beta\|installed] [--no-wait\|--force\|--when-idle]` | Update OmO and re-apply the runtime repairs in one step; `installed --when-idle` is the unattended re-apply sessions start by themselves |
 | `omo-extension repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
 | `omo-extension web [usage\|skills\|activity]` | Open the dashboard in your browser |
 | `omo-extension usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
@@ -223,9 +224,19 @@ and dashboards close, then SIGKILL after 10 seconds for anything still running.
 Sessions can be resumed afterwards. It never closes the OmO session it runs in
 (run it from a plain terminal), and it stops if OmO keeps starting again.
 
+**After an OmO update you do nothing.** When a session starts on an engine a
+reviewed recipe covers but the repairs are not applied (an `omo update`, or any
+reinstall), it starts one background job, `omo-extension upgrade installed
+--when-idle`, for exactly that engine. The job never closes anything: it waits
+until you have closed every OmO window (checking every 15 seconds, for up to a
+day), stops OmO's background services, applies the repair, and the next session
+says so once. The footer shows `repair pristine, re-applied when OmO closes`
+while it waits; its log is `~/.omo/agent/omo-extension/repair/auto.log`. Set
+`OMO_EXTENSION_AUTO_REPAIR=0` to turn this off. An OmO without a reviewed recipe
+is not touched; a new extension release has to support it first.
+
 `omo-extension repair status` checks whether an installed engine matches a
-reviewed repair recipe. Startup checks are read-only and warn when the repaired
-code is not what runs. Applying a repair is an explicit offline operation: stop
+reviewed repair recipe. Applying a repair by hand is an offline operation: stop
 processes using that installation, run `omo-extension repair apply`, then start
 fresh OmO processes.
 

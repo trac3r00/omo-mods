@@ -59,7 +59,7 @@ test("status counts what needs attention and says what to run", async () => {
 	const text = renderStatus(report).join("\n");
 	expect(text).toContain("not registered with OmO; run: omo-extension setup");
 	expect(text).toContain("could not check for updates: offline");
-	expect(text).toContain("runtime repairs pristine; close OmO, then run: omo-extension repair apply");
+	expect(text).toContain("runtime repairs pristine; re-applied automatically once every OmO window is closed, or close OmO and run: omo-extension repair apply");
 	const missing = await collectStatus({ root, agentDir, engineRoot: () => { throw new Error("Cannot locate omo's engine"); }, repair: repairState("patched") });
 	expect(renderStatus(missing).join("\n")).toContain("Cannot locate omo's engine");
 	expect(missing.latest).toBeUndefined();

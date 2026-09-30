@@ -13,6 +13,19 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 - OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
   `omo-extension upgrade 5.1.6` is allowed.
+- Runtime repairs come back by themselves after an OmO update: a session on an
+  unrepaired engine starts one background job that waits until every OmO window
+  is closed (it never closes one), then re-applies the reviewed repair; the next
+  session reports it. `OMO_EXTENSION_AUTO_REPAIR=0` turns it off.
+- Bundled skills are installed in app-server and RPC sessions too (IDEs,
+  companion apps), not only in the terminal UI.
+
+### Fixed
+
+- Repair notices shown at startup are no longer lost: OmO 5.1 drops some
+  notices sent while a session is starting.
+- Runtime repairs apply on machines without Node (OmO's bun install): staged
+  files are syntax-checked with Bun's parser there.
 
 ## [0.8.0] - 2026-09-30
 

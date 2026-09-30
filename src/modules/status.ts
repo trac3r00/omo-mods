@@ -104,7 +104,7 @@ export function renderStatus(report: StatusReport): string[] {
 	lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
 	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair}`));
 	else if (!omo.reviewed) lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-extension upgrade`));
-	else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; close OmO, then run: omo-extension repair apply`));
+	else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-extension repair apply`));
 	else lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
 	return lines;
 }
