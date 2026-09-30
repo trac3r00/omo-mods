@@ -9,6 +9,13 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-09-30
+
+### Added
+
+- OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
+  `omo-extension upgrade 5.1.6` is allowed.
+
 ## [0.8.0] - 2026-09-30
 
 ### Added
@@ -200,7 +207,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
