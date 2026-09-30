@@ -209,9 +209,10 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 		}, 0);
 	});
 
-	pi.on("session_shutdown", async () => {
+	pi.on("session_shutdown", async (event) => {
 		if (ticker) clearInterval(ticker);
 		ticker = undefined;
+		if (event.reason === "quit" && dataDir && inHerdr()) await timerPane().close().catch((error: unknown) => health.recordError("timer pane at quit", error));
 	});
 
 	pi.on("input", async (event, ctx) => {
@@ -302,7 +303,8 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 				ctx.ui.notify(`Timer set · OmO ${action}s at ${formatWallClock(state.deadline, now)} (${formatRemaining(state.deadline - now)})`, "info");
 				if (inHerdr()) {
 					const bin = join(extensionPackageRoot(), "bin", "omo-extension.ts");
-					await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch"], size: "strip" });
+					const owner = process.env.HERDR_PANE_ID ? ["--owner", process.env.HERDR_PANE_ID] : [];
+					await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
 				}
 			} catch (error) {
 				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

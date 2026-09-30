@@ -34,7 +34,7 @@ else {
     process.exitCode = await dashboardMain();
 }
 async function dashboardMain() {
-    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir },] = await Promise.all([
+    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
         import("../src/hub/hub.js"), import("../src/modules/activity/collect.js"),
         import("../src/modules/activity/control-room.js"), import("../src/modules/activity/detail.js"),
         import("../src/modules/activity/render.js"), import("../src/modules/activity/section.js"),
@@ -46,6 +46,7 @@ async function dashboardMain() {
         import("../src/modules/herdr/runtime.js"), import("../src/modules/usage/analytics.js"),
         import("../src/modules/usage/external.js"), import("../src/modules/usage/insights.js"),
         import("../src/modules/usage/util.js"), import("../src/shared/open.js"), import("../src/shared/paths.js"),
+        import("../src/modules/dashboard/teardown.js"),
     ]);
     const HELP = `omo-extension - add-ons for OmO
 
@@ -122,7 +123,7 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
             process.stdin.on("end", stop);
         }
         for (;;) {
-            if (shouldExit())
+            if (await shouldExit())
                 stop();
             const width = Math.max(1, (out.columns || 80) - 1);
             try {
@@ -219,8 +220,14 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
     }
     async function main(argv) {
         const [command, arg] = argv;
-        const agentDirFlag = command === "dashboard" ? argv.indexOf("--agent-dir") : -1;
+        const paneView = command === "dashboard" || command === "timer" || command === "activity";
+        const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
         const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
+        const ownerFlag = paneView ? argv.indexOf("--owner") : -1;
+        const ownerArg = ownerFlag >= 0 ? argv[ownerFlag + 1] : undefined;
+        const selfPane = process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {};
+        // Panes opened by an OmO session name it with --owner and close themselves once it is gone; without it they stay.
+        const leave = (ownerPane = ownerArg) => ownerPane ? leaveWhenOwnerGone({ dataDir: extensionDataDir(agentDir), ownerPane, ...selfPane }) : async () => false;
         const store = new UsageStore(agentDir);
         const ledger = new Ledger(join(agentDir, "sessions"), store.path("ledger.json"));
         switch (command) {
@@ -245,7 +252,7 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
             case "activity":
                 if (arg === "--watch" || arg === "-w") {
                     const room = controlRoom(store, agentDir);
-                    await watch(room.render, undefined, room.onKey);
+                    await watch(room.render, leave(), room.onKey);
                     return 0;
                 }
                 process.stdout.write(`${renderActivity(await collectActivity(), process.stdout.columns || 100).join("\n")}\n`);
@@ -283,17 +290,18 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
                     : view === "roster" ? rosterPaneRenderer(options)
                         : view === "agent" ? agentPaneRenderer(options)
                             : sessionPaneRenderer(options, view === "session" ? "strip" : view);
-                await watch(pane.render, undefined, pane.onKey, pane.mouse ?? false);
+                await watch(pane.render, leave(ownerPane), pane.onKey, pane.mouse ?? false);
                 return 0;
             }
             case "timer": {
                 const path = timerPath(extensionDataDir(agentDir));
                 if (arg === "--watch" || arg === "-w") {
                     let seen = false;
-                    await watch((width) => renderTimer(readTimer(path), Date.now(), width), () => {
+                    const ownerGone = leave();
+                    await watch((width) => renderTimer(readTimer(path), Date.now(), width), async () => {
                         const timer = readTimer(path);
                         seen ||= timer !== undefined;
-                        return seen && timer === undefined;
+                        return (seen && timer === undefined) || (await ownerGone());
                     });
                     return 0;
                 }

@@ -4,7 +4,8 @@ import { extensionDataDir } from "../../shared/paths.js";
 import { guarded, safeInterval } from "../../shared/timers.js";
 import { collectTasks, sessionTasks, taskDirs } from "../activity/collect.js";
 import { isRecord } from "../usage/util.js";
-import { closeAgentPanes, syncAgentPanes } from "./agents.js";
+import { syncAgentPanes } from "./agents.js";
+import { closeSessionPanes } from "./teardown.js";
 import { clockPaneSpec, clockPaneStatePath, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.js";
 import { slimFooterLine, writeHud } from "./hud.js";
 import { ChatWindow } from "./window.js";
@@ -297,7 +298,7 @@ export default function dashboardModule(pi, _hub) {
     pi.on("model_select", async (_event, ctx) => {
         publish(ctx);
     });
-    pi.on("session_shutdown", async () => {
+    pi.on("session_shutdown", async (event) => {
         if (watcher)
             clearInterval(watcher);
         if (windowWatcher)
@@ -308,6 +309,12 @@ export default function dashboardModule(pi, _hub) {
         taskWidget = undefined;
         redrawWindow = () => { };
         watcher = undefined;
+        // A reload or a switch to another session keeps the panes for the next session_start; a quit takes them along.
+        if (event.reason !== "quit" || !dataDir || !inHerdr())
+            return;
+        const { errors } = await closeSessionPanes(new Herdr(), dataDir);
+        for (const error of errors)
+            health.recordError("dashboard panes at quit", error);
     });
     pi.on("tool_execution_end", async (event, ctx) => {
         if (event.toolName === "todo")
@@ -391,12 +398,10 @@ export default function dashboardModule(pi, _hub) {
                     return;
                 }
                 if (sub === "close") {
-                    const huds = await Promise.all([todoPane(dataDir).close(), statsPane(dataDir).close(), quotaPane(dataDir).close(), legacyStrip(dataDir).close()]);
-                    const todo = huds.some(Boolean);
-                    const agents = await closeAgentPanes({ herdr: new Herdr(), dataDir, ownerPane: owner });
-                    await rosterPane(dataDir).close();
-                    await clockPane(dataDir).close();
+                    const { huds: todo, agents, errors } = await closeSessionPanes(new Herdr(), dataDir);
                     await applyHud(ctx);
+                    if (errors.length > 0)
+                        throw errors[0];
                     return ctx.ui.notify(todo || agents ? `Closed ${[todo ? "the HUD panes" : "", agents ? `${agents} subagent tab${agents > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}` : "No dashboard pane open", "info");
                 }
                 throw new Error(USAGE);

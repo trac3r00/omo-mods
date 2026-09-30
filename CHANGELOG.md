@@ -9,6 +9,14 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Fixed
+
+- Quitting or killing OmO no longer leaves its dashboard behind. A quit (`/exit`, Ctrl+C twice)
+  closes the session's Todo, Session and Quota panes, the clock, the OmO Agents roster, its agent
+  tabs, and the timer and activity panes; `/reload` and switching sessions keep them. When OmO dies
+  without running its shutdown code (killed, crashed, its pane closed), every pane closes itself
+  about 6 seconds after the session's process is gone, unless a resumed session took the pane over.
+
 ## [0.7.0] - 2026-09-30
 
 ### Added

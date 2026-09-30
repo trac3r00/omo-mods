@@ -19,7 +19,7 @@ export default function activityModule(pi, hub) {
     async function showPane(ctx, quiet) {
         if (!dataDir)
             return;
-        const { paneId, created } = await pane().ensure(activityPaneSpec());
+        const { paneId, created } = await pane().ensure(activityPaneSpec(process.env.HERDR_PANE_ID, ctx.agentDir));
         if (!quiet || created)
             ctx.ui.notify(created ? `Background activity is live in pane ${paneId}` : `Activity pane ${paneId} is already open`, "info");
     }
@@ -43,10 +43,12 @@ export default function activityModule(pi, hub) {
             return showPane(ctx, true);
         }, 4_000);
     });
-    pi.on("session_shutdown", async () => {
+    pi.on("session_shutdown", async (event) => {
         if (watcher)
             clearInterval(watcher);
         watcher = undefined;
+        if (event.reason === "quit" && dataDir && inHerdr())
+            await pane().close().catch((error) => health.recordError("activity pane at quit", error));
     });
     pi.registerCommand("activity", {
         description: "Live view of background tasks and Herdr agents (omo-extension)",

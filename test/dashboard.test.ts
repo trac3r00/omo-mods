@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { collectTasks, sessionTasks, taskDirs, taskFromRecord } from "../src/modules/activity/collect.ts";
 import { closeAgentPanes, showAgentPane, syncAgentPanes } from "../src/modules/dashboard/agents.ts";
 import type { WatchdogState } from "../src/modules/control/watch-state.ts";
-import { agentPaneCommand, clockPaneSpec, hudPaneSpec, rosterPaneSpec, todoPaneSpec, type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
+import { agentPaneCommand, clockPaneSpec, clockPaneStatePath, hudPaneSpec, hudPaneStatePath, rosterPaneSpec, rosterPaneStatePath, todoPaneSpec, type DashboardConfig, readDashboardConfig, readOwner, readSlots, writeDashboardConfig, writeOwner, writeSlots } from "../src/modules/dashboard/config.ts";
+import { closeSessionPanes, leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
+import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
@@ -371,7 +373,7 @@ function fakeHerdr(selfPane = "w1:p1") {
 		return "{}";
 	};
 	const tabOf = new Map<string, string>();
-	return { herdr: new Herdr(run, selfPane, { startAttempts: 2, startPollMs: 0, wait: async () => undefined }), alive, widths, heights, calls, area, tabOf };
+	return { herdr: new Herdr(run, selfPane, { startAttempts: 2, startPollMs: 0, wait: async () => undefined }), run, alive, widths, heights, calls, area, tabOf };
 }
 
 describe("pane sizing", () => {
@@ -897,7 +899,7 @@ describe("dashboard settings", () => {
 		process.env.OMO_CODING_AGENT_DIR = "/custom/profile/agent";
 		try {
 			const views = [todoPaneSpec("owner", 8), hudPaneSpec("stats", "owner", "todo", 62), hudPaneSpec("quota", "owner", "stats", 75), clockPaneSpec("owner", 40), rosterPaneSpec("owner", "clock", 50)];
-			for (const command of [agentPaneCommand("owner"), ...views.map((spec) => spec.command)]) {
+			for (const command of [agentPaneCommand("owner"), activityPaneSpec("owner").command, ...views.map((spec) => spec.command)]) {
 				expect(command[command.indexOf("--agent-dir") + 1]).toBe("/custom/profile/agent");
 			}
 		} finally {
@@ -918,5 +920,80 @@ describe("dashboard settings", () => {
 		writeOwner(dataDir, "w1:p1", { sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
 		expect(readOwner(dataDir, "w1:p1")).toEqual({ sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
 		expect(readOwner(dataDir, "w2:p1")).toBeUndefined();
+	});
+});
+
+describe("teardown when OmO exits", () => {
+	const managed = (path: string, owners: Record<string, string>): void => {
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, JSON.stringify({ owners: Object.fromEntries(Object.entries(owners).map(([owner, paneId]) => [owner, { paneId, openedAt: 1 }])) }));
+	};
+	const ownersIn = (path: string): string[] => Object.keys(JSON.parse(readFileSync(path, "utf8")).owners);
+
+	test("a quit closes every pane and agent tab the session opened, leaves another session's, and reports a close Herdr refused", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr("w1:p1");
+		const mine = { todo: "w1:p20", stats: "w1:p21", quota: "w1:p22", roster: "w1:p23", clock: "w1:p24" };
+		managed(hudPaneStatePath(dataDir, "todo"), { "w1:p1": mine.todo, "w2:p1": "w2:p20" });
+		managed(hudPaneStatePath(dataDir, "stats"), { "w1:p1": mine.stats });
+		managed(hudPaneStatePath(dataDir, "quota"), { "w1:p1": mine.quota });
+		managed(rosterPaneStatePath(dataDir), { "w1:p1": mine.roster, "w2:p1": "w2:p23" });
+		managed(clockPaneStatePath(dataDir), { "w1:p1": mine.clock });
+		for (const pane of [...Object.values(mine), "w2:p20", "w2:p23", "w1:p30"]) fake.alive.add(pane);
+		fake.tabOf.set("w1:p30", "w1:t30");
+		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p30", tabId: "w1:t30", taskId: "a", assignedAt: 1 }]);
+		expect(await closeSessionPanes(fake.herdr, dataDir)).toEqual({ huds: true, agents: 1, errors: [] });
+		expect(Object.values(mine).filter((pane) => fake.alive.has(pane))).toEqual([]);
+		expect(fake.calls).toContainEqual(["tab", "close", "w1:t30"]);
+		expect(["w1:p1", "w2:p20", "w2:p23"].every((pane) => fake.alive.has(pane))).toBe(true);
+		expect(ownersIn(hudPaneStatePath(dataDir, "todo"))).toEqual(["w2:p1"]);
+		expect(readSlots(dataDir, "w1:p1")).toEqual([]);
+		managed(hudPaneStatePath(dataDir, "todo"), { "w1:p1": "w1:p40" });
+		managed(clockPaneStatePath(dataDir), { "w1:p1": "w1:p41" });
+		fake.alive.add("w1:p40");
+		fake.alive.add("w1:p41");
+		const busy = new Herdr(async (args) => {
+			if (args[1] === "close" && args[2] === "w1:p40") throw new Error("pane busy");
+			return fake.run(args);
+		}, "w1:p1");
+		const partial = await closeSessionPanes(busy, dataDir);
+		expect(partial.errors.map(String)).toEqual(["Error: pane busy"]);
+		expect(fake.alive.has("w1:p41")).toBe(false);
+	});
+
+	test("a pane closes itself once its session's process has been gone for the grace period, and a session resumed in the pane keeps it", async () => {
+		const dataDir = box();
+		const fake = fakeHerdr("w1:p1");
+		fake.alive.add("w1:p7");
+		const live = new Set([111]);
+		let now = 0;
+		writeOwner(dataDir, "w1:p1", { sessionId: "s", pid: 111, updatedAt: 0 });
+		const leave = leaveWhenOwnerGone({ dataDir, ownerPane: "w1:p1", selfPane: "w1:p7", herdr: fake.herdr, now: () => now, alive: (pid) => live.has(pid) });
+		expect(await leave()).toBe(false);
+		live.delete(111);
+		now = 1_000;
+		expect(await leave()).toBe(false);
+		now = 5_500;
+		expect(await leave()).toBe(false);
+		// Resumed in the same Herdr pane: the new process rewrites the pointer, and the countdown starts over.
+		writeOwner(dataDir, "w1:p1", { sessionId: "s", pid: 222, updatedAt: 5_500 });
+		live.add(222);
+		now = 7_000;
+		expect(await leave()).toBe(false);
+		live.delete(222);
+		now = 8_000;
+		expect(await leave()).toBe(false);
+		now = 12_000;
+		expect(await leave()).toBe(false);
+		expect(fake.alive.has("w1:p7")).toBe(true);
+		now = 13_000;
+		expect(await leave()).toBe(true);
+		expect(fake.alive.has("w1:p7")).toBe(false);
+		expect(fake.alive.has("w1:p1")).toBe(true);
+		// A view running in the session's own pane never closes it, and a session that never reported in is not gone.
+		const inOwnPane = leaveWhenOwnerGone({ dataDir, ownerPane: "w1:p1", selfPane: "w1:p1", herdr: fake.herdr, now: () => now, alive: () => false, graceMs: 0 });
+		expect(await inOwnPane()).toBe(true);
+		expect(fake.calls).not.toContainEqual(["pane", "close", "w1:p1"]);
+		expect(await leaveWhenOwnerGone({ dataDir, ownerPane: "w9:p9", now: () => now, alive: () => false, graceMs: 0 })()).toBe(false);
 	});
 });

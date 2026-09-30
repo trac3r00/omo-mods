@@ -211,10 +211,12 @@ export default function controlModule(pi, _hub) {
             pi.sendUserMessage(RESUME_NUDGE, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
         }, 0);
     });
-    pi.on("session_shutdown", async () => {
+    pi.on("session_shutdown", async (event) => {
         if (ticker)
             clearInterval(ticker);
         ticker = undefined;
+        if (event.reason === "quit" && dataDir && inHerdr())
+            await timerPane().close().catch((error) => health.recordError("timer pane at quit", error));
     });
     pi.on("input", async (event, ctx) => {
         const decision = gate.decide(event.source, { text: event.text, ...(event.images ? { images: event.images } : {}) });
@@ -299,7 +301,8 @@ export default function controlModule(pi, _hub) {
                 ctx.ui.notify(`Timer set · OmO ${action}s at ${formatWallClock(state.deadline, now)} (${formatRemaining(state.deadline - now)})`, "info");
                 if (inHerdr()) {
                     const bin = join(extensionPackageRoot(), "bin", "omo-extension.ts");
-                    await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch"], size: "strip" });
+                    const owner = process.env.HERDR_PANE_ID ? ["--owner", process.env.HERDR_PANE_ID] : [];
+                    await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
                 }
             }
             catch (error) {

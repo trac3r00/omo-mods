@@ -42,7 +42,7 @@ const [
 	{ buildDashboard, quotaLines }, { Herdr }, { errorLines, Screen }, { FreezeDetector, freezeSummary },
 	{ doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics },
 	{ ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser },
-	{ extensionDataDir, resolveAgentDir },
+	{ extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },
 ] = await Promise.all([
 	import("../src/hub/hub.ts"), import("../src/modules/activity/collect.ts"),
 	import("../src/modules/activity/control-room.ts"), import("../src/modules/activity/detail.ts"),
@@ -55,6 +55,7 @@ const [
 	import("../src/modules/herdr/runtime.ts"), import("../src/modules/usage/analytics.ts"),
 	import("../src/modules/usage/external.ts"), import("../src/modules/usage/insights.ts"),
 	import("../src/modules/usage/util.ts"), import("../src/shared/open.ts"), import("../src/shared/paths.ts"),
+	import("../src/modules/dashboard/teardown.ts"),
 ]);
 
 const HELP = `omo-extension - add-ons for OmO
@@ -97,7 +98,7 @@ function usageState(store: UsageStore, ledger: Ledger, agentDir: string = resolv
 
 async function watch(
 	render: (width: number, frame: number) => Promise<string[]> | string[],
-	shouldExit: () => boolean = () => false,
+	shouldExit: () => boolean | Promise<boolean> = () => false,
 	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
 	mouse: boolean | "hover" = false,
 ): Promise<void> {
@@ -133,7 +134,7 @@ async function watch(
 		process.stdin.on("end", stop);
 	}
 	for (;;) {
-		if (shouldExit()) stop();
+		if (await shouldExit()) stop();
 		const width = Math.max(1, (out.columns || 80) - 1);
 		try {
 			screen.draw(await render(width, frame++));
@@ -225,8 +226,15 @@ function controlRoom(store: UsageStore, agentDir: string): { render: (width: num
 
 async function main(argv: string[]): Promise<number> {
 	const [command, arg] = argv;
-	const agentDirFlag = command === "dashboard" ? argv.indexOf("--agent-dir") : -1;
+	const paneView = command === "dashboard" || command === "timer" || command === "activity";
+	const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
 	const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
+	const ownerFlag = paneView ? argv.indexOf("--owner") : -1;
+	const ownerArg = ownerFlag >= 0 ? argv[ownerFlag + 1] : undefined;
+	const selfPane = process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {};
+	// Panes opened by an OmO session name it with --owner and close themselves once it is gone; without it they stay.
+	const leave = (ownerPane = ownerArg): (() => Promise<boolean>) =>
+		ownerPane ? leaveWhenOwnerGone({ dataDir: extensionDataDir(agentDir), ownerPane, ...selfPane }) : async () => false;
 	const store = new UsageStore(agentDir);
 	const ledger = new Ledger(join(agentDir, "sessions"), store.path("ledger.json"));
 	switch (command) {
@@ -247,7 +255,7 @@ async function main(argv: string[]): Promise<number> {
 		case "activity":
 			if (arg === "--watch" || arg === "-w") {
 				const room = controlRoom(store, agentDir);
-				await watch(room.render, undefined, room.onKey);
+				await watch(room.render, leave(), room.onKey);
 				return 0;
 			}
 			process.stdout.write(`${renderActivity(await collectActivity(), process.stdout.columns || 100).join("\n")}\n`);
@@ -286,19 +294,20 @@ async function main(argv: string[]): Promise<number> {
 				: view === "roster" ? rosterPaneRenderer(options)
 				: view === "agent" ? agentPaneRenderer(options)
 				: sessionPaneRenderer(options, view === "session" ? "strip" : view);
-			await watch(pane.render, undefined, pane.onKey, pane.mouse ?? false);
+			await watch(pane.render, leave(ownerPane), pane.onKey, pane.mouse ?? false);
 			return 0;
 		}
 		case "timer": {
 			const path = timerPath(extensionDataDir(agentDir));
 			if (arg === "--watch" || arg === "-w") {
 				let seen = false;
+				const ownerGone = leave();
 				await watch(
 					(width) => renderTimer(readTimer(path), Date.now(), width),
-					() => {
+					async () => {
 						const timer = readTimer(path);
 						seen ||= timer !== undefined;
-						return seen && timer === undefined;
+						return (seen && timer === undefined) || (await ownerGone());
 					},
 				);
 				return 0;
