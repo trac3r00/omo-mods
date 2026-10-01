@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson } from "../usage/util.ts";
 import { type SessionLocator, statsFromRecord, type TaskLive, type TaskStats } from "./detail.ts";
+import { addWorkflowTasks } from "./workflows.ts";
 
 const run = promisify(execFile);
 
@@ -31,6 +32,8 @@ export interface TaskActivity {
 	teamMemberName?: string;
 	dagRunId?: string;
 	dagNodeId?: string;
+	dagName?: string;
+	output?: string;
 }
 
 export interface AgentActivity {
@@ -197,7 +200,10 @@ export function taskDirs(cwd: string = process.cwd()): string[] {
 export function collectTasks(now: number, dirs: string | readonly string[] = taskDirs()): TaskActivity[] {
 	const tasks = new Map<string, TaskActivity>();
 	for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
-		if (!existsSync(dir)) continue;
+		if (!existsSync(dir)) {
+			addWorkflowTasks(tasks, dir, now);
+			continue;
+		}
 		for (const name of readdirSync(dir)) {
 			if (!name.endsWith(".json")) continue;
 			const path = join(dir, name);
@@ -211,6 +217,7 @@ export function collectTasks(now: number, dirs: string | readonly string[] = tas
 				// A task file mid-write is picked up on the next refresh.
 			}
 		}
+		addWorkflowTasks(tasks, dir, now);
 	}
 	const order: Record<TaskState, number> = { running: 0, queued: 1, failed: 2, interrupted: 3, done: 4, cancelled: 5, stale: 6 };
 	return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);

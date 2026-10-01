@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson } from "../usage/util.js";
 import { statsFromRecord } from "./detail.js";
+import { addWorkflowTasks } from "./workflows.js";
 const run = promisify(execFile);
 const STALE_AFTER_MS = 6 * 3_600_000;
 const RECENT_DONE_MS = 2 * 3_600_000;
@@ -161,8 +162,10 @@ export function taskDirs(cwd = process.cwd()) {
 export function collectTasks(now, dirs = taskDirs()) {
     const tasks = new Map();
     for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
-        if (!existsSync(dir))
+        if (!existsSync(dir)) {
+            addWorkflowTasks(tasks, dir, now);
             continue;
+        }
         for (const name of readdirSync(dir)) {
             if (!name.endsWith(".json"))
                 continue;
@@ -180,6 +183,7 @@ export function collectTasks(now, dirs = taskDirs()) {
                 // A task file mid-write is picked up on the next refresh.
             }
         }
+        addWorkflowTasks(tasks, dir, now);
     }
     const order = { running: 0, queued: 1, failed: 2, interrupted: 3, done: 4, cancelled: 5, stale: 6 };
     return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);

@@ -516,12 +516,13 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	const { tasks } = input;
 	const jobs = input.jobs ?? [];
 	const running = tasks.filter((t) => t.state === "running");
+	const failed = tasks.filter((t) => t.state === "failed");
 	const totals = tasks.reduce((acc, task) => {
 		const { total, cost } = tokensOf(task);
 		return { tokens: acc.tokens + (total ?? 0), cost: acc.cost + (cost ?? 0) };
 	}, { tokens: 0, cost: 0 });
 	const lines = [
-		spread(` ${c.accent("◆")} ${c.bold("Agents")} ${c.dim(`${running.length} running · ${tasks.length - running.length} done`)}`, c.dim(`${formatTokens(totals.tokens)} tok · ${formatMoney(totals.cost)} `), width),
+		spread(` ${c.accent("◆")} ${c.bold("Agents")} ${c.dim(`${running.length} running · ${tasks.filter((t) => t.state === "done").length} done${failed.length ? ` · ${failed.length} failed` : ""}`)}`, c.dim(`${formatTokens(totals.tokens)} tok · ${formatMoney(totals.cost)} `), width),
 	];
 	if (input.ended) lines.push(c.warn(" the session that owned these agents has ended"));
 	if (input.notice) lines.push(truncateToWidth(` ${c.accent(input.notice)}`, width));
@@ -544,19 +545,19 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	const agents: SubagentView[] = [];
 	for (const group of groups.values()) {
 		const first = group[0];
-		const heading = first?.dagRunId ? `DAG ${jobs.find((job) => job.kind === "dag" && job.id === first.dagRunId)?.description ?? first.dagRunId}`
+		const heading = first?.dagRunId ? `DAG ${first.dagName ?? jobs.find((job) => job.kind === "dag" && job.id === first.dagRunId)?.description ?? first.dagRunId}`
 			: first?.teamRunId ? `Team ${first.teamName ?? first.teamRunId}` : undefined;
 		if (heading && lines.length + 2 <= height - 1 - jobRows) lines.push(truncateToWidth(` ${c.accent("◇")} ${c.bold(heading)}`, width));
 		for (const task of group) {
-			if (agents.length >= LISTED_AGENTS || lines.length >= height - 1 - jobRows) break;
+			if (lines.length >= height - 1 - jobRows) break;
 			const index = agents.length;
 			agents.push(task);
 			input.rows?.set(lines.length, task.id);
-			input.keys?.set(String(index + 1), task.id);
+			if (index < LISTED_AGENTS) input.keys?.set(String(index + 1), task.id);
 			const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
 			const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
 			const identity = task.dagNodeId ?? task.teamMemberName;
-			lines.push(spread(` ${c.faint(String(index + 1))} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
+			lines.push(spread(` ${c.faint(index < LISTED_AGENTS ? String(index + 1) : " ")} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
 		}
 	}
 	const hidden = running.filter((task) => !input.paneByTask[task.id]).length;

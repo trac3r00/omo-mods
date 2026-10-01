@@ -124,7 +124,7 @@ class Subagents {
 
 	private enrich(task: SubagentView, roots: readonly string[]): SubagentView {
 		const path = this.logOf(roots, task);
-		if (!path) return task;
+		if (!path) return task.output ? { ...task, view: { ...emptyView(), feed: [{ kind: "text", text: task.output }] } } : task;
 		let follower = this.followers.get(task.id);
 		if (follower?.path !== path) {
 			follower = new SessionLogFollower(path);
@@ -145,6 +145,8 @@ class Subagents {
 
 	one(taskId: string, now: number, cwd?: string): SubagentView | undefined {
 		const roots = this.roots(cwd);
+		const workflow = collectTasks(now, roots).find((task) => task.id === taskId && task.dagRunId);
+		if (workflow) return this.enrich(workflow, roots);
 		for (const root of roots) {
 			const path = join(root, `${taskId}.json`);
 			if (!existsSync(path)) continue;
