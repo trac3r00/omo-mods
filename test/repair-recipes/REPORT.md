@@ -1,5 +1,28 @@
 # Portable repair qualification
 
+## Revision 9 (2026-10-01): OmO 5.1.7 / Senpi 2026.9.30
+
+Qualified the official `omo-ai@5.1.7` package. It retains 5.1.6's exact
+engine, AI and TUI packages (`2026.9.30`), so no port or amender run was
+needed: the preimages of the other 37 repaired engine, AI and TUI files match
+unchanged. Among the repaired files only `plugin/extensions/omo-task.js` changed upstream; both of its bounded
+edits still match exactly once, so the new recipe keeps them and records the
+new pre/post hashes. The pristine npm tree was installed with lifecycle scripts
+disabled; the second lane used `bun add -g omo-ai@5.1.7` under a separate
+`BUN_INSTALL`. Both trees were disposable.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | 38/38 exact before hashes; 38/113 cases pass, 75 fail |
+| Repaired npm | `apply patched 38`; 38/38 exact after hashes and syntax checks; 186/186 cases pass |
+| Native npm | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | `revert pristine 38`; 38/38 exact official preimages restored |
+| Bun global (scratch `BUN_INSTALL`) | 38/38 before; `apply patched 38`; 38/38 exact after hashes and syntax checks; patched `omo --version` reports 5.1.7 / engine 2026.9.30 and `--help` succeeds; `host status` reports `reachable:false`; `revert pristine 38`; 38/38 before hashes restored |
+
+Apply and revert in each lane used the real `repair()` API with
+`consumers: async () => []` and a separate scratch `stateRoot` under
+`$TMPDIR`. No installed OmO process or live runtime was modified.
+
 ## Revision 8 (2026-09-30): OmO 5.1.6 / Senpi 2026.9.30
 
 Qualified the official `omo-ai@5.1.6` package, with

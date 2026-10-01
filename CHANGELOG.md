@@ -11,6 +11,8 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
+- OmO 5.1.7 support: runtime repairs for omo-ai 5.1.7 (engine senpi 2026.9.30);
+  `omo-extension upgrade 5.1.7` is allowed.
 - Runtime repairs come back by themselves after an OmO update: a session on an
   unrepaired engine starts one background job that waits until every OmO window
   is closed (it never closes one), then re-applies the reviewed repair; the next
