@@ -1,4 +1,5 @@
 import { color as c, pad, paint, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { OPENGATEWAY_BILLING_URL } from "../usage/view.js";
 import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, SECTION_STATUS_KEYS, tildePath } from "./hud.js";
 import { formatDuration, formatMoney, formatTokens } from "../usage/util.js";
 import { hitRate, todoProgress } from "./log.js";
@@ -259,6 +260,13 @@ export function accountBreakdownLines(provider, width, now, mode = "used") {
     lines.push(line);
     return lines.map((l) => truncateToWidth(l, width));
 }
+function quotaIdentity(provider, width) {
+    const next = provider.pin ? `${provider.pinObserved ? "Native pin" : "Reported pin"}: ${provider.pin}` : provider.pinObserved ? "Native pin: none" : "Pin: unknown";
+    return [
+        truncateToWidth(`   ${c.dim(`Last used: ${provider.lastUsed ?? "unknown"}`)}`, width),
+        truncateToWidth(`   ${c.dim(next)}`, width),
+    ];
+}
 /**
  * One bar per quota window for every account of every connected provider, then a credit bar per
  * API-key provider (`compact` keeps only each provider's active account), so the tightest window
@@ -278,6 +286,8 @@ export function quotaLines(quota, width, now, compact = false, mode = "used", in
         lines.push(spread(`   ${c.bold(provider.title)}`, c.dim(`${aliasNote ? `${aliasNote} · ` : ""}${usable}/${merged.length} usable `), width));
         if (merged.length > 1 && interact.focus === provider.id)
             lines.push(...accountBreakdownLines(provider, width, now, mode));
+        if (provider.accounts.length > 1)
+            lines.push(...quotaIdentity(provider, width));
         if (merged.length > 1) {
             pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
                 const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
@@ -306,8 +316,17 @@ export function quotaLines(quota, width, now, compact = false, mode = "used", in
     for (const account of quota.api) {
         const credits = account.credits;
         const currency = credits?.currency ?? account.spend?.currency ?? "USD";
-        const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left` : credits?.unlimited ? "unlimited" : "";
+        const stale = account.refreshError;
+        const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left${stale ? " · stale" : ""}` : credits?.unlimited ? "unlimited" : "";
         lines.push(spread(`   ${c.bold(account.label)}`, c.dim(`${left} `), width));
+        if (account.provider === "opengateway" && account.error && !credits) {
+            lines.push(truncateToWidth(`   ${c.dim("Monitor login: /usage opengateway login")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+            continue;
+        }
+        if (account.provider === "opengateway" && account.plan)
+            lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
+        if (account.refreshError)
+            lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
         const used = credits?.used ?? 0;
         const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
         const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
@@ -336,7 +355,13 @@ export function quotaSummaryLines(quota, width, now, mode = "used", interact = {
         const pools = pooledWindows(merged.map((m) => m.account));
         const lasting = pools.filter((pool) => pool.kind === "weekly" || pool.kind === "monthly");
         const tight = [...(lasting.length ? lasting : pools)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
-        const name = pad(c.bold(provider.title), nameWidth);
+        const compact = interact.identity === false;
+        const account = compact ? [
+            provider.lastUsed ? `last ${provider.lastUsed}` : "",
+            provider.pin && provider.pin !== provider.lastUsed ? `${provider.pinObserved ? "pin" : "reported"} ${provider.pin}` : "",
+        ].filter(Boolean).join(" ") || "account unknown" : "";
+        const title = compact && provider.id === "chatgpt-subscription" ? "Codex" : provider.title;
+        const name = compact ? `${c.bold(title)}${account ? c.teal(` ${account}`) : ""}` : pad(c.bold(title), nameWidth);
         if (!tight) {
             lines.push(truncateToWidth(`${name} ${c.dim("no quota reported")}`, width));
             continue;
@@ -350,6 +375,8 @@ export function quotaSummaryLines(quota, width, now, mode = "used", interact = {
         lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
         if (merged.length > 1 && interact.focus === provider.id)
             lines.push(...accountBreakdownLines(provider, width, now, mode));
+        if (provider.accounts.length > 1 && interact.identity !== false)
+            lines.push(...quotaIdentity(provider, width));
         for (const { account } of merged) {
             if (account.blockedUntil && account.blockedUntil > now)
                 lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
@@ -360,9 +387,23 @@ export function quotaSummaryLines(quota, width, now, mode = "used", interact = {
         const currency = credits?.currency ?? account.spend?.currency ?? "USD";
         const used = credits?.used ?? 0;
         const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
-        const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left`) : "";
+        const stale = account.refreshError;
+        const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left${stale ? " · stale" : ""}`) : "";
         const name = pad(c.bold(account.label), nameWidth);
+        if (account.provider === "opengateway" && account.error && !credits) {
+            if (interact.identity === false)
+                lines.push(truncateToWidth(`${name} ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+            else
+                lines.push(truncateToWidth(`${name} ${c.dim("monitor login required")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+            continue;
+        }
         lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${left}`, width));
+        if (account.provider === "opengateway" && interact.identity !== false) {
+            if (account.plan)
+                lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
+            if (account.refreshError)
+                lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
+        }
     }
     return lines;
 }
@@ -433,7 +474,7 @@ export function renderClock(input, width, height) {
     const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", ...zone }).format(date);
     const head = ` ${paint("1;38;5;79", time)}  ${c.bold(c.warn(abbreviation))}`;
     const clockLine = visibleWidth(head) + visibleWidth(iana) + 1 <= width ? `${head} ${c.dim(iana)}` : head;
-    const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model} `) : c.faint(" model not reported yet ");
+    const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model}${input.fastMode ? " · fast" : ""} `) : c.faint(" model not reported yet ");
     const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width)];
     // Herdr keeps a split at least a tenth of its column, so the pane is often taller than its three lines: centre them.
     const top = Math.max(0, Math.floor((height - lines.length) / 2));
@@ -591,15 +632,15 @@ export function todoColumnLines(input, width, height, frame = 0) {
 export function quotaColumnLines(input, width, height, interact) {
     if (input.quota.providers.length + input.quota.api.length === 0)
         return [];
-    const multi = input.quota.providers.some((p) => mergeAliases(p.accounts).length > 1);
+    const multi = input.quota.providers.some((p) => p.accounts.length > 1);
     // The hint only shows in the live pane (which passes `interact`), so it never widens the column.
-    const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.faint(" · hover or click a provider for its accounts") : ""}`;
+    const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.teal(" · /usage account to switch") : ""}`;
     const body = (focus, rows) => {
         const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode, { ...(focus ? { focus } : {}), rows }).map((l) => l.replace(/^ {1,3}/, ""));
         if (detail.length <= height - 1)
             return detail;
         rows.clear();
-        return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows });
+        return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows, identity: height >= 10 });
     };
     const rows = new Map();
     let lines = body(interact?.focus, rows);
@@ -656,7 +697,7 @@ export function renderStrip(input, width, height, frame = 0) {
         const cols = [fit(todoColumnLines(input, w.todo, height, frame), w.todo, height), fit(sessionColumnLines(input, w.session), w.session, height), fit(quotaColumnLines(input, w.quota, height), w.quota, height)];
         return Array.from({ length: height }, (_, row) => cols.map((col) => col[row] ?? "").join(sep));
     }
-    const summary = (w) => quotaSummaryLines(input.quota, w, input.now, input.quotaMode);
+    const summary = (w) => quotaSummaryLines(input.quota, w, input.now, input.quotaMode, { identity: height >= 10 });
     if (width >= 90) {
         const rightW = Math.min(width - 3 - TODO_MIN, QUOTA_MAX, contentWidth([...sessionColumnLines(input, QUOTA_MAX), ...summary(QUOTA_MAX)]));
         const todoW = width - rightW - 3;

@@ -8,10 +8,14 @@ import { operational, STATUS_PAGES, StatusCache, statusPageFor, statusSummary } 
 import { isRecord } from "./util.js";
 const INCIDENT_RECHECK_MS = 60_000;
 /**
- * Rewrites a server-side failure so OmO neither retries it nor falls back to another
+ * Rewrites an outage-class failure so OmO neither retries it nor falls back to another
  * model: the engine skips both for errors carrying the no-turn-retry prefix. When the
  * provider's status page declares an incident, the paused session continues by itself
  * once the page reports it resolved.
+ *
+ * The freeze only pays for itself where a status page can lift it. Transient latency
+ * (stream start/idle timeouts) and providers with no status page (opengateway) keep the
+ * engine's own retry and fallback chains instead of stopping the turn.
  */
 export function registerServerErrorPause(pi, rt) {
     let pending;
@@ -45,9 +49,20 @@ export function registerServerErrorPause(pi, rt) {
         if (!errorMessage || errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX))
             return undefined;
         const { store } = rt.init(ctx).parts;
-        if (!health.enabled("server-pause") || !store.config().pauseOnServerError || classifyFailure(errorMessage, store.config().errorPatterns) !== "server")
+        if (!health.enabled("server-pause") || !store.config().pauseOnServerError)
+            return undefined;
+        const failure = classifyFailure(errorMessage, store.config().errorPatterns);
+        if (failure !== "server" && failure !== "timeout")
             return undefined;
         const provider = typeof message.provider === "string" ? message.provider : undefined;
+        const page = failure === "server" ? statusPageFor(provider) : undefined;
+        if (!page) {
+            const label = failure === "timeout" ? "stream timeout" : "server error without a status page";
+            store.appendEvent({ at: Date.now(), kind: "error", ...(provider ? { provider } : {}), reason: `${label} - not pausing: ${errorMessage.replace(/\s+/g, " ").slice(0, 140)}` });
+            if (ctx.hasUI)
+                ctx.ui.notify(`${failure === "timeout" ? "Provider stream timed out" : `Provider ${provider ?? "server"} error`}; not pausing, so the engine can retry or switch models.`, "info");
+            return undefined;
+        }
         store.appendEvent({
             at: Date.now(),
             kind: "pause",
@@ -59,9 +74,7 @@ export function registerServerErrorPause(pi, rt) {
         if (inHerdr())
             void new Herdr().notify("OmO paused on a server error", "The provider had an outage-type error. Send a message to retry.", "request");
         emitAlert({ kind: "paused", title: "OmO paused on a server error", body: "The provider had an outage-type error. Not switching account or model; send a message to retry.", urgent: true });
-        const page = statusPageFor(provider);
-        if (page)
-            safeTimeout("incident lookup", () => lookUpIncident(page, ctx), 0);
+        safeTimeout("incident lookup", () => lookUpIncident(page, ctx), 0);
         const replacement = { ...message, errorMessage: pausedErrorMessage(errorMessage) };
         return { message: replacement };
     });

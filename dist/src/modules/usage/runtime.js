@@ -3,15 +3,18 @@ import { emitAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr } from "../../shared/herdr.js";
 import { extensionDataDir } from "../../shared/paths.js";
+import { findEngineDir } from "../guard/seams.js";
+import { startupRepairStatus } from "../repair/index.js";
 import { UsageEngine } from "./engine.js";
 import { Ledger } from "./ledger.js";
 import { Analytics } from "./analytics.js";
 import { ExternalUsage } from "./external.js";
 import { publicSnapshot } from "./insights.js";
 import { writeJsonAtomic } from "./util.js";
-import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter } from "./pool.js";
+import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter, ROUTED_PROVIDERS } from "./pool.js";
 import { renderDashboard } from "./render.js";
 import { UsageStore } from "./store.js";
+import { sessionIdentityPath } from "./store.js";
 import { buildDashboard, statusLine } from "./view.js";
 const STATUS_KEY = "omo-extension.usage";
 export function shortProvider(provider) {
@@ -21,8 +24,10 @@ export class UsageRuntime {
     parts;
     steeringAvailable = false;
     steeringUnavailableReason;
+    repairState = "unsupported";
     interactive = false;
     lastCtx;
+    identity = {};
     init(ctx) {
         this.lastCtx = ctx;
         if (this.parts)
@@ -32,6 +37,7 @@ export class UsageRuntime {
         const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
         this.steeringAvailable = pool !== undefined;
         this.steeringUnavailableReason = found instanceof PoolAdapter ? (pool ? undefined : "an OmO update changed the credential pool; routing is observe-only") : found.unavailable;
+        this.repairState = startupRepairStatus(findEngineDir(process.argv[1])).state;
         this.parts = {
             store,
             engine: new UsageEngine(store, pool),
@@ -61,11 +67,39 @@ export class UsageRuntime {
             store,
             ledgerDays: ledger.days(),
             steeringAvailable: this.steeringAvailable,
+            repairState: this.repairState,
             fallbackChains: this.fallbackChains(),
             analytics: analytics.data(),
             externalDays: external.days(),
+            identity: this.identity,
             now: Date.now(),
         });
+    }
+    /** Native pins are provider-wide; last-used selection is session-scoped and can differ. */
+    async refreshIdentity(ctx = this.lastCtx) {
+        const previous = JSON.stringify(this.identity);
+        const pool = this.ready().engine.pool;
+        const sessionId = ctx?.sessionManager.getSessionId();
+        if (!pool || !sessionId || !ctx) {
+            this.identity = {};
+            return previous !== "{}";
+        }
+        const entries = await Promise.all(ROUTED_PROVIDERS.map(async (provider) => {
+            try {
+                const [slots, lastUsed] = await Promise.all([pool.slots(provider), pool.lastUsed(provider, sessionId)]);
+                const pin = slots.find((slot) => slot.pinned)?.name;
+                const accounts = slots.map(({ name, label }) => ({ name, ...(label ? { label } : {}) }));
+                return [provider, { accounts, ...(pin === undefined ? {} : { pin }), ...(lastUsed === undefined ? {} : { lastUsed }) }];
+            }
+            catch {
+                return undefined;
+            }
+        }));
+        if (this.lastCtx?.sessionManager.getSessionId() !== sessionId)
+            return false;
+        this.identity = Object.fromEntries(entries.filter((entry) => entry !== undefined));
+        writeJsonAtomic(sessionIdentityPath(extensionDataDir(ctx.agentDir), sessionId), { pid: process.pid, providers: this.identity });
+        return previous !== JSON.stringify(this.identity);
     }
     /** Budgeted so a first catch-up over months of logs never stalls the UI; the rest continues on the next poll. */
     scanAnalytics(budgetMs = 150) {

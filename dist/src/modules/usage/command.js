@@ -1,10 +1,16 @@
 import { openInBrowser } from "../../shared/open.js";
+import { accountChoices } from "./account-choices.js";
 import { classifyFailure, compilePattern } from "./classify.js";
 import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
+import { finishOpenGatewayLogin, openOpenGatewayLogin } from "./providers/opengateway.js";
+import { createPriceCache } from "../proxy/pricing.js";
+import { proxyAlive, readProxyState } from "../proxy/state.js";
+import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.js";
 import { shortProvider } from "./runtime.js";
 import { DashboardPanel } from "./tui.js";
 import { statusLine } from "./view.js";
-const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "pin", "auto", "priority", "status", "cap", "snapshot", "errors"];
+const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"];
+const openGatewayPriceCache = createPriceCache({ ttlMs: 60_000 });
 export function parseCap(words, current) {
     const [period, amount] = words;
     if (period === "off")
@@ -39,6 +45,7 @@ async function openOverlay(ctx, rt, run, hub) {
             await openWeb(hub, ctx);
         return rt.dashboard();
     };
+    await rt.refreshIdentity(ctx);
     const state = rt.dashboard();
     await ctx.ui.custom((tui, theme, _keybindings, done) => new DashboardPanel(tui, theme, state, onAction, done), {
         overlay: true,
@@ -63,6 +70,51 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
             return ctx.ui.notify(statusLine(rt.dashboard()) ?? "usage refreshed", "info");
         case "web":
             return openWeb(hub, ctx);
+        case "opengateway":
+            if (rest[0] === "login") {
+                if (ctx.mode !== "tui")
+                    throw new Error("usage: /usage opengateway login (in the TUI)");
+                await openOpenGatewayLogin();
+                if (!(await ctx.ui.confirm("OpenGateway monitor login", "Sign in in the separate Chrome window and select the team used by your API key. Choose Yes when done to close that window and resume headless monitoring.")))
+                    return;
+                await finishOpenGatewayLogin();
+                await run("refresh", {});
+                return ctx.ui.notify(rt.renderPlain(), "info");
+            }
+            if (rest[0] === "proxy") {
+                const state = readProxyState();
+                return ctx.ui.notify(state && proxyAlive(state)
+                    ? `OpenGateway proxy: running at ${state.url}`
+                    : "OpenGateway proxy: not running (omo-extension proxy start)", "info");
+            }
+            if (rest[0] !== undefined && rest[0] !== "status" && rest[0] !== "prices") {
+                throw new Error("usage: /usage opengateway login | status | prices [filter] | proxy");
+            }
+            {
+                let prices;
+                try {
+                    prices = await openGatewayPriceCache.get();
+                }
+                catch (error) {
+                    ctx.ui.notify(`OpenGateway prices unavailable: ${error instanceof Error ? error.message : String(error)}`, "warning");
+                    return;
+                }
+                if (rest[0] === "prices")
+                    return ctx.ui.notify(formatOpenGatewayPrices(prices, rest[1]), "info");
+                const dashboard = rt.dashboard().api.find((entry) => entry.provider === "opengateway");
+                const credits = dashboard?.credits;
+                const state = readProxyState();
+                return ctx.ui.notify(formatOpenGatewayStatus({
+                    lines: openGatewayWindowLines(prices),
+                    balance: dashboard && credits?.balance !== undefined && credits.currency ? {
+                        balance: credits.balance,
+                        currency: credits.currency,
+                        plan: dashboard.plan,
+                        ...((dashboard.refreshError) ? { stale: true } : {}),
+                    } : undefined,
+                    proxy: { running: Boolean(state && proxyAlive(state)), url: state?.url },
+                }), "info");
+            }
         case "paid":
             await run("paid", { value: rest[0] });
             return ctx.ui.notify(`Paid credits / extra usage: ${store.config().paidPolicy}`, "info");
@@ -72,12 +124,37 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
         case "routing":
             await run("routing", { value: rest[0] });
             return ctx.ui.notify(`Routing: ${store.config().routing}`, "info");
+        case "account": {
+            const targetProvider = rest[0] ?? (modelProvider && ROUTED_PROVIDERS.includes(modelProvider) ? modelProvider : undefined);
+            if (!targetProvider || !ROUTED_PROVIDERS.includes(targetProvider))
+                throw new Error("select a Codex or Claude model, or use /usage account <provider>");
+            if (ctx.mode !== "tui")
+                throw new Error("account picker needs the TUI; use /usage pin <account> [provider]");
+            const pool = rt.ready().engine.pool;
+            if (!pool)
+                throw new Error("native account routing unavailable");
+            await rt.refreshIdentity(ctx);
+            const current = rt.dashboard().providers.find((entry) => entry.id === targetProvider);
+            const choices = accountChoices(await pool.slots(targetProvider), current?.lastUsed);
+            if (choices.length === 1)
+                throw new Error(`no stored accounts for ${shortProvider(targetProvider)}`);
+            const picked = await ctx.ui.select(`${shortProvider(targetProvider)} account · last used: ${current?.lastUsed ?? "unknown"}`, choices.map((choice) => choice.label));
+            const choice = choices.find((entry) => entry.label === picked);
+            if (!choice)
+                return;
+            if (choice.name === undefined) {
+                await run("auto", { provider: targetProvider });
+                return ctx.ui.notify(`${shortProvider(targetProvider)}: priority routing resumed`, "info");
+            }
+            await run("pin", { provider: targetProvider, name: choice.name });
+            return ctx.ui.notify(`${shortProvider(targetProvider)}: ${choice.name} pinned for the next request`, "info");
+        }
         case "pin": {
             const [target, targetProvider = provider] = rest;
             if (!target)
                 throw new Error("usage: /usage pin <account> [provider]");
             await run("pin", { provider: targetProvider, name: target });
-            return ctx.ui.notify(`${shortProvider(targetProvider)}: ${target} is now first in priority`, "info");
+            return ctx.ui.notify(`${shortProvider(targetProvider)}: ${target} pinned for the next request (/usage auto to resume priority routing)`, "info");
         }
         case "auto":
             await run("auto", { provider: rest[0] ?? provider });
@@ -111,7 +188,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                 if (!message)
                     throw new Error("usage: /usage errors test <error message>");
                 const verdict = classifyFailure(message, patterns);
-                const effect = verdict === "server" ? "pause (no account or model switch)" : verdict === "account" ? "switch account, then fallback chain" : verdict === "context" ? "context handling" : "left to OmO";
+                const effect = verdict === "server" ? "pause (no account or model switch)" : verdict === "timeout" ? "retry or fallback chain (no pause)" : verdict === "account" ? "switch account, then fallback chain" : verdict === "context" ? "context handling" : "left to OmO";
                 return ctx.ui.notify(`${verdict} → ${effect}`, "info");
             }
             if (kind !== "server" && kind !== "account")
@@ -147,7 +224,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
 export function registerUsageCommand(pi, rt, run, hub) {
     pi.registerCommand("usage", {
         description: "Quota, usage and account routing dashboard (omo-extension)",
-        argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot]",
+        argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]|proxy]",
         getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
         handler: async (args, ctx) => {
             rt.init(ctx);

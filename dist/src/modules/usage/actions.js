@@ -1,10 +1,4 @@
-function priorityOrder(name, body, known, current) {
-    if (name === "pin") {
-        const target = typeof body.name === "string" ? body.name : "";
-        if (!known.includes(target))
-            throw new Error(`unknown account ${target}`);
-        return [target, ...(current ?? known).filter((n) => n !== target)];
-    }
+function priorityOrder(body, known) {
     return Array.isArray(body.order) ? body.order.filter((n) => typeof n === "string" && known.includes(n)) : [];
 }
 export function createUsageActions(rt) {
@@ -36,12 +30,26 @@ export function createUsageActions(rt) {
                 store.saveConfig({ routing: body.value === "native" ? "native" : "priority" });
                 break;
             case "pin":
+                if (!provider)
+                    throw new Error("provider required");
+                if (typeof body.name !== "string")
+                    throw new Error("account required");
+                if (!engine.pool)
+                    throw new Error("native account routing unavailable");
+                await engine.pool.pinManually(provider, body.name);
+                {
+                    const routing = store.routing();
+                    routing.manualOverride[provider] = { name: body.name, since: Date.now() };
+                    delete routing.pins[provider];
+                    store.saveRouting(routing);
+                }
+                break;
             case "priority": {
                 if (!provider)
                     throw new Error("provider required");
                 const current = store.config().accountPriority;
                 const known = store.snapshot().accounts.filter((a) => a.provider === provider).map((a) => a.account);
-                store.saveConfig({ accountPriority: { ...current, [provider]: priorityOrder(name, body, known, current[provider]) } });
+                store.saveConfig({ accountPriority: { ...current, [provider]: priorityOrder(body, known) } });
                 engine.clearManualOverride(provider);
                 rt.announce(await engine.route({ allowPinChange: true }));
                 break;
@@ -49,12 +57,14 @@ export function createUsageActions(rt) {
             case "auto":
                 if (!provider)
                     throw new Error("provider required");
+                await engine.pool?.clearManualPin(provider);
                 engine.clearManualOverride(provider);
                 rt.announce(await engine.route({ allowPinChange: true }));
                 break;
             default:
                 throw new Error(`unknown action ${name}`);
         }
+        await rt.refreshIdentity();
         rt.updateStatus();
         return rt.dashboard();
     };

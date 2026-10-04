@@ -7,6 +7,8 @@ export class ChatWindow {
     maximized = false;
     compact = false;
     summary = "";
+    /** The buttons are drawn only while the widget holds mouse capture (`/dashboard mouse on`). */
+    clickable = true;
     area = { width: 0, height: 0 };
     autoCompact = false;
     compactOverride = false;
@@ -106,7 +108,7 @@ export class ChatWindow {
     render(width) {
         this.width = width;
         const label = this.compact ? `compact ${this.area.width}×${this.area.height}` : this.maximized ? "main chat maximized" : "main chat";
-        return [` [−] [□] ${label}${(this.maximized || this.compact) && this.summary ? ` · ${this.summary}` : ""}`.slice(0, width)];
+        return [` ${this.clickable ? "[−] [□] " : ""}${label}${(this.maximized || this.compact) && this.summary ? ` · ${this.summary}` : ""}`.slice(0, width)];
     }
     handleMouse(event) {
         if (event.button !== "left" || event.y !== 0 || event.x >= this.width)

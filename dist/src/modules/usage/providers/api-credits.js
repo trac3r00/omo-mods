@@ -1,4 +1,5 @@
 import { isRecord, num } from "../util.js";
+import { readOpenGatewayBalance } from "./opengateway.js";
 function goWindow(id, raw, now) {
     if (!isRecord(raw))
         return undefined;
@@ -93,6 +94,12 @@ export function parseVercelCredits(body) {
     };
 }
 export const API_CREDIT_READERS = [
+    {
+        provider: "opengateway",
+        label: "OpenGateway",
+        timeoutMs: 30_000,
+        read: readOpenGatewayBalance,
+    },
     {
         provider: "openrouter",
         label: "OpenRouter",

@@ -1,0 +1,90 @@
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { extensionPackageRoot } from "../../shared/paths.js";
+import { proxyAlive, readProxyState } from "./state.js";
+/** Providers that this proxy can serve today; the override is applied only to the live proxy URL. */
+export const PROXIED_PROVIDERS = ["opengateway"];
+/**
+ * Points a provider at the live proxy so its traffic is actually gated and discounted.
+ * Only the base URL is overridden: models, auth and everything else stay exactly as the
+ * engine composed them. Returns the providers whose base URL changed.
+ */
+export function useProxyFor(result, registry, providers = PROXIED_PROVIDERS) {
+    if (!registry || result.status !== "running")
+        return [];
+    const applied = [];
+    for (const provider of providers) {
+        try {
+            // OpenAI-compatible clients append `/chat/completions` to the base URL, so the `/v1`
+            // prefix must be part of it (the bare proxy URL produced upstream 404s).
+            registry.registerProvider(provider, { baseUrl: `${result.url}/v1` });
+            applied.push(provider);
+        }
+        catch {
+            // An unknown provider id must not break startup; it simply keeps its direct endpoint.
+        }
+    }
+    return applied;
+}
+/** URL of the live proxy recorded in state, or undefined when none is running. */
+export function proxyUrlFromState(agentDir) {
+    const state = readProxyState(agentDir);
+    return state && proxyAlive(state) ? state.url : undefined;
+}
+const WAIT_MS = 5_000;
+const POLL_MS = 100;
+function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function defaultSpawn(argv) {
+    const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: "ignore" });
+    child.unref();
+    return child.pid ?? 0;
+}
+/**
+ * The host process is OmO itself, so argv[1] is the OmO bundle - never reuse it.
+ * The extension ships its own CLI, which is what must run the proxy.
+ */
+export function proxyCliEntry() {
+    return join(extensionPackageRoot(), "dist", "bin", "omo-extension.js");
+}
+export function proxyArgv(port) {
+    const argv = [process.execPath, proxyCliEntry(), "proxy", "start"];
+    if (port !== undefined)
+        argv.push("--port", String(port));
+    return argv;
+}
+async function waitForLive(agentDir, waitMs, now) {
+    const deadline = now() + waitMs;
+    for (;;) {
+        const state = readProxyState(agentDir);
+        if (state && proxyAlive(state))
+            return state;
+        if (now() >= deadline)
+            return undefined;
+        await delay(POLL_MS);
+    }
+}
+/**
+ * Starts the local proxy unless one is already live, so a session loaded after install
+ * has it without any manual step. Never throws: an unusable proxy must leave the
+ * session itself working.
+ */
+export async function ensureProxy(options = {}) {
+    const existing = readProxyState(options.agentDir);
+    if (existing && proxyAlive(existing)) {
+        return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
+    }
+    try {
+        const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port));
+        if (pid === 0)
+            return { status: "unavailable", reason: "spawn reported no pid" };
+        const state = await waitForLive(options.agentDir, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
+        if (!state)
+            return { status: "unavailable", reason: "no live state file appeared" };
+        return { status: "running", url: state.url, port: state.port, pid: state.pid, started: true };
+    }
+    catch (error) {
+        return { status: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+    }
+}

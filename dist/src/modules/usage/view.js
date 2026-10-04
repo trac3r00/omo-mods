@@ -4,6 +4,8 @@ import { cacheHitRate, summarize } from "./ledger.js";
 import { headroomPercent } from "./policy.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
 import { StatusCache } from "./providers/status.js";
+import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
+export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
 const TITLES = {
     [CODEX_PROVIDER]: "ChatGPT / Codex",
     [ANTHROPIC_PROVIDER]: "Claude",
@@ -20,10 +22,19 @@ export function buildDashboard(input) {
     const providers = [];
     const otherSubscriptions = [...new Set(snapshot.accounts.filter((a) => a.source === "subscription" && a.provider !== CODEX_PROVIDER && a.provider !== ANTHROPIC_PROVIDER).map((a) => a.provider))];
     for (const id of [CODEX_PROVIDER, ANTHROPIC_PROVIDER, ...otherSubscriptions]) {
-        const accounts = snapshot.accounts.filter((a) => a.provider === id);
+        const identity = input.identity?.[id];
+        const cached = snapshot.accounts.filter((a) => a.provider === id);
+        const accounts = identity?.accounts?.map((member) => {
+            const reading = cached.find((a) => a.account === member.name);
+            return reading ? { ...reading, ...(member.label ? { label: member.label } : {}) } : {
+                provider: id, account: member.name, label: member.label ?? member.name,
+                source: "subscription", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: 0,
+            };
+        }) ?? cached;
         if (accounts.length === 0)
             continue;
         const report = reports.get(id);
+        const pin = identity === undefined ? report?.pin : identity.pin;
         const priority = effectivePriority(config.accountPriority[id] ?? [], accounts, config.autopilot);
         const rank = (name) => {
             const index = priority.indexOf(name);
@@ -39,7 +50,7 @@ export function buildDashboard(input) {
                 ...account,
                 ...(forecast ? { forecast } : {}),
                 ...(note ? { forecastNote: note } : {}),
-                active: report?.pin === account.account,
+                active: identity?.lastUsed === account.account,
                 ...(headroom === undefined ? {} : { headroom }),
                 ...(ours ? { blockedUntil: ours.blockedUntil, blockReason: ours.reason } : {}),
                 blockedByUs: ours !== undefined,
@@ -51,7 +62,9 @@ export function buildDashboard(input) {
         providers.push({
             id,
             title: TITLES[id] ?? id,
-            ...(report?.pin === undefined ? {} : { pin: report.pin }),
+            ...(identity?.lastUsed === undefined ? {} : { lastUsed: identity.lastUsed }),
+            ...(pin === undefined ? {} : { pin }),
+            pinObserved: identity !== undefined,
             ...(report?.manualPin === undefined ? {} : { manualPin: report.manualPin }),
             ...(report?.pinReason === undefined ? {} : { pinReason: report.pinReason }),
             ...(report?.needPercent === undefined ? {} : { needPercent: report.needPercent }),
@@ -87,7 +100,7 @@ export function buildDashboard(input) {
             models: [],
             tier: "unknown",
             fetchedAt: now,
-            error: "balance unavailable",
+            error: model.provider === "opengateway" ? `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}` : "balance unavailable",
         });
     }
     return {
@@ -95,6 +108,7 @@ export function buildDashboard(input) {
         updatedAt: snapshot.updatedAt,
         config,
         steeringAvailable: input.steeringAvailable,
+        ...(input.repairState === undefined ? {} : { repairState: input.repairState }),
         providers,
         api,
         tokens: {
@@ -149,9 +163,9 @@ export function forecastNote(forecast, now) {
 }
 export function quotaLines(state) {
     return state.providers.flatMap((provider) => {
-        const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
+        const active = provider.accounts.find((a) => a.active);
         if (!active)
-            return [];
+            return [`${provider.title}: last used unknown · native pin ${provider.pin ?? "none"}`];
         const usable = provider.accounts.filter((a) => a.tier === "included").length;
         const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}% left`;
         return [`${provider.title}: ${active.label} ${left} · ${usable}/${provider.accounts.length} usable${active.forecastNote ? ` · ${active.forecastNote}` : ""}`];
@@ -160,15 +174,15 @@ export function quotaLines(state) {
 export function statusLine(state) {
     const parts = state.providers.map((provider) => {
         const short = SHORT[provider.id] ?? provider.id;
-        const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
+        const active = provider.accounts.find((a) => a.active);
         if (!active)
-            return undefined;
+            return provider.pin ? `${short} last ? · ${provider.pinObserved ? "pin" : "reported pin"} ${provider.pin}` : `${short} last ?`;
         const usable = provider.accounts.filter((a) => a.tier === "included").length;
         const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}%`;
         const tail = provider.accounts.length > 1 ? ` ${usable}/${provider.accounts.length}` : "";
         const runsOut = active.forecast?.runsOutAt;
         const pace = runsOut !== undefined && runsOut - state.generatedAt < 12 * 3_600_000 ? ` → out ~${clock(runsOut, state.generatedAt)}` : "";
-        return `${short} ${active.label} ${left}${tail}${pace}`;
+        return `${short} last ${active.label} ${left}${tail}${pace}${provider.pin && provider.pin !== active.account ? ` · pin ${provider.pin}` : ""}`;
     });
     const text = parts.filter(Boolean).join(" · ");
     return text ? `⛁ ${text}` : undefined;

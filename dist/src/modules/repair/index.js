@@ -1,13 +1,21 @@
 import { RECIPES } from "./catalog.js";
 import { locateRepairEngine, MAINTENANCE_NOTICE, repair, repairStatus } from "./engine.js";
-/** Safe for startup: reads reviewed runtime files and transaction metadata only. */
+const startupStatuses = new Map();
+/** Safe for startup: reads reviewed runtime files and transaction metadata only. Repairs are applied offline, so one read per process is current. */
 export function startupRepairStatus(engineRoot) {
+    const key = engineRoot ?? "";
+    const cached = startupStatuses.get(key);
+    if (cached)
+        return cached;
+    let status;
     try {
-        return repairStatus({ engineRoot: engineRoot ?? locateRepairEngine(), recipes: RECIPES });
+        status = repairStatus({ engineRoot: engineRoot ?? locateRepairEngine(), recipes: RECIPES });
     }
     catch (error) {
-        return { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
+        status = { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
     }
+    startupStatuses.set(key, status);
+    return status;
 }
 export async function repairCommand(argv) {
     const usage = "omo-extension repair status|apply|recover|revert [--engine-root PATH]";

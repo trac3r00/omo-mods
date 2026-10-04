@@ -1,9 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.js";
 import { EMPTY_BURN } from "./burn.js";
 import { DEFAULT_CONFIG } from "./types.js";
 import { readJson, writeJsonAtomic } from "./util.js";
+export function sessionIdentityPath(dataDir, sessionId) {
+    return join(dataDir, "usage", `session-${createHash("sha256").update(sessionId).digest("hex")}.json`);
+}
 export class UsageStore {
     dir;
     agentDir;

@@ -4,7 +4,10 @@ const ACCOUNT_PATTERN = /\b429\b|rate.?limit|too many requests|usage.?limit|quot
 const VAGUE_ACCOUNT_PATTERN = /oauth|account|subscription|exceeded/i;
 const CONTEXT_PATTERN = /context.?(length|window|overflow)|prompt is too long|maximum context|too many tokens/i;
 // WebSocket close codes 1008/1009 are request-policy rejections, not outages.
-const SERVER_PATTERN = /\b5\d\d\b|overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|upstream|server.?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket (closed(?![^\n]{0,12}\b100[89]\b)|error|connect(ion)? timeout|liveness timeout)|request timed out/i;
+const SERVER_PATTERN = /\b5\d\d\b|overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|upstream|server.?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|websocket (closed(?![^\n]{0,12}\b100[89]\b)|error|connect(ion)? timeout|liveness timeout)/i;
+// Latency, not an outage: the upstream was reachable but slow to first byte, so another
+// attempt - on this model or a fallback rung - is the right answer rather than a freeze.
+const TIMEOUT_PATTERN = /provider stream (?:start timed out|stalled)|idle timeout waiting for provider stream|stream retry timed out|request timed out|timed out after \d+\s*m?s/i;
 export function compilePattern(source) {
     try {
         return new RegExp(source, "i");
@@ -34,6 +37,8 @@ export function classifyFailure(errorMessage, custom) {
         return "context";
     if (ACCOUNT_PATTERN.test(errorMessage))
         return "account";
+    if (TIMEOUT_PATTERN.test(errorMessage))
+        return "timeout";
     if (SERVER_PATTERN.test(errorMessage))
         return "server";
     if (VAGUE_ACCOUNT_PATTERN.test(errorMessage))

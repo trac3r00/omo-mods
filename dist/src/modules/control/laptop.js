@@ -51,9 +51,12 @@ export class LaptopWatch {
         return now - this.lastTick > SLEEP_GAP_MS || (this.wokeAt !== undefined && now - this.wokeAt < WAKE_WINDOW_MS);
     }
 }
-/** A turn that died on a network/server error (possibly already rewritten into a pause by the usage module). */
+/** A turn that died on a network/server error or a stream timeout (possibly already rewritten into a pause by the usage module). */
 export function isConnectionFailure(errorMessage) {
-    return errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX) || classifyFailure(errorMessage) === "server";
+    if (errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX))
+        return true;
+    const failure = classifyFailure(errorMessage);
+    return failure === "server" || failure === "timeout";
 }
 export async function waitForNetwork(timeoutMs, probe = () => lookup("api.openai.com"), pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.())) {
     const deadline = Date.now() + timeoutMs;

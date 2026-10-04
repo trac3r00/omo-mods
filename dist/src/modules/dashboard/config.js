@@ -5,7 +5,7 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardSize } from "./autosize.js";
 import { isJob } from "./jobs.js";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] };
-const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false };
 export const MAX_AGENT_PANES = 8;
 function clampSize(key, value) {
     const [min, max] = SIZE_LIMITS[key];
@@ -30,6 +30,7 @@ export function readDashboardConfig(dataDir) {
         stripHeight: clampSize("stripHeight", raw.stripHeight),
         quotaMode: raw.quotaMode === "left" ? "left" : DEFAULTS.quotaMode,
         hud: raw.hud === "omo" ? "omo" : DEFAULTS.hud,
+        mouse: typeof raw.mouse === "boolean" ? raw.mouse : DEFAULTS.mouse,
     };
 }
 export function writeDashboardConfig(dataDir, patch) {

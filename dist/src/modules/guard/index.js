@@ -8,7 +8,6 @@ import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.js";
 import { PoolAdapter } from "../usage/pool.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
-import { RECIPES } from "../repair/catalog.js";
 import { startupRepairStatus } from "../repair/index.js";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair } from "../repair/auto.js";
 import { processAlive } from "../herdr/runtime.js";
@@ -50,11 +49,9 @@ export function guardNotice(versions, failures, tested) {
 export function repairNotice(repair) {
     if (repair.state === "patched" || repair.state === "fixed")
         return undefined;
-    const reviewed = RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])).join(", ");
-    const fix = repair.state === "unsupported"
-        ? `There is no reviewed repair recipe for this OmO build, so OmO's stock multi-account code is running; the Codex/Claude account fixes are not active. Reviewed builds: ${reviewed}. Close OmO and run \`omo-extension upgrade <version>\` in a terminal to move to one.`
-        : "The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run `omo-extension upgrade` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.";
-    return `Runtime repairs: ${repair.state}. ${repair.detail} ${fix}`;
+    if (repair.state === "unsupported")
+        return "Codex/Claude account fixes are off: this OmO build has no reviewed repair yet, so OmO's stock account code is running. Run `omo-extension upgrade` in a terminal to see supported builds.";
+    return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-extension upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 export function autoRepairNotice(repair, action) {
     if (action.kind === "done")

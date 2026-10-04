@@ -1,8 +1,12 @@
 import { join } from "node:path";
+import { watch } from "node:fs";
 import { emitAlert } from "../../shared/alerts.js";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
-import { safeInterval, safeTimeout } from "../../shared/timers.js";
+import { guarded, safeInterval, safeTimeout } from "../../shared/timers.js";
+import { ensureProxy, useProxyFor } from "../proxy/auto.js";
+import { checkOpenGatewayWindows } from "../proxy/window-monitor.js";
+import { dropForeignThinking } from "../proxy/foreign-thinking.js";
 import { createUsageActions } from "./actions.js";
 import { registerUsageCommand } from "./command.js";
 import { updateModelCatalog } from "./model-catalog.js";
@@ -16,9 +20,15 @@ import { readJson } from "./util.js";
 const EXTENSION_VERSION = readJson(join(extensionPackageRoot(), "package.json"), {}).version ?? "0";
 const isRouted = (provider) => provider !== undefined && ROUTED_PROVIDERS.includes(provider);
 export default function usageModule(pi, hub) {
+    // A fallback model must not inherit the previous model's reasoning as visible text.
+    pi.on("context", (event, ctx) => {
+        const messages = dropForeignThinking(event.messages, ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
+        return messages ? { messages } : undefined;
+    });
     const rt = new UsageRuntime();
     const run = createUsageActions(rt);
     let pollTimer;
+    let stopAuthWatch;
     const readingTimers = new Map();
     async function tick(force = false) {
         if (!rt.parts)
@@ -34,7 +44,25 @@ export default function usageModule(pi, hub) {
         }
         await incidents.check();
         await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+        if (Object.values(store.models()).some((model) => model.provider === "opengateway")) {
+            if (rt.lastCtx?.mode !== "json") {
+                // A proxy that died mid-session would fail every OpenGateway turn; bring it back.
+                const proxy = await ensureProxy({ agentDir: store.agentDir });
+                if (proxy.status === "running" && proxy.started)
+                    rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
+            }
+            try {
+                for (const transition of await checkOpenGatewayWindows()) {
+                    rt.lastCtx?.ui.notify(`OpenGateway: ${transition.message}`, "info");
+                    emitAlert({ kind: "window", title: "OpenGateway discount change", body: transition.message });
+                }
+            }
+            catch {
+                // The window monitor is advisory; polling must keep going.
+            }
+        }
         if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION })) {
+            await rt.refreshIdentity();
             rt.updateStatus();
             return;
         }
@@ -48,6 +76,7 @@ export default function usageModule(pi, hub) {
         catch {
             // The ledger is advisory; an unreadable session file must not break polling.
         }
+        await rt.refreshIdentity();
         rt.updateStatus();
     }
     function scheduleReading(provider) {
@@ -70,16 +99,72 @@ export default function usageModule(pi, hub) {
     pi.on("session_start", async (_event, ctx) => {
         const { parts, created } = rt.init(ctx);
         if (created)
-            hub.register({ id: "usage", title: "Usage", state: async () => rt.dashboard(), action: run });
+            hub.register({ id: "usage", title: "Usage", state: async () => {
+                    await rt.refreshIdentity();
+                    return rt.dashboard();
+                }, action: run });
         rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || ctx.mode === "app-server";
+        if (ctx.mode !== "json") {
+            guarded("proxy auto-start", async () => {
+                const result = await ensureProxy({ agentDir: parts.store.agentDir });
+                if (result.status === "unavailable") {
+                    if (ctx.hasUI)
+                        ctx.ui.notify(`Local proxy unavailable (${result.reason}); OpenGateway traffic goes direct.`, "warning");
+                    return;
+                }
+                const applied = useProxyFor(result, ctx.modelRegistry);
+                if (applied.length > 0 && ctx.hasUI)
+                    ctx.ui.notify(`Local proxy on ${result.url}: ${applied.join(", ")} traffic is gated to discounted windows.`, "info");
+            })();
+        }
         if (!rt.interactive)
             return;
+        await rt.refreshIdentity(ctx);
+        stopAuthWatch?.();
+        let syncing = false;
+        let pending = false;
+        let stopped = false;
+        const authWatch = watch(parts.store.agentDir, (_event, file) => {
+            if (file !== "auth.json")
+                return;
+            pending = true;
+            if (syncing)
+                return;
+            syncing = true;
+            guarded("usage account changes", async () => {
+                try {
+                    while (pending && !stopped) {
+                        pending = false;
+                        const changed = await rt.refreshIdentity();
+                        if (stopped)
+                            return;
+                        rt.updateStatus();
+                        if (changed)
+                            guarded("usage account quota refresh", async () => {
+                                await parts.engine.refresh({ includeApi: false });
+                                if (!stopped)
+                                    rt.updateStatus();
+                            })();
+                    }
+                }
+                finally {
+                    syncing = false;
+                }
+            })();
+        });
+        authWatch.unref();
+        stopAuthWatch = () => { stopped = true; authWatch.close(); };
         try {
             updateModelCatalog(parts.store, ctx.modelRegistry, Date.now());
         }
         catch {
             // Catalog snapshots are informational.
         }
+        guarded("proxy settle", async () => {
+            await ensureProxy({ agentDir: parts.store.agentDir });
+            await rt.refreshIdentity(ctx);
+            rt.updateStatus();
+        })();
         if (!pollTimer) {
             pollTimer = safeInterval("usage poll", () => tick(), 60_000);
             safeTimeout("usage first poll", () => tick(true), 1_500);
@@ -132,12 +217,29 @@ export default function usageModule(pi, hub) {
         }
         rt.updateStatus(ctx);
     });
+    // OmO selects the Codex slot before building the provider payload; publish it while this turn is running.
+    pi.on("before_provider_request", async (event, ctx) => {
+        if (!isRouted(event.model?.provider) && !isRouted(ctx.model?.provider))
+            return;
+        rt.init(ctx);
+        try {
+            await rt.refreshIdentity(ctx);
+            rt.updateStatus(ctx);
+        }
+        catch (error) {
+            rt.ready().store.appendEvent({ at: Date.now(), kind: "error", reason: `account identity refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    });
     pi.on("agent_end", async (_event, ctx) => {
         const provider = ctx.model?.provider;
         if (isRouted(provider))
             scheduleReading(provider);
+        await rt.refreshIdentity(ctx);
+        rt.updateStatus(ctx);
     });
     pi.on("session_shutdown", async () => {
+        stopAuthWatch?.();
+        stopAuthWatch = undefined;
         if (pollTimer)
             clearInterval(pollTimer);
         pollTimer = undefined;

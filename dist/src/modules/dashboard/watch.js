@@ -7,6 +7,8 @@ import { defaultRunner, Herdr, ManagedPane } from "../../shared/herdr.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.js";
+import { sessionIdentityPath } from "../usage/store.js";
+import { readJson } from "../usage/util.js";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.js";
 import { agentTabLabel, closeAgentPanes, jobTabLabel, showAgentPane, showJobPane } from "./agents.js";
 import { isJobKey, jobKey, readJobs } from "./jobs.js";
@@ -15,6 +17,26 @@ import { CLOCK_ROWS, clockPaneStatePath, hudPaneStatePath, readDashboardConfig, 
 import { emptyView, todoProgress, SessionLogFollower } from "./log.js";
 import { agentLabel, OMO_ROW, renderClock, renderAgentPane, renderJobPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, stripRowsWanted, todoColumnLines } from "./render.js";
 const gitLog = async (repo) => (await promisify(execFile)("git", ["-C", repo, "log", "-3", "--format=%ct%x09%s"], { timeout: 4_000 })).stdout;
+/** The quota pane is a separate process: use only the owning session's native selection. */
+export function selectedQuota(quota, selected, ownerPid) {
+    if (selected.pid !== ownerPid)
+        return quota;
+    return {
+        ...quota,
+        providers: quota.providers.map((provider) => {
+            const identity = selected.providers[provider.id];
+            if (!identity)
+                return provider;
+            return {
+                ...provider,
+                lastUsed: identity.lastUsed,
+                pin: identity.pin,
+                pinObserved: true,
+                accounts: provider.accounts.map((account) => ({ ...account, active: identity.lastUsed === account.account })),
+            };
+        }),
+    };
+}
 /** Left-button presses and pointer moves in SGR mouse reports (0-based cells); moves need `mouse: "hover"`. */
 export function pointerEvents(input) {
     return [...input.matchAll(/\x1b\[<(\d+);(\d+);(\d+)M/g)].flatMap((m) => {
@@ -250,9 +272,10 @@ export function sessionPaneRenderer(options, part = "strip") {
             const state = watchdog();
             const snapshot = hud();
             refreshMemory(snapshot?.statuses.memory);
+            const selected = readJson(sessionIdentityPath(options.dataDir, current.sessionId), { pid: 0, providers: {} });
             const input = {
                 view: view ?? emptyView(),
-                quota: options.quota(),
+                quota: selectedQuota(options.quota(selected.pid === current.pid ? selected.providers : undefined), selected, current.pid),
                 quotaMode: settings.quotaMode,
                 ...(state ? { watchdog: state } : {}),
                 ...(snapshot ? { hud: snapshot } : {}),
@@ -311,11 +334,12 @@ export function clockPaneRenderer(options) {
         render(width) {
             const now = clock();
             const { view } = session();
-            const model = hud()?.model ?? view?.usage.model;
+            const snapshot = hud();
+            const model = snapshot?.model ?? view?.usage.model;
             title("OmO Clock");
             if (rosterBelow())
                 size?.(now, () => CLOCK_ROWS, "auto");
-            return renderClock({ now, ...(model ? { model } : {}) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+            return renderClock({ now, ...(model ? { model } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
         },
         onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
     };

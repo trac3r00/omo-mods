@@ -25,6 +25,7 @@ function nextAction(alert) {
         case "busy":
         case "idle":
         case "switch":
+        case "window":
         case "test":
             return undefined;
         default: {

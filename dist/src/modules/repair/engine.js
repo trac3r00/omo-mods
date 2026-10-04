@@ -180,7 +180,7 @@ function plan(options) {
         && (recipe.omoVersion === undefined || recipe.omoVersion === installed.omoVersion)
         && (recipe.tuiVersion === undefined || recipe.tuiVersion === installed.tuiVersion));
     if (matches.length !== 1)
-        throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"} / pi-tui ${installed.tuiVersion ?? "not found"}`);
+        throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"}${installed.tuiVersion === undefined ? "" : ` / pi-tui ${installed.tuiVersion}`}`);
     const recipe = matches[0];
     if (recipe.omoVersion === undefined && recipe.files.some((file) => file.path.startsWith("plugin/")))
         throw new Error("Plugin files require an exact omoVersion");
@@ -245,6 +245,10 @@ function readJournal(state, root, recipes) {
         || typeof journal.engineVersion !== "string" || typeof journal.aiVersion !== "string"
         || !Array.isArray(journal.files) || !journal.files.length)
         throw new Error("Invalid repair journal");
+    // A finished transaction for another engine build belongs to an installation that an OmO update has since
+    // replaced, possibly with a recipe this release no longer carries; it cannot apply to the files on disk.
+    if (["applied", "reverted", "recovered"].includes(journal.phase) && journal.engineVersion !== manifest(join(root, "package.json"), ENGINE).version)
+        return undefined;
     const seen = new Set();
     const recipesForJournal = recipes.filter((recipe) => recipe.engineVersion === journal.engineVersion && recipe.aiVersion === journal.aiVersion);
     if (!recipesForJournal.length)

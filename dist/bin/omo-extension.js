@@ -30,6 +30,10 @@ else if (process.argv[2] === "slack" || process.argv[2] === "discord") {
     const { messagingCommand } = await import("../src/modules/messaging/index.js");
     process.exitCode = await messagingCommand(service, process.argv.slice(3));
 }
+else if (process.argv[2] === "proxy") {
+    const { proxyCommand } = await import("../src/modules/proxy/cli.js");
+    process.exitCode = await proxyCommand(process.argv.slice(3));
+}
 else {
     process.exitCode = await dashboardMain();
 }
@@ -64,6 +68,7 @@ async function dashboardMain() {
   omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
   omo-extension slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-extension discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
+  omo-extension proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
   omo-extension aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
 Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
@@ -85,8 +90,18 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
     }
     async function watch(render, shouldExit = () => false, onKey = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined), mouse = false) {
         // 1000 reports clicks, 1003 adds pointer motion (hover), 1006 makes both SGR-encoded.
-        const mouseModes = mouse === "hover" ? ["1000", "1003", "1006"] : mouse ? ["1000", "1006"] : [];
-        const mouseSet = (on) => mouseModes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
+        // Any of them makes Herdr hand wheel and drag to this pane, so native scroll and selection stop while they are on.
+        const modesFor = (want) => (want === "hover" ? ["1000", "1003", "1006"] : want ? ["1000", "1006"] : []);
+        const wanted = typeof mouse === "function" ? mouse : () => mouse;
+        let mouseModes = [];
+        const mouseSet = (on, modes = mouseModes) => modes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
+        const syncMouse = () => {
+            const next = modesFor(wanted());
+            if (next.join() === mouseModes.join())
+                return;
+            out.write(mouseSet(false) + mouseSet(true, next));
+            mouseModes = next;
+        };
         const out = process.stdout;
         const screen = new Screen(out);
         let frame = 0;
@@ -108,8 +123,7 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
             process.exit(0);
         };
         screen.enter();
-        if (mouseModes.length)
-            out.write(mouseSet(true));
+        syncMouse();
         for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
             process.on(signal, stop);
         out.on("error", stop);
@@ -125,6 +139,8 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
         for (;;) {
             if (await shouldExit())
                 stop();
+            if (frame % 4 === 0)
+                syncMouse();
             const width = Math.max(1, (out.columns || 80) - 1);
             try {
                 screen.draw(await render(width, frame++));
@@ -267,17 +283,21 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
                     return 1;
                 }
                 const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.js");
+                const { readDashboardConfig } = await import("../src/modules/dashboard/config.js");
                 let quota = { providers: [], api: [] };
                 let quotaAt = 0;
+                let quotaIdentity = "";
                 const options = {
                     dataDir: extensionDataDir(agentDir),
                     ownerPane,
                     sessionsDir: join(agentDir, "sessions"),
-                    quota: () => {
-                        if (Date.now() - quotaAt >= 10_000) {
-                            const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, now: Date.now() });
+                    quota: (identity) => {
+                        const key = JSON.stringify([identity ?? null, store.snapshot().updatedAt]);
+                        if (key !== quotaIdentity || Date.now() - quotaAt >= 10_000) {
+                            const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, ...(identity ? { identity } : {}), now: Date.now() });
                             quota = { providers: state.providers, api: state.api };
                             quotaAt = Date.now();
+                            quotaIdentity = key;
                         }
                         return quota;
                     },
@@ -290,7 +310,8 @@ Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account rou
                     : view === "roster" ? rosterPaneRenderer(options)
                         : view === "agent" ? agentPaneRenderer(options)
                             : sessionPaneRenderer(options, view === "session" ? "strip" : view);
-                await watch(pane.render, leave(ownerPane), pane.onKey, pane.mouse ?? false);
+                const paneMouse = pane.mouse ?? false;
+                await watch(pane.render, leave(ownerPane), pane.onKey, () => (readDashboardConfig(options.dataDir).mouse ? paneMouse : false));
                 return 0;
             }
             case "timer": {
