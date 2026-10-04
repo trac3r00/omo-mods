@@ -53,6 +53,7 @@ describe("wake recovery helpers", () => {
 		expect(isConnectionFailure("fetch failed")).toBe(true);
 		expect(isConnectionFailure(pausedErrorMessage("socket hang up"))).toBe(true);
 		expect(isConnectionFailure("429 rate limit exceeded")).toBe(false);
+		expect(isConnectionFailure("Provider stream start timed out after 90000ms")).toBe(true);
 	});
 
 	test("waitForNetwork retries until the probe succeeds", async () => {

@@ -28,7 +28,7 @@ function harness() {
 	return { run: (message: Record<string, unknown>) => messageEnd({ type: "message_end", message }, ctx), notices };
 }
 
-const assistant = (errorMessage: string) => ({ role: "assistant", stopReason: "error", errorMessage, provider: "chatgpt-subscription", content: [] });
+const assistant = (errorMessage: string, provider = "chatgpt-subscription") => ({ role: "assistant", stopReason: "error", errorMessage, provider, content: [] });
 
 describe("server-error pause", () => {
 	test("marks a server-side failure so the engine neither retries nor falls back", async () => {
@@ -37,6 +37,20 @@ describe("server-error pause", () => {
 		expect(result.message.errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX)).toBe(true);
 		expect(result.message.errorMessage).toContain("529 overloaded_error");
 		expect(notices[0]).toContain("Paused");
+	});
+
+	test("a stream timeout keeps the engine's retry and fallback path open", async () => {
+		const { run, notices } = harness();
+		expect(await run(assistant("Provider stream start timed out after 90000ms (raise streamStartTimeoutMs)"))).toBeUndefined();
+		expect(await run(assistant("Idle timeout waiting for provider stream after 300000ms"))).toBeUndefined();
+		expect(notices.some((note) => note.includes("timed out"))).toBe(true);
+	});
+
+	test("a provider without a status page is not frozen - opengateway keeps its fallback chain", async () => {
+		const { run, notices } = harness();
+		expect(await run(assistant("503 Service Unavailable", "opengateway"))).toBeUndefined();
+		expect(await run(assistant("Provider stream start timed out after 90000ms", "opengateway"))).toBeUndefined();
+		expect(notices.some((note) => note.includes("not pausing"))).toBe(true);
 	});
 
 	test("leaves quota, auth and context failures to native rotation and fallback", async () => {
