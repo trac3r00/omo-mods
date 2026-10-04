@@ -1,5 +1,241 @@
 # Portable repair qualification
 
+## Revision 13 (2026-10-04): OmO 5.1.16 / Senpi 2026.10.7
+
+Installed official `omo-ai@5.1.16` and the 5.1.12 port base with npm lifecycle
+scripts disabled under ignored `.qa/port-5116/`. The installed engine,
+senpi-ai, and senpi-tui manifests all say `2026.10.7`. The 5.1.12 recipe
+contained 40 files and 299 bounded edits. The 5.1.16 port has 39 files,
+including three added core modules, and 295 edits. The amender generated all
+preimage and postimage hashes from `.qa/port-5116/PATCH.json`; none were
+hand-edited. The prior generated recipe is preserved at
+`.qa/port-5116/2026.10.7.prev.ts`; comparison shows only the skill-cap
+edits and their now-empty core file entry were removed. The strict
+`--new --from-recipe 2026.10.2` attempt uniquely relocated five chunks before
+stopping at an upstream agent-session import.
+The reviewed `.qa/port-5116/build.mjs` replayed each edit in order with
+exactly-one-match checks and fed its patch to
+`node scripts/recipe-amend.ts 2026.10.7 "$ENGINE" --new .qa/port-5116/PATCH.json`.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | Independent `fresh-pristine` copy: 39/39 exact before hashes; `repairStatus` `pristine` |
+| Repaired npm | Independent `fresh-repaired` copy: `repair("apply")` patched 39; 39/39 exact after hashes and `node --check`; 187 audit cases: 185 pass, 0 fail, 2 skill-cap skips |
+| Native npm | Independent `fresh-native` copy: apply patched 39; 39/39 exact after hashes; `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | Independent `fresh-revert` copy: 39/39 exact before hashes; apply patched 39; 39/39 exact after hashes; revert pristine 39; 39/39 exact official before hashes; `repairStatus` `pristine` |
+| Compatibility | Not rerun for this revised recipe; the owner will run it in the real tree |
+
+`skill-expansion-cap.case.mjs` retains its existing assertions and skip logic.
+Both cases skip on 5.1.16 because no core skill-invocation file remains in this
+recipe. Its setting-aware fixture remains available for engines whose recipe
+still raises the cap; the 5.1.12 recipe was not changed.
+
+Port decisions:
+
+- Dropped **four edits** in total. The first is the `RATE_LIMIT_TEXT` regex extension at
+  `dist/core/credential-pool/classify.js` edit 0. Stock 5.1.16's
+  `classifyCredentialFailure` calls `isAccountUsageLimitText(text)` before the
+  rate-limit branch; `usage-limit.js` includes subscription prose and Codex
+  `usage_limit_reached`, while `reset-time.js` supplies JSON, relative, and
+  clock reset parsing. The old regex is redundant. The
+  `usage_not_included` *request-scoped* failover edit remains.
+- Dropped all three `MAX_SKILL_EXPANSIONS_PER_PROMPT` 5-to-10 edits: the
+  core `dist/core/skill-invocation.js` edit and the two bundled copies.
+  The now-empty core entry is removed. Stock 5.1.16's
+  `settings-manager.js:1609-1613` reads `settings.maxSkillExpansionsPerPrompt`
+  and falls back to the stock default; `skill-invocation.js:149-152` explicitly
+  documents this user setting. The existing qualification case skips its two
+  cap tests when this engine's recipe has no core skill-invocation entry, while
+  the 5.1.12 recipe and its assertions remain unchanged.
+- The older strictly-newer-expiry login edit was already absent from the
+  5.1.12 recipe: stock `slots.js:289-290` accepts the same-name candidate
+  when `candidate.expires > stored.expires`. The separate explicit
+  **equal-expiry** login-slot edit remains. Its trailing-newline edit remains.
+- The older default compaction-model override edit was already absent from the
+  5.1.12 recipe: stock `agent-session.js:717-732` resolves the override and
+  uses it at `5832-5842`. The speculative compaction snapshot's override and
+  internal route edits remain because stock `speculative.js` still uses
+  `context.model` and its independent `getApiKeyAndHeaders(snapshot.model)`.
+- Rebased eleven remaining changed anchors: `agent-session.js` imports after
+  the new continue-from-leaf import and unsubscribes after the memory report
+  cleanup; the main chunk updates its credential-loader chunk hash, delegates
+  the re-cut remote compaction and `/btw` function bodies, keeps the new
+  memory-report disposal, and uses upstream's renamed
+  `isRetryableProviderError`; the worker keeps memory-report disposal,
+  delegates its re-cut `look_at` body with the renamed `store3` binding, and
+  uses `isRetryableProviderError2`; `omo-task.js` maps the renamed `QF`, `eL`,
+  and `XF` bindings while retaining inherited parent retry settings.
+- Relocated five hash-named bundle chunks:
+  `chunk-PA7DXEUM.js` -> `chunk-EUU6W5B3.js`;
+  `chunk-U45BOWV5.js` -> `chunk-7A3WRAKP.js`;
+  `rotation-stream-ZD6AU3R5.js` -> `rotation-stream-7E37KOCX.js`;
+  `chunk-GIK2N57G.js` -> `chunk-ESSQUSRC.js`;
+  `chunk-5N4ZSDFS.js` -> `chunk-K4AZKFRB.js`.
+
+Captured command evidence (`$ENGINE` is the corresponding distinct fresh npm
+copy under `.qa/port-5116/`; apply and revert use
+`node .qa/port-5116/repair.mjs ACTION LANE`, which calls
+the real API with its own scratch `stateRoot` and `consumers: async () => []`):
+
+```text
+node scripts/repair-qa-verify.ts "$ENGINE" before
+2026.10.7: 39 exact before hashes verified
+PRISTINE_STATUS pristine
+PRISTINE_LANE_OK
+
+node .qa/port-5116/repair.mjs apply fresh-repaired
+STATUS_BEFORE pristine
+REPAIR_RESULT apply patched 39
+STATUS_AFTER patched
+node scripts/repair-qa-verify.ts "$ENGINE" after
+2026.10.7: 39 exact after hashes verified
+SENPI_TEST_PACKAGE_ROOT="$ENGINE" node --test --test-timeout=60000 --test-reporter=tap test/repair-recipes/*.case.mjs
+# tests 187
+# pass 185
+# fail 0
+# skipped 2
+REPAIRED_LANE_OK
+
+node .qa/port-5116/repair.mjs apply fresh-native
+STATUS_BEFORE pristine
+REPAIR_RESULT apply patched 39
+STATUS_AFTER patched
+node scripts/repair-qa-verify.ts "$ENGINE" after
+2026.10.7: 39 exact after hashes verified
+SENPI_TEST_PACKAGE_ROOT="$ENGINE" OMO_TEST_MEMORY_SUPERVISOR="$SUPERVISOR" node test/repair-recipes/native.mjs
+CLI_RESTORE_OK: bundled CLI selected included quota and rendered one safe notice
+MEMORY_RESTORE_OK: native supervisor child used restored routing and source-specific notice
+WORKER_RESTORE_OK: isolated worker emitted account notice, generated title, and exited cleanly
+COMPACTION_RESTORE_OK: bundled worker compacted through selected-account authorization
+NATIVE_LANE_OK
+
+node scripts/repair-qa-verify.ts "$ENGINE" before
+2026.10.7: 39 exact before hashes verified
+node .qa/port-5116/repair.mjs apply fresh-revert
+STATUS_BEFORE pristine
+REPAIR_RESULT apply patched 39
+STATUS_AFTER patched
+node scripts/repair-qa-verify.ts "$ENGINE" after
+2026.10.7: 39 exact after hashes verified
+node .qa/port-5116/repair.mjs revert fresh-revert
+STATUS_BEFORE patched
+REPAIR_RESULT revert pristine 39
+STATUS_AFTER pristine
+node scripts/repair-qa-verify.ts "$ENGINE" before
+2026.10.7: 39 exact before hashes verified
+REVERT_LANE_OK
+```
+
+Official npm `dist.integrity` values for future provenance recording (the
+original `PROVENANCE.md` is outside this task's write scope):
+
+| Package | Integrity |
+| --- | --- |
+| `@code-yeongyu/senpi@2026.10.7` | `sha512-5U7iZlIXj6qBG+QsT5k/FIOxUmjeZT56YFjjy76vNAVsy3WsY5kX8nxE4trNMBvvIqTFKgKPor9iwSb3IXwqKg==` |
+| `@code-yeongyu/senpi-ai@2026.10.7` | `sha512-cj0NNAnlZilayWz5dSr6kqfuEqYN87LGgCHHiLZ8elHHnntQeexkLS4EtEBm3p+fXxi3oVlV1Mg/EJpNA/DAZg==` |
+| `@code-yeongyu/senpi-tui@2026.10.7` | `sha512-rVMiBYQzWCcuhQ/Jf5vfSJ1EusZMQmK7rMibbPkW4oajh4jg+oBzEJfGYENgDqqn+4UCBVQR8/2GpapPLhLe8A==` |
+
+## Revision 12 (2026-10-02): OmO 5.1.11 / Senpi 2026.10.1-3
+
+Installed official `omo-ai@5.1.11` (and `omo-ai@5.1.8` as the port base) with
+lifecycle scripts disabled under the ignored `.qa/`, never in the live global
+installation. senpi, senpi-ai and senpi-tui are hoisted at `2026.10.1-3`. The
+5.1.8 recipe was ported with `.qa/port-5111-build.py`: 281 edits still matched,
+hash-renamed and shrunk edits were reviewed one by one, the three
+summarization-auth edits and the compaction route edit were rebased by hand onto
+upstream's new `auth.ambient` / timeout-reporting code, four bundled
+`runOpenAiRemoteCompaction` / `btwExtension` bodies keep their delegation to the
+repaired core modules, and the `omo-task.js` child-settings edit was rewritten
+for upstream's persisted-settings builder. Three added edits raise
+`MAX_SKILL_EXPANSIONS_PER_PROMPT` from 5 to 10 (core module and both bundles).
+The recipe has 39 files and 300 bounded edits. `fallback-audit-plugin-fixture.mjs` learned the 5.1.11
+builder shape (storage class, key filter, `$`-named loader) without changing any
+assertion; `skill-expansion-cap.case.mjs` is new.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | 39/39 exact before hashes; `repair status` reports `pristine`; fallback-role D9-D11 and both skill-cap cases fail as the red baseline |
+| Repaired npm | `apply patched 39`; 39/39 exact after hashes; 38/38 ported postimages pass `node --check`; 193/193 cases pass |
+| Native npm | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | `revert pristine`; exact official preimages restored; `repair status` reports `pristine` |
+| Live install | read-only `repair-qa-verify before` on the real Bun global 5.1.11: exact before hashes |
+| Pool integration | 16/16 against the repaired sandbox; against the unrepaired live engine `native request selects a manual pin over an established session account` fails until the repair is applied |
+| Compatibility | `bun scripts/compat.ts 5.1.11`: 12/12 seams, 166 API members (+0, -0), typecheck and 632/632 Bun tests pass against a separately repaired sandbox; `.host` restored to the live engine |
+
+## Revision 11 (2026-10-01): OmO 5.1.8 / Senpi 2026.10.1-2
+
+Installed official `omo-ai@5.1.8` with lifecycle scripts disabled under
+`$TMPDIR`, never in the repository or live global installation. Its staged
+`@code-yeongyu/senpi@2026.10.1-2` directory matched the official `npm pack`
+tarball byte-for-byte (`diff -qr` exit 0); senpi-ai and senpi-tui are hoisted
+under their installed aliases at `2026.10.1-2`. The 5.1.6 recipe used as the
+port source was the current working-tree version, including the later Codex
+remote-compaction rotation edit. The new recipe has 38 files and 297 bounded
+edits. Three post-start compaction abort edits were dropped only after finding
+the equivalent upstream guards in the core, main bundle and worker. The other
+rebases preserve virtual-model thinking, normalized transcripts, cancellation
+signals, the plugin's renamed binding and the TUI wheel setting; all six
+bundle chunk relocations are listed in `PROVENANCE.md`. This is a new engine
+recipe, so it has no earlier postimage to upgrade.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | 38/38 exact before hashes; built `repair status` reports `pristine` |
+| Repaired npm | `apply patched 38`; 38/38 exact after hashes and syntax checks; 191/191 cases pass |
+| Native npm | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | `revert pristine 38`; 38/38 exact official preimages restored; built `repair status` reports `pristine` |
+| Compatibility | `bun scripts/compat.ts 5.1.8`: 12/12 seams, 166 API members (+9, -0), typecheck and 632/632 Bun tests pass against a separately repaired sandbox |
+
+The real `repair()` API used a separate `$TMPDIR` stateRoot and
+`consumers: async () => []` only for the isolated tree. Qualification commands
+were `node scripts/repair-qa-verify.ts "$ENGINE" before|after`,
+`SENPI_TEST_PACKAGE_ROOT="$ENGINE" node --test --test-timeout=60000
+--test-reporter=tap test/repair-recipes/*.case.mjs`, and
+`SENPI_TEST_PACKAGE_ROOT="$ENGINE" OMO_TEST_MEMORY_SUPERVISOR="$SUPERVISOR"
+node test/repair-recipes/native.mjs`. `npm run typecheck` and `npm run build`
+also exited 0. A direct `bun test` against `.host` pointing at the existing
+unrepaired global 5.1.8 engine has one pre-existing pool integration failure:
+`rotation.requestWithCredentialRotation is not a function`. Compatibility
+tests intentionally use the reviewed repair in a disposable candidate instead
+of mutating that global installation.
+
+## Revision 10 (2026-10-01): OmO 5.1.7 plugin-only variant
+
+Official `omo-ai@5.1.7` retains 5.1.6's Senpi, AI and TUI versions but has a
+different `plugin/extensions/omo-task.js`. Its two existing bounded anchors
+match the new plugin exactly; independent hashes identify its preimage and
+postimage. The variant retains the current 5.1.6 recipe's shared engine entries,
+including the previously reviewed superseded remote-compaction postimage.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | 38/38 exact before hashes |
+| Repaired npm | `apply patched 38`; 38/38 exact after hashes and syntax checks; 191/191 cases pass |
+| Native npm | `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | `revert pristine 38`; 38/38 exact official preimages restored |
+| Released-postimage upgrade | Released 5.1.6 engine recipe plus the 5.1.7 plugin entry: `apply patched 38`; current 5.1.7 recipe reports `outdated`, then `apply patched 1`; 38/38 current after hashes; reversing the upgrade returns `outdated 1`, then reversing the released transaction restores 38/38 official preimages |
+
+The prior-postimage lane used separate scratch state roots for its two
+transactions, retaining both journals and their original backups.
+
+## Revision 9 (2026-09-30): pooled remote compaction rotates on in-stream quota failures
+
+The pooled responses-v2 compaction rotated only on an HTTP 401/402/403/429.
+Codex reports a usage limit inside a 200 stream, and a WebSocket carries no
+HTTP status, so the route stayed on the exhausted account and recorded it as
+healthy. One appended edit to `openai-remote.js` (identical preimage in
+2026.9.29-5 and 2026.9.30) also rotates when the pool's own
+`classifyCredentialFailure` calls the stream's error a failover. Both recipes
+were amended with `scripts/recipe-amend.ts` against pristine `omo-ai@5.1.4`
+and `omo-ai@5.1.6` trees; only that file's entry changed, with a `superseded`
+upgrade from the released postimage.
+
+| Lane | Qualification |
+| --- | --- |
+| Fresh 5.1.6 | `apply patched 38`; 191/191 cases pass |
+| 5.1.5 upgrade | released recipe `apply patched 38`, then `outdated` -> `apply patched 1`; same postimage as fresh; 191/191 cases pass |
+| Unrepaired control | `codex-remote-compaction-rotation.case.mjs` fails its three in-stream cases on the released postimage |
+
 ## Revision 8 (2026-09-30): OmO 5.1.6 / Senpi 2026.9.30
 
 Qualified the official `omo-ai@5.1.6` package, with

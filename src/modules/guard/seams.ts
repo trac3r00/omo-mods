@@ -6,18 +6,28 @@ import { isRecord, readJson } from "../usage/util.ts";
 export const SENPI_PACKAGE = "@code-yeongyu/senpi";
 
 /** Engine internals this package relies on beyond the public extension API. Paths are relative to the engine's dist/. */
-export interface Seam {
-	feature: Feature;
-	name: string;
+export interface SeamLocation {
 	file: string;
 	needle: string;
+}
+
+export interface Seam extends SeamLocation {
+	feature: Feature;
+	name: string;
+	alternatives?: readonly SeamLocation[];
 }
 
 export const SEAMS: readonly Seam[] = [
 	{ feature: "server-pause", name: "engine skips retry for no-turn-retry errors", file: "core/agent-session.js", needle: '"senpi:no-turn-retry:"' },
 	{ feature: "server-pause", name: "message_end handlers may replace the message", file: "core/agent-session.js", needle: "emitMessageEnd(" },
 	{ feature: "steering", name: "credential pool loader", file: "core/model-runtime.js", needle: "loadCredentialPool(" },
-	{ feature: "steering", name: "rotation slot listing", file: "core/credential-pool/rotation-stream.js", needle: "export async function listRotationSlots" },
+	{
+		feature: "steering",
+		name: "rotation slot listing",
+		file: "core/credential-pool/rotation-stream.js",
+		needle: "export async function listRotationSlots",
+		alternatives: [{ file: "core/credential-pool/rotation-slots.js", needle: "export async function listRotationSlots" }],
+	},
 	{ feature: "steering", name: "slot health writes", file: "core/credential-pool/state-store.js", needle: "mutateSlotState(" },
 	{ feature: "steering", name: "auth storage read", file: "core/auth-storage.js", needle: "async read(provider" },
 	{ feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider" },
@@ -41,7 +51,10 @@ export function probeSeams(engineDir: string): SeamResult[] {
 		}
 		return cache.get(file);
 	};
-	return SEAMS.map((seam) => ({ ...seam, ok: text(seam.file)?.includes(seam.needle) === true }));
+	return SEAMS.map((seam) => ({
+		...seam,
+		ok: [seam, ...(seam.alternatives ?? [])].some((location) => text(location.file)?.includes(location.needle) === true),
+	}));
 }
 
 export function findEngineDir(from: string | undefined): string | undefined {

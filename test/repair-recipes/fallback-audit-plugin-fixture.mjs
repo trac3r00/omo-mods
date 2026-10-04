@@ -95,16 +95,36 @@ export function pluginFixture(source, SettingsManager) {
     body.includes("availableAgents") && body.includes("getAvailable"));
   const builderStart = source.search(/function\([^)]*\)\s*\{\s*let\s*\{\s*SettingsManager:/);
   const builder = blockAt(builderStart);
-  const loader = /\{SettingsManager:\w+\}=(\w+)\(\)/.exec(builder)?.[1];
-  const serializer = /\.map\((\w+)\)/.exec(builder)?.[1];
+  const loader = /\{SettingsManager:[\w$]+\}=([\w$]+)\(\)/.exec(builder)?.[1];
+  const serializer = /\.map\(([\w$]+)\)/.exec(builder)?.[1];
   assert.ok(loader && serializer, "settings builder dependencies");
-  const makeSettings = new Function(loader, serializer, `return (${builder});`)(
-    () => ({ SettingsManager }), entry => invoke(serializer, [entry]));
+  // omo-ai 5.1.11 layers the child over persisted global/project settings: it opens a
+  // SettingsManager over an in-memory storage class after a retry-key filter. The fixture
+  // stands in empty persisted settings so only the role/parent inputs shape the result.
+  const persisted = /\.create\(/.test(builder);
+  const storage = persisted ? /new ([\w$]+)\(/.exec(builder)?.[1] : undefined;
+  const filter = persisted ? /=([\w$]+)\([\w$]+\.getGlobalSettings\(\)/.exec(builder)?.[1] : undefined;
+  assert.ok(!persisted || (storage && filter), "persisted settings builder dependencies");
+  const extraNames = persisted ? [storage, filter] : [];
+  const extraValues = persisted ? [
+    new Function(`return (${source.slice(source.indexOf(`class ${storage}{`), balanced(source.indexOf(`class ${storage}{`) + `class ${storage}`.length))});`)(),
+    (...args) => invoke(filter, args),
+  ] : [];
+  const settingsModule = () => ({
+    SettingsManager: persisted ? {
+      create: () => SettingsManager.inMemory({}),
+      fromStorage: storageImpl => SettingsManager.fromStorage(storageImpl),
+    } : SettingsManager,
+    getAgentDir: () => undefined,
+  });
+  const rawMakeSettings = new Function(loader, serializer, ...extraNames, `return (${builder});`)(
+    settingsModule, entry => invoke(serializer, [entry]), ...extraValues);
+  const makeSettings = persisted ? (...args) => rawMakeSettings({}, ...args) : rawMakeSettings;
   const invocationStart = builderStart + builder.length;
   const invocation = source.slice(invocationStart, balanced(invocationStart, "(", ")"));
-  const specName = /^\((\w+)\.selectedModel,/.exec(invocation)?.[1];
+  const specName = /([\w$]+)\.selectedModel,/.exec(invocation)?.[1];
   assert.ok(specName, "settings builder invocation");
-  const buildChildSettings = new Function(specName, loader, serializer, `return (${builder})${invocation};`);
+  const buildChildSettings = new Function(specName, loader, serializer, ...extraNames, `return (${builder})${invocation};`);
   function handoff() {
     const anchor = source.indexOf('"fallback_handoff"');
     const start = source.lastIndexOf("async#", anchor);
@@ -140,7 +160,7 @@ export function pluginFixture(source, SettingsManager) {
   return {
     resolveRole: (...args) => invoke(resolver, args),
     makeSettings,
-    buildChildSettings: spec => buildChildSettings(spec, () => ({ SettingsManager }), entry => invoke(serializer, [entry])),
+    buildChildSettings: spec => buildChildSettings(spec, settingsModule, entry => invoke(serializer, [entry]), ...extraValues),
     handoff,
   };
 }

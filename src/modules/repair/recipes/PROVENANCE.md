@@ -6,66 +6,22 @@ runtime code. The upstream copyright and license are preserved in
 
 | OmO release | Engine package | AI dependency alias and package |
 | --- | --- | --- |
-| beta.88 | `@code-yeongyu/senpi@2026.9.23-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.23-5` |
-| beta.90 | `@code-yeongyu/senpi@2026.9.24-3` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.24-3` |
-| 5.0.0 | `@code-yeongyu/senpi@2026.9.26` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.26` |
-| 5.0.1 | `@code-yeongyu/senpi@2026.9.27` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.27` |
-| 5.1.0 | `@code-yeongyu/senpi@2026.9.28-7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.28-7` |
-| 5.1.4 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
-| 5.1.5 | `@code-yeongyu/senpi@2026.9.29-5` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.29-5` (hoisted) |
-| 5.1.6 | `@code-yeongyu/senpi@2026.9.30` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.9.30` (hoisted) |
+| 5.1.16 | `@code-yeongyu/senpi@2026.10.7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.7` (hoisted) |
+| 5.1.12 | `@code-yeongyu/senpi@2026.10.2` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.2` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
 SHA-256 preimages and postimages. Paths in `files` are exact paths relative to
 the engine root; `node_modules/@earendil-works/pi-ai/` paths follow pi-ai to
-where the engine loads it (bundled inside the engine through 5.1.0, hoisted
-beside it from 5.1.4). The AI alias is deliberately retained, not replaced with an
+where the engine loads it (hoisted beside it in the reviewed release). The AI
+alias is deliberately retained, not replaced with an
 older sidecar. Only three previously absent core helper files contain complete
 source. Existing modules and bundles contain unique, bounded string edits.
 
-Official artifact identities (npm SHA-512 integrity):
 
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.23-5.tgz`:
-  `sha512-zaUag8NB2pL1Nv2vgbmYS4cW+l5OAxrJCi0rwmU1AeUWbn+1iN60GA/Cd+VKYTclQWHn3ZbxOEzXaxfTcXQDWQ==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.24-3.tgz`:
-  `sha512-fWnKmZ+HFGPRiWQwnqYMhwTDYGj5J3vf2rXiwUhJgGfWHftkelezUmLu0ZXjAAs8IHdHLHLmnBu5y6cGniQY7w==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.26.tgz`:
-  `sha512-y+EQ6QZLTUFiugsr9XHe+SehH9jpVmIZeeagSlDT4GMjU/HWuy1KpnQE2TOWjQQw4TrwZowR/Pz8BogA8dA+Ug==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.27.tgz`:
-  `sha512-9iSQI1Wx7LuiuJjtapqVXHapEu/bqdmn5+qs4Uh7yQvNHkVT2pVFTCsf/KG4pb81pqxoJXcMh2l3G9qcj90U5A==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.28-7.tgz`:
-  `sha512-0uIiN75QeZR+8V+i2EdBeZuU0vrASg4VEr6+grk810ggNxkfQk/Y8uGmTmCUIzR4T9VxeIAtxangUT+QyjnzrA==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.29-5.tgz`:
-  `sha512-eY8ysH9ITX355ZqydgocNsGYWfmcCTHWM0e1K6rTose6YeE9hKTLEqrfcpKabzcFLfSD3Rc3Lo3q/o1OOTb6qA==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi/-/senpi-2026.9.30.tgz`:
-  `sha512-kZytzsSaS9rxHJdtAnUNR7muAJTqRw7kGKLW/nAvJ0fds+hPSR+SNmFSZAy4vnCqV0JYropl/srdHBuSJtYI5g==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi-ai/-/senpi-ai-2026.9.29-5.tgz`:
-  `sha512-b/+Ujba4khIDxnVMx7v93nYPSkWxtTeQwyR9j+Q2s1lvmHqvwybA0o7/qv2n7HVmJIkG1ZbNa7gxqGsy+KW42Q==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi-ai/-/senpi-ai-2026.9.30.tgz`:
-  `sha512-C/SoHMrM7UDADFWzlGpwBaMfq9ZTQkollISV5TEO+FioGZ4XU+1QQUC7kOV8oq2eN803jYQn15Z+rsMb2LKnwg==`
-- `https://registry.npmjs.org/@code-yeongyu/senpi-tui/-/senpi-tui-2026.9.30.tgz`:
-  `sha512-g4gSM36uXK8UzFQAb1qrxn35pbD1GqYc+EaWYZ320KXfctDU9zB9vQv+BEsQsyl42eGO/lxqrZIcOtehBtCJDw==`
 
-The recipes also repair the omo-ai plugin's role/subagent handoff
-(`plugin/extensions/omo-task.js`), gated by the recipe's exact `omoVersion`:
-
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.0-0.beta.88.tgz`:
-  `sha512-9DTZ5YRE+K5mEj6Kr0eOTVPXPqkD3EqLLu7XK0wc1cD8lQDwPj7LzhUkZQU2/kAnC1UBcVF7GcdAhUoiO3ZdAQ==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.0-0.beta.90.tgz`:
-  `sha512-IgGa2nR4/+B+NjP240NTggp1c3TxID2SwcBBKJQ9AyB/19bnuEL4ew2OsQqRLpa6HEyDbxTqDJcUpbqGEYgHjQ==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.0.tgz`:
-  `sha512-gzastje9pxo7pBJZW02Ij3Qy3gDBYgavOwt+83nYPn7Hh6VgqHdHi4/1+0WV9b1bu+V6E8sh9ODzCQNyLkRoXg==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.0.1.tgz`:
-  `sha512-MYeTztxehoVD06c3kEjAwSy9VhYzXV6APW7Qb82KS22efu1dEJ5yW4JYFfwLyUeAC8XBA98UYThK9mo961HoLA==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.0.tgz`:
-  `sha512-Kt/i+zVQLpxVuezuLeqjFEtYrvljGDsCgOice5CxjWViA/ERDYZayKlyKJVb5GSsiuqcs3VEFhGls6gzKq+Vrg==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.4.tgz`:
-  `sha512-susphHTkhLcFe4bYDOhcKoKhLW789mIn/9YOGuc047mnqL69JtqaSMBm4tMkYJxsVx4lAkiJdMBs2gjZEanMMQ==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.5.tgz`:
-  `sha512-0WbG4logYQzcDeW5up8ofzULQnEvaTqEy8tqeWKWhFZFs9iOJWiISZ3Hn6GMJkC/HpRAKkuimRSyTETFcfBi/Q==`
-- `https://registry.npmjs.org/omo-ai/-/omo-ai-5.1.6.tgz`:
-  `sha512-NhP5D2K9zvB3QG8jNSAA4y79mIq1+4HbBrRAXYON2CL3UA/GhLCHGqMbWyVoV/tHLFd9mopIm4rGLogGPSbl2Q==`
+The retained recipe also repairs the omo-ai plugin's role/subagent handoff
+(`plugin/extensions/omo-task.js`), gated by its exact `omoVersion`.
 
 The omo-ai package declares no license. Its recipe entries hold only the
 bounded anchor strings each edit needs, never a whole plugin file; review that
@@ -189,3 +145,71 @@ plugin's `Ib`/`SF` minified bindings, and the CLI's awaited runtime snapshot.
 The latter still needs its run-in-place repair: an old snapshot would
 otherwise hide the patched bundle. All remaining bounded edits match the new
 upstream bytes exactly once; no repair was dropped as upstream-native.
+
+OmO 5.1.7 retains the 5.1.6 engine, AI and TUI bytes. The plugin alone differs
+from 5.1.6; its two existing bounded edits still match and have independently
+verified pre/post hashes. The current 5.1.6 recipe, including its later
+remote-compaction revision, supplies the shared engine repairs.
+
+OmO 5.1.8 ports that current 5.1.6 recipe onto pristine Senpi, senpi-ai and
+senpi-tui 2026.10.1-2. Six bundle paths moved:
+`chunk-I77ENHCQ.js` to `chunk-U67UZN7N.js`,
+`chunk-VNYUGCC7.js` to `chunk-LFPTNJFL.js`,
+`rotation-stream-DIKK7U57.js` to `rotation-stream-3JC676HE.js`,
+`chunk-Z2N5372Y.js` to `chunk-GR32NG6W.js`,
+`chunk-RMVQ5YRX.js` to `chunk-KNB5PWS6.js`, and
+`chunk-HEKLJWA4.js` to `chunk-GCEEMWGS.js`. The main bundle also
+rebases its state-store import to `state-store-276YGQZ6.js`. Ported
+edits preserve upstream's normalized transcript, virtual-model thinking level
+and abort signal, renamed `TF` plugin binding, and new TUI wheel setting.
+Three former post-start auto-compaction abort checks (core, main chunk and
+worker) are dropped as upstream-native: the new `isSuperseded()` and
+`autoCompactionController.signal.aborted` guards, with `endStarted()`, now
+prevent a cancelled or superseded compaction from executing.
+
+OmO 5.1.11 ports the 5.1.8 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.1-3. Five bundle paths moved:
+`chunk-U67UZN7N.js` to `chunk-LCZVLJTC.js`,
+`chunk-LFPTNJFL.js` to `chunk-DUPXEBMR.js`,
+`rotation-stream-3JC676HE.js` to `rotation-stream-G7JHQHKV.js`,
+`chunk-KNB5PWS6.js` to `chunk-FQ3MH3JP.js`, and
+`chunk-GCEEMWGS.js` to `chunk-LKCRBJ22.js`; the main bundle's pool import
+rebases to `state-store-MSPJO74C.js`. Rebased edits keep upstream's new remote
+compaction deadline and timeout reporting, ambient request-time auth in
+summarization, and the child-settings builder that now layers persisted
+global/project settings (the plugin edit keeps that layering and adds parent
+retry inheritance and per-candidate chains on top). Four bundled
+`runOpenAiRemoteCompaction`/`btwExtension` bodies are replaced wholesale by
+delegation to the repaired core modules, as in 5.1.8. Three added edits raise
+`MAX_SKILL_EXPANSIONS_PER_PROMPT` from 5 to 10 in the core module and both
+bundles.
+
+OmO 5.1.16 ports the 5.1.12 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.7; its relocations, rebases and the edits dropped because upstream now
+provides them are recorded in `test/repair-recipes/REPORT.md` (Revision 13).
+Official artifact identities (npm SHA-512 integrity):
+
+- `@code-yeongyu/senpi@2026.10.7`:
+  `sha512-5U7iZlIXj6qBG+QsT5k/FIOxUmjeZT56YFjjy76vNAVsy3WsY5kX8nxE4trNMBvvIqTFKgKPor9iwSb3IXwqKg==`
+- `@code-yeongyu/senpi-ai@2026.10.7`:
+  `sha512-cj0NNAnlZilayWz5dSr6kqfuEqYN87LGgCHHiLZ8elHHnntQeexkLS4EtEBm3p+fXxi3oVlV1Mg/EJpNA/DAZg==`
+- `@code-yeongyu/senpi-tui@2026.10.7`:
+  `sha512-rVMiBYQzWCcuhQ/Jf5vfSJ1EusZMQmK7rMibbPkW4oajh4jg+oBzEJfGYENgDqqn+4UCBVQR8/2GpapPLhLe8A==`
+
+OmO 5.1.12 ports the 5.1.11 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.2. Six bundle paths moved:
+`chunk-LCZVLJTC.js` to `chunk-PA7DXEUM.js`,
+`chunk-DUPXEBMR.js` to `chunk-U45BOWV5.js`,
+`rotation-stream-G7JHQHKV.js` to `rotation-stream-ZD6AU3R5.js`,
+`chunk-GR32NG6W.js` to `chunk-XL5KIYQF.js`,
+`chunk-FQ3MH3JP.js` to `chunk-GIK2N57G.js`, and
+`chunk-LKCRBJ22.js` to `chunk-5N4ZSDFS.js`. The 300 source edits yielded
+209 unchanged exact-anchor edits, 76 unchanged edits in relocated chunks, 14
+manual rebases, and one dropped whitespace-only edit; the generated recipe has
+40 files and 299 bounded edits. The rebases follow upstream's extraction of slot
+listing and half-open leases into the newly touched
+`dist/core/credential-pool/rotation-slots.js`, carry model-scoped blocks and
+request-owned leases through the new seam, retain model-aware account selection,
+and adapt the plugin's changed minified bindings. The dropped
+`agent-session.js` source-map newline is upstream-normalized whitespace with no
+runtime behavior.

@@ -211,7 +211,7 @@ function plan(options: RepairOptions): { root: string; engineVersion: string; ai
 	const matches = options.recipes.filter((recipe) => recipe.engineVersion === installed.engineVersion && recipe.aiVersion === installed.aiVersion
 		&& (recipe.omoVersion === undefined || recipe.omoVersion === installed.omoVersion)
 		&& (recipe.tuiVersion === undefined || recipe.tuiVersion === installed.tuiVersion));
-	if (matches.length !== 1) throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"} / pi-tui ${installed.tuiVersion ?? "not found"}`);
+	if (matches.length !== 1) throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"}${installed.tuiVersion === undefined ? "" : ` / pi-tui ${installed.tuiVersion}`}`);
 	const recipe = matches[0]!;
 	if (recipe.omoVersion === undefined && recipe.files.some((file) => file.path.startsWith("plugin/"))) throw new Error("Plugin files require an exact omoVersion");
 	if (recipe.tuiVersion === undefined && recipe.files.some((file) => file.path.startsWith(`${TUI_DIR}/`))) throw new Error("pi-tui files require an exact tuiVersion");
@@ -264,6 +264,9 @@ function readJournal(state: string, root: string, recipes: readonly RepairRecipe
 		|| !["applying", "applied", "reverting", "reverted", "recovered"].includes(journal.phase)
 		|| typeof journal.engineVersion !== "string" || typeof journal.aiVersion !== "string"
 		|| !Array.isArray(journal.files) || !journal.files.length) throw new Error("Invalid repair journal");
+	// A finished transaction for another engine build belongs to an installation that an OmO update has since
+	// replaced, possibly with a recipe this release no longer carries; it cannot apply to the files on disk.
+	if (["applied", "reverted", "recovered"].includes(journal.phase) && journal.engineVersion !== manifest(join(root, "package.json"), ENGINE).version) return undefined;
 	const seen = new Set<string>();
 	const recipesForJournal = recipes.filter((recipe) => recipe.engineVersion === journal.engineVersion && recipe.aiVersion === journal.aiVersion);
 	if (!recipesForJournal.length) throw new Error("Journal recipe is not recognized");

@@ -8,7 +8,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modules/guard/seams.ts";
+import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { repair, repairStatus, type RepairStatus } from "../src/modules/repair/engine.ts";
 import { linkHostDeps } from "./host-deps.mjs";
 import { newestVersion, omoDistTags } from "./omo-versions.mjs";
 
@@ -20,6 +23,17 @@ interface Check {
 	name: string;
 	ok: boolean;
 	detail: string;
+}
+
+export function repairRecipeCheck(omo: string, engine: string, recipes: readonly { engineVersion: string; omoVersion?: string }[], state?: RepairStatus["state"]): Check {
+	const reviewed = recipes.some((recipe) => recipe.engineVersion === engine && recipe.omoVersion === omo);
+	return {
+		name: "repair recipe",
+		ok: reviewed && (state === "patched" || state === "fixed"),
+		detail: !reviewed
+			? `no reviewed repair recipe for omo-ai ${omo} / engine ${engine}; run scripts/port-check.ts ${omo}`
+			: state === "patched" || state === "fixed" ? state : `reviewed repair did not apply: ${state ?? "unknown"}`,
+	};
 }
 
 function sh(command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv = process.env): { ok: boolean; out: string } {
@@ -50,7 +64,7 @@ function sourceTexts(dir: string): string[] {
 		.map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
 }
 
-function runChecks(engineDir: string): { checks: Check[]; members: string[] } {
+function runChecks(engineDir: string, unrepaired: boolean): { checks: Check[]; members: string[] } {
 	const checks: Check[] = [];
 	for (const seam of probeSeams(engineDir)) checks.push({ name: `seam · ${seam.feature} · ${seam.name}`, ok: seam.ok, detail: seam.ok ? "present" : `missing in dist/${seam.file}` });
 
@@ -68,7 +82,7 @@ function runChecks(engineDir: string): { checks: Check[]; members: string[] } {
 
 	const tsc = sh(join(root, "node_modules", ".bin", "tsc"), ["--noEmit", "-p", "tsconfig.json"]);
 	checks.push({ name: "typecheck", ok: tsc.ok, detail: tsc.ok ? "clean" : tsc.out.trim().split("\n").slice(0, 8).join("\n") });
-	const tests = sh(process.execPath, ["test"]);
+	const tests = sh(process.execPath, ["test"], root, unrepaired ? { ...process.env, OMO_EXTENSION_ENGINE_UNREPAIRED: "1" } : process.env);
 	const summary = /(\d+) pass[\s\S]*?(\d+) fail/.exec(tests.out);
 	checks.push({ name: "tests", ok: tests.ok, detail: tests.ok && summary ? `${summary[1]} pass, ${summary[2]} fail` : tests.out });
 	return { checks, members };
@@ -83,36 +97,53 @@ function recordPass(senpi: string, members: string[]): void {
 	writeFileSync(join(compatDir, "baseline.json"), `${JSON.stringify({ members }, null, 2)}\n`);
 }
 
-async function main(target: string): Promise<number> {
+async function main(target: string, json: boolean): Promise<number> {
 	mkdirSync(join(compatDir, "reports"), { recursive: true });
 	const original = existsSync(hostLink) ? readlinkSync(hostLink) : undefined;
 	let sandbox: string | undefined;
+	let repairStateRoot: string | undefined;
 	let engineDir: string;
 	if (target === "installed") {
 		if (!original) throw new Error("no .host/senpi link; run npm run link-host first");
 		engineDir = realpathSync(hostLink);
 	} else {
 		const version = target === "latest" ? await newestOmo() : target;
-		process.stdout.write(`installing omo-ai@${version} into a sandbox…\n`);
+		if (!json) process.stdout.write(`installing omo-ai@${version} into a sandbox…\n`);
 		({ sandbox, engineDir } = installCandidate(version));
 	}
 	try {
+		let recipeState: RepairStatus["state"] | undefined;
 		if (sandbox) {
+			const engineVersion = JSON.parse(readFileSync(join(engineDir, "package.json"), "utf8")).version;
+			const omoVersion = JSON.parse(readFileSync(join(sandbox, "node_modules", "omo-ai", "package.json"), "utf8")).version;
+			if (RECIPES.some((recipe) => recipe.engineVersion === engineVersion && recipe.omoVersion === omoVersion)) {
+				repairStateRoot = mkdtempSync(join(tmpdir(), "omo-compat-repair-"));
+				const status = await repair("apply", {
+					engineRoot: engineDir, recipes: RECIPES, stateRoot: repairStateRoot, consumers: async () => [],
+				});
+				recipeState = status.state;
+			}
 			rmSync(hostLink, { force: true });
 			symlinkSync(engineDir, hostLink);
 		}
+		const versions = engineVersions(engineDir);
+		if (!sandbox) recipeState = repairStatus({ engineRoot: engineDir, recipes: RECIPES }).state;
+		const recipeCheck = repairRecipeCheck(versions.omo ?? "?", versions.senpi, RECIPES, recipeState);
 		const missing = linkHostDeps(engineDir, join(root, ".host"));
 		if (missing.length) throw new Error(`the candidate's engine dependencies were not found: ${missing.join(", ")}`);
-		const versions = engineVersions(engineDir);
-		const { checks, members } = runChecks(engineDir);
+		const { checks, members } = runChecks(engineDir, !recipeCheck.ok);
+		checks.unshift(recipeCheck);
 		const pass = checks.every((check) => check.ok);
 		const report = { at: new Date().toISOString(), ...versions, pass, checks };
 		writeFileSync(join(compatDir, "reports", `${versions.omo ?? versions.senpi}.json`), `${JSON.stringify(report, null, "\t")}\n`);
-		process.stdout.write(`\nOmO ${versions.omo ?? "?"} · engine ${versions.senpi}\n`);
-		for (const check of checks) process.stdout.write(`  ${check.ok ? "✓" : "✗"} ${check.name}  ${check.detail.split("\n")[0]}\n`);
-		for (const check of checks.filter((c) => !c.ok && c.detail.includes("\n"))) process.stdout.write(`\n${check.name}:\n${check.detail}\n`);
+		if (json) process.stdout.write(`${JSON.stringify(report)}\n`);
+		else {
+			process.stdout.write(`\nOmO ${versions.omo ?? "?"} · engine ${versions.senpi}\n`);
+			for (const check of checks) process.stdout.write(`  ${check.ok ? "✓" : "✗"} ${check.name}  ${check.detail.split("\n")[0]}\n`);
+			for (const check of checks.filter((c) => !c.ok && c.detail.includes("\n"))) process.stdout.write(`\n${check.name}:\n${check.detail}\n`);
+		}
 		if (pass) recordPass(versions.senpi, members);
-		process.stdout.write(pass ? `\nPASS · recorded ${versions.senpi} as tested\n` : "\nFAIL · do not publish against this build\n");
+		if (!json) process.stdout.write(pass ? `\nPASS · recorded ${versions.senpi} as tested\n` : "\nFAIL · do not publish against this build\n");
 		return pass ? 0 : 1;
 	} finally {
 		if (sandbox) {
@@ -123,12 +154,15 @@ async function main(target: string): Promise<number> {
 			}
 			rmSync(sandbox, { recursive: true, force: true });
 		}
+		if (repairStateRoot) rmSync(repairStateRoot, { recursive: true, force: true });
 	}
 }
 
-try {
-	process.exitCode = await main(process.argv[2] ?? "latest");
-} catch (error) {
-	process.stderr.write(`compat: ${error instanceof Error ? error.message : String(error)}\n`);
-	process.exitCode = 2;
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	try {
+		process.exitCode = await main(process.argv.slice(2).find((arg) => arg !== "--json") ?? "latest", process.argv.includes("--json"));
+	} catch (error) {
+		process.stderr.write(`compat: ${error instanceof Error ? error.message : String(error)}\n`);
+		process.exitCode = 2;
+	}
 }

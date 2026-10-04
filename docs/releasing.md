@@ -7,11 +7,12 @@ that settled first.
 
 ## Versioning
 
-Releases are batched, with one exception: OmO compatibility.
+Releases are batched. A new OmO version triggers a conformance check, not automatically an
+omo-extension version bump; cut a release only when extension code or a reviewed repair recipe changes.
 
 | Change since the last tag | Version | When |
 | --- | --- | --- |
-| A reviewed repair recipe for a new OmO (`src/modules/repair/recipes/`, `catalog.ts`) | patch | at once: an OmO update without a recipe runs OmO's stock account code |
+| A reviewed repair recipe needed for a new OmO (`src/modules/repair/recipes/`, `catalog.ts`) | patch | at once when the extension needs a compatibility fix |
 | Fixes (`fix`, `perf`, `revert`) | patch | with the next batch, or at once with `--urgent` for a breakage, security or daily-use fix |
 | Features (`feat`, breaking changes before 1.0) | minor | once the batch window (7 days since the last release) has passed |
 | Docs, tests, CI, tooling, refreshed compat reports | none | ride along with the next release |
@@ -33,10 +34,15 @@ files they ship, and prints the decision, the next version and the lane. `cut` c
 `cut --dry-run` prints every command without changing anything. Publishing (`--publish`, to
 `--registry` or npm's configured registry) and pushing (`--push`: `main`, the maintenance branch and the
 tag) are separate opt-ins. The `Upstream OmO` workflow (`.github/workflows/upstream.yml`) checks
-omo-ai every six hours and opens an issue for each OmO release without a reviewed recipe;
-`node scripts/upstream-check.mjs` gives the same answer locally. CI builds against the newest reviewed
-OmO (`upstream-check.mjs --newest-reviewed`), and `compat latest` means the highest omo-ai dist-tag,
-not npm's `beta` tag, which upstream no longer moves.
+omo-ai every six hours and creates or updates one rolling `Upstream OmO conformance` issue with
+the newest OmO, newest reviewed release, all unreviewed versions, and the latest mechanical port
+result. It closes the issue when the newest version is reviewed. Run
+`node scripts/upstream-check.mjs` for the same version inventory, `bun scripts/port-check.ts latest`
+for an isolated, non-writing port trial, and `bun scripts/compat.ts latest` for the conformance
+gate. A clean port is a candidate for review, not an automatically reviewed recipe. CI builds
+against the newest reviewed OmO (`upstream-check.mjs --newest-reviewed`); `latest` means the
+highest omo-ai dist-tag, not npm's stale `beta` tag. The catalog retains the newest two reviewed
+OmO releases: the current one and the previous port base.
 
 ## What guards a publish
 
@@ -47,8 +53,9 @@ not npm's `beta` tag, which upstream no longer moves.
    - the working tree has uncommitted changes (npm packs files on disk, not the commit);
    - `CHANGELOG.md` has no `## [<version>]` section.
 2. `npm run check`: typecheck, build (`dist/`), Bun tests, and the bundled skills' Node tests.
-3. `bun scripts/compat.ts latest`: installs the latest OmO into a throwaway folder and runs the seam
-   probes, API diff, typecheck and tests against it. A pass records the engine in
+3. `bun scripts/compat.ts latest`: installs the latest OmO into a throwaway folder, applies its
+   reviewed repair recipe, and runs the seam probes, API diff, typecheck and tests against it.
+   Missing recipes fail explicitly even though the tests still run. A pass records the engine in
    `package.json` (`omoExtension.testedWith`) and rewrites `compat/reports/<omo version>.json`.
 
 ## Cutting a release
@@ -85,6 +92,8 @@ not npm's `beta` tag, which upstream no longer moves.
 
 Before a release that claims a new OmO version:
 
+- Run `bun scripts/port-check.ts <omo version>` to try the newest reviewed recipe in an isolated
+  sandbox. Inspect the clean port or the reported edits requiring a manual rebase.
 - Port the runtime-repair recipe with `node scripts/recipe-amend.ts <engine version> <pristine engine> --new --from-recipe <previous>`
   and qualify it as `test/repair-recipes/REPORT.md` describes (fresh apply, revert, native harness).
 - Run `npm run compat -- <omo version>` so `testedWith` and `compat/reports/` record it.

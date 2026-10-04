@@ -49,6 +49,19 @@ function tree(root: string): Record<string, string> {
 }
 
 describe("offline repair", () => {
+	test("an OmO update past a removed recipe leaves a finished journal that no longer blocks status or apply", async () => {
+		const f = fixture();
+		expect((await repair("apply", f)).state).toBe("patched");
+		const updated: RepairRecipe = { ...recipe, engineVersion: "2026.10.7" };
+		put(join(f.engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: updated.engineVersion }));
+		for (const path of paths.slice(0, 2)) put(join(f.engineRoot, path), before);
+		rmSync(join(f.engineRoot, paths[2]!));
+		f.recipes = [updated];
+		expect(repairStatus(f).state).toBe("pristine");
+		expect((await repair("apply", f)).state).toBe("patched");
+		expect(repairStatus(f).state).toBe("patched");
+	});
+
 	test("journals remain usable when another OmO recipe shares the engine version", async () => {
 		const f = fixture();
 		const sibling: RepairRecipe = {

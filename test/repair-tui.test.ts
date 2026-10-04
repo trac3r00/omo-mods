@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
 import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
-import { recipe as senpiRecipe } from "../src/modules/repair/recipes/2026.9.29-5.ts";
+import { recipe as senpiRecipe } from "../src/modules/repair/recipes/2026.10.2.ts";
 import { tree } from "./repair-fixture.ts";
 
 const roots: string[] = [];
-const ENGINE_VERSION = "2026.9.29-5";
-const AI_VERSION = "2026.9.29-5";
-const TUI_VERSION = "2026.9.29-5";
+const ENGINE_VERSION = "2026.10.2";
+const AI_VERSION = "2026.10.2";
+const TUI_VERSION = "2026.10.2";
 const TUI_FILE = "node_modules/@earendil-works/pi-tui/dist/terminal.js";
 const original = "export const cursorQuery = \"\\x1b[?6n\";\n";
 const repaired = "export const cursorQuery = \"\\x1b[6n\";\n";
@@ -53,7 +53,7 @@ function fixture(layout: "nested" | "hoisted"): RepairOptions & {
 		? join(engineRoot, "node_modules/@earendil-works/pi-tui")
 		: join(root, "node_modules/@earendil-works/pi-tui");
 	const tuiTarget = join(tuiRoot, "dist/terminal.js");
-	put(join(root, "node_modules/omo-ai/package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.4" }));
+	put(join(root, "node_modules/omo-ai/package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.12" }));
 	put(join(engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: ENGINE_VERSION }));
 	put(join(engineRoot, "node_modules/@earendil-works/pi-ai/package.json"), JSON.stringify({ name: "@code-yeongyu/senpi-ai", version: AI_VERSION }));
 	put(join(tuiRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi-tui", version: TUI_VERSION }));
@@ -183,7 +183,7 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 	expect(terminalFile).toBeDefined();
 	expect(tuiFile).toBeDefined();
 	if (!terminalFile || !tuiFile) throw new Error("The native recipe must include terminal and TUI files");
-	const inlineFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-HEKLJWA4.js");
+	const inlineFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-5N4ZSDFS.js");
 	if (!inlineFile) throw new Error("The actual bundled terminal must be repaired");
 	const inlineCode = inlineFile.edits.map((edit) => edit.after).join("\n");
 	const captureMethods = inlineFile.edits.find((edit) => edit.before.startsWith("acquireMouseCapture(reason){"))?.after;
@@ -196,10 +196,9 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 	const sync = extractBlock(tuiEdits, "\n    syncMouseCaptureState() {");
 	const start = extractBlock(inlineCode, "start(){this.stopped");
 	const modeFile = nativeRecipe.files.find((file) => file.path === "dist/modes/interactive/interactive-mode.js");
-	const bundleFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-63QHOG5A.js");
+	const bundleFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-PA7DXEUM.js");
 	const bundleHandoff = bundleFile?.edits.find((edit) => edit.after.includes("previousUi.transferMouseCaptureTo(nextUi)"));
 	expect(nativeRecipe.tuiVersion).toBe(TUI_VERSION);
-	expect(modeFile?.superseded?.length ?? 0).toBeGreaterThan(0);
 	expect(modeFile?.edits.some((edit) => edit.after.includes("previousUi.transferMouseCaptureTo(nextUi)"))).toBe(true);
 	expect([parser, prefix, query, acquire, transfer, sync, start].every((block) => block !== undefined)).toBe(true);
 	if (!parser || !prefix || !query || !acquire || !transfer || !sync || !start || !modeFile || !bundleHandoff || !captureMethods) {
@@ -314,10 +313,11 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 });
 
 test("native widget remounts preserve capture until explicit removal", async () => {
-	const bundle = senpiRecipe.files.find((file) => file.path === "dist/bundle/chunks/chunk-63QHOG5A.js");
-	const mount = bundle?.edits.find((edit) => edit.before.startsWith("renderWidgetContainer(container,widgets,"));
-	// Exercise the installed host method, including the buggy input before its repair exists.
-	const method = mount?.after ?? "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}";
+	const bundle = senpiRecipe.files.find((file) => file.path === "dist/modes/interactive/interactive-mode.js");
+	const mount = bundle?.edits.find((edit) => edit.before.includes("renderWidgetContainer(container, widgets,"));
+	if (!mount) throw new Error("The native recipe must detach widgets before remounting");
+	// The repair changes the method's first operation; its remaining body is unchanged.
+	const method = `${mount.after}if(widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}`;
 	const namespace: unknown = await import(`data:text/javascript;base64,${Buffer.from(`
 		class Spacer {}
 		class Host {

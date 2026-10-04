@@ -47,6 +47,14 @@ describe("seam probes", () => {
 		expect(probeSeams(fakeEngine()).every((seam) => seam.ok)).toBe(true);
 	});
 
+	test("rotation slot listing survives the upstream module extraction", () => {
+		const engine = fakeEngine({ omit: ["rotation slot listing"] });
+		const path = join(engine, "dist", "core", "credential-pool", "rotation-slots.js");
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, "export async function listRotationSlots() {}");
+		expect(probeSeams(engine).find((seam) => seam.name === "rotation slot listing")?.ok).toBe(true);
+	});
+
 	test("a removed engine internal is reported against its feature only", () => {
 		const results = probeSeams(fakeEngine({ omit: ["engine skips retry for no-turn-retry errors"] }));
 		expect(results.filter((seam) => !seam.ok).map((seam) => seam.feature)).toEqual(["server-pause"]);

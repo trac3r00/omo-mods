@@ -51,8 +51,8 @@ A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
 role/subagent fallback handoff). Those paths belong to the omo-ai package that
 owns the engine, nested or hoisted beside it, and the recipe then applies only
 to that exact omo-ai version (`omoVersion`). Senpi's AI package is likewise
-repaired where the engine loads it: bundled inside the engine through OmO 5.1.0,
-hoisted beside it from 5.1.4.
+repaired where the engine loads it, hoisted beside it in the currently reviewed
+release.
 The mouse repair also requires the exact matching version of
 `@code-yeongyu/senpi-tui` behind the
 `@earendil-works/pi-tui` alias, nested or hoisted beside the engine. Both the
@@ -66,19 +66,20 @@ upstream-fixed. Already repaired files are left alone.
 
 ## Reviewed releases
 
-- `omo-ai@5.0.0` with `@code-yeongyu/senpi@2026.9.26` and
-  `@code-yeongyu/senpi-ai@2026.9.26`.
-- `omo-ai@5.0.1` with `@code-yeongyu/senpi@2026.9.27` and
-  `@code-yeongyu/senpi-ai@2026.9.27`.
-- `omo-ai@5.1.0` with `@code-yeongyu/senpi@2026.9.28-7` and
-  `@code-yeongyu/senpi-ai@2026.9.28-7`.
-- `omo-ai@5.1.4` with `@code-yeongyu/senpi@2026.9.29-5` and
-  `@code-yeongyu/senpi-ai@2026.9.29-5`.
-- `omo-ai@5.1.5` with the same Senpi, AI and TUI versions as 5.1.4;
-  its changed plugin has separate exact hashes and rebased edits.
-- `omo-ai@5.1.6` with `@code-yeongyu/senpi@2026.9.30`,
-  `@code-yeongyu/senpi-ai@2026.9.30` and
-  `@code-yeongyu/senpi-tui@2026.9.30`.
+- `omo-ai@5.1.16` with `@code-yeongyu/senpi@2026.10.7`,
+  `@code-yeongyu/senpi-ai@2026.10.7` and
+  `@code-yeongyu/senpi-tui@2026.10.7`. Upstream now provides the usage-limit
+  text/reset parsing and a `maxSkillExpansionsPerPrompt` setting, so this recipe
+  no longer carries those edits; set `"maxSkillExpansionsPerPrompt": 10` in OmO's
+  settings to keep the higher skill cap.
+- `omo-ai@5.1.12` with `@code-yeongyu/senpi@2026.10.2`,
+  `@code-yeongyu/senpi-ai@2026.10.2` and
+  `@code-yeongyu/senpi-tui@2026.10.2`.
+
+The catalog retains the newest two reviewed OmO releases. An install repaired
+with an older recipe that has since been removed is reported as unsupported;
+restore it by reinstalling OmO with a reviewed version, for example
+`omo-extension upgrade 5.1.16`.
 
 ## Maintenance workflow
 
@@ -111,12 +112,6 @@ Manually:
 3. Run `omo-extension repair apply`.
 4. Start fresh OmO processes. Re-login to Claude if the account remains
    authentication-blocked.
-
-From OmO 5.1.4 each launch runs from a copy of the engine's bundle that OmO
-keeps per build under `~/.omo/agent/runtime/`. A repaired 5.1.4 runs in place
-instead, so a copy taken before the repair cannot keep running the stock code;
-after `repair revert` launches use the copy again. OmO processes running from
-such a copy count as running OmO.
 
 Use `--engine-root PATH` when the installation cannot be resolved unambiguously.
 The command must not select the extension developer's `.host` fixture as a

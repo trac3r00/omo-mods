@@ -73,8 +73,10 @@ function sourcePath(path: string): string {
 function relocatedChunkPath(path: string, edits: readonly Edit[]): string {
 	if (portFromRecipe === undefined || !path.startsWith("dist/bundle/chunks/") || existsSync(sourcePath(path))) return path;
 	const directory = path.slice(0, path.lastIndexOf("/"));
+	// Bundler names are `<entry>-<HASH>.js`; only the hash moves between builds.
+	const prefix = path.slice(directory.length + 1, path.lastIndexOf("-") + 1);
 	const ranked = readdirSync(join(pristine, directory))
-		.filter((name) => name.startsWith("chunk-") && name.endsWith(".js"))
+		.filter((name) => name.startsWith(prefix) && name.endsWith(".js"))
 		.map((name) => {
 			const candidate = `${directory}/${name}`;
 			const text = readFileSync(sourcePath(candidate), "utf8");
