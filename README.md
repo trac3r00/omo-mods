@@ -287,7 +287,20 @@ Remote access stays on until `/ext remote off`, and any open OmO window serves i
 - **Your own error patterns.** `/usage errors server add <regex>` makes an error text count as an outage (pause), and `/usage errors account add <regex>` makes it count as an account problem (switch account, then the fallback chain). Yours are checked before the built-in lists. `/usage errors test <message>` shows how a message would be handled.
 - **Snapshot for scripts.** `omo-extension usage snapshot` prints a versioned JSON document (`schema: omo-extension.usage/v1`) and exits `0` when fine, `3` for stale data, `4` when every account is exhausted and `5` when the spend cap is reached. The extension also keeps a copy at `~/.omo/agent/omo-extension/usage/state.json`.
 
-It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes OAuth tokens itself and never stores credentials. Account labels never show an email address.
+It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes native OAuth tokens itself or copies native credentials. Chrome retains the OpenGateway website login only in the dedicated monitor profile. Account labels never show an email address.
+
+### proxy: OpenGateway (and other providers) at discounted prices
+
+OpenGateway bills its ultrafast models at two recurring discounts: a smaller one during peak hours and a deeper one off peak (the site shows it as e.g. `-50% now`, `-90% after 00:00`). The live table is public at `https://opengateway.ai/api/model-prices`, and each scheduled model's `pricing.next.at` says exactly when the next change starts, so the window is detected from data rather than a hardcoded clock. `omo-extension proxy` runs a local OpenAI-compatible proxy that only forwards those scheduled models while the deeper discount is active:
+
+- `omo-extension proxy start` listens on `http://127.0.0.1:44771` (override `OMO_PROXY_PORT`). While a scheduled model is in its smaller peak-window discount, a request for it gets `429` with `Retry-After` until the deeper discount starts instead of being forwarded, so OmO's fallback chains pick another model. Models without a schedule, `/v1/models`, health checks and other traffic stream through untouched.
+- `omo-extension proxy status` reports the running endpoint and how many models are gated; `omo-extension proxy stop` ends it.
+- The upstream key comes from `OPENGATEWAY_API_KEY` or the `opengateway` entry in OmO's `auth.json` and is never logged. `OMO_PROXY_PRICES_URL` overrides the price table and `OMO_PROXY_UPSTREAM` the data plane.
+- Point any OpenAI-compatible client at `http://127.0.0.1:44771/v1` instead of `https://apis.opengateway.ai/v1`.
+
+- Nothing to ask for by hand: the extension watches the schedule in the background - it checks only around a real transition, roughly twice a day per model - and posts a session notification when a window changes; `/notify` can hook the `window` event to a phone or a script. Times are shown in your local timezone (e.g. `11:00 EDT`) with a countdown.
+
+Inside OmO, `/usage opengateway status` shows the balance, the proxy state and each scheduled model's current discount with the next change in local time; `/usage opengateway prices [filter]` lists live prices.
 
 ### Messaging: Slack, Discord and KakaoTalk
 
