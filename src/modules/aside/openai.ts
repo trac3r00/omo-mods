@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AssistantMessage, AssistantMessageEvent, Context, ImageContent, Message, StopReason, TextContent, Tool, ToolCall, Usage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, Context, ImageContent, JsonObject, JsonValue, Message, StopReason, TextContent, Tool, ToolCall, Usage } from "@earendil-works/pi-ai";
 import { isRecord } from "../usage/util.ts";
 
 /**
@@ -67,9 +67,9 @@ function parts(content: OpenAIMessage["content"]): (TextContent | ImageContent)[
 	);
 }
 
-function parseArguments(text: string): Record<string, unknown> {
+function parseArguments(text: string): JsonObject {
 	try {
-		const value: unknown = JSON.parse(text || "{}");
+		const value: JsonValue = JSON.parse(text || "{}");
 		return isRecord(value) ? value : {};
 	} catch {
 		return {};
