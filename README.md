@@ -369,6 +369,8 @@ Session and Quota take the width their content needs and Todo gets the rest; in 
 
 **Sizes** follow the window: the bottom row takes at most about a sixth of the height (less when its content is shorter), and the column about three tenths of the width. If you drag a pane yourself, it keeps your size until the window changes. To pin a size, use `/dashboard size strip 8-30` (rows) or `/dashboard size column 40-160` (columns); `auto` switches back to following the window.
 
+**Mouse** is off by default, so Herdr's own wheel scrolling and drag-select work in the chat and in every dashboard pane; the panes are driven by the keys above. `/dashboard mouse on` turns on clicking (roster rows, `← OmO`, the chat's maximize/restore buttons) and quota hover. While it is on, Herdr hands wheel and drag to those panes and the chat, so native scrolling and selection stop there. `/dashboard mouse off` switches back, and open panes follow within a second.
+
 **OmO's HUD** moves into the bottom row while it is open (`/dashboard hud pane`, the default). OmO keeps one slim line: where you are, the branch, context use and the model, plus the statuses that need attention there (pause, timer, Aside). The todo widget above the input goes away. `/dashboard hud omo` brings OmO's own footer and widget back.
 
 Other settings: `/dashboard todo on|off` and `/dashboard subagents on|off` (both on by default), `/dashboard status`, `/dashboard open` to show the bottom row now, and `/dashboard close` to close everything. Tip: herdr's own sidebar toggles with its prefix+b, which gives the panes about 20 more columns.

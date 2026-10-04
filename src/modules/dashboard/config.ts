@@ -22,13 +22,18 @@ export interface DashboardConfig {
 	quotaMode: QuotaMode;
 	/** `pane`: while the Todo pane is open, OmO's HUD (todo widget, status line) moves into it and OmO keeps one slim line. */
 	hud: "pane" | "omo";
+	/**
+	 * Clickable dashboard controls (chat buttons, roster, quota hover, agent back button). Off by default: any mouse
+	 * reporting makes Herdr hand wheel and drag to the pane app, so native scrolling and selection stop there.
+	 */
+	mouse: boolean;
 }
 
 export type QuotaMode = "used" | "left";
 
 export type PaneSize = number | "auto";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] } as const;
-const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false };
 export const MAX_AGENT_PANES = 8;
 
 function clampSize(key: keyof typeof SIZE_LIMITS, value: unknown): PaneSize {
@@ -82,6 +87,7 @@ export function readDashboardConfig(dataDir: string): DashboardConfig {
 		stripHeight: clampSize("stripHeight", raw.stripHeight),
 		quotaMode: raw.quotaMode === "left" ? "left" : DEFAULTS.quotaMode,
 		hud: raw.hud === "omo" ? "omo" : DEFAULTS.hud,
+		mouse: typeof raw.mouse === "boolean" ? raw.mouse : DEFAULTS.mouse,
 	};
 }
 

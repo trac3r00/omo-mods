@@ -20,6 +20,8 @@ export class ChatWindow implements Component {
 	maximized = false;
 	compact = false;
 	summary = "";
+	/** The buttons are drawn only while the widget holds mouse capture (`/dashboard mouse on`). */
+	clickable = true;
 	area: PaneRect = { width: 0, height: 0 };
 	private autoCompact = false;
 	private compactOverride = false;
@@ -111,7 +113,7 @@ export class ChatWindow implements Component {
 	render(width: number): string[] {
 		this.width = width;
 		const label = this.compact ? `compact ${this.area.width}×${this.area.height}` : this.maximized ? "main chat maximized" : "main chat";
-		return [` [−] [□] ${label}${(this.maximized || this.compact) && this.summary ? ` · ${this.summary}` : ""}`.slice(0, width)];
+		return [` ${this.clickable ? "[−] [□] " : ""}${label}${(this.maximized || this.compact) && this.summary ? ` · ${this.summary}` : ""}`.slice(0, width)];
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {

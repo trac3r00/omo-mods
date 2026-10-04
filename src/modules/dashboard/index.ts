@@ -16,8 +16,8 @@ import { SessionLogFollower, todoProgress } from "./log.ts";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.ts";
 import { compactViewport } from "./autosize.ts";
 
-const COMMANDS = ["open", "close", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "subagents on", "subagents off", "subagents max"];
-const USAGE = `usage: /dashboard [open|close|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
+const COMMANDS = ["open", "close", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
+const USAGE = `usage: /dashboard [open|close|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
 
 export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	let dataDir: string | undefined;
@@ -116,7 +116,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 						},
 					}
 				: {}),
-			...(ctx.model ? { model: `${ctx.model.id}${thinking}` } : {}),
+			...(ctx.model ? { model: `${ctx.model.id}${thinking}`, fastMode: (ctx.effectiveServiceTier ?? ctx.serviceTier) === "priority" } : {}),
 			...(sessionName ? { sessionName } : {}),
 			...(lastBranch ? { branch: lastBranch } : {}),
 			updatedAt: Date.now(),
@@ -230,6 +230,22 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		}
 	}
 
+	/** A capture lease turns the whole chat pane to mouse reporting, so Herdr stops scrolling and selecting it natively. */
+	const mountWindow = (ctx: ExtensionContext, controls: ChatWindow): void => {
+		const mouse = readDashboardConfig(extensionDataDir(ctx.agentDir)).mouse;
+		controls.clickable = mouse;
+		ctx.ui.setWidget("dashboard-window", (tui) => {
+			redrawWindow = () => tui.requestRender();
+			const releaseMouse = mouse ? tui.acquireMouseCapture("dashboard-window") : undefined;
+			return {
+				render: (width) => controls.render(width),
+				handleMouse: (event) => controls.handleMouse(event),
+				invalidate: () => controls.invalidate(),
+				dispose: () => releaseMouse?.(),
+			};
+		}, { placement: "belowEditor" });
+	};
+
 	const usable = (ctx: ExtensionContext): boolean => ctx.mode === "tui" && inHerdr() && health.enabled("herdr");
 
 	pi.on("session_start", async (_event, ctx) => {
@@ -239,6 +255,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		jobFeed.start();
 		if (!inHerdr()) return;
 		publish(ctx);
+		snapshotHud(ctx);
 		jobsChanged();
 		if (ctx.mode !== "tui") return;
 		hudActive = false;
@@ -266,16 +283,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				redraw: () => redrawWindow(),
 			});
 			window = controls;
-			ctx.ui.setWidget("dashboard-window", (tui) => {
-				redrawWindow = () => tui.requestRender();
-				const releaseMouse = tui.acquireMouseCapture("dashboard-window");
-				return {
-					render: (width) => controls.render(width),
-					handleMouse: (event) => controls.handleMouse(event),
-					invalidate: () => controls.invalidate(),
-					dispose: releaseMouse,
-				};
-			}, { placement: "belowEditor" });
+			mountWindow(ctx, controls);
 			await window.refresh();
 			if (windowWatcher) clearInterval(windowWatcher);
 			windowWatcher = safeInterval("dashboard window state", () => window?.refresh(), process.env.HERDR_SOCKET_PATH ? 500 : 3_000);
@@ -316,6 +324,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	pi.on("model_select", async (_event, ctx) => {
 		publish(ctx);
+		snapshotHud(ctx);
 	});
 
 	pi.on("session_shutdown", async (event) => {
@@ -355,12 +364,13 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			`Sizes: bottom row ${config.stripHeight === "auto" ? "auto (fits its content, within the window)" : `${config.stripHeight} rows`} · agent column ${config.columnWidth === "auto" ? "auto (follows the window)" : `${config.columnWidth} cols`} (/dashboard size strip|column auto|N)`,
 			`Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,
 			`HUD: ${config.hud === "pane" ? "in the Todo pane while it is open; OmO keeps one slim line" : "OmO's own footer and todo widget"} (/dashboard hud pane|omo)`,
+			`Mouse: ${config.mouse ? "on - chat buttons, roster clicks and quota hover work; Herdr's native scroll and drag-select are off in those panes" : "off - native scroll and drag-select everywhere; keys drive the panes (roster 1-9/0, agent o j k PgUp PgDn)"} (/dashboard mouse on|off)`,
 			inHerdr() ? "/dashboard maximize focuses the chat · restore returns the layout · open/close shows/hides dashboard panes" : "Not inside Herdr: the panes need OmO running in a Herdr pane",
 		].join("\n");
 
 	pi.registerCommand("dashboard", {
 		description: "Herdr panes: a bottom row of todo, session and quota panes; a right column with a clock and the OmO Agents roster; one tab per running subagent (omo-extension)",
-		argumentHint: `[open|close|maximize|restore|status|hud pane|omo|size strip|column auto|N|quota used|left|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`,
+		argumentHint: `[open|close|maximize|restore|status|hud pane|omo|size strip|column auto|N|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`,
 		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
 			dataDir ??= extensionDataDir(ctx.agentDir);
@@ -392,6 +402,11 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				}
 				if (sub === "quota" && (value === "used" || value === "left")) {
 					return ctx.ui.notify(describe(writeDashboardConfig(dataDir, { quotaMode: value })), "info");
+				}
+				if (sub === "mouse" && (value === "on" || value === "off")) {
+					const config = writeDashboardConfig(dataDir, { mouse: value === "on" });
+					if (window) mountWindow(ctx, window);
+					return ctx.ui.notify(describe(config), "info");
 				}
 				if (sub === "hud" && (value === "pane" || value === "omo")) {
 					const config = writeDashboardConfig(dataDir, { hud: value });

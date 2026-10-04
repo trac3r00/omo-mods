@@ -523,6 +523,7 @@ function jobMeta(job: BackgroundJob): string {
 export interface ClockInput {
 	/** The main session's model, e.g. "claude-opus-5-5:high". */
 	model?: string;
+	fastMode?: boolean;
 	now: number;
 	timeZone?: string;
 }
@@ -540,7 +541,7 @@ export function renderClock(input: ClockInput, width: number, height: number): s
 	const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", ...zone }).format(date);
 	const head = ` ${paint("1;38;5;79", time)}  ${c.bold(c.warn(abbreviation))}`;
 	const clockLine = visibleWidth(head) + visibleWidth(iana) + 1 <= width ? `${head} ${c.dim(iana)}` : head;
-	const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model} `) : c.faint(" model not reported yet ");
+	const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model}${input.fastMode ? " · fast" : ""} `) : c.faint(" model not reported yet ");
 	const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width)];
 	// Herdr keeps a split at least a tenth of its column, so the pane is often taller than its three lines: centre them.
 	const top = Math.max(0, Math.floor((height - lines.length) / 2));

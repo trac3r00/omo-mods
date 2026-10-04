@@ -1061,13 +1061,15 @@ describe("dashboard settings", () => {
 
 	test("panes default on with 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
-		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane" };
+		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false };
 		expect(readDashboardConfig(dataDir)).toEqual(defaults);
 		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
 		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);
 		expect(writeDashboardConfig(dataDir, { columnWidth: 500, stripHeight: 2 })).toMatchObject({ columnWidth: 160, stripHeight: 8 });
 		expect(writeDashboardConfig(dataDir, { columnWidth: "auto", quotaMode: "left" })).toMatchObject({ columnWidth: "auto", stripHeight: 8, quotaMode: "left" });
 		expect(readDashboardConfig(dataDir).subagentPane).toBe(false);
+		expect(writeDashboardConfig(dataDir, { mouse: true }).mouse).toBe(true);
+		expect(readDashboardConfig(dataDir).mouse).toBe(true);
 		writeOwner(dataDir, "w1:p1", { sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
 		expect(readOwner(dataDir, "w1:p1")).toEqual({ sessionId: "s", pid: 1, updatedAt: 2, sessionFile: "/x.jsonl", contextWindow: 9 });
 		expect(readOwner(dataDir, "w2:p1")).toBeUndefined();

@@ -42,7 +42,15 @@ no resumed session rewrote the pointer), the view closes its own pane with
 
 ## Quota pane pointer
 
-The Quota pane asks for pointer motion (`?1003h`) as well as clicks. Hovering
+Every mouse control below is opt-in (`/dashboard mouse on`, stored as `mouse`
+in the dashboard config). Any mouse reporting mode makes Herdr pass wheel and
+drag to the pane's app instead of scrolling its scrollback or selecting text,
+so by default no pane and no chat widget requests one. Watch panes re-read the
+setting about once a second and switch their modes on or off in place; the
+main-chat widget remounts with or without its capture lease when the command
+runs.
+
+With it on, the Quota pane asks for pointer motion (`?1003h`) as well as clicks. Hovering
 a provider line with several accounts shows each account's overall usage below
 it; clicking keeps it open until clicked again. Terminals without motion
 reporting (common over mobile SSH) still get the click.

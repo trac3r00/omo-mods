@@ -104,11 +104,20 @@ async function watch(
 	render: (width: number, frame: number) => Promise<string[]> | string[],
 	shouldExit: () => boolean | Promise<boolean> = () => false,
 	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
-	mouse: boolean | "hover" = false,
+	mouse: boolean | "hover" | (() => boolean | "hover") = false,
 ): Promise<void> {
 	// 1000 reports clicks, 1003 adds pointer motion (hover), 1006 makes both SGR-encoded.
-	const mouseModes = mouse === "hover" ? ["1000", "1003", "1006"] : mouse ? ["1000", "1006"] : [];
-	const mouseSet = (on: boolean): string => mouseModes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
+	// Any of them makes Herdr hand wheel and drag to this pane, so native scroll and selection stop while they are on.
+	const modesFor = (want: boolean | "hover"): string[] => (want === "hover" ? ["1000", "1003", "1006"] : want ? ["1000", "1006"] : []);
+	const wanted = typeof mouse === "function" ? mouse : (): boolean | "hover" => mouse;
+	let mouseModes: string[] = [];
+	const mouseSet = (on: boolean, modes = mouseModes): string => modes.map((mode) => `\x1b[?${mode}${on ? "h" : "l"}`).join("");
+	const syncMouse = (): void => {
+		const next = modesFor(wanted());
+		if (next.join() === mouseModes.join()) return;
+		out.write(mouseSet(false) + mouseSet(true, next));
+		mouseModes = next;
+	};
 	const out = process.stdout;
 	const screen = new Screen(out);
 	let frame = 0;
@@ -126,7 +135,7 @@ async function watch(
 		process.exit(0);
 	};
 	screen.enter();
-	if (mouseModes.length) out.write(mouseSet(true));
+	syncMouse();
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
 	out.on("error", stop);
 	out.on("resize", () => screen.invalidate());
@@ -139,6 +148,7 @@ async function watch(
 	}
 	for (;;) {
 		if (await shouldExit()) stop();
+		if (frame % 4 === 0) syncMouse();
 		const width = Math.max(1, (out.columns || 80) - 1);
 		try {
 			screen.draw(await render(width, frame++));
@@ -302,7 +312,8 @@ async function main(argv: string[]): Promise<number> {
 				: view === "roster" ? rosterPaneRenderer(options)
 				: view === "agent" ? agentPaneRenderer(options)
 				: sessionPaneRenderer(options, view === "session" ? "strip" : view);
-			await watch(pane.render, leave(ownerPane), pane.onKey, pane.mouse ?? false);
+			const paneMouse = pane.mouse ?? false;
+			await watch(pane.render, leave(ownerPane), pane.onKey, () => (readDashboardConfig(options.dataDir).mouse ? paneMouse : false));
 			return 0;
 		}
 		case "timer": {
