@@ -9,11 +9,31 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ## [Unreleased]
 
+### Changed
+
+- Removed runtime-repair recipes for OmO releases older than 5.1.12 (catalog
+  keeps the newest two reviewed releases).
+- On OmO 5.1.16 the repair no longer raises the per-prompt skill cap or extends
+  the usage-limit pattern: OmO provides both now. Set
+  `"maxSkillExpansionsPerPrompt": 10` in OmO's settings to keep ten skills.
+- `bun scripts/compat.ts` reports a missing repair recipe as its own failing
+  check, and the upstream workflow keeps one rolling "Upstream OmO conformance"
+  issue (with a `scripts/port-check.ts` trial port) instead of one issue per
+  OmO release.
+- The startup notice for an OmO build without a reviewed repair is one short
+  line; `omo-extension upgrade` lists the supported builds.
+
 ### Added
 
 - Bundled `prompt-builder` skill: `$prompt-builder <task>` wraps the task in
   Q's verbatim work prompt (ulw explore, end user and ideal state, QA
   scenarios, quick-task split, goal with mass ulw loop); `preview` prints it.
+- OmO 5.1.16 and 5.1.12 support: exact runtime repairs for Senpi 2026.10.7
+  and 2026.10.2; `omo-extension upgrade 5.1.16` is allowed.
+- `/usage` says when the running engine is not repaired, so priority order and
+  session stickiness are not applied and only the pin is.
+- `bun scripts/port-check.ts [latest|<version>]` trials a mechanical recipe
+  port in a throwaway install and lists every edit that needs a manual rebase.
 - Runtime repairs come back by themselves after an OmO update: a session on an
   unrepaired engine starts one background job that waits until every OmO window
   is closed (it never closes one), then re-applies the reviewed repair; the next
@@ -23,10 +43,30 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Fixed
 
+- The Clock pane reports the model and native fast-mode state at session startup
+  and after model changes, including a remembered fast preference on `/new`.
+- Quota panes distinguish the account last selected for this session from the
+  native account pin. `/usage account` opens a native account
+  picker with an Auto option; manual choices now override automatic stickiness.
+- Native account additions, removals, pins and `/gpt-account` nicknames reach
+  Quota without waiting for its polling interval, including compact panes.
+- OpenGateway's quota row explains the missing documented balance API and links
+  to team Billing rather than presenting it as a failed balance refresh.
+- The main chat and the dashboard panes scroll and select natively in Herdr
+  again. The chat's maximize/restore buttons held a permanent mouse capture
+  (kept across remounts since 0.8.0), and the roster, agent and Quota panes
+  requested mouse reporting, so Herdr passed wheel and drag to them. Mouse
+  controls are now opt-in with `/dashboard mouse on|off`; keys still drive
+  every pane.
 - Repair notices shown at startup are no longer lost: OmO 5.1 drops some
   notices sent while a session is starting.
 - Runtime repairs apply on machines without Node (OmO's bun install): staged
   files are syntax-checked with Bun's parser there.
+- Codex remote compaction moves to the next account when the current one hits
+  its usage limit. Codex reports that limit inside a 200 stream (and over a
+  WebSocket with no HTTP status), which the compaction route used to treat as
+  "no result": it stayed on the exhausted account, recorded it as healthy, and
+  fell back to a slow local summary. OmO 5.1.4-5.1.6 repairs upgrade in place.
 
 ## [0.8.1] - 2026-09-30
 
