@@ -2,7 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createUsageActions } from "../src/modules/usage/actions.ts";
+import { Analytics } from "../src/modules/usage/analytics.ts";
+import { UsageEngine } from "../src/modules/usage/engine.ts";
+import { ExternalUsage } from "../src/modules/usage/external.ts";
+import { Ledger } from "../src/modules/usage/ledger.ts";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
+import { UsageRuntime } from "../src/modules/usage/runtime.ts";
+import { UsageStore } from "../src/modules/usage/store.ts";
 
 const HOST = join(import.meta.dir, "..", ".host", "senpi", "dist", "core", "credential-pool");
 if (!existsSync(HOST)) throw new Error("run `npm run link-host` first: the pool integration test drives the installed OmO engine");
@@ -108,6 +115,84 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 		expect((await adapter.slots("chatgpt-subscription")).find((s) => s.pinned)?.name).toBe("login-3");
 		await adapter.setPin("chatgpt-subscription", "no-such-account");
 		expect(credential().pinned).toBe("login-3");
+	});
+
+	test("manual account switch changes the native pin and removes automatic session stickiness", async () => {
+		const { adapter, credential } = harness();
+		await adapter.setPin("chatgpt-subscription", "default");
+		await adapter.pinManually("chatgpt-subscription", "login-2");
+		expect(credential().pinned).toBe("login-2");
+		expect(credential().autoPin).toBeUndefined();
+		expect((await adapter.slots("chatgpt-subscription")).find((slot) => slot.pinned)?.name).toBe("login-2");
+		await adapter.clearManualPin("chatgpt-subscription");
+		expect(credential().pinned).toBeUndefined();
+		expect(credential().autoPin).toBeUndefined();
+	});
+
+	// Session stickiness exists only in a repaired engine; compat reports a missing recipe as its own failing check.
+	test.skipIf(process.env.OMO_EXTENSION_ENGINE_UNREPAIRED === "1")("native request selects a manual pin over an established session account", async () => {
+		const { adapter, credential, repository } = harness();
+		const selectionState = new Map<string, string | number>([["chatgpt-subscription\0session-a", "default"]]);
+		await adapter.setPin("chatgpt-subscription", "default");
+		await adapter.pinManually("chatgpt-subscription", "login-2");
+		const selected = await rotation.requestWithCredentialRotation({
+			sources: {
+				providerId: "chatgpt-subscription", credential: credential(), repository,
+				env: () => undefined, now: Date.now, sessionId: "session-a", selectionState,
+				getCodexUsage: async () => ({ rate_limit: { allowed: true, limit_reached: false, primary_window: { used_percent: 10 } } }),
+			},
+			runAttempt: async (slot: { name: string }) => slot.name,
+		});
+		expect(selected).toBe("login-2");
+		expect(selectionState.get("chatgpt-subscription\0session-a")).toBe("login-2");
+	});
+
+	test("quota pin action switches the native account without rewriting priority", async () => {
+		const { adapter, credential } = harness();
+		const dir = mkdtempSync(join(tmpdir(), "omo-ext-action-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		store.saveConfig({ accountPriority: { "chatgpt-subscription": ["default", "login-2", "login-3"] } });
+		store.mergeAccounts(["default", "login-2", "login-3"].map((account) => ({
+			provider: "chatgpt-subscription", account, label: account, source: "subscription" as const,
+			windows: [], subLimits: [], models: [], tier: "included" as const, fetchedAt: Date.now(),
+		})), Date.now());
+		const rt = new UsageRuntime();
+		rt.parts = {
+			store, engine: new UsageEngine(store, adapter),
+			ledger: new Ledger(join(dir, "sessions"), store.path("ledger.json")),
+			analytics: new Analytics(join(dir, "sessions"), store.path("analytics.json")),
+			external: new ExternalUsage(store.path("external.json")),
+		};
+		await createUsageActions(rt)("pin", { provider: "chatgpt-subscription", name: "login-2" });
+		expect(credential().pinned).toBe("login-2");
+		expect(credential().autoPin).toBeUndefined();
+		expect(store.routing().manualOverride["chatgpt-subscription"]?.name).toBe("login-2");
+		expect(store.config().accountPriority["chatgpt-subscription"]).toEqual(["default", "login-2", "login-3"]);
+	});
+
+	test("session selection is distinct from the provider pin and missing selections stay unknown", async () => {
+		const { credential } = harness();
+		const selection = new Map<string, string | number>([["chatgpt-subscription\0session-a", "default"]]);
+		const runtime = {
+			loadCredentialPool: async () => ({ repository: {}, rotation: {} }),
+			credentials: { read: async () => credential() },
+			getAuth: async () => undefined,
+			credentialSelectionState: selection,
+		};
+		const authStorage = { modify: async () => undefined, read: async () => credential() };
+		const observed = PoolAdapter.from({ modelRuntime: runtime, authStorage });
+		if (!(observed instanceof PoolAdapter)) throw new Error(observed.unavailable);
+		expect(await observed.lastUsed("chatgpt-subscription", "session-a")).toBe("default");
+		expect(await observed.lastUsed("chatgpt-subscription", "session-b")).toBeUndefined();
+	});
+
+	test("Claude reports stored session affinity only while its automatic pin owns the lane", async () => {
+		const { adapter, credential, setCredential } = harness();
+		setCredential({ ...credential(), pinned: "login-2", autoPin: "login-2", sessionAccounts: { "session-a": { name: "default", at: Date.now() } } });
+		expect(await adapter.lastUsed("anthropic-subscription", "session-a")).toBe("default");
+		await adapter.pinManually("anthropic-subscription", "login-3");
+		expect(await adapter.lastUsed("anthropic-subscription", "session-a")).toBeUndefined();
 	});
 
 	test("anthropic accounts carry the block inline, the way the Claude lane reads it", async () => {

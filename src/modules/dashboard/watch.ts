@@ -7,6 +7,8 @@ import { type HerdrRunner, defaultRunner, Herdr, ManagedPane } from "../../share
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.ts";
+import { sessionIdentityPath, type SessionIdentity } from "../usage/store.ts";
+import { readJson } from "../usage/util.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.ts";
 import { agentTabLabel, closeAgentPanes, jobTabLabel, showAgentPane, showJobPane } from "./agents.ts";
 import { type BackgroundJob, isJobKey, jobKey, readJobs } from "./jobs.ts";
@@ -21,7 +23,7 @@ export interface PaneWatchOptions {
 	dataDir: string;
 	ownerPane: string;
 	sessionsDir: string;
-	quota: () => QuotaData;
+	quota: (identity?: SessionIdentity["providers"]) => QuotaData;
 	contextWindow?: (modelKey: string | undefined) => number | undefined;
 	rows?: () => number;
 	selfPane?: string;
@@ -32,6 +34,25 @@ export interface PaneWatchOptions {
 	memoryLog?: (repo: string) => Promise<string>;
 	/** The roster runs as the navigator copy inside an agent's tab (`dashboard roster --nav`). */
 	navigator?: boolean;
+}
+
+/** The quota pane is a separate process: use only the owning session's native selection. */
+export function selectedQuota(quota: QuotaData, selected: SessionIdentity, ownerPid: number): QuotaData {
+	if (selected.pid !== ownerPid) return quota;
+	return {
+		...quota,
+		providers: quota.providers.map((provider) => {
+			const identity = selected.providers[provider.id];
+			if (!identity) return provider;
+			return {
+				...provider,
+				lastUsed: identity.lastUsed,
+				pin: identity.pin,
+				pinObserved: true,
+				accounts: provider.accounts.map((account) => ({ ...account, active: identity.lastUsed === account.account })),
+			};
+		}),
+	};
 }
 
 export interface PaneRenderer {
@@ -283,9 +304,10 @@ export function sessionPaneRenderer(options: PaneWatchOptions, part: "strip" | H
 			const state = watchdog();
 			const snapshot = hud();
 			refreshMemory(snapshot?.statuses.memory);
+			const selected = readJson<SessionIdentity>(sessionIdentityPath(options.dataDir, current.sessionId), { pid: 0, providers: {} });
 			const input: StripInput = {
 				view: view ?? emptyView(),
-				quota: options.quota(),
+				quota: selectedQuota(options.quota(selected.pid === current.pid ? selected.providers : undefined), selected, current.pid),
 				quotaMode: settings.quotaMode,
 				...(state ? { watchdog: state } : {}),
 				...(snapshot ? { hud: snapshot } : {}),
@@ -339,10 +361,11 @@ export function clockPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 		render(width) {
 			const now = clock();
 			const { view } = session();
-			const model = hud()?.model ?? view?.usage.model;
+			const snapshot = hud();
+			const model = snapshot?.model ?? view?.usage.model;
 			title("OmO Clock");
 			if (rosterBelow()) size?.(now, () => CLOCK_ROWS, "auto");
-			return renderClock({ now, ...(model ? { model } : {}) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+			return renderClock({ now, ...(model ? { model } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
 		},
 		onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
 	};

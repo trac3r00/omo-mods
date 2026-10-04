@@ -78,6 +78,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		} catch {
 			// The ledger is advisory; an unreadable session file must not break polling.
 		}
+		await rt.refreshIdentity();
 		rt.updateStatus();
 	}
 
@@ -98,14 +99,62 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 
 	pi.on("session_start", async (_event, ctx) => {
 		const { parts, created } = rt.init(ctx);
-		if (created) hub.register({ id: "usage", title: "Usage", state: async () => rt.dashboard(), action: run });
+		if (created) hub.register({ id: "usage", title: "Usage", state: async () => {
+			await rt.refreshIdentity();
+			return rt.dashboard();
+		}, action: run });
 		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || ctx.mode === "app-server";
+		if (ctx.mode !== "json") {
+			guarded("proxy auto-start", async () => {
+				const result = await ensureProxy({ agentDir: parts.store.agentDir });
+				if (result.status === "unavailable") {
+					if (ctx.hasUI) ctx.ui.notify(`Local proxy unavailable (${result.reason}); OpenGateway traffic goes direct.`, "warning");
+					return;
+				}
+				const applied = useProxyFor(result, ctx.modelRegistry as unknown as { registerProvider(name: string, config: { baseUrl?: string }): void });
+				if (applied.length > 0 && ctx.hasUI) ctx.ui.notify(`Local proxy on ${result.url}: ${applied.join(", ")} traffic is gated to discounted windows.`, "info");
+			})();
+		}
 		if (!rt.interactive) return;
+		await rt.refreshIdentity(ctx);
+		stopAuthWatch?.();
+		let syncing = false;
+		let pending = false;
+		let stopped = false;
+		const authWatch = watch(parts.store.agentDir, (_event, file) => {
+			if (file !== "auth.json") return;
+			pending = true;
+			if (syncing) return;
+			syncing = true;
+			guarded("usage account changes", async () => {
+				try {
+					while (pending && !stopped) {
+						pending = false;
+						const changed = await rt.refreshIdentity();
+						if (stopped) return;
+						rt.updateStatus();
+						if (changed) guarded("usage account quota refresh", async () => {
+							await parts.engine.refresh({ includeApi: false });
+							if (!stopped) rt.updateStatus();
+						})();
+					}
+				} finally {
+					syncing = false;
+				}
+			})();
+		});
+		authWatch.unref();
+		stopAuthWatch = () => { stopped = true; authWatch.close(); };
 		try {
 			updateModelCatalog(parts.store, ctx.modelRegistry, Date.now());
 		} catch {
 			// Catalog snapshots are informational.
 		}
+		guarded("proxy settle", async () => {
+			await ensureProxy({ agentDir: parts.store.agentDir });
+			await rt.refreshIdentity(ctx);
+			rt.updateStatus();
+		})();
 		if (!pollTimer) {
 			pollTimer = safeInterval("usage poll", () => tick(), 60_000);
 			safeTimeout("usage first poll", () => tick(true), 1_500);
@@ -155,12 +204,28 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		rt.updateStatus(ctx);
 	});
 
+	// OmO selects the Codex slot before building the provider payload; publish it while this turn is running.
+	pi.on("before_provider_request", async (event, ctx) => {
+		if (!isRouted(event.model?.provider) && !isRouted(ctx.model?.provider)) return;
+		rt.init(ctx);
+		try {
+			await rt.refreshIdentity(ctx);
+			rt.updateStatus(ctx);
+		} catch (error) {
+			rt.ready().store.appendEvent({ at: Date.now(), kind: "error", reason: `account identity refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
+	});
+
 	pi.on("agent_end", async (_event, ctx) => {
 		const provider = ctx.model?.provider;
 		if (isRouted(provider)) scheduleReading(provider);
+		await rt.refreshIdentity(ctx);
+		rt.updateStatus(ctx);
 	});
 
 	pi.on("session_shutdown", async () => {
+		stopAuthWatch?.();
+		stopAuthWatch = undefined;
 		if (pollTimer) clearInterval(pollTimer);
 		pollTimer = undefined;
 		for (const timer of readingTimers.values()) clearTimeout(timer);

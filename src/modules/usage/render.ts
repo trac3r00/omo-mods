@@ -157,6 +157,9 @@ export function renderDashboard(
 		` ${theme.bold(theme.fg("accent", "◆ OmO Usage"))}  ${theme.fg("dim", `${age} · ${mode} · paid: ${state.config.paidPolicy}`)}`,
 		rule,
 	];
+	if (state.repairState !== undefined && state.repairState !== "patched" && state.repairState !== "fixed") {
+		lines.push(theme.fg("warning", ` Engine repair ${state.repairState}: priority order and session stickiness ignored; only pins apply.`));
+	}
 	if (options.steeringNote && !state.steeringAvailable) lines.push(theme.fg("warning", " steering unavailable in this OmO build; showing usage only"));
 	if (state.providerStatus.length > 0) {
 		const troubled = state.providerStatus.filter((s) => !operational(s));
@@ -169,6 +172,10 @@ export function renderDashboard(
 	for (const provider of state.providers) {
 		const need = provider.needPercent === undefined ? "" : theme.fg("dim", `  next run needs ≥${provider.needPercent.toFixed(1)}%`);
 		lines.push(` ${theme.bold(provider.title)}${need}`);
+		if (provider.accounts.length > 1) {
+			lines.push(theme.fg("dim", `    Last used: ${provider.lastUsed ?? "unknown"}`));
+			lines.push(theme.fg("dim", `    ${provider.pin ? `${provider.pinObserved ? "Pinned next" : "Reported pin"}: ${provider.pin}` : provider.pinObserved ? "Next: automatic" : "Pin: unknown"} · /usage account to switch`));
+		}
 		for (const account of provider.accounts) lines.push(...accountLines(account, provider, now, theme));
 		if (provider.pinReason) lines.push(theme.fg("dim", `    ↳ ${provider.pinReason}`));
 		for (const note of provider.notes) lines.push(theme.fg("warning", `    ! ${note}`));

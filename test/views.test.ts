@@ -49,6 +49,40 @@ function seededStore(): UsageStore {
 }
 
 describe("usage views", () => {
+	test("a stale routing pin is not identified as the account used by this session", () => {
+		const state = buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW });
+		expect(state.providers[0]?.accounts.some((account) => account.active)).toBe(false);
+		expect(state.providers[0]?.pinObserved).toBe(false);
+	});
+
+	test("session selection wins over a different provider-wide native pin", () => {
+		const state = buildDashboard({
+			store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW,
+			identity: { "chatgpt-subscription": { lastUsed: "default", pin: "login-3" } },
+		});
+		expect(state.providers[0]?.accounts.find((account) => account.active)?.account).toBe("default");
+		expect(state.providers[0]?.pin).toBe("login-3");
+		expect(state.providers[0]?.pinObserved).toBe(true);
+	});
+
+	test("native account membership replaces stale rows before a quota refresh completes", () => {
+		const state = buildDashboard({
+			store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW,
+			identity: { "chatgpt-subscription": { accounts: [{ name: "login-3", label: "Renamed account" }, { name: "new-account" }] } },
+		});
+		expect(state.providers[0]?.accounts.map((account) => account.account)).toEqual(["login-3", "new-account"]);
+		expect(state.providers[0]?.accounts[0]).toMatchObject({ label: "Renamed account", windows: [{ usedPercent: 9 }] });
+		expect(state.providers[0]?.accounts[1]).toMatchObject({ tier: "unknown", windows: [] });
+	});
+
+	test("removing the final native account removes cached quota rows", () => {
+		const state = buildDashboard({
+			store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW,
+			identity: { "chatgpt-subscription": { accounts: [] } },
+		});
+		expect(state.providers).toEqual([]);
+	});
+
 	test("shows only available configured API providers without inventing credit balances", () => {
 		const store = seededStore();
 		store.saveModels({
@@ -86,6 +120,18 @@ describe("usage views", () => {
 		expect(text).toContain("↳ highest-priority account with enough quota for the next run");
 		expect(text).not.toContain("esc close");
 		expect(lines.every((l) => [...l].length <= 100)).toBe(true);
+	});
+
+	test("shows when native engine selection ignores usage priority and stickiness", () => {
+		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
+		const render = (repairState: "unsupported" | "patched") => renderDashboard(
+			buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, repairState, now: NOW }),
+			180,
+			plain,
+			{ keyHints: false, steeringNote: false },
+		).join("\n");
+		expect(render("unsupported")).toContain("Engine repair unsupported: priority order and session stickiness ignored; only pins apply.");
+		expect(render("patched")).not.toContain("Engine repair");
 	});
 
 	test("the store keeps the newest reading per account and caps the event log", () => {

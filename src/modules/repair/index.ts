@@ -1,13 +1,21 @@
 import { RECIPES } from "./catalog.ts";
 import { locateRepairEngine, MAINTENANCE_NOTICE, repair, repairStatus, type RepairStatus } from "./engine.ts";
 
-/** Safe for startup: reads reviewed runtime files and transaction metadata only. */
+const startupStatuses = new Map<string, RepairStatus>();
+
+/** Safe for startup: reads reviewed runtime files and transaction metadata only. Repairs are applied offline, so one read per process is current. */
 export function startupRepairStatus(engineRoot?: string): RepairStatus {
+	const key = engineRoot ?? "";
+	const cached = startupStatuses.get(key);
+	if (cached) return cached;
+	let status: RepairStatus;
 	try {
-		return repairStatus({ engineRoot: engineRoot ?? locateRepairEngine(), recipes: RECIPES });
+		status = repairStatus({ engineRoot: engineRoot ?? locateRepairEngine(), recipes: RECIPES });
 	} catch (error) {
-		return { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
+		status = { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
 	}
+	startupStatuses.set(key, status);
+	return status;
 }
 
 export async function repairCommand(argv: readonly string[]): Promise<number> {

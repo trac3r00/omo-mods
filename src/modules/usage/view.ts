@@ -4,8 +4,12 @@ import { cacheHitRate, summarize, type LedgerSummary } from "./ledger.ts";
 import { headroomPercent } from "./policy.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.ts";
 import { type ProviderStatus, StatusCache } from "./providers/status.ts";
-import type { UsageEvent, UsageStore } from "./store.ts";
+import type { SessionIdentity, UsageEvent, UsageStore } from "./store.ts";
 import type { AccountUsage, ModelInfo, SteeringReport, UsageConfig } from "./types.ts";
+import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
+import type { RepairStatus } from "../repair/engine.ts";
+
+export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
 
 export interface AccountView extends AccountUsage {
 	active: boolean;
@@ -22,7 +26,11 @@ export interface AccountView extends AccountUsage {
 export interface ProviderView {
 	id: string;
 	title: string;
+	/** Last selected account observed for this session, when the native lane exposes one. */
+	lastUsed?: string;
+	/** Provider-wide native pin (or the last routing report outside a live OmO session). */
 	pin?: string;
+	pinObserved?: boolean;
 	manualPin?: string;
 	pinReason?: string;
 	needPercent?: number;
@@ -35,6 +43,7 @@ export interface DashboardState {
 	updatedAt: number;
 	config: UsageConfig;
 	steeringAvailable: boolean;
+	repairState?: RepairStatus["state"];
 	providers: ProviderView[];
 	api: AccountUsage[];
 	tokens: LedgerSummary & { cacheHit: { today?: number; week?: number; month?: number } };
@@ -58,9 +67,11 @@ export function buildDashboard(input: {
 	store: UsageStore;
 	ledgerDays: Parameters<typeof summarize>[0];
 	steeringAvailable: boolean;
+	repairState?: RepairStatus["state"];
 	fallbackChains?: Record<string, string[]>;
 	analytics?: AnalyticsData;
 	externalDays?: Parameters<typeof buildInsights>[1];
+	identity?: Readonly<SessionIdentity["providers"]>;
 	now: number;
 }): DashboardState {
 	const { store, now } = input;
@@ -72,9 +83,18 @@ export function buildDashboard(input: {
 	const providers: ProviderView[] = [];
 	const otherSubscriptions = [...new Set(snapshot.accounts.filter((a) => a.source === "subscription" && a.provider !== CODEX_PROVIDER && a.provider !== ANTHROPIC_PROVIDER).map((a) => a.provider))];
 	for (const id of [CODEX_PROVIDER, ANTHROPIC_PROVIDER, ...otherSubscriptions]) {
-		const accounts = snapshot.accounts.filter((a) => a.provider === id);
+		const identity = input.identity?.[id];
+		const cached = snapshot.accounts.filter((a) => a.provider === id);
+		const accounts = identity?.accounts?.map<AccountUsage>((member) => {
+			const reading = cached.find((a) => a.account === member.name);
+			return reading ? { ...reading, ...(member.label ? { label: member.label } : {}) } : {
+				provider: id, account: member.name, label: member.label ?? member.name,
+				source: "subscription", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: 0,
+			};
+		}) ?? cached;
 		if (accounts.length === 0) continue;
 		const report = reports.get(id);
+		const pin = identity === undefined ? report?.pin : identity.pin;
 		const priority = effectivePriority(config.accountPriority[id] ?? [], accounts, config.autopilot);
 		const rank = (name: string): number => {
 			const index = priority.indexOf(name);
@@ -90,7 +110,7 @@ export function buildDashboard(input: {
 					...account,
 					...(forecast ? { forecast } : {}),
 					...(note ? { forecastNote: note } : {}),
-					active: report?.pin === account.account,
+					active: identity?.lastUsed === account.account,
 					...(headroom === undefined ? {} : { headroom }),
 					...(ours ? { blockedUntil: ours.blockedUntil, blockReason: ours.reason } : {}),
 					blockedByUs: ours !== undefined,
@@ -102,7 +122,9 @@ export function buildDashboard(input: {
 		providers.push({
 			id,
 			title: TITLES[id] ?? id,
-			...(report?.pin === undefined ? {} : { pin: report.pin }),
+			...(identity?.lastUsed === undefined ? {} : { lastUsed: identity.lastUsed }),
+			...(pin === undefined ? {} : { pin }),
+			pinObserved: identity !== undefined,
 			...(report?.manualPin === undefined ? {} : { manualPin: report.manualPin }),
 			...(report?.pinReason === undefined ? {} : { pinReason: report.pinReason }),
 			...(report?.needPercent === undefined ? {} : { needPercent: report.needPercent }),
@@ -144,6 +166,7 @@ export function buildDashboard(input: {
 		updatedAt: snapshot.updatedAt,
 		config,
 		steeringAvailable: input.steeringAvailable,
+		...(input.repairState === undefined ? {} : { repairState: input.repairState }),
 		providers,
 		api,
 		tokens: {
@@ -202,8 +225,8 @@ export function forecastNote(forecast: AccountForecast | undefined, now: number)
 
 export function quotaLines(state: DashboardState): string[] {
 	return state.providers.flatMap((provider) => {
-		const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
-		if (!active) return [];
+		const active = provider.accounts.find((a) => a.active);
+		if (!active) return [`${provider.title}: last used unknown · native pin ${provider.pin ?? "none"}`];
 		const usable = provider.accounts.filter((a) => a.tier === "included").length;
 		const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}% left`;
 		return [`${provider.title}: ${active.label} ${left} · ${usable}/${provider.accounts.length} usable${active.forecastNote ? ` · ${active.forecastNote}` : ""}`];
@@ -213,14 +236,14 @@ export function quotaLines(state: DashboardState): string[] {
 export function statusLine(state: DashboardState): string | undefined {
 	const parts = state.providers.map((provider) => {
 		const short = SHORT[provider.id] ?? provider.id;
-		const active = provider.accounts.find((a) => a.active) ?? provider.accounts[0];
-		if (!active) return undefined;
+		const active = provider.accounts.find((a) => a.active);
+		if (!active) return provider.pin ? `${short} last ? · ${provider.pinObserved ? "pin" : "reported pin"} ${provider.pin}` : `${short} last ?`;
 		const usable = provider.accounts.filter((a) => a.tier === "included").length;
 		const left = active.headroom === undefined ? "?" : `${Math.round(active.headroom)}%`;
 		const tail = provider.accounts.length > 1 ? ` ${usable}/${provider.accounts.length}` : "";
 		const runsOut = active.forecast?.runsOutAt;
 		const pace = runsOut !== undefined && runsOut - state.generatedAt < 12 * 3_600_000 ? ` → out ~${clock(runsOut, state.generatedAt)}` : "";
-		return `${short} ${active.label} ${left}${tail}${pace}`;
+		return `${short} last ${active.label} ${left}${tail}${pace}${provider.pin && provider.pin !== active.account ? ` · pin ${provider.pin}` : ""}`;
 	});
 	const text = parts.filter(Boolean).join(" · ");
 	return text ? `⛁ ${text}` : undefined;

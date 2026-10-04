@@ -46,6 +46,7 @@ async function openOverlay(ctx: ExtensionContext, rt: UsageRuntime, run: UsageAc
 		if (action === "web") await openWeb(hub, ctx);
 		return rt.dashboard();
 	};
+	await rt.refreshIdentity(ctx);
 	const state = rt.dashboard();
 	await ctx.ui.custom<undefined>((tui, theme, _keybindings, done) => new DashboardPanel(tui, theme as unknown as ThemeLike, state, onAction, done), {
 		overlay: true,
@@ -119,11 +120,31 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 		case "routing":
 			await run("routing", { value: rest[0] });
 			return ctx.ui.notify(`Routing: ${store.config().routing}`, "info");
+		case "account": {
+			const targetProvider = rest[0] ?? (modelProvider && (ROUTED_PROVIDERS as readonly string[]).includes(modelProvider) ? modelProvider : undefined);
+			if (!targetProvider || !(ROUTED_PROVIDERS as readonly string[]).includes(targetProvider)) throw new Error("select a Codex or Claude model, or use /usage account <provider>");
+			if (ctx.mode !== "tui") throw new Error("account picker needs the TUI; use /usage pin <account> [provider]");
+			const pool = rt.ready().engine.pool;
+			if (!pool) throw new Error("native account routing unavailable");
+			await rt.refreshIdentity(ctx);
+			const current = rt.dashboard().providers.find((entry) => entry.id === targetProvider);
+			const choices = accountChoices(await pool.slots(targetProvider), current?.lastUsed);
+			if (choices.length === 1) throw new Error(`no stored accounts for ${shortProvider(targetProvider)}`);
+			const picked = await ctx.ui.select(`${shortProvider(targetProvider)} account · last used: ${current?.lastUsed ?? "unknown"}`, choices.map((choice) => choice.label));
+			const choice = choices.find((entry) => entry.label === picked);
+			if (!choice) return;
+			if (choice.name === undefined) {
+				await run("auto", { provider: targetProvider });
+				return ctx.ui.notify(`${shortProvider(targetProvider)}: priority routing resumed`, "info");
+			}
+			await run("pin", { provider: targetProvider, name: choice.name });
+			return ctx.ui.notify(`${shortProvider(targetProvider)}: ${choice.name} pinned for the next request`, "info");
+		}
 		case "pin": {
 			const [target, targetProvider = provider] = rest;
 			if (!target) throw new Error("usage: /usage pin <account> [provider]");
 			await run("pin", { provider: targetProvider, name: target });
-			return ctx.ui.notify(`${shortProvider(targetProvider)}: ${target} is now first in priority`, "info");
+			return ctx.ui.notify(`${shortProvider(targetProvider)}: ${target} pinned for the next request (/usage auto to resume priority routing)`, "info");
 		}
 		case "auto":
 			await run("auto", { provider: rest[0] ?? provider });
@@ -188,7 +209,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 export function registerUsageCommand(pi: ExtensionAPI, rt: UsageRuntime, run: UsageAction, hub: Hub): void {
 	pi.registerCommand("usage", {
 		description: "Quota, usage and account routing dashboard (omo-extension)",
-		argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot]",
+		argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]|proxy]",
 		getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
 		handler: async (args, ctx) => {
 			rt.init(ctx);

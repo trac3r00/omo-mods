@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import { EMPTY_BURN, type BurnState } from "./burn.ts";
@@ -19,6 +20,15 @@ export interface UsageEvent {
 	from?: string;
 	to?: string;
 	reason: string;
+}
+
+export interface SessionIdentity {
+	pid: number;
+	providers: Record<string, { pin?: string; lastUsed?: string; accounts?: Array<{ name: string; label?: string }> }>;
+}
+
+export function sessionIdentityPath(dataDir: string, sessionId: string): string {
+	return join(dataDir, "usage", `session-${createHash("sha256").update(sessionId).digest("hex")}.json`);
 }
 
 export class UsageStore {

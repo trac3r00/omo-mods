@@ -51,12 +51,20 @@ interface StoredAccount {
 interface StoredCredential {
 	type?: string;
 	pinned?: string;
+	autoPin?: string;
 	accountPriority?: unknown;
+	sessionAccounts?: Record<string, { name?: string; at?: number }>;
 	accounts?: StoredAccount[];
 }
 
 interface RuntimeSurface {
 	loadCredentialPool(): Promise<PoolModules>;
+	credentialSelectionState?: Map<string, string | number>;
+	prepareRequest?(
+		model: { readonly provider: string },
+		options: { readonly sessionId?: string } | undefined,
+		slotAuth: { readonly slotName?: string } | undefined,
+	): Promise<{ readonly options: { readonly apiKey?: string; readonly onPayload?: (...args: unknown[]) => unknown } }>;
 	credentials: { read(provider: string, options?: Record<string, unknown>): Promise<unknown> };
 	config?: { getProvider?(provider: string): { credentials?: unknown } | undefined };
 	getAuth(provider: string, overrides?: { slotName?: string }): Promise<unknown>;
@@ -88,6 +96,8 @@ function asCredential(value: unknown): StoredCredential | undefined {
 	return isRecord(value) ? (value as StoredCredential) : undefined;
 }
 
+const requestSelections = new WeakMap<RuntimeSurface, Map<string, string | undefined>>();
+
 /**
  * Steering is planned from a snapshot but applied later under the auth/pool lock, so the block found
  * there wins when the native pool wrote something the plan did not see: an auth or disabled lock is
@@ -115,11 +125,33 @@ export class PoolAdapter {
 	private readonly runtime: RuntimeSurface;
 	private readonly auth: AuthStorageSurface;
 	private readonly registry: RegistryLike;
+	private readonly selections: Map<string, string | undefined>;
 
 	private constructor(runtime: RuntimeSurface, auth: AuthStorageSurface, registry: RegistryLike) {
 		this.runtime = runtime;
 		this.auth = auth;
 		this.registry = registry;
+		const observed = requestSelections.get(runtime);
+		this.selections = observed ?? new Map();
+		const prepareRequest = runtime.prepareRequest;
+		if (observed || typeof prepareRequest !== "function") return;
+		requestSelections.set(runtime, this.selections);
+		// Current OmO no longer publishes a selection map. Observe the resolved slot only
+		// when its request reaches the payload hook; quota reads and request previews do not count.
+		runtime.prepareRequest = async (model, options, slotAuth) => {
+			const prepared = await prepareRequest.call(runtime, model, options, slotAuth);
+			const onPayload = prepared.options.onPayload;
+			if (model.provider !== CODEX_PROVIDER || !options?.sessionId || !onPayload) return prepared;
+			const key = `${model.provider}\0${options.sessionId}`;
+			const matches = slotAuth?.slotName === undefined && prepared.options.apiKey
+				? (await this.credential(model.provider))?.accounts?.filter((account) => account.access === prepared.options.apiKey) ?? []
+				: [];
+			const name = slotAuth?.slotName ?? (matches.length === 1 ? matches[0]?.name : undefined);
+			return { ...prepared, options: { ...prepared.options, onPayload: (...args) => {
+				this.selections.set(key, name);
+				return onPayload(...args);
+			} } };
+		};
 	}
 
 	static from(registry: RegistryLike | undefined): PoolAdapter | { unavailable: string } {
@@ -167,15 +199,54 @@ export class PoolAdapter {
 			},
 			{ acquireLeases: false },
 		);
-		return raw.map((slot) => ({
-			provider,
-			lane: slot.lane,
-			name: slot.name,
-			...(slot.blockedUntil === undefined ? {} : { blockedUntil: slot.blockedUntil }),
-			...(slot.blockReason === undefined ? {} : { blockReason: slot.blockReason }),
-			...(slot.storedRevision === undefined ? {} : { revision: slot.storedRevision }),
-			pinned: slot.pinned === true,
-		}));
+		return raw.map((slot) => {
+			const label = credential?.accounts?.find((account) => account.name === slot.name)?.displayName;
+			return {
+				provider,
+				lane: slot.lane,
+				name: slot.name,
+				...(typeof label === "string" && label ? { label } : {}),
+				...(slot.blockedUntil === undefined ? {} : { blockedUntil: slot.blockedUntil }),
+				...(slot.blockReason === undefined ? {} : { blockReason: slot.blockReason }),
+				...(slot.storedRevision === undefined ? {} : { revision: slot.storedRevision }),
+				pinned: slot.pinned === true,
+			};
+		});
+	}
+
+	/** The last account selected for this session, if the native lane exposes a reliable record. */
+	async lastUsed(provider: string, sessionId: string): Promise<string | undefined> {
+		if (provider === CODEX_PROVIDER) {
+			const key = `${provider}\0${sessionId}`;
+			const selected = this.selections.has(key) ? this.selections.get(key) : this.runtime.credentialSelectionState?.get(key);
+			return typeof selected === "string" ? selected : undefined;
+		}
+		if (provider !== ANTHROPIC_PROVIDER) return undefined;
+		const credential = await this.credential(provider);
+		// The Claude lane writes sessionAccounts only for its automatic pin path.
+		if (!credential?.pinned || credential.autoPin !== credential.pinned) return undefined;
+		return credential.sessionAccounts?.[sessionId]?.name;
+	}
+
+	/** An explicit manual pin follows the native pool's next-request contract, not the extension's autoPin. */
+	async pinManually(provider: string, name: string): Promise<void> {
+		const slots = await this.slots(provider);
+		if (!slots.some((slot) => slot.name === name && slot.lane === "stored")) throw new Error(`unknown stored account ${name}`);
+		await this.auth.modify(provider, async (current) => {
+			const credential = asCredential(current);
+			if (!credential) throw new Error(`no stored credential for ${provider}`);
+			const { autoPin: _automatic, ...rest } = credential;
+			return { ...rest, pinned: name };
+		});
+	}
+
+	async clearManualPin(provider: string): Promise<void> {
+		await this.auth.modify(provider, async (current) => {
+			const credential = asCredential(current);
+			if (!credential || (credential.pinned === undefined && credential.autoPin === undefined)) return undefined;
+			const { pinned: _pin, autoPin: _automatic, ...rest } = credential;
+			return rest;
+		});
 	}
 
 

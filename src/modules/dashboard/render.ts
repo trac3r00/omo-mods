@@ -250,6 +250,8 @@ function money(value: number, currency = "USD"): string {
 /** Which provider's per-account breakdown is open (hovered or clicked), and where each provider's line was drawn. */
 export interface QuotaFocus {
 	focus?: string;
+	/** Tiny strips keep provider and credit rows instead of spending height on identity detail. */
+	identity?: boolean;
 	/** Filled with line index -> provider id for every provider with more than one account. */
 	rows?: Map<number, string>;
 }
@@ -296,6 +298,14 @@ export function accountBreakdownLines(provider: ProviderView, width: number, now
 	return lines.map((l) => truncateToWidth(l, width));
 }
 
+function quotaIdentity(provider: ProviderView, width: number): string[] {
+	const next = provider.pin ? `${provider.pinObserved ? "Native pin" : "Reported pin"}: ${provider.pin}` : provider.pinObserved ? "Native pin: none" : "Pin: unknown";
+	return [
+		truncateToWidth(`   ${c.dim(`Last used: ${provider.lastUsed ?? "unknown"}`)}`, width),
+		truncateToWidth(`   ${c.dim(next)}`, width),
+	];
+}
+
 /**
  * One bar per quota window for every account of every connected provider, then a credit bar per
  * API-key provider (`compact` keeps only each provider's active account), so the tightest window
@@ -313,6 +323,7 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
 		lines.push(spread(`   ${c.bold(provider.title)}`, c.dim(`${aliasNote ? `${aliasNote} · ` : ""}${usable}/${merged.length} usable `), width));
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
+		if (provider.accounts.length > 1) lines.push(...quotaIdentity(provider, width));
 		if (merged.length > 1) {
 			pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
 				const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
@@ -377,7 +388,13 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		const pools = pooledWindows(merged.map((m) => m.account));
 		const lasting = pools.filter((pool) => pool.kind === "weekly" || pool.kind === "monthly");
 		const tight = [...(lasting.length ? lasting : pools)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
-		const name = pad(c.bold(provider.title), nameWidth);
+		const compact = interact.identity === false;
+		const account = compact ? [
+			provider.lastUsed ? `last ${provider.lastUsed}` : "",
+			provider.pin && provider.pin !== provider.lastUsed ? `${provider.pinObserved ? "pin" : "reported"} ${provider.pin}` : "",
+		].filter(Boolean).join(" ") || "account unknown" : "";
+		const title = compact && provider.id === "chatgpt-subscription" ? "Codex" : provider.title;
+		const name = compact ? `${c.bold(title)}${account ? c.teal(` ${account}`) : ""}` : pad(c.bold(title), nameWidth);
 		if (!tight) {
 			lines.push(truncateToWidth(`${name} ${c.dim("no quota reported")}`, width));
 			continue;
@@ -389,6 +406,7 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
 		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
+		if (provider.accounts.length > 1 && interact.identity !== false) lines.push(...quotaIdentity(provider, width));
 		for (const { account } of merged) {
 			if (account.blockedUntil && account.blockedUntil > now) lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
 		}
@@ -689,14 +707,14 @@ export function todoColumnLines(input: StripInput, width: number, height: number
 /** The Quota HUD: every window of every account when that fits `height`, else one line per provider. */
 export function quotaColumnLines(input: StripInput, width: number, height: number, interact?: QuotaFocus): string[] {
 	if (input.quota.providers.length + input.quota.api.length === 0) return [];
-	const multi = input.quota.providers.some((p) => mergeAliases(p.accounts).length > 1);
+	const multi = input.quota.providers.some((p) => p.accounts.length > 1);
 	// The hint only shows in the live pane (which passes `interact`), so it never widens the column.
-	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.faint(" · hover or click a provider for its accounts") : ""}`;
+	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.teal(" · /usage account to switch") : ""}`;
 	const body = (focus: string | undefined, rows: Map<number, string>): string[] => {
 		const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode, { ...(focus ? { focus } : {}), rows }).map((l) => l.replace(/^ {1,3}/, ""));
 		if (detail.length <= height - 1) return detail;
 		rows.clear();
-		return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows });
+		return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows, identity: height >= 10 });
 	};
 	const rows = new Map<number, string>();
 	let lines = body(interact?.focus, rows);
@@ -750,7 +768,7 @@ export function renderStrip(input: StripInput, width: number, height: number, fr
 		const cols = [fit(todoColumnLines(input, w.todo, height, frame), w.todo, height), fit(sessionColumnLines(input, w.session), w.session, height), fit(quotaColumnLines(input, w.quota, height), w.quota, height)];
 		return Array.from({ length: height }, (_, row) => cols.map((col) => col[row] ?? "").join(sep));
 	}
-	const summary = (w: number): string[] => quotaSummaryLines(input.quota, w, input.now, input.quotaMode);
+	const summary = (w: number): string[] => quotaSummaryLines(input.quota, w, input.now, input.quotaMode, { identity: height >= 10 });
 	if (width >= 90) {
 		const rightW = Math.min(width - 3 - TODO_MIN, QUOTA_MAX, contentWidth([...sessionColumnLines(input, QUOTA_MAX), ...summary(QUOTA_MAX)]));
 		const todoW = width - rightW - 3;

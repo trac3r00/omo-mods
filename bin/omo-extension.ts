@@ -274,17 +274,21 @@ async function main(argv: string[]): Promise<number> {
 				return 1;
 			}
 			const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.ts");
+			const { readDashboardConfig } = await import("../src/modules/dashboard/config.ts");
 			let quota: { providers: DashboardState["providers"]; api: DashboardState["api"] } = { providers: [], api: [] };
 			let quotaAt = 0;
+			let quotaIdentity = "";
 			const options = {
 				dataDir: extensionDataDir(agentDir),
 				ownerPane,
 				sessionsDir: join(agentDir, "sessions"),
-				quota: () => {
-					if (Date.now() - quotaAt >= 10_000) {
-						const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, now: Date.now() });
+				quota: (identity?: Parameters<typeof buildDashboard>[0]["identity"]) => {
+					const key = JSON.stringify([identity ?? null, store.snapshot().updatedAt]);
+					if (key !== quotaIdentity || Date.now() - quotaAt >= 10_000) {
+						const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, ...(identity ? { identity } : {}), now: Date.now() });
 						quota = { providers: state.providers, api: state.api };
 						quotaAt = Date.now();
+						quotaIdentity = key;
 					}
 					return quota;
 				},

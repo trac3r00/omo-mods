@@ -14,7 +14,7 @@ import { backgroundOutput, JOB_OUTPUT_ENTRY, emptyView, hitRate, SessionLogFollo
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
 import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
-import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
+import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, selectedQuota, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 
@@ -118,6 +118,7 @@ function provider(id: string, title: string, accounts: Array<{ label: string; ac
 	return {
 		id,
 		title,
+		lastUsed: accounts.find((a) => a.active)?.label,
 		notes: [],
 		accounts: accounts.map((a) => ({
 			provider: id, account: a.label, label: a.label, source: "subscription", models: [], subLimits: [], tier: "included", fetchedAt: 0,
@@ -146,6 +147,27 @@ const OPENROUTER = {
 const QUOTA: QuotaData = { providers: PROVIDERS, api: [OPENROUTER] };
 
 describe("bottom strip", () => {
+	test("quota identity follows only the owning session's native selection", () => {
+		const selected = { pid: 42, providers: { "chatgpt-subscription": { lastUsed: "login-2", pin: "default" } } };
+		const current = selectedQuota(QUOTA, selected, 42).providers[0];
+		expect(current?.accounts.find((account) => account.active)?.account).toBe("login-2");
+		expect(current?.pin).toBe("default");
+		expect(selectedQuota(QUOTA, selected, 43)).toBe(QUOTA);
+		const missing = selectedQuota({ ...QUOTA, providers: QUOTA.providers.map((provider) => ({ ...provider, pin: "old" })) }, { pid: 42, providers: {} }, 42);
+		expect(missing.providers[0]?.pin).toBe("old");
+		expect(missing.providers[0]?.pinObserved).toBeUndefined();
+	});
+
+	test("narrow quota panes preserve both account identities and the switch command", () => {
+		const quota = selectedQuota(QUOTA, { pid: 42, providers: { "chatgpt-subscription": { lastUsed: "login-2", pin: "default" } } }, 42);
+		const summary = strip(quotaSummaryLines(quota, 48, 0)).split("\n");
+		expect(summary[1]).toContain("login-2");
+		expect(summary[2]).toContain("default");
+		expect(summary.every((line) => line.length <= 48)).toBe(true);
+		const pane = strip(quotaColumnLines({ view: emptyView(), quota, ended: false, now: 0 }, 48, 12, { rows: new Map() })).split("\n");
+		expect(pane[0]).toContain("/usage account");
+	});
+
 	const bigTodo = () => {
 		const tasks = Array.from({ length: 30 }, (_, i) => ({ content: `task ${i}`, status: i < 20 ? "completed" : i === 20 ? "in_progress" : "pending" }) as const);
 		return {
@@ -173,8 +195,8 @@ describe("bottom strip", () => {
 		expect(tall).toContain("login-2");
 		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 6));
 		expect(short).not.toContain("login-2");
-		expect(short).toMatch(/ChatGPT \/ Codex\s+week\s+█+░+ 16%/);
-		expect(short).toMatch(/Claude\s+week\s+█+░* 93%/);
+		expect(short).toMatch(/Codex\s+last default\s+week\s+█+░+ 16%/);
+		expect(short).toMatch(/Claude\s+last default\s+week\s+█+░* 93%/);
 		expect(short).toContain("default blocked 2h 0m");
 		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
 	});
@@ -699,7 +721,8 @@ describe("pane processes", () => {
 		const rows = new Map<number, string>();
 		const lines = strip(quotaColumnLines(input, 90, 4, { focus: "chatgpt-subscription", rows })).split("\n");
 		expect(lines).toHaveLength(4);
-		expect(lines[1]).toContain("ChatGPT / Codex");
+		expect(lines[1]).toContain("Codex");
+		expect(lines[1]).toContain("default");
 		expect(lines[2]).toContain("login-2 1%");
 		expect(rows.get(1)).toBe("chatgpt-subscription");
 		const tight = strip(quotaColumnLines(input, 90, 2, { focus: "chatgpt-subscription", rows })).split("\n");
