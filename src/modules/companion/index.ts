@@ -28,6 +28,7 @@ function nextAction(alert: Alert): { next: string; command?: string } | undefine
 		case "busy":
 		case "idle":
 		case "switch":
+		case "window":
 		case "test":
 			return undefined;
 		default: {

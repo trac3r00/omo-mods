@@ -1,10 +1,14 @@
 import { join } from "node:path";
+import { watch } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 import { onBeforeAgentStart } from "../../shared/preview.ts";
-import { safeInterval, safeTimeout } from "../../shared/timers.ts";
+import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
+import { ensureProxy, useProxyFor } from "../proxy/auto.ts";
+import { checkOpenGatewayWindows } from "../proxy/window-monitor.ts";
+import { dropForeignThinking } from "../proxy/foreign-thinking.ts";
 import { createUsageActions } from "./actions.ts";
 import { registerUsageCommand } from "./command.ts";
 import { updateModelCatalog } from "./model-catalog.ts";
@@ -22,9 +26,15 @@ const EXTENSION_VERSION = readJson<{ version?: string }>(join(extensionPackageRo
 const isRouted = (provider: string | undefined): provider is string => provider !== undefined && (ROUTED_PROVIDERS as readonly string[]).includes(provider);
 
 export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
+	// A fallback model must not inherit the previous model's reasoning as visible text.
+	pi.on("context", (event, ctx) => {
+		const messages = dropForeignThinking(event.messages, ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
+		return messages ? { messages } : undefined;
+	});
 	const rt = new UsageRuntime();
 	const run = createUsageActions(rt);
 	let pollTimer: ReturnType<typeof setInterval> | undefined;
+	let stopAuthWatch: (() => void) | undefined;
 	const readingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	async function tick(force = false): Promise<void> {
@@ -39,7 +49,23 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		}
 		await incidents.check();
 		await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+		if (Object.values(store.models()).some((model) => model.provider === "opengateway")) {
+			if (rt.lastCtx?.mode !== "json") {
+				// A proxy that died mid-session would fail every OpenGateway turn; bring it back.
+				const proxy = await ensureProxy({ agentDir: store.agentDir });
+				if (proxy.status === "running" && proxy.started) rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
+			}
+			try {
+				for (const transition of await checkOpenGatewayWindows()) {
+					rt.lastCtx?.ui.notify(`OpenGateway: ${transition.message}`, "info");
+					emitAlert({ kind: "window", title: "OpenGateway discount change", body: transition.message });
+				}
+			} catch {
+				// The window monitor is advisory; polling must keep going.
+			}
+		}
 		if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION })) {
+			await rt.refreshIdentity();
 			rt.updateStatus();
 			return;
 		}

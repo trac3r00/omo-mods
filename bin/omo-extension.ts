@@ -30,6 +30,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 	const service = process.argv[2];
 	const { messagingCommand } = await import("../src/modules/messaging/index.ts");
 	process.exitCode = await messagingCommand(service, process.argv.slice(3));
+} else if (process.argv[2] === "proxy") {
+	const { proxyCommand } = await import("../src/modules/proxy/cli.ts");
+	process.exitCode = await proxyCommand(process.argv.slice(3));
 } else {
 	process.exitCode = await dashboardMain();
 }
@@ -74,6 +77,7 @@ const HELP = `omo-extension - add-ons for OmO
   omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
   omo-extension slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-extension discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
+  omo-extension proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
   omo-extension aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
 Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;

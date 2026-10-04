@@ -64,21 +64,22 @@ describe("usage views", () => {
 		const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
 		expect(state.api.map(({ provider }) => provider)).toEqual(["openrouter", "opengateway"]);
 		const gateway = state.api.find(({ provider }) => provider === "opengateway");
-		expect(gateway).toMatchObject({ label: "OpenGateway", error: "balance unavailable", tier: "unknown" });
+		expect(gateway).toMatchObject({ label: "OpenGateway", tier: "unknown" });
+		expect(gateway?.error).toContain("https://opengateway.ai/billing");
 		expect(gateway?.credits).toBeUndefined();
 		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
 		expect(renderDashboard(state, 100, plain).join("\n")).toContain("OpenGateway");
-		expect(renderDashboard(state, 100, plain).join("\n")).toContain("balance unavailable");
+		expect(renderDashboard(state, 100, plain).join("\n")).toContain("https://opengateway.ai/billing");
 	});
 
 	test("status line names the account in use, its headroom, and how many accounts still have quota", () => {
-		const state = buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW });
-		expect(statusLine(state)).toBe("⛁ codex login-3 91% 1/2");
+		const state = buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, identity: { "chatgpt-subscription": { lastUsed: "login-3", pin: "login-3" } }, now: NOW });
+		expect(statusLine(state)).toBe("⛁ codex last login-3 91% 1/2");
 	});
 
 	test("the terminal dashboard shows tiers, the active marker and the routing reason", () => {
 		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
-		const lines = renderDashboard(buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW }), 100, plain, { keyHints: false, steeringNote: false });
+		const lines = renderDashboard(buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, identity: { "chatgpt-subscription": { lastUsed: "login-3", pin: "login-3" } }, now: NOW }), 100, plain, { keyHints: false, steeringNote: false });
 		const text = lines.join("\n");
 		expect(text).toContain("▸ login-3");
 		expect(text).toContain("exhausted");

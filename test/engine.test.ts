@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageEngine } from "../src/modules/usage/engine.ts";
-import type { PoolAdapter } from "../src/modules/usage/pool.ts";
+import { PoolAdapter } from "../src/modules/usage/pool.ts";
+import { API_CREDIT_READERS } from "../src/modules/usage/providers/api-credits.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 
@@ -51,6 +52,37 @@ describe("full poll schedule", () => {
 });
 
 describe("refresh failures", () => {
+	test("a failed browser refresh retains its balance timestamp and adds no fresh history", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-ext-browser-engine-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		store.mergeAccounts([{
+			provider: "opengateway", account: "default", label: "OpenGateway", source: "api",
+			windows: [], subLimits: [], models: [], tier: "included", fetchedAt: 1_000,
+			credits: { kind: "api-balance", enabled: true, usable: true, balance: 29.02, currency: "USD" },
+		}], 1_000);
+		const pool = PoolAdapter.from({
+			modelRuntime: {
+				loadCredentialPool: async () => { throw new Error("subscription pool is not used by this API-only refresh"); },
+				getAuth: async () => undefined,
+				credentials: { read: async () => undefined },
+			},
+			authStorage: { modify: async () => undefined },
+			getApiKeyForProvider: async (provider) => provider === "opengateway" ? "fixture-key" : undefined,
+		});
+		if ("unavailable" in pool) throw new Error(pool.unavailable);
+		const reader = API_CREDIT_READERS.find((item) => item.provider === "opengateway");
+		if (!reader) throw new Error("missing OpenGateway reader");
+		const read = spyOn(reader, "read").mockRejectedValue(new Error("login expired"));
+		try {
+			const snapshot = await new UsageEngine(store, pool, () => 2_000).refresh({ providers: [] });
+			expect(snapshot.accounts[0]).toMatchObject({ fetchedAt: 1_000, refreshError: "login expired", credits: { balance: 29.02 } });
+			expect(store.history(0)).toEqual([]);
+		} finally {
+			read.mockRestore();
+		}
+	});
+
 	test("a failed refresh keeps the last good reading, marks it, and teaches the burn estimator nothing", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "omo-ext-engine-"));
 		dirs.push(dir);

@@ -272,11 +272,39 @@ describe("bottom strip", () => {
 		};
 		const quota: QuotaData = { ...QUOTA, api: [...QUOTA.api, unavailable] };
 		const lines = strip(quotaSummaryLines(quota, 90, 0)).split("\n");
-		expect(lines.find((line) => line.includes("OpenGateway"))).toMatch(/OpenGateway\s+balance unavailable/);
+		expect(lines.join("\n")).toContain("https://opengateway.ai/billing");
 		expect(lines.find((line) => line.includes("OpenGateway"))).not.toMatch(/[█░]\s*\d+%/);
 		expect(lines.join("\n")).toContain("OpenRouter");
 		expect(lines.join("\n")).toContain("Claude");
-		expect(strip(quotaLines(quota, 90, 0, true))).toContain("balance unavailable");
+		expect(strip(quotaLines(quota, 90, 0, true))).toContain("https://opengateway.ai/billing");
+	});
+
+	test("native identity remains visible when identical quota readings merge login aliases", () => {
+		const aliased = {
+			...provider("chatgpt-subscription", "ChatGPT / Codex", [
+				{ label: "alias-a", windows: [["Weekly", "weekly", 20]] },
+				{ label: "alias-b", active: true, windows: [["Weekly", "weekly", 20]] },
+			]),
+			lastUsed: "alias-b", pin: "alias-a", pinObserved: true,
+		};
+		const input = { view: emptyView(), quota: { providers: [aliased], api: [] }, ended: false, now: 0 };
+		const text = strip(quotaColumnLines(input, 48, 12, {}));
+		expect(text).toContain("Last used: alias-b");
+		expect(text).toContain("Native pin: alias-a");
+		expect(text).toContain("/usage account");
+	});
+
+	test("a compact quota pane retains the last-used and next-account names", () => {
+		const scoped = {
+			...provider("chatgpt-subscription", "ChatGPT / Codex", [
+				{ label: "default", windows: [["Weekly", "weekly", 20]] },
+				{ label: "login-2", windows: [["Weekly", "weekly", 30]] },
+			]),
+			lastUsed: "default", pin: "login-2", pinObserved: true,
+		};
+		const text = strip(quotaColumnLines({ view: emptyView(), quota: { providers: [scoped], api: [] }, ended: false, now: 0 }, 60, 4, {}));
+		expect(text).toContain("default");
+		expect(text).toContain("login-2");
 	});
 
 	test("finished phases collapse before the list turns into a window", () => {

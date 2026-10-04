@@ -1,6 +1,6 @@
 import { health } from "./health.ts";
 
-export const ALERT_KINDS = ["blocked", "done", "paused", "stopped", "switch", "stall", "freeze", "incident", "cap", "backlog", "busy", "idle", "test"] as const;
+export const ALERT_KINDS = ["blocked", "done", "paused", "stopped", "switch", "stall", "freeze", "incident", "cap", "backlog", "busy", "idle", "window", "test"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface Alert {

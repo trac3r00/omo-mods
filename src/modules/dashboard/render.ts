@@ -1,7 +1,7 @@
 import { color as c, pad, paint, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
 import type { TaskActivity, TaskState } from "../activity/collect.ts";
 import type { AccountUsage } from "../usage/types.ts";
-import type { ProviderView } from "../usage/view.ts";
+import { OPENGATEWAY_BILLING_URL, type ProviderView } from "../usage/view.ts";
 import type { WatchdogState } from "../control/watch-state.ts";
 import type { QuotaMode } from "./config.ts";
 import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS, tildePath } from "./hud.ts";
@@ -341,8 +341,15 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 	for (const account of quota.api) {
 		const credits = account.credits;
 		const currency = credits?.currency ?? account.spend?.currency ?? "USD";
-		const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left` : credits?.unlimited ? "unlimited" : "";
+		const stale = account.refreshError;
+		const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left${stale ? " · stale" : ""}` : credits?.unlimited ? "unlimited" : "";
 		lines.push(spread(`   ${c.bold(account.label)}`, c.dim(`${left} `), width));
+		if (account.provider === "opengateway" && account.error && !credits) {
+			lines.push(truncateToWidth(`   ${c.dim("Monitor login: /usage opengateway login")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+			continue;
+		}
+		if (account.provider === "opengateway" && account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
+		if (account.refreshError) lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
 		const used = credits?.used ?? 0;
 		const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
 		const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
@@ -391,9 +398,19 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		const currency = credits?.currency ?? account.spend?.currency ?? "USD";
 		const used = credits?.used ?? 0;
 		const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
-		const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left`) : "";
+		const stale = account.refreshError;
+		const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left${stale ? " · stale" : ""}`) : "";
 		const name = pad(c.bold(account.label), nameWidth);
+		if (account.provider === "opengateway" && account.error && !credits) {
+			if (interact.identity === false) lines.push(truncateToWidth(`${name} ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+			else lines.push(truncateToWidth(`${name} ${c.dim("monitor login required")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+			continue;
+		}
 		lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${left}`, width));
+		if (account.provider === "opengateway" && interact.identity !== false) {
+			if (account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
+			if (account.refreshError) lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
+		}
 	}
 	return lines;
 }

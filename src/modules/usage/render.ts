@@ -182,6 +182,8 @@ export function renderDashboard(
 			const month = api.spend?.monthly !== undefined ? ` · 30d ${formatMoney(api.spend.monthly)}` : "";
 			const status = api.error ? theme.fg("error", api.error) : `${balance}${month}`;
 			lines.push(`   ${pad(api.label, 20)} ${status}`);
+			if (api.plan) lines.push(theme.fg("dim", `      ${api.plan}`));
+			if (api.refreshError) lines.push(theme.fg("dim", `      refresh failed (${api.refreshError}) · cached reading ${formatDuration(now - api.fetchedAt)} ago`));
 		}
 		lines.push("");
 	}

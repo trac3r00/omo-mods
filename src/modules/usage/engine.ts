@@ -140,9 +140,14 @@ export class UsageEngine {
 				if (!key) return;
 				const base = { provider: reader.provider, account: "default", label: reader.label, source: reader.source ?? ("api" as const) };
 				try {
-					const parsed = await reader.read(key, AbortSignal.timeout(FETCH_TIMEOUT_MS));
+					const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
 					out.push({ ...base, ...parsed, fetchedAt: this.now() });
 				} catch (error) {
+					const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
+					if (lastGood) {
+						out.push({ ...lastGood, refreshError: errorText(error) });
+						return;
+					}
 					out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
 				}
 			}),

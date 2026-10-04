@@ -1,10 +1,12 @@
 import type { AccountUsage, UsageWindow } from "../types.ts";
 import { isRecord, num } from "../util.ts";
+import { readOpenGatewayBalance } from "./opengateway.ts";
 
 export interface ApiCreditReader {
 	provider: string;
 	label: string;
 	source?: "api" | "subscription";
+	readonly timeoutMs?: number;
 	read(key: string, signal?: AbortSignal): Promise<Omit<AccountUsage, "provider" | "account" | "label" | "source" | "fetchedAt">>;
 }
 
@@ -103,6 +105,12 @@ export function parseVercelCredits(body: unknown): Omit<AccountUsage, "provider"
 }
 
 export const API_CREDIT_READERS: readonly ApiCreditReader[] = [
+	{
+		provider: "opengateway",
+		label: "OpenGateway",
+		timeoutMs: 30_000,
+		read: readOpenGatewayBalance,
+	},
 	{
 		provider: "openrouter",
 		label: "OpenRouter",

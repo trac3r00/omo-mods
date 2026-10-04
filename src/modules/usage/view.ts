@@ -136,7 +136,7 @@ export function buildDashboard(input: {
 			models: [],
 			tier: "unknown",
 			fetchedAt: now,
-			error: "balance unavailable",
+			error: model.provider === "opengateway" ? `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}` : "balance unavailable",
 		});
 	}
 	return {

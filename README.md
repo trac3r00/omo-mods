@@ -179,6 +179,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `omo-extension repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
 | `omo-extension web [usage\|skills\|activity]` | Open the dashboard in your browser |
 | `omo-extension usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
+| `omo-extension proxy start\|stop\|status [--port N]` | Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their deeper off-peak discount is active; the smaller peak-window discount gets `429` + `Retry-After` until it opens |
 | `omo-extension activity [--watch]` | Background tasks and Herdr agents |
 | `omo-extension timer [--watch]` | The running OmO timer |
 | `omo-extension herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously |

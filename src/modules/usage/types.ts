@@ -121,6 +121,7 @@ export interface SlotView {
 	provider: string;
 	lane: string;
 	name: string;
+	label?: string;
 	blockedUntil?: number;
 	blockReason?: string;
 	/** Revision the native pool binds health to (codex lane); undefined for lanes that store health inline. */
