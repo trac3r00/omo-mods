@@ -99,6 +99,7 @@ describe("SkillManager", () => {
 			"phone-facetime",
 			"pro-review",
 			"project-management",
+			"prompt-builder",
 			"session-finder",
 			"slack-messenger",
 			"software-developer",

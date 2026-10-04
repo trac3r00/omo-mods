@@ -11,6 +11,9 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
+- Bundled `prompt-builder` skill: `$prompt-builder <task>` wraps the task in
+  Q's verbatim work prompt (ulw explore, end user and ideal state, QA
+  scenarios, quick-task split, goal with mass ulw loop); `preview` prints it.
 - Runtime repairs come back by themselves after an OmO update: a session on an
   unrepaired engine starts one background job that waits until every OmO window
   is closed (it never closes one), then re-applies the reviewed repair; the next
