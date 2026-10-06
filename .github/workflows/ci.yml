@@ -49,6 +49,10 @@ jobs:
           echo "PRO_REVIEW_ORACLE_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
 
       - name: Typecheck, build, tests, skill tests
+        # The linked engine is a pristine npm install: no repair recipe is applied to it, so tests that need
+        # a repaired engine skip here, as they do in compat's unrepaired run.
+        env:
+          OMO_EXTENSION_ENGINE_UNREPAIRED: "1"
         run: npm run check
 
       - name: Committed dist matches the sources
