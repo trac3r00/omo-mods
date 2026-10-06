@@ -11,7 +11,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Changed
 
-- Removed runtime-repair recipes for OmO releases older than 5.1.12 (catalog
+- Removed runtime-repair recipes for OmO releases older than 5.1.16 (catalog
   keeps the newest two reviewed releases).
 - On OmO 5.1.16 the repair no longer raises the per-prompt skill cap or extends
   the usage-limit pattern: OmO provides both now. Set
@@ -28,8 +28,8 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - Bundled `prompt-builder` skill: `$prompt-builder <task>` wraps the task in
   Q's verbatim work prompt (ulw explore, end user and ideal state, QA
   scenarios, quick-task split, goal with mass ulw loop); `preview` prints it.
-- OmO 5.1.16 and 5.1.12 support: exact runtime repairs for Senpi 2026.10.7
-  and 2026.10.2; `omo-extension upgrade 5.1.16` is allowed.
+- OmO 5.1.21 and 5.1.16 support: exact runtime repairs for Senpi 2026.10.10-3
+  and 2026.10.7; `omo-extension upgrade 5.1.21` is allowed.
 - `/usage` says when the running engine is not repaired, so priority order and
   session stickiness are not applied and only the pin is.
 - `bun scripts/port-check.ts [latest|<version>]` trials a mechanical recipe
