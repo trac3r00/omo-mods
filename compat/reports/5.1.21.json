@@ -1,0 +1,88 @@
+{
+	"at": "2026-10-06T21:26:43.765Z",
+	"senpi": "2026.10.10-3",
+	"omo": "5.1.21",
+	"pass": true,
+	"checks": [
+		{
+			"name": "repair recipe",
+			"ok": true,
+			"detail": "patched"
+		},
+		{
+			"name": "seam · server-pause · engine skips retry for no-turn-retry errors",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · server-pause · message_end handlers may replace the message",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · steering · credential pool loader",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · steering · rotation slot listing",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · steering · slot health writes",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · steering · auth storage read",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · steering · auth storage modify",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · control · input events carry their source",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · control · steer and follow-up delivery",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · aside · model registry streams with request-time auth",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · aside · settings expose fallback chains",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "seam · aside · session branch reads",
+			"ok": true,
+			"detail": "present"
+		},
+		{
+			"name": "extension API",
+			"ok": true,
+			"detail": "168 members · +0 -0"
+		},
+		{
+			"name": "typecheck",
+			"ok": true,
+			"detail": "clean"
+		},
+		{
+			"name": "tests",
+			"ok": true,
+			"detail": "693 pass, 0 fail"
+		}
+	]
+}

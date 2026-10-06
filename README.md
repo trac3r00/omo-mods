@@ -7,7 +7,7 @@
 **An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-0.8.0-2e7d32)](CHANGELOG.md)
-[![OmO](https://img.shields.io/badge/OmO-5.1.16%20%7C%205.1.12-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![OmO](https://img.shields.io/badge/OmO-5.1.21%20%7C%205.1.16-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -48,7 +48,7 @@ omo-extension status             # version, OmO registration, update check, OmO 
 `setup` runs `omo install <the global install>` for you, so OmO loads the same
 copy that provides the `omo-extension` command. Start OmO again and the
 extension is live: status line, `/ext`, `/usage` and the rest. Requires
-Node.js 24+ and OmO 5.1.16 (or 5.1.12); newer builds run under the
+Node.js 24+ and OmO 5.1.21 (or 5.1.16); newer builds run under the
 guard, which switches off only what changed. Both OmO's official bun install
 (`bun add -g omo-ai`) and an npm global install are supported.
 
@@ -206,7 +206,7 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-extension upgrade            # latest release; or: omo-extension upgrade 5.1.16 / beta
+omo-extension upgrade            # latest release; or: omo-extension upgrade 5.1.21 / beta
 ```
 
 It refuses a version that has no reviewed repair recipe before changing
@@ -216,10 +216,10 @@ manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
 accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.1.16 and 5.1.12. The catalog retains the newest two reviewed OmO releases;
+OmO 5.1.21 and 5.1.16. The catalog retains the newest two reviewed OmO releases;
 an install repaired with an older, removed recipe is reported unsupported and
 is restored by reinstalling a reviewed version, for example
-`omo-extension upgrade 5.1.16`. From 5.1.16 the skill cap is OmO's own
+`omo-extension upgrade 5.1.21`. From 5.1.16 the skill cap is OmO's own
 `maxSkillExpansionsPerPrompt` setting (default 5), so the repair no longer raises it.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 

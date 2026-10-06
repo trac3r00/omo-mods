@@ -2,22 +2,22 @@ import { expect, test } from "bun:test";
 import { repairRecipeCheck } from "../scripts/compat.ts";
 import { formatPortResult } from "../scripts/port-check.ts";
 
-const recipes = [{ engineVersion: "2026.10.2", omoVersion: "5.1.12" }] as const;
+const recipes = [{ engineVersion: "2026.10.7", omoVersion: "5.1.16" }] as const;
 
 test("repair recipe passes when an exact reviewed candidate was applied", () => {
-	const result = repairRecipeCheck("5.1.12", "2026.10.2", recipes, "patched");
+	const result = repairRecipeCheck("5.1.16", "2026.10.7", recipes, "patched");
 	expect(result).toMatchObject({ name: "repair recipe", ok: true, detail: "patched" });
 });
 
 test("repair recipe fails when OmO changes but the engine build is reused", () => {
-	const result = repairRecipeCheck("5.1.16", "2026.10.2", recipes);
+	const result = repairRecipeCheck("5.1.21", "2026.10.7", recipes);
 	expect(result.name).toBe("repair recipe");
 	expect(result.ok).toBe(false);
-	expect(result.detail).toContain("scripts/port-check.ts 5.1.16");
+	expect(result.detail).toContain("scripts/port-check.ts 5.1.21");
 });
 
 test("repair recipe fails when an exact recipe could not apply", () => {
-	const result = repairRecipeCheck("5.1.12", "2026.10.2", recipes, "unsupported");
+	const result = repairRecipeCheck("5.1.16", "2026.10.7", recipes, "unsupported");
 	expect(result.ok).toBe(false);
 	expect(result.detail).toContain("unsupported");
 });
