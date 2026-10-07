@@ -12,6 +12,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
+  are drawn (a provider with nothing longer keeps its short window),
+  percentages have one decimal, each account's plan tier sits on its row, and
+  credit bars say what they are measured against (`of $280`); a balance at or
+  below zero draws a full bar labelled exhausted. The OpenGateway team line and
+  refresh-error text are gone from the HUD (the `stale` marker stays), and
+  providers without a balance reader no longer get a "balance unavailable" row.
 - **pro-review drops the Oracle names it owns**: `transport-guard.mjs`,
   `--transport-cli`/`--transport-home`, `PRO_REVIEW_TRANSPORT_CLI` (the old
   names still work). Only the pinned `@steipete/oracle` package, its `ORACLE_*`
@@ -42,6 +49,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **OmO Actions pane** below the OmO Agents roster (on by default,
+  `/dashboard actions on|off`): unanswered native questions, blockers (failed,
+  interrupted or stale tasks, failed or paused jobs, a blocked goal) and
+  not-started work (queued tasks, pending todos). Enter or a click opens an
+  item with a `$prompt-builder` draft; `e` edits, `r` resets, `c` copies it to
+  the clipboard, `h` shows resolved history. Drafts persist per session and
+  nothing is ever sent to an agent.
 - **Bundled skills now update.** A bundled skill you never edited is replaced
   by the shipped version on start (old copy in the `/skills` trash); installs
   from before this release are matched against earlier shipped versions in the
@@ -94,6 +108,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- The roster, Actions pane and activity views read OmO's native per-project
+  task store (`~/.omo/agent/projects/<name>-<sha>/senpi-task`), so subagents
+  show up again on current OmO builds; `OMO_TASK_DIR`, `task.state_dir` and a
+  populated `<cwd>/.omo/senpi-task` keep their precedence.
 - The Clock pane reports the model and native fast-mode state at session startup
   and after model changes, including a remembered fast preference on `/new`.
 - Quota panes distinguish the account last selected for this session from the
