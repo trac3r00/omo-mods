@@ -50,7 +50,7 @@ jobs:
 
       - name: Apply the reviewed repair recipe to the linked engine
         # Tests such as the pool's session-stickiness case drive the repaired engine, as compat's repaired run does.
-        run: bun bin/omo-extension.ts repair apply --engine-root "$(node -p 'require("fs").realpathSync(".host/senpi")')"
+        run: bun bin/omo-mods.ts repair apply --engine-root "$(node -p 'require("fs").realpathSync(".host/senpi")')"
 
       - name: Typecheck, build, tests, skill tests
         run: npm run check
