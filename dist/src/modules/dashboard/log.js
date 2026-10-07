@@ -2,6 +2,95 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { isRecord, num } from "../usage/util.js";
 import { jobKey } from "./jobs.js";
+const ASK_TOOLS = new Set(["request_user_input", "ask_user_question"]);
+const ASK_QUESTION_ENTRY = "ask-user:question";
+const ASK_SETTLEMENT_ENTRY = "ask-user:settlement";
+const ANSWER_FRAME = /^\[Answer to question ([^\]\r\n]+)\]\r?\n/;
+const QUESTION_LIMIT = 100;
+const QUESTION_TITLE_MAX = 160;
+const QUESTION_DETAIL_MAX = 2000;
+const SETTLED_LIMIT = 5000;
+/** Request IDs that already reached a terminal outcome, so replay or reordering cannot reopen them. */
+const settledQuestions = new WeakMap();
+function settleQuestion(view, id) {
+    const settled = settledQuestions.get(view) ?? new Set();
+    settledQuestions.set(view, settled);
+    settled.add(id);
+    if (settled.size > SETTLED_LIMIT)
+        for (const old of settled) {
+            settled.delete(old);
+            if (settled.size <= SETTLED_LIMIT)
+                break;
+        }
+    if (view.questions)
+        delete view.questions[id];
+}
+function openQuestion(view, question) {
+    if (!question.id || settledQuestions.get(view)?.has(question.id))
+        return;
+    const questions = (view.questions ??= {});
+    const known = questions[question.id];
+    if (known) {
+        // The durable entry may land before or after the call; keep whichever carries the fuller text.
+        if (question.detail.length > known.detail.length)
+            known.detail = question.detail;
+        if (question.title.length > known.title.length)
+            known.title = question.title;
+        return;
+    }
+    questions[question.id] = question;
+    const ids = Object.keys(questions);
+    for (const id of ids.slice(0, Math.max(0, ids.length - QUESTION_LIMIT)))
+        delete questions[id];
+}
+function clip(text, max) {
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+function optionLabel(option) {
+    if (typeof option === "string")
+        return option.trim() || undefined;
+    return isRecord(option) && typeof option.label === "string" && option.label.trim() ? option.label.trim() : undefined;
+}
+function questionFromCall(id, args) {
+    if (!id || !isRecord(args) || !Array.isArray(args.questions))
+        return undefined;
+    const headers = [];
+    const lines = [];
+    for (const raw of args.questions) {
+        if (!isRecord(raw))
+            continue;
+        const header = typeof raw.header === "string" ? raw.header.trim() : "";
+        const text = typeof raw.question === "string" ? raw.question.trim() : "";
+        if (!header && !text)
+            continue;
+        if (header)
+            headers.push(header);
+        const options = Array.isArray(raw.options) ? raw.options.flatMap((option) => optionLabel(option) ?? []) : [];
+        lines.push([header && text ? `${header}: ${text}` : header || text, ...(options.length ? [`Options: ${options.join(" | ")}`] : [])].join("\n"));
+    }
+    if (!lines.length)
+        return undefined;
+    return { id, title: clip(oneLine(headers.join(" / ") || (lines[0] ?? "")), QUESTION_TITLE_MAX), detail: clip(lines.join("\n\n"), QUESTION_DETAIL_MAX) };
+}
+function foldQuestionEntry(view, entry) {
+    if (entry.type !== "custom")
+        return false;
+    const data = isRecord(entry.data) ? entry.data : undefined;
+    if (entry.customType === ASK_QUESTION_ENTRY) {
+        if (typeof data?.requestId !== "string")
+            return true;
+        const headers = Array.isArray(data.headers) ? data.headers.flatMap((h) => (typeof h === "string" && h.trim() ? h.trim() : [])) : [];
+        const title = clip(oneLine(headers.join(" / ")), QUESTION_TITLE_MAX);
+        openQuestion(view, { id: data.requestId, title: title || data.requestId, detail: title });
+        return true;
+    }
+    if (entry.customType === ASK_SETTLEMENT_ENTRY) {
+        if (typeof data?.requestId === "string")
+            settleQuestion(view, data.requestId);
+        return true;
+    }
+    return false;
+}
 const TODO_STATE_ENTRY = "senpi.todo-state";
 const MONITOR_NOTICE = "senpi-monitor:notification";
 const TERMINAL_NOTICE = "senpi-terminal:notification";
@@ -102,7 +191,7 @@ export function todosFromPayload(value) {
     return undefined;
 }
 export function emptyView() {
-    return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] }, jobEvents: {} };
+    return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] }, jobEvents: {}, questions: {} };
 }
 function pushJobEvent(view, key, line) {
     const list = (view.jobEvents[key] ??= []);
@@ -155,6 +244,8 @@ export function applyEntry(view, entry) {
             view.todos = todos;
         return;
     }
+    if (foldQuestionEntry(view, entry))
+        return;
     if (entry.type === "custom" && entry.customType === JOB_OUTPUT_ENTRY) {
         const data = isRecord(entry.data) ? entry.data : undefined;
         if (typeof data?.id === "string" && Array.isArray(data.lines)) {
@@ -178,6 +269,13 @@ export function applyEntry(view, entry) {
             if (todos)
                 view.todos = todos;
         }
+        if (typeof message.toolName === "string" && ASK_TOOLS.has(message.toolName) && typeof message.toolCallId === "string") {
+            const details = isRecord(message.details) ? message.details : undefined;
+            // A nonblocking ask is accepted immediately; only its settlement or answer frame ends it.
+            const accepted = message.isError !== true && details?.accepted === true && details.status === "pending";
+            if (!accepted)
+                settleQuestion(view, message.toolCallId);
+        }
         const call = view.feed.findLast((item) => item.kind === "tool" && item.id === message.toolCallId);
         if (call?.kind === "tool") {
             call.status = message.isError === true ? "error" : "ok";
@@ -191,6 +289,12 @@ export function applyEntry(view, entry) {
     if (message.role === "user") {
         // The first prompt is the delegation brief; later ones are steering, which is worth seeing.
         view.prompts++;
+        const raw = Array.isArray(message.content) ? message.content.map((part) => textOf([part])) : [textOf(message.content)];
+        for (const part of raw) {
+            const frame = ANSWER_FRAME.exec(part);
+            if (frame?.[1])
+                settleQuestion(view, frame[1]);
+        }
         const text = oneLine(textOf(message.content));
         if (view.prompts > 1 && text)
             pushFeed(view, { kind: "user", text });
@@ -224,6 +328,11 @@ export function applyEntry(view, entry) {
             pushFeed(view, { kind: "text", text: part.text.trim() });
         else if (part.type === "toolCall" && typeof part.name === "string")
             pushFeed(view, { kind: "tool", id: typeof part.id === "string" ? part.id : "", name: part.name, preview: toolPreview(part.arguments), status: "running" });
+        if (part.type === "toolCall" && typeof part.name === "string" && ASK_TOOLS.has(part.name) && typeof part.id === "string") {
+            const question = questionFromCall(part.id, part.arguments);
+            if (question)
+                openQuestion(view, question);
+        }
     }
     const call = content.filter((part) => isRecord(part) && part.type === "toolCall").at(-1);
     if (isRecord(call) && typeof call.name === "string")

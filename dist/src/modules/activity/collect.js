@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson } from "../usage/util.js";
 import { statsFromRecord } from "./detail.js";
@@ -147,17 +148,51 @@ function configuredTaskRoot(cwd, home) {
     return found;
 }
 /**
- * Where OmO keeps this project's task records: `task.state_dir` when configured, else
- * `<cwd>/.omo/senpi-task` (OmO 5; its own Herdr reporter reads the same), plus the one global
- * store older engines used. `OMO_TASK_DIR` overrides both.
+ * The default store of current OmO: `<agentDir>/projects/<projectKey>/senpi-task`, where the key is the
+ * sanitized basename of the real cwd plus 12 hex digits of its SHA-256. Read-only: nothing is created.
+ */
+function nativeTaskRoot(cwd, home) {
+    const agentDir = process.env.OMO_CODING_AGENT_DIR ||
+        process.env.SENPI_CODING_AGENT_DIR ||
+        process.env.PI_CODING_AGENT_DIR ||
+        join(home, ".omo", "agent");
+    let canonical = resolve(cwd);
+    try {
+        canonical = realpathSync(canonical);
+    }
+    catch {
+        // A missing cwd keeps its resolved path.
+    }
+    const name = basename(canonical).replace(/[^\p{L}\p{N}._-]/gu, "_");
+    const key = `${name}-${createHash("sha256").update(canonical).digest("hex").slice(0, 12)}`;
+    return join(agentDir, "projects", key, "senpi-task");
+}
+/** OmO's own test: a store counts as populated when anything under it is a file (or a dotted directory). */
+function hasRecords(dir, depth = 0) {
+    let entries;
+    try {
+        entries = readdirSync(dir, { withFileTypes: true });
+    }
+    catch {
+        return false;
+    }
+    return entries.some((entry) => !entry.isDirectory() || entry.name.includes(".") || (depth < 4 && hasRecords(join(dir, entry.name), depth + 1)));
+}
+/**
+ * Where OmO keeps this project's task records: `task.state_dir` when configured, else a populated
+ * `<cwd>/.omo/senpi-task` (OmO keeps using one it finds), else the native per-project store, plus the one
+ * global store older engines used. `OMO_TASK_DIR` overrides all.
  */
 export function taskDirs(cwd = process.cwd()) {
     if (process.env.OMO_TASK_DIR)
         return [process.env.OMO_TASK_DIR];
     // OmO takes its home folder from HOME (then USERPROFILE), as its config loader does.
     const home = process.env.HOME || process.env.USERPROFILE || homedir();
-    const root = configuredTaskRoot(cwd, home) ?? join(cwd, ".omo", "senpi-task");
-    return [join(root, "tasks"), join(home, ".omo", "senpi-task", "tasks")];
+    const configured = configuredTaskRoot(cwd, home);
+    const legacy = join(cwd, ".omo", "senpi-task");
+    const roots = configured ? [configured] : hasRecords(legacy) ? [legacy, nativeTaskRoot(cwd, home)] : [nativeTaskRoot(cwd, home), legacy];
+    roots.push(join(home, ".omo", "senpi-task"));
+    return [...new Set(roots.map((root) => join(root, "tasks")))];
 }
 export function collectTasks(now, dirs = taskDirs()) {
     const tasks = new Map();

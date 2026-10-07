@@ -7,15 +7,15 @@ import { isRecord } from "../usage/util.js";
 import { syncAgentPanes } from "./agents.js";
 import { closeSessionPanes } from "./teardown.js";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
-import { clockPaneSpec, clockPaneStatePath, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, stripPaneSpec, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.js";
+import { actionsPaneSpec, actionsPaneStatePath, clockPaneSpec, clockPaneStatePath, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, stripPaneSpec, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.js";
 import { slimFooterLine, writeHud } from "./hud.js";
 import { ChatWindow, windowRefreshDelay } from "./window.js";
 import { SessionLogFollower, todoProgress } from "./log.js";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.js";
 import { compactViewport } from "./autosize.js";
 import { nowLine } from "./now.js";
-const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
-const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
+const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "actions on", "actions off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
+const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|actions on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
 export default function dashboardModule(pi, _hub) {
     let dataDir;
     let watcher;
@@ -35,6 +35,7 @@ export default function dashboardModule(pi, _hub) {
     const bottomPane = (dir) => (readDashboardConfig(dir).bottomRow === "one" ? stripPane(dir) : todoPane(dir));
     const rosterPane = (dir) => new ManagedPane(new Herdr(), rosterPaneStatePath(dir));
     const clockPane = (dir) => new ManagedPane(new Herdr(), clockPaneStatePath(dir));
+    const actionsPane = (dir) => new ManagedPane(new Herdr(), actionsPaneStatePath(dir));
     let ctxRef;
     // Followed from load on: OmO sends each source's list at session_start, possibly before this module's own handler runs.
     // OmO's own emitters treat the bus as optional (SDK hosts), so a host without one just shows no jobs.
@@ -52,6 +53,20 @@ export default function dashboardModule(pi, _hub) {
     };
     const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
     jobFeed.start();
+    /** Keeps the Actions pane below the roster while it is enabled; ensure() reuses a live pane, so this is idempotent. */
+    async function withActions(dir, owner, config, rosterId) {
+        try {
+            if (config.actionsPane)
+                await actionsPane(dir).ensure(actionsPaneSpec(owner, rosterId));
+            else
+                await actionsPane(dir).close();
+        }
+        catch (error) {
+            // The roster id is what the callers need for subagent tabs; a refused Actions pane must not hold them up.
+            ctxRef?.ui.notify(`OmO Actions pane: ${error instanceof Error ? error.message : String(error)}`, "error");
+        }
+        return rosterId;
+    }
     /**
      * Opens the agent column on first use and keeps it. The strip is opened first when it is enabled:
      * split while the session still spans the full width, it then runs under the column as well.
@@ -72,10 +87,11 @@ export default function dashboardModule(pi, _hub) {
             roster = undefined;
         }
         if (roster)
-            return roster;
+            return withActions(dir, owner, config, roster);
         const clock = await clockPane(dir).ensure(clockPaneSpec(owner, startSize(config, "columnWidth", area)));
         const columnRows = (await new Herdr().rects(clock.paneId))[clock.paneId]?.height ?? area.height;
-        return (await rosterPane(dir).ensure(rosterPaneSpec(owner, clock.paneId, columnRows))).paneId;
+        const created = (await rosterPane(dir).ensure(rosterPaneSpec(owner, clock.paneId, columnRows))).paneId;
+        return withActions(dir, owner, config, created);
     }
     async function agentColumnShown(dir) {
         const subagentPane = readDashboardConfig(dir).subagentPane;
@@ -451,6 +467,7 @@ export default function dashboardModule(pi, _hub) {
         `Bottom row (Todo | Session | Quota panes): ${config.todoPane ? "on - opens when OmO starts in Herdr" : "off"}`,
         `Agent column (right: clock and the OmO Agents roster with subagents and background jobs; stays for the session) and one tab per running subagent, monitor or background command, closed when it finishes: ${config.subagentPane ? `on - up to ${config.maxAgentPanes} tabs at once` : "off"}`,
         `Sizes: bottom row ${config.stripHeight === "auto" ? "auto (fits its content, within the window)" : `${config.stripHeight} rows`} · agent column ${config.columnWidth === "auto" ? "auto (follows the window)" : `${config.columnWidth} cols`} (/dashboard size strip|column auto|N)`,
+        `Actions pane (below OmO Agents: items needing attention and prompt drafts): ${config.actionsPane ? "on" : "off"} (/dashboard actions on|off)`,
         `Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,
         `HUD: ${config.hud === "pane" ? "in the Todo pane while it is open; OmO keeps one slim line" : "OmO's own footer and todo widget"} (/dashboard hud pane|omo)`,
         `Mouse: ${config.mouse ? "on - chat buttons, roster clicks and quota hover work; Herdr's native scroll and drag-select are off in those panes" : "off - native scroll and drag-select everywhere; keys drive the panes (roster 1-9/0, agent o j k PgUp PgDn)"} (/dashboard mouse on|off)`,
@@ -480,6 +497,15 @@ export default function dashboardModule(pi, _hub) {
                     const key = sub === "todo" ? "todoPane" : "subagentPane";
                     const config = writeDashboardConfig(dataDir, { [key]: value === "on" });
                     taskWidget?.setHidden(await agentColumnShown(dataDir));
+                    return ctx.ui.notify(describe(config), "info");
+                }
+                if (sub === "actions" && (value === "on" || value === "off")) {
+                    const config = writeDashboardConfig(dataDir, { actionsPane: value === "on" });
+                    const pane = selfPane();
+                    if (value === "off")
+                        await actionsPane(dataDir).close();
+                    else if (pane && inHerdr() && config.subagentPane)
+                        await ensureRoster(dataDir, pane);
                     return ctx.ui.notify(describe(config), "info");
                 }
                 if (sub === "subagents" && value === "max") {

@@ -5,7 +5,7 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardSize } from "./autosize.js";
 import { isJob } from "./jobs.js";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] };
-const DEFAULTS = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+const DEFAULTS = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 export const MAX_AGENT_PANES = 8;
 function clampSize(key, value) {
     const [min, max] = SIZE_LIMITS[key];
@@ -24,6 +24,7 @@ export function readDashboardConfig(dataDir) {
     const raw = readJson(join(dashboardDir(dataDir), "config.json"), {});
     return {
         todoPane: typeof raw.todoPane === "boolean" ? raw.todoPane : DEFAULTS.todoPane,
+        actionsPane: typeof raw.actionsPane === "boolean" ? raw.actionsPane : DEFAULTS.actionsPane,
         subagentPane: typeof raw.subagentPane === "boolean" ? raw.subagentPane : DEFAULTS.subagentPane,
         maxAgentPanes: typeof raw.maxAgentPanes === "number" && Number.isFinite(raw.maxAgentPanes) ? clampPanes(raw.maxAgentPanes) : DEFAULTS.maxAgentPanes,
         columnWidth: clampSize("columnWidth", raw.columnWidth),
@@ -124,6 +125,9 @@ export function rosterPaneStatePath(dataDir) {
 export function clockPaneStatePath(dataDir) {
     return join(dashboardDir(dataDir), "clock-pane.json");
 }
+export function actionsPaneStatePath(dataDir) {
+    return join(dashboardDir(dataDir), "actions-pane.json");
+}
 function paneCommand(view, ownerPane) {
     return [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", view, "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
 }
@@ -157,6 +161,10 @@ export function clockPaneSpec(ownerPane, columns) {
 export function rosterPaneSpec(ownerPane, clockPane, columnRows) {
     const ratio = Math.min(0.95, Math.max(0.5, 1 - CLOCK_ROWS / Math.max(1, columnRows)));
     return { title: "OmO Agents", command: paneCommand("roster", ownerPane), size: "panel", direction: "down", from: clockPane, ratio };
+}
+/** The OmO Actions pane, split below the roster in the same column. */
+export function actionsPaneSpec(ownerPane, rosterPane) {
+    return { title: "OmO Actions", command: paneCommand("actions", ownerPane), size: "panel", direction: "down", from: rosterPane, ratio: 0.42 };
 }
 export function agentPaneCommand(ownerPane) {
     return paneCommand("agent", ownerPane);

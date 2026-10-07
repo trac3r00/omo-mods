@@ -72,7 +72,7 @@ function owners(options) {
     };
 }
 /** Renames the pane only when the label changes; a failed rename is cosmetic and retried on the next change. */
-function titler(options) {
+export function titler(options) {
     let last;
     const run = options.run ?? defaultRunner;
     return (label) => {
@@ -191,7 +191,7 @@ function slotReader(options) {
     const cached = mtimeCache(() => readSlots(options.dataDir, options.ownerPane));
     return () => cached(path);
 }
-function throttle(ms, now, read) {
+export function throttle(ms, now, read) {
     let value;
     let at = Number.NEGATIVE_INFINITY;
     return () => {
@@ -235,7 +235,7 @@ function sizerFor(options, axis, edge = "start") {
     };
 }
 /** Follows the session a Herdr pane hosts: its log for todos and usage, and the owner pointer for identity. */
-function sessionFollower(options) {
+export function sessionFollower(options) {
     const owner = owners(options);
     const locator = new SessionLocator(options.sessionsDir);
     let follower;

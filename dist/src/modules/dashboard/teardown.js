@@ -1,7 +1,7 @@
 import { Herdr as HerdrClient, ManagedPane } from "../../shared/herdr.js";
 import { processAlive } from "../herdr/runtime.js";
 import { closeAgentPanes } from "./agents.js";
-import { clockPaneStatePath, hudPaneStatePath, readOwner, rosterPaneStatePath, todoPaneStatePath } from "./config.js";
+import { actionsPaneStatePath, clockPaneStatePath, hudPaneStatePath, readOwner, rosterPaneStatePath, todoPaneStatePath } from "./config.js";
 /**
  * Closes every pane and agent tab the dashboard opened for the OmO session in `herdr.selfPane`, for
  * `/dashboard close` and for a quit. The closes run together so one slow Herdr call cannot hold up
@@ -20,6 +20,7 @@ export async function closeSessionPanes(herdr, dataDir) {
         close(todoPaneStatePath(dataDir)),
         close(rosterPaneStatePath(dataDir)),
         close(clockPaneStatePath(dataDir)),
+        close(actionsPaneStatePath(dataDir)),
     ]);
     return {
         huds: panes.slice(0, 4).some((result) => result.status === "fulfilled" && result.value),

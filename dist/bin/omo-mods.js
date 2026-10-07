@@ -95,7 +95,7 @@ async function dashboardMain() {
   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
   omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
   omo-mods activity [--watch]                           Background tasks and Herdr agents
-  omo-mods dashboard todo|stats|quota|clock|roster|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
+  omo-mods dashboard todo|stats|quota|clock|roster|actions|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, the actions list, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
   omo-mods timer [--watch]                              The running OmO timer
   omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
@@ -329,13 +329,14 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
             case "dashboard": {
                 const ownerIndex = argv.indexOf("--owner");
                 const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : process.env.HERDR_PANE_ID;
-                const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent"];
+                const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent", "actions"];
                 const view = views.find((name) => name === arg);
                 if (!view || !ownerPane) {
-                    process.stdout.write("usage: omo-mods dashboard todo|stats|quota|clock|session|roster|agent --owner <herdr pane id of the OmO session>\n");
+                    process.stdout.write("usage: omo-mods dashboard todo|stats|quota|clock|session|roster|agent|actions --owner <herdr pane id of the OmO session>\n");
                     return 1;
                 }
                 const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer, fileStamp, mtimeCache, PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.js");
+                const { actionsPaneRenderer } = await import("../src/modules/dashboard/actions-pane.js");
                 const { readDashboardConfig } = await import("../src/modules/dashboard/config.js");
                 let quota = { providers: [], api: [] };
                 let quotaAt = 0;
@@ -363,9 +364,10 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                 const pane = view === "clock" ? clockPaneRenderer(options)
                     : view === "roster" ? rosterPaneRenderer(options)
                         : view === "agent" ? agentPaneRenderer(options)
-                            : sessionPaneRenderer(options, view === "session" ? "strip" : view);
+                            : view === "actions" ? actionsPaneRenderer(options)
+                                : sessionPaneRenderer(options, view === "session" ? "strip" : view);
                 const paneMouse = pane.mouse ?? false;
-                await watch(pane.render, leave(ownerPane), pane.onKey, () => (readDashboardConfig(options.dataDir).mouse ? paneMouse : false), () => pane.intervalMs?.() ?? PANE_IDLE_MS);
+                await watch(pane.render, leave(ownerPane), pane.onKey, () => (view === "actions" || readDashboardConfig(options.dataDir).mouse ? paneMouse : false), () => pane.intervalMs?.() ?? PANE_IDLE_MS);
                 return 0;
             }
             case "timer": {
