@@ -86,6 +86,9 @@ test("propose_patch stores a reviewable diff and never changes the repository", 
   const scope = loadScope(manifestPath);
   const diff = "--- a/src/math.js\n+++ b/src/math.js\n@@ -1,3 +1,3 @@\n export function add(a, b) {\n-  return a - b;\n+  return a + b;\n }\n";
   assert.deepEqual(diffPaths(diff), ["src/math.js"]);
+  const rename = "diff --git a/src/math.js b/src/other.js\nsimilarity index 100%\nrename from src/math.js\nrename to src/other.js\n";
+  assert.deepEqual(diffPaths(rename), ["src/math.js", "src/other.js"]);
+  assert.equal(call(scope, "propose_patch", { summary: "move", diff: rename }).isError, true);
   assert.match(body(call(scope, "propose_patch", { summary: "fix add", diff })), /proposals\/001\.patch \(not applied\)$/);
   const stored = readFileSync(join(scope.dir, "proposals", "001.patch"), "utf8");
   assert.match(stored, /^# summary: fix add\n# applies cleanly: yes\n/);

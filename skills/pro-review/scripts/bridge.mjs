@@ -231,13 +231,19 @@ function submitReport(scope, { report }) {
   return text("report accepted and saved for pass " + scope.pass + ". The user will verify each finding locally.");
 }
 
-/** Paths a unified diff touches, from its ---/+++ headers (a/ b/ prefixes, /dev/null for adds and deletes). */
+/**
+ * Every path a unified diff names: ---/+++ headers, `diff --git a/x b/y` lines and
+ * rename/copy headers (a/ b/ prefixes stripped, /dev/null ignored), so a rename or
+ * copy cannot carry a change outside the scope past the check.
+ */
 export function diffPaths(diff) {
   const paths = new Set();
+  const add = (path) => { if (path !== "/dev/null") paths.add(path.replace(/^[ab]\//, "")); };
   for (const line of diff.split("\n")) {
-    const match = /^(?:---|\+\+\+) (\S+)/.exec(line);
-    if (!match || match[1] === "/dev/null") continue;
-    paths.add(match[1].replace(/^[ab]\//, ""));
+    const git = /^diff --git (\S+) (\S+)/.exec(line);
+    if (git) { add(git[1]); add(git[2]); continue; }
+    const header = /^(?:---|\+\+\+) (\S+)/.exec(line) ?? /^(?:rename|copy) (?:from|to) (\S+)/.exec(line);
+    if (header) add(header[1]);
   }
   return [...paths];
 }
@@ -384,6 +390,7 @@ export function chatPrompt(scope) {
     "1. Call get_review_scope. 2. Read every listed file with read_file (search_text helps find callers).",
     "3. Review as the brief below asks. 4. Call submit_report with the complete report; if it is rejected, fix the listed problems and submit again.",
     "Optional: send concrete fixes with propose_patch as unified diffs. Never ask to apply them.",
+    "Where the brief below says the files are attached or asks for the report as reply text, the bridge replaces that: read with read_file and deliver the report only through submit_report.",
     "",
     scope.brief,
   ].join("\n");
