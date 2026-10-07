@@ -882,11 +882,16 @@ describe("task stores", () => {
 		const project = join(home, "code", "app");
 		mkdirSync(join(home, ".omo"), { recursive: true });
 		mkdirSync(join(project, ".omo"), { recursive: true });
-		const previous = { home: process.env.HOME, dir: process.env.OMO_TASK_DIR };
+		const agentDirKeys = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const;
+		const previous = { home: process.env.HOME, dir: process.env.OMO_TASK_DIR, agentDirs: agentDirKeys.map((key) => process.env[key]) };
 		process.env.HOME = home;
 		delete process.env.OMO_TASK_DIR;
+		for (const key of agentDirKeys) delete process.env[key];
 		try {
-			expect(taskDirs(project)[0]).toBe(join(project, ".omo", "senpi-task", "tasks"));
+			// No config and no populated in-project store: OmO's native per-project store under the agent dir.
+			const native = taskDirs(project)[0] ?? "";
+			expect(native.startsWith(join(home, ".omo", "agent", "projects", "app-"))).toBe(true);
+			expect(native.endsWith(join("senpi-task", "tasks"))).toBe(true);
 			writeFileSync(join(home, ".omo", "omo.jsonc"), `{ "task": { "state_dir": "${join(root, "user-store")}" } }`);
 			expect(taskDirs(project)[0]).toBe(join(root, "user-store", "tasks"));
 			writeFileSync(join(project, ".omo", "omo.jsonc"), `{\n  // tasks next to the code\n  "task": { "state_dir": "var/tasks", /* relative */ },\n}`);
@@ -895,6 +900,10 @@ describe("task stores", () => {
 		} finally {
 			process.env.HOME = previous.home;
 			if (previous.dir !== undefined) process.env.OMO_TASK_DIR = previous.dir;
+			agentDirKeys.forEach((key, index) => {
+				const value = previous.agentDirs[index];
+				if (value !== undefined) process.env[key] = value;
+			});
 		}
 	});
 
