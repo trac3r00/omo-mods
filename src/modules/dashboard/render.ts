@@ -243,8 +243,8 @@ export function pooledWindows(accounts: readonly AccountRow[]): PooledWindow[] {
 		.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9));
 }
 
-function money(value: number, currency = "USD"): string {
-	return `${currency === "USD" ? "$" : `${currency} `}${value.toFixed(2)}`;
+function money(value: number, currency = "USD", cents = true): string {
+	return `${currency === "USD" ? "$" : `${currency} `}${cents || !Number.isInteger(value) ? value.toFixed(2) : value}`;
 }
 
 /** Which provider's per-account breakdown is open (hovered or clicked), and where each provider's line was drawn. */
@@ -281,7 +281,7 @@ export function accountBreakdownLines(provider: ProviderView, width: number, now
 		const used = Math.max(0, Math.min(100, share.usedPercent));
 		const tone = used < 50 ? c.ok : used < 80 ? c.warn : c.bad;
 		const kind = kinds.size > 1 ? c.dim(` ${WINDOW_SHORT[share.kind] ?? share.kind}`) : "";
-		return `${account.active ? c.bold(name) : name} ${tone(`${Math.round(mode === "used" ? used : 100 - used)}%`)}${kind}${blocked}`;
+		return `${account.active ? c.bold(name) : name} ${tone(percentText(used, mode))}${kind}${blocked}`;
 	});
 	const lines: string[] = [];
 	let line = `  ${c.teal("↳")} ${lead}`;
@@ -306,16 +306,22 @@ function quotaIdentity(provider: ProviderView, width: number): string[] {
 	];
 }
 
+/** The week and month windows, the ones worth planning around; a provider reporting only short windows keeps those. */
+function lastingWindows<T extends { kind: string }>(windows: readonly T[]): T[] {
+	const lasting = windows.filter((window) => window.kind === "weekly" || window.kind === "monthly");
+	return lasting.length ? lasting : [...windows];
+}
+
 /**
- * One bar per quota window for every account of every connected provider, then a credit bar per
- * API-key provider (`compact` keeps only each provider's active account), so the tightest window
+ * One bar per week or month quota window for every account of every connected provider, then a credit
+ * bar per API-key provider (`compact` keeps only each provider's active account), so the tightest window
  * and its reset are readable at a glance. Bars measure % used unless `mode` is `left`.
  */
 export function quotaLines(quota: QuotaData, width: number, now: number, compact = false, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
 	const labelWidth = Math.min(12, Math.max(6, ...quota.providers.flatMap((p) => p.accounts.map((a) => visibleWidth(a.label)))));
-	const barWidth = Math.max(6, Math.min(24, width - labelWidth - 31));
-	const pct = (used: number): string => pad(`${Math.max(0, Math.round(mode === "used" ? used : 100 - used))}%`, 4);
+	const barWidth = Math.max(6, Math.min(24, width - labelWidth - 33));
+	const pct = (used: number): string => pad(percentText(used, mode), 6);
 	for (const provider of quota.providers) {
 		const merged = mergeAliases(provider.accounts);
 		const usable = merged.filter((m) => m.account.tier === "included").length;
@@ -325,7 +331,7 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
 		if (provider.accounts.length > 1) lines.push(...quotaIdentity(provider, width));
 		if (merged.length > 1) {
-			pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
+			lastingWindows(pooledWindows(merged.map((m) => m.account))).forEach((pool, index) => {
 				const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
 				const kind = pad(c.dim(WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 6)), 6);
 				const head = index === 0 ? `   ${c.teal("Σ")} ${pad(c.bold("total"), labelWidth)}` : `     ${" ".repeat(labelWidth)}`;
@@ -341,11 +347,12 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 				lines.push(truncateToWidth(`   ${mark} ${name} ${c.dim(account.error ? "usage unavailable" : "no quota reported")}${blocked}`, width));
 				continue;
 			}
-			account.windows.forEach((window, index) => {
+			const plan = account.plan ? c.dim(` · ${account.plan}`) : "";
+			lastingWindows(account.windows).forEach((window, index) => {
 				const reset = window.resetsAt ? c.dim(` · ${formatDuration(window.resetsAt - now)}`) : "";
 				const kind = pad(c.dim(WINDOW_SHORT[window.kind] ?? window.label.slice(0, 6)), 6);
 				const head = index === 0 ? `   ${mark} ${name}` : `     ${" ".repeat(labelWidth)}`;
-				lines.push(truncateToWidth(`${head} ${kind} ${quotaBar(window.usedPercent, barWidth, mode)} ${pct(window.usedPercent)}${reset}${index === 0 ? blocked : ""}`, width));
+				lines.push(truncateToWidth(`${head} ${kind} ${quotaBar(window.usedPercent, barWidth, mode)} ${pct(window.usedPercent)}${index === 0 ? plan : ""}${reset}${index === 0 ? blocked : ""}`, width));
 			});
 		}
 	}
@@ -359,12 +366,10 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 			lines.push(truncateToWidth(`   ${c.dim("Monitor login: /usage opengateway login")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
 			continue;
 		}
-		if (account.provider === "opengateway" && account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
-		if (account.refreshError) lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
 		const share = creditShare(credits);
 		const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
 		const tail = spend ? c.dim(` · ${spend}`) : "";
-		if (share) lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${tail}`, width));
+		if (share) lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${c.dim(` · ${share.basis}`)}${tail}`, width));
 		else lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(creditNote(account))}${tail}`, width));
 	}
 	return lines;
@@ -376,15 +381,24 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
  * longer one (plus any blocked account), then one line per API-key provider. What the strip shows
  * when full quota detail would not fit.
  */
+/** Percent used (or left) to one decimal, the precision the pooled totals actually carry. */
+function percentText(used: number, mode: QuotaMode): string {
+	return `${Math.max(0, mode === "used" ? used : 100 - used).toFixed(1)}%`;
+}
+
 /**
- * Share of a prepaid credit used, only when the provider reports how much was spent against it (OpenRouter's
- * total and usage, Vercel's total_used). A balance alone (OpenGateway's Billing page) has no known total, so
- * no bar: assuming nothing was spent would draw a false 0%.
+ * Share of a prepaid credit used, with the amount it is measured against: what the provider reports as
+ * bought and spent (OpenRouter's total credits and usage, Vercel's total_used). A balance alone (OpenGateway's
+ * Billing page) has no known total, so a positive one draws no bar rather than a false 0%; an empty or
+ * overdrawn one is a known quantity, all of it gone.
  */
-export function creditShare(credits: AccountRow["credits"]): { percent: number } | undefined {
-	if (!credits || credits.used === undefined) return undefined;
-	const total = credits.limit ?? (credits.balance !== undefined ? credits.used + credits.balance : undefined);
-	return total && total > 0 ? { percent: (credits.used / total) * 100 } : undefined;
+export function creditShare(credits: AccountRow["credits"]): { percent: number; basis: string } | undefined {
+	if (!credits) return undefined;
+	if (credits.used !== undefined) {
+		const total = credits.limit ?? (credits.balance !== undefined ? credits.used + credits.balance : undefined);
+		if (total && total > 0) return { percent: (credits.used / total) * 100, basis: `of ${money(total, credits.currency, false)}` };
+	}
+	return credits.balance !== undefined && credits.balance <= 0 ? { percent: 100, basis: "exhausted" } : undefined;
 }
 
 function creditNote(account: Pick<AccountRow, "error" | "credits">): string {
@@ -396,13 +410,12 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 	const lines: string[] = [];
 	const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...quota.api.map((a) => visibleWidth(a.label))));
 	// The bar gives way first, so the reset time and account count stay readable in a narrow column.
-	const barWidth = Math.max(6, Math.min(20, width - nameWidth - 34));
-	const pct = (used: number): string => pad(`${Math.max(0, Math.round(mode === "used" ? used : 100 - used))}%`, 4);
+	const barWidth = Math.max(6, Math.min(20, width - nameWidth - 36));
+	const pct = (used: number): string => pad(percentText(used, mode), 6);
 	for (const provider of quota.providers) {
 		const merged = mergeAliases(provider.accounts);
-		const pools = pooledWindows(merged.map((m) => m.account));
-		const lasting = pools.filter((pool) => pool.kind === "weekly" || pool.kind === "monthly");
-		const tight = [...(lasting.length ? lasting : pools)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
+		const pools = lastingWindows(pooledWindows(merged.map((m) => m.account)));
+		const tight = [...pools].sort((a, b) => b.usedPercent - a.usedPercent)[0];
 		const compact = interact.identity === false;
 		const account = compact ? [
 			provider.lastUsed ? `last ${provider.lastUsed}` : "",
@@ -419,7 +432,7 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		const usable = merged.filter((m) => m.account.tier === "included").length;
 		const count = merged.length > 1 ? c.faint(usable < merged.length ? ` · ${usable}/${merged.length} usable` : ` · ${merged.length} accts`) : "";
 		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
-		const others = pools.filter((pool) => pool !== tight).map((pool) => `${WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 5)} ${Math.max(0, Math.round(mode === "used" ? pool.usedPercent : 100 - pool.usedPercent))}%`);
+		const others = pools.filter((pool) => pool !== tight).map((pool) => `${WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 5)} ${percentText(pool.usedPercent, mode)}`);
 		const rest = others.length ? c.dim(` · ${others.join(" · ")}`) : "";
 		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${rest}${count}`, width));
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
@@ -440,10 +453,8 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 			else lines.push(truncateToWidth(`${name} ${c.dim("monitor login required")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
 			continue;
 		}
-		lines.push(truncateToWidth(share ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${left}` : `${name} ${c.dim(creditNote(account))}${left}`, width));
-		if (account.provider === "opengateway" && interact.identity !== false) {
-			if (account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
-		}
+		const exhausted = share?.basis === "exhausted" ? c.dim(" · exhausted") : "";
+		lines.push(truncateToWidth(share ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${exhausted}${left}` : `${name} ${c.dim(creditNote(account))}${left}`, width));
 	}
 	return lines;
 }

@@ -89,6 +89,7 @@ describe("usage views", () => {
 			"opengateway/model": { provider: "opengateway", id: "model", firstSeen: NOW, lastSeen: NOW, available: true },
 			"unused/model": { provider: "unused", id: "model", firstSeen: NOW, lastSeen: NOW, available: false },
 			"openrouter/model": { provider: "openrouter", id: "model", firstSeen: NOW, lastSeen: NOW, available: true },
+			"zai/glm": { provider: "zai", id: "glm", firstSeen: NOW, lastSeen: NOW, available: true },
 		});
 		store.mergeAccounts([{
 			provider: "openrouter", account: "default", label: "OpenRouter", source: "api",

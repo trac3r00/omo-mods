@@ -12,7 +12,7 @@ import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { backgroundOutput, JOB_OUTPUT_ENTRY, emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { creditShare, hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, selectedQuota, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
@@ -114,7 +114,7 @@ describe("session log follower", () => {
 	});
 });
 
-function provider(id: string, title: string, accounts: Array<{ label: string; active?: boolean; windows: Array<[string, "5h" | "weekly" | "monthly", number]>; blockedUntil?: number }>): ProviderView {
+function provider(id: string, title: string, accounts: Array<{ label: string; active?: boolean; plan?: string; windows: Array<[string, "5h" | "weekly" | "monthly", number]>; blockedUntil?: number }>): ProviderView {
 	return {
 		id,
 		title,
@@ -124,6 +124,7 @@ function provider(id: string, title: string, accounts: Array<{ label: string; ac
 			provider: id, account: a.label, label: a.label, source: "subscription", models: [], subLimits: [], tier: "included", fetchedAt: 0,
 			active: a.active ?? false, blockedByUs: false, priorityRank: 0, provenance: "live",
 			windows: a.windows.map(([label, kind, usedPercent]) => ({ id: label, label, kind, usedPercent, resetsAt: 3 * 3_600_000 })),
+			...(a.plan ? { plan: a.plan } : {}),
 			...(a.blockedUntil ? { blockedUntil: a.blockedUntil } : {}),
 		})),
 	} as unknown as ProviderView;
@@ -193,12 +194,12 @@ describe("bottom strip", () => {
 	test("quota shows every window when it fits and one line per provider when it does not, keeping blocked accounts", () => {
 		const tall = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 20));
 		expect(tall).toContain("login-2");
-		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 6));
+		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 5));
 		expect(short).not.toContain("login-2");
-		expect(short).toMatch(/Codex\s+last default\s+week\s+█+░+ 16%/);
-		expect(short).toMatch(/Claude\s+last default\s+week\s+█+░* 93%/);
+		expect(short).toMatch(/Codex\s+last default\s+week\s+█+░+ 15\.5%/);
+		expect(short).toMatch(/Claude\s+last default\s+week\s+█+░* 93\.0%/);
 		expect(short).toContain("default blocked 2h 0m");
-		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
+		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94\.0%/);
 	});
 
 	test("Todo takes only what it needs (at most ~30%), Session its content, Quota the rest - scaled to the window", () => {
@@ -211,8 +212,8 @@ describe("bottom strip", () => {
 		expect(wide[0]).toBeLessThanOrEqual(Math.round(314 * 0.3));
 		expect(wide[2]).toBeGreaterThan(quota!);
 		const shown = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 220, 8));
-		// Every subscription keeps its own windows visible (only trailing reset text may shorten).
-		for (const text of ["login-2", "93%", "5h", "credit"]) expect(shown).toContain(text);
+		// Every subscription keeps its week or month windows visible (only trailing reset text may shorten).
+		for (const text of ["login-2", "93.0%", "week", "credit"]) expect(shown).toContain(text);
 		const narrow = widths(150);
 		expect(narrow).toHaveLength(3);
 		expect(narrow[2]).toBeGreaterThanOrEqual(48);
@@ -240,18 +241,18 @@ describe("bottom strip", () => {
 
 	test("quota detail is one bar per window for every account, % used by default, % left on request", () => {
 		const full = strip(quotaLines(QUOTA, 80, 0));
-		expect(full).toMatch(/● default\s+week\s+█+░+ 30%/);
-		expect(full).toMatch(/login-2\s+week\s+░+ 1%/);
-		expect(full).toMatch(/week\s+█+░* 93%/);
+		expect(full).toMatch(/● default\s+week\s+█+░+ 30\.0%/);
+		expect(full).toMatch(/login-2\s+week\s+░+ 1\.0%/);
+		expect(full).toMatch(/week\s+█+░* 93\.0%/);
 		expect(full).toContain("blocked 2h 0m");
 		const left = strip(quotaLines(QUOTA, 80, 0, false, "left"));
-		expect(left).toMatch(/● default\s+week\s+█+░+ 70%/);
+		expect(left).toMatch(/● default\s+week\s+█+░+ 70\.0%/);
 		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, quotaMode: "left", ended: false, now: 0 }, 200, 20))).toContain("Quota % left");
 	});
 
 	test("several accounts of one provider add up to a pooled total per window, each account an equal share", () => {
 		const detail = strip(quotaLines(QUOTA, 90, 0));
-		expect(detail).toMatch(/Σ total\s+week\s+█+░+ 16%\s+· 3h 0m · 2 accts/);
+		expect(detail).toMatch(/Σ total\s+week\s+█+░+ 15\.5%\s+· 3h 0m · 2 accts/);
 		expect(detail).not.toMatch(/Claude[\s\S]*Σ total[\s\S]*OpenRouter/);
 		const pools = pooledWindows([
 			...(PROVIDERS[0]?.accounts ?? []).filter((a) => a.label !== "login-4"),
@@ -271,8 +272,8 @@ describe("bottom strip", () => {
 		const claude = provider("anthropic-subscription", "Claude", [{ label: "default", active: true, windows: [["Session (5h)", "5h", 7], ["Weekly", "weekly", 0]] }]);
 		const only5h = provider("x", "Only5h", [{ label: "a", windows: [["5-hour", "5h", 40]] }]);
 		const text = strip(quotaSummaryLines({ providers: [claude, only5h], api: [] }, 100, 0));
-		expect(text).toMatch(/Claude\s+week\s+░+ 0%/);
-		expect(text).toMatch(/Only5h\s+5h\s+█+░+ 40%/);
+		expect(text).toMatch(/Claude\s+week\s+░+ 0\.0%/);
+		expect(text).toMatch(/Only5h\s+5h\s+█+░+ 40\.0%/);
 	});
 
 	test("the strip asks only for the rows its tallest column needs, with finished phases collapsed", () => {
@@ -290,13 +291,42 @@ describe("bottom strip", () => {
 		expect(mergeAliases(PROVIDERS[0]?.accounts ?? []).map((m) => [m.account.label, m.aliases])).toEqual([["default", ["login-4"]], ["login-2", []]]);
 	});
 
-	test("API-key providers show their credit as a bar with spend", () => {
-		const text = strip(quotaLines(QUOTA, 90, 0));
+	test("API-key providers show their credit as a bar with its basis and spend", () => {
+		const text = strip(quotaLines(QUOTA, 100, 0));
 		expect(text).toContain("$16.69 left");
-		expect(text).toMatch(/credit\s+█+░* 94%/);
+		expect(text).toMatch(/credit\s+█+░* 94\.0%\s+· of \$280 · wk/);
 		expect(text).toContain("wk $21.90 · mo $69.81");
 		const fresh = { ...OPENROUTER, label: "Vercel AI Gateway", credits: { kind: "api-balance", enabled: true, usable: true, balance: 5, used: 0 }, spend: {} } as unknown as AccountUsage;
-		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0%/);
+		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0\.0%/);
+	});
+
+	test("only week and month windows are drawn, a provider with just a short window keeps it, and a stale reading hides its error text", () => {
+		const short = provider("opencode-go", "OpenCode Go", [{ label: "default", windows: [["Session (5h)", "5h", 40]] }]);
+		const stale = { ...OPENROUTER, provider: "opengateway", label: "OpenGateway", plan: "Browser: Team Personal", refreshError: "CDP pipe client closed" };
+		const lines = strip(quotaLines({ providers: [...PROVIDERS, short], api: [stale] }, 90, 0)).split("\n");
+		const after = (title: string): string => lines[lines.findIndex((line) => line.includes(title)) + 1] ?? "";
+		expect(after("Claude")).toMatch(/default\s+week/);
+		expect(after("OpenCode Go")).toMatch(/default\s+5h/);
+		expect(lines.filter((line) => /\s5h\s/.test(line))).toHaveLength(1);
+		const text = lines.join("\n");
+		expect(text).toContain("$16.69 left · stale");
+		expect(text).not.toContain("CDP pipe client closed");
+		expect(text).not.toContain("Browser:");
+		expect(strip(quotaSummaryLines({ providers: PROVIDERS, api: [stale] }, 90, 0))).not.toContain("Browser:");
+	});
+
+	test("a balance-only credit draws a full exhausted bar once it is empty, never a guessed share while funded, and an account's plan tier sits on its row", () => {
+		const overdrawn = { ...OPENROUTER, provider: "opengateway", label: "OpenGateway", spend: {}, credits: { kind: "api-balance" as const, enabled: true, usable: false, balance: -0.04, currency: "USD" } };
+		const funded = { ...overdrawn, label: "Funded", credits: { ...overdrawn.credits, usable: true, balance: 12.5 } };
+		const tiered = provider("chatgpt-subscription", "ChatGPT / Codex", [{ label: "login-2", active: true, plan: "pro", windows: [["Weekly", "weekly", 49]] }]);
+		expect(creditShare(overdrawn.credits)).toEqual({ percent: 100, basis: "exhausted" });
+		expect(creditShare(funded.credits)).toBeUndefined();
+		const lines = strip(quotaLines({ providers: [tiered], api: [overdrawn, funded] }, 90, 0)).split("\n");
+		const after = (title: string): string => lines[lines.findIndex((line) => line.includes(title)) + 1] ?? "";
+		expect(after("OpenGateway")).toMatch(/credit\s+█+ 100\.0%\s+· exhausted/);
+		expect(after("Funded")).toMatch(/^\s+balance$/);
+		expect(after("ChatGPT / Codex")).toMatch(/● login-2\s+week\s+█+░+ 49\.0%\s+· pro · 3h 0m/);
+		expect(strip(quotaSummaryLines({ providers: [], api: [overdrawn] }, 90, 0))).toMatch(/cred\s+█+ 100\.0%\s+· exhausted · \$-0\.04 left/);
 	});
 
 	test("an API balance error appears in compact quota without a fabricated credit bar or lost providers", () => {
@@ -717,14 +747,14 @@ describe("pane processes", () => {
 		pane.onKey(at(row));
 		const hovered = strip(pane.render(90, 0)).split("\n");
 		expect(hovered[row + 1]).toContain("↳");
-		expect(hovered[row + 1]).toContain("default=login-4 30%");
-		expect(hovered[row + 1]).toContain("login-2 1%");
+		expect(hovered[row + 1]).toContain("default=login-4 30.0%");
+		expect(hovered[row + 1]).toContain("login-2 1.0%");
 		pane.onKey(at(claude));
 		expect(strip(pane.render(90, 0))).not.toContain("↳");
 		// Click pins it until clicked again; a one-account provider has none.
 		pane.onKey(at(row, 0));
 		pane.onKey(at(0));
-		expect(strip(pane.render(90, 0))).toContain("login-2 1%");
+		expect(strip(pane.render(90, 0))).toContain("login-2 1.0%");
 		pane.onKey(at(row, 0));
 		expect(strip(pane.render(90, 0))).not.toContain("↳");
 	});
@@ -736,11 +766,11 @@ describe("pane processes", () => {
 		expect(lines).toHaveLength(4);
 		expect(lines[1]).toContain("Codex");
 		expect(lines[1]).toContain("default");
-		expect(lines[2]).toContain("login-2 1%");
+		expect(lines[2]).toContain("login-2 1.0%");
 		expect(rows.get(1)).toBe("chatgpt-subscription");
 		const tight = strip(quotaColumnLines(input, 90, 2, { focus: "chatgpt-subscription", rows })).split("\n");
 		expect(tight).toHaveLength(2);
-		expect(tight[1]).toContain("login-2 1%");
+		expect(tight[1]).toContain("login-2 1.0%");
 		expect(rows.size).toBe(0);
 	});
 
