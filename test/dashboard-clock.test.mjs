@@ -39,7 +39,7 @@ function fixture(tier) {
 		},
 		getContextUsage: () => undefined,
 	};
-	const dataDir = join(dir, "omo-extension");
+	const dataDir = join(dir, "omo-mods");
 	const render = () => clockPaneRenderer({
 		dataDir, ownerPane: "clock-owner", sessionsDir: join(dir, "sessions"),
 		quota: () => ({ providers: [], api: [] }), rows: () => 3,

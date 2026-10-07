@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Plans and cuts omo-extension releases (policy: docs/releasing.md, "Versioning").
+// Plans and cuts omo-mods releases (policy: docs/releasing.md, "Versioning").
 //
 //   node scripts/release.mjs plan [--json] [--urgent] [--batch-days N]
-//   node scripts/release.mjs cut  [--dry-run] [--urgent] [--batch-days N] [--publish] [--push] [--registry URL]
+//   node scripts/release.mjs cut  [--dry-run] [--urgent] [--batch-days N] [--push]
 //
 // - OmO compatibility work (repair recipes, the recipe catalog, compat reports) ships at once, as a
 //   PATCH release: an OmO update without a reviewed recipe leaves the account fixes off.
@@ -11,7 +11,8 @@
 // - When main already carries unreleased features, a compat release is cut on the maintenance branch
 //   release/<major>.<minor> (branched at the last tag) with only the compat commits cherry-picked, so
 //   the features stay batched; the branch is then merged back into main.
-// `cut` commits and tags locally; publishing (--publish) and pushing (--push) are separate opt-ins.
+// `cut` commits and tags locally; pushing (--push) is a separate opt-in. The tag push runs
+// .github/workflows/release.yml, which creates the GitHub Release.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -231,7 +232,7 @@ function repoState(cwd = root) {
 function describe(plan) {
 	const list = (title, commits) => (commits.length ? [`${title}:`, ...commits.map((c) => `  ${c.sha.slice(0, 7)} ${c.subject}`)] : []);
 	return [
-		`omo-extension ${plan.version} (last release ${plan.lastTag})`,
+		`omo-mods ${plan.version} (last release ${plan.lastTag})`,
 		`decision: ${plan.decision}${plan.next ? ` -> ${plan.next} (${plan.level}, ${plan.lane} lane${plan.branch ? ` on ${plan.branch}` : ""})` : ""}`,
 		`why: ${plan.reason}`,
 		...list("OmO compatibility", plan.compat),
@@ -258,19 +259,11 @@ function prepareRelease(cwd, plan, notes, fromUnreleased, dryRun) {
 	writeFileSync(changelogPath, changelogWithRelease(readFileSync(changelogPath, "utf8"), { version: plan.next, date, notes, previous: plan.lastTag.slice(1), fromUnreleased }));
 }
 
-function finishRelease(cwd, plan, { dryRun, publish, registry }) {
+function finishRelease(cwd, plan, { dryRun }) {
 	run("npm", ["run", "check"], cwd, dryRun);
 	run("git", ["add", "-A", "package.json", "CHANGELOG.md", "dist"], cwd, dryRun);
 	run("git", ["commit", "-m", `chore(release): ${plan.next}`], cwd, dryRun);
-	run("git", ["tag", "-a", `v${plan.next}`, "-m", `omo-extension ${plan.next}`], cwd, dryRun);
-	if (!publish) return;
-	run("npm", ["publish", "--registry", registry], cwd, dryRun);
-	// prepublishOnly's compat run rewrites the report for the newest OmO; it is recorded, not shipped.
-	const changed = dryRun ? "" : git(["status", "--porcelain", "--", "compat", "package.json"], cwd);
-	if (changed) {
-		run("git", ["add", "compat", "package.json"], cwd, dryRun);
-		run("git", ["commit", "-m", `chore(compat): refresh the ${plan.next} publish-gate report`], cwd, dryRun);
-	}
+	run("git", ["tag", "-a", `v${plan.next}`, "-m", `omo-mods ${plan.next}`], cwd, dryRun);
 }
 
 function cutMaintenance(plan, flags) {
@@ -284,7 +277,7 @@ function cutMaintenance(plan, flags) {
 			return false;
 		}
 	})();
-	const worktree = dryRun ? join(tmpdir(), "omo-extension-release-XXXXXX") : mkdtempSync(join(tmpdir(), "omo-extension-release-"));
+	const worktree = dryRun ? join(tmpdir(), "omo-mods-release-XXXXXX") : mkdtempSync(join(tmpdir(), "omo-mods-release-"));
 	if (exists) run("git", ["worktree", "add", worktree, branch], root, dryRun);
 	else run("git", ["worktree", "add", "-b", branch, worktree, plan.lastTag], root, dryRun);
 	// Real directories rather than links into the checkout: an older tag's .gitignore only ignores directories.
@@ -315,7 +308,7 @@ function cutMaintenance(plan, flags) {
 		run("git", ["add", "-A"], worktree, false);
 		run("git", ["commit", "--allow-empty", "-m", `${commit.subject}${commit.body ? `\n\n${commit.body}` : ""}\n\n(cherry picked from commit ${commit.sha})`], worktree, false);
 	}
-	// The gate (npm run check, publish guard, compat) runs from scripts/, which the package does not ship:
+	// The gate (npm run check) runs from scripts/, which the package does not ship:
 	// the branch takes main's tooling so a fix to the gate itself (e.g. which OmO `compat latest` means) applies.
 	if (!dryRun) {
 		run("git", ["checkout", "main", "--", "scripts"], worktree, false);
@@ -360,7 +353,7 @@ function cutMain(plan, flags) {
 async function main(args) {
 	const command = args[0];
 	if (!["plan", "cut"].includes(command ?? "")) {
-		process.stderr.write("usage: node scripts/release.mjs plan|cut [--json] [--urgent] [--batch-days N] [--dry-run] [--publish] [--push] [--registry URL]\n");
+		process.stderr.write("usage: node scripts/release.mjs plan|cut [--json] [--urgent] [--batch-days N] [--dry-run] [--push]\n");
 		return 2;
 	}
 	const urgent = args.includes("--urgent");
@@ -376,9 +369,7 @@ async function main(args) {
 		return 1;
 	}
 	const dryRun = args.includes("--dry-run");
-	const publish = args.includes("--publish");
 	const push = args.includes("--push");
-	const registry = option(args, "--registry") ?? execFileSync("npm", ["config", "get", "registry"], { encoding: "utf8" }).trim();
 	if (git(["rev-parse", "--abbrev-ref", "HEAD"]) !== "main") throw new Error("cut runs from main");
 	const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
 	if (dirty && !dryRun) throw new Error(`commit or stash these first:\n${dirty}`);
@@ -386,9 +377,9 @@ async function main(args) {
 	for (const [path, fix] of [["node_modules/.bin/tsc", "bun install"], [".host/senpi", "npm run link-host"]]) {
 		if (!existsSync(join(root, path))) throw new Error(`${path} is missing; run \`${fix}\` first`);
 	}
-	const branches = plan.lane === "maintenance" ? cutMaintenance(plan, { dryRun, publish, registry }) : cutMain(plan, { dryRun, publish, registry });
+	const branches = plan.lane === "maintenance" ? cutMaintenance(plan, { dryRun }) : cutMain(plan, { dryRun });
 	if (push) run("git", ["push", "origin", "main", ...branches, `v${plan.next}`], root, dryRun);
-	process.stdout.write(`\n${dryRun ? "dry run: nothing changed" : `released ${plan.next}${publish ? ` to ${registry}` : " (not published: add --publish)"}${push ? ", pushed" : " (not pushed: add --push)"}`}\n`);
+	process.stdout.write(`\n${dryRun ? "dry run: nothing changed" : `released ${plan.next}${push ? ", pushed" : " (not pushed: add --push)"}`}\n`);
 	return 0;
 }
 

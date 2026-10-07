@@ -10,7 +10,7 @@ import { SlackClient } from "./slack/client.js";
 import { MessagingError, unreachable } from "./types.js";
 async function stdin() {
     if (process.stdin.isTTY)
-        throw new MessagingError("stdin", "Supply the token on stdin, not argv. In zsh: read -rs 'TOKEN?Token: '; printf '%s' \"$TOKEN\" | omo-extension <service> login; unset TOKEN");
+        throw new MessagingError("stdin", "Supply the token on stdin, not argv. In zsh: read -rs 'TOKEN?Token: '; printf '%s' \"$TOKEN\" | omo-mods <service> login; unset TOKEN");
     process.stdin.setEncoding("utf8");
     let input = "";
     for await (const chunk of process.stdin) {
@@ -62,7 +62,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
         const command = options.command;
         switch (command.kind) {
             case "help":
-                emit({ usage: `omo-extension ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored only in macOS Keychain.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
+                emit({ usage: `omo-mods ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored only in macOS Keychain.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
                 return 0;
             case "login": {
                 secret = parseToken(service, await io.input());
@@ -100,7 +100,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
                 if (service !== "slack")
                     throw new MessagingError("unsupported", "Status updates are only supported for Slack.");
                 if (!command.yes) {
-                    emit({ confirmation_required: true, action: "set Slack status", text: command.text, emoji: command.emoji, expires: command.expires, rerun: "omo-extension slack status-set <text> --yes" }, options.json);
+                    emit({ confirmation_required: true, action: "set Slack status", text: command.text, emoji: command.emoji, expires: command.expires, rerun: "omo-mods slack status-set <text> --yes" }, options.json);
                     return 2;
                 }
                 break;
@@ -108,7 +108,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
                 if (service !== "slack")
                     throw new MessagingError("unsupported", "Status updates are only supported for Slack.");
                 if (!command.yes) {
-                    emit({ confirmation_required: true, action: "clear Slack status", rerun: "omo-extension slack status-clear --yes" }, options.json);
+                    emit({ confirmation_required: true, action: "clear Slack status", rerun: "omo-mods slack status-clear --yes" }, options.json);
                     return 2;
                 }
                 break;
@@ -116,7 +116,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
                 if (service !== "slack")
                     throw new MessagingError("unsupported", "Do-not-disturb is only supported for Slack.");
                 if (command.action !== "status" && !command.yes) {
-                    emit({ confirmation_required: true, action: command.action === "on" ? `enable Slack DND for ${command.minutes} minutes` : "disable Slack DND", rerun: command.action === "on" ? `omo-extension slack dnd on ${command.minutes} --yes` : "omo-extension slack dnd off --yes" }, options.json);
+                    emit({ confirmation_required: true, action: command.action === "on" ? `enable Slack DND for ${command.minutes} minutes` : "disable Slack DND", rerun: command.action === "on" ? `omo-mods slack dnd on ${command.minutes} --yes` : "omo-mods slack dnd off --yes" }, options.json);
                     return 2;
                 }
                 break;
@@ -136,7 +136,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
         switch (path.kind) {
             case "accessibility":
                 if (command.kind === "open" || command.kind === "status-set" || command.kind === "status-clear" || command.kind === "dnd") {
-                    throw new MessagingError("auth_required", "This Slack action requires token login. Use omo-extension slack login and request the documented Slack scopes.");
+                    throw new MessagingError("auth_required", "This Slack action requires token login. Use omo-mods slack login and request the documented Slack scopes.");
                 }
                 emit(await io.desktop.execute(service, command), options.json);
                 break;

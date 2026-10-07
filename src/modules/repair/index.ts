@@ -19,7 +19,7 @@ export function startupRepairStatus(engineRoot?: string): RepairStatus {
 }
 
 export async function repairCommand(argv: readonly string[]): Promise<number> {
-	const usage = "omo-extension repair status|apply|recover|revert [--engine-root PATH]";
+	const usage = "omo-mods repair status|apply|recover|revert [--engine-root PATH]";
 	try {
 		const [action, flag, root, ...extra] = argv;
 		if (!action || !["status", "apply", "recover", "revert"].includes(action)

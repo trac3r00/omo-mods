@@ -134,7 +134,7 @@ describe("HerdrReporter", () => {
 
 describe("child task counting", () => {
 	test("counts this session's running and pending tasks once across overlapping directories", () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-tasks-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-tasks-"));
 		dirs.push(dir);
 		mkdirSync(join(dir, "tasks"));
 		const write = (name: string, record: unknown): void => writeFileSync(join(dir, "tasks", name), JSON.stringify(record));

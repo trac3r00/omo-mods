@@ -71,6 +71,11 @@ The **Pro engine** reaches the web-only GPT-6 Pro tier through the pinned,
 guarded transport. Read [The Pro engine](references/pro-engine.md) before the
 first live run. The adapter refuses to submit without a visible GPT-6 Pro
 selection, and the engine refuses to publish without recorded Pro evidence.
+When the profile's sign-in state is unknown, or after any login failure, add
+`--keep-browser` and tell the user a ChatGPT window will appear for them to sign
+in; a run without it hides the window, so nobody can sign in. Never kill or
+close a Chrome on the dedicated Pro browser profile, even after a transport disconnect: a
+person may be signing in there, so ask them to quit it.
 If the profile is signed out or the selection cannot be proved, ask for that
 exact human action. Do not use another engine or call a non-Pro result a Pro review.
 
@@ -90,6 +95,17 @@ An explicit review invocation authorizes sending the scoped brief to the chosen
 engine. Installing the skill, or merely reading this file, does not request a
 live review. Stay inside the user's existing credentials: never add API keys, copy
 another client's auth, or switch a client's account.
+
+### Optional: the workspace bridge
+
+Only when the user asks for it, the reviewer can instead read the planned scope on
+demand through `scripts/bridge.mjs`: a loopback MCP server for this handoff only,
+reached from a ChatGPT conversation over OpenAI's Secure MCP Tunnel. Reading is
+read-only; the reviewer files the report with `submit_report` (contract-checked)
+and may store fixes with `propose_patch` as diffs that are never applied. It needs
+the user's one-time tunnel and plugin setup, and its model choice is not attested:
+label such a review "ChatGPT via bridge, model not attested". Read
+[The workspace bridge](references/bridge.md) before using it.
 
 ## 4. Harvest the artifact, never the echo
 

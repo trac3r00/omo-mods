@@ -17,7 +17,7 @@ test("an unrepaired engine a recipe covers is armed once; unsupported and mixed 
 	expect(autoRepairAction(status("pristine"), record, alive, true)).toEqual({ kind: "armed", record });
 	for (const state of ["unsupported", "mixed", "recovery-needed"] as const) expect(autoRepairAction(status(state), undefined, dead, true).kind).toBe("none");
 	expect(autoRepairAction(status("pristine"), undefined, dead, false).kind).toBe("none");
-	expect(autoRepairEnabled({ OMO_EXTENSION_AUTO_REPAIR: "0" })).toBe(false);
+	expect(autoRepairEnabled({ OMO_MODS_AUTO_REPAIR: "0" })).toBe(false);
 	expect(autoRepairEnabled({})).toBe(true);
 });
 
@@ -32,7 +32,7 @@ test("a finished job is reported once the engine is patched, never while it stil
 test("arming starts one detached job with the engine pinned, and a live job is never armed twice", async () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "omo-auto-repair-"));
 	try {
-		const script = "require('fs').writeFileSync(process.argv[1], process.env.OMO_EXTENSION_ENGINE_ROOT)";
+		const script = "require('fs').writeFileSync(process.argv[1], process.env.OMO_MODS_ENGINE_ROOT)";
 		const marker = join(dataDir, "engine.txt");
 		const written = new Promise<void>((resolve, reject) => {
 			const watcher = watch(dataDir, (_event, name) => {

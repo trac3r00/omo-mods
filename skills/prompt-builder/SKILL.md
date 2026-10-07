@@ -1,10 +1,10 @@
 ---
 name: prompt-builder
-description: "Run a task through the work prompt OmO's creator (Q) says he actually uses: ulw explore first, define the end user and ideal state, list gaps, plan with QA scenarios, split execution into parallel quick tasks with strict verification, keep a $ulw-plan-style todo, then set a goal and run mass ulw loop. Use only when invoked as $prompt-builder or /skill:prompt-builder followed by the task; start the task with `preview` to print the composed prompt instead of running it."
+description: "Wrap a task in Q's work prompt: explore first, define the ideal state, plan with QA, run parallel quick tasks, then set a goal and run mass ulw loop. Use only when invoked as $prompt-builder or /skill:prompt-builder plus the task; start with `preview` to print without running."
 compatibility: "Instruction-only. Uses the host's own explore/librarian agents, quick category, goal, mass-ulw and ulw-loop workflow; no credentials, scripts, or runtime patch."
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   source: "Q's prompt as posted in the OmO Korean community on 2026-10-02 and 2026-10-04; see references/sources.md"
   evaluation: "unbenchmarked; the wording is Q's verbatim, the outcome is not measured"
 ---
@@ -21,11 +21,20 @@ Q (김연규, OmO's creator) posted as the one he actually uses ("제가 실제�
 - The text the user typed after `$prompt-builder` (the `<user-request>` block)
   is TASK. The built-in prompt below applies to TASK and nothing else.
 - TASK is empty: ask for the task in one line and stop.
-- TASK starts with `preview` (or `--preview`): do not run anything. Print the
-  composed prompt, which is TASK without that word, a blank line, then the
-  built-in prompt verbatim, in one ```text block the user can copy, then stop.
-- Otherwise run it: treat TASK followed by the built-in prompt as one user
-  instruction, and follow it to the end.
+- Compose the prompt the user would have typed by hand:
+  1. TASK verbatim (without a leading `preview`).
+  2. When TASK is rough (a fragment, arrows, missing who or what done means),
+     add one short `작업 해석:` paragraph under it, in TASK's language, naming
+     what changes, who the result touches, and what done looks like. Base it on
+     a quick read of the files or context TASK names; never drop or contradict
+     TASK's words. Skip it when TASK already says all three.
+  3. A blank line, then the built-in prompt verbatim.
+- TASK starts with `preview` (or `--preview`): print the composed prompt in one
+  ```text block the user can copy, then stop.
+- Otherwise print the composed prompt the same way, under one line saying it
+  is being run now, and in the same turn run it: treat the composed prompt as
+  the user's own instruction and follow it to the end. Do not stop for
+  approval after printing it.
 
 ## Built-in prompt (Q, verbatim)
 

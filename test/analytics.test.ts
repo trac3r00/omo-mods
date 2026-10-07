@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analytics, cacheSavings, emptyPerf, hourKey, parseAssistant, type PerfAggregate, projectFromDir, summarizePerf, usageBlocks } from "../src/modules/usage/analytics.ts";
@@ -43,7 +43,7 @@ describe("message parsing", () => {
 
 describe("Analytics scan", () => {
 	test("an empty initial scan creates its state only once", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
 		dirs.push(root);
 		const state = join(root, "analytics.json");
 		const analytics = new Analytics(join(root, "sessions"), state);
@@ -55,7 +55,7 @@ describe("Analytics scan", () => {
 	});
 
 	test("an unchanged scan keeps the persisted state file intact", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
 		dirs.push(root);
 		const sessions = join(root, "sessions");
 		mkdirSync(sessions);
@@ -71,7 +71,7 @@ describe("Analytics scan", () => {
 	});
 
 	test("an unchanged session still persists retention pruning", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
 		dirs.push(root);
 		const sessions = join(root, "sessions");
 		mkdirSync(sessions);
@@ -88,7 +88,7 @@ describe("Analytics scan", () => {
 	});
 
 	test("scans incrementally, de-duplicates forked copies, and groups by hour, project, model and session", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-analytics-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
 		dirs.push(root);
 		const sessions = join(root, "sessions");
 		const projectDir = join(sessions, "--Users-me-app--");
@@ -137,5 +137,44 @@ describe("summaries", () => {
 		expect(blocks).toHaveLength(2);
 		expect(blocks[0]).toMatchObject({ start: T0 + 6 * 3_600_000, active: true });
 		expect(blocks[1]?.perf.requests).toBe(2);
+	});
+});
+
+describe("Analytics scan cost", () => {
+	test("an unchanged scan does not rewrite analytics.json", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
+		dirs.push(root);
+		mkdirSync(join(root, "sessions", "p"), { recursive: true });
+		writeFileSync(join(root, "sessions", "p", "a_s1.jsonl"), `${user(T0)}\n${assistant(T0 + 1_000)}\n`);
+		const state = join(root, "analytics.json");
+		const analytics = new Analytics(join(root, "sessions"), state);
+		expect(analytics.scan(T0)).toBe(1);
+		const past = new Date(T0 - 1_000_000);
+		utimesSync(state, past, past);
+		const before = statSync(state).mtimeMs;
+		expect(analytics.scan(T0)).toBe(0);
+		expect(analytics.scan(T0)).toBe(0);
+		expect(statSync(state).mtimeMs).toBe(before);
+	});
+
+	test("cold files drop dedup keys without changing aggregates", () => {
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-analytics-"));
+		dirs.push(root);
+		mkdirSync(join(root, "sessions", "p"), { recursive: true });
+		const file = join(root, "sessions", "p", "a_s1.jsonl");
+		writeFileSync(file, `${user(T0)}\n${assistant(T0 + 1_000)}\n`);
+		const state = join(root, "analytics.json");
+		const analytics = new Analytics(join(root, "sessions"), state);
+		const now = T0 + 40 * 86_400_000;
+		const cold = new Date(T0);
+		utimesSync(file, cold, cold);
+		analytics.scan(now);
+		const before = JSON.stringify(analytics.data());
+		analytics.scan(now);
+		const doc = JSON.parse(readFileSync(state, "utf8")) as { files: Record<string, { keys: string[] }> };
+		expect(doc.files["p/a_s1.jsonl"]?.keys).toEqual([]);
+		expect(JSON.stringify(new Analytics(join(root, "sessions"), state).data())).toBe(before);
+		appendFileSync(file, `${assistant(T0 + 2_000, { output: 300 })}\n`);
+		expect(analytics.scan(now)).toBe(1);
 	});
 });

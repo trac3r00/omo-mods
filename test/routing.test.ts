@@ -29,7 +29,7 @@ function fakePool(slots: Record<string, SlotView[]>) {
 
 describe("routeProviders", () => {
 	test("never pins or blocks a provider with a single account, whatever its pin state", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-routing-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-routing-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		const { pool, pins, applied } = fakePool({ "anthropic-subscription": [{ provider: "anthropic-subscription", lane: "stored", name: "default", pinned: true }] });
@@ -41,7 +41,7 @@ describe("routeProviders", () => {
 	});
 
 	test("steering off means observe only", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-routing-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-routing-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		store.saveConfig({ steering: false });

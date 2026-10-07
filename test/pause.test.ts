@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function harness() {
-	const agentDir = mkdtempSync(join(tmpdir(), "omo-ext-pause-"));
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-pause-"));
 	dirs.push(agentDir);
 	const handlers = new Map<string, Handler>();
 	const pi = { on: (name: string, fn: Handler) => handlers.set(name, fn), registerCommand: () => undefined };

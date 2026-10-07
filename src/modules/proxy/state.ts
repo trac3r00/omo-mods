@@ -5,14 +5,9 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 export interface ProxyState { pid: number; port: number; startedAt: string; url: string }
 
 const STATE_DIR = "proxy";
-const LEGACY_STATE_DIR = "ogproxy";
 
 export function proxyStatePath(agentDir?: string): string {
 	return join(extensionDataDir(agentDir ?? resolveAgentDir()), STATE_DIR, "proxy.json");
-}
-
-function legacyProxyStatePath(agentDir?: string): string {
-	return join(extensionDataDir(agentDir ?? resolveAgentDir()), LEGACY_STATE_DIR, "proxy.json");
 }
 
 function parseProxyState(raw: string): ProxyState | undefined {
@@ -27,16 +22,9 @@ function parseProxyState(raw: string): ProxyState | undefined {
 	}
 }
 
-/** Falls back to the pre-rename `ogproxy` directory so a live proxy from an older build is still seen. */
 export function readProxyState(agentDir?: string): ProxyState | undefined {
 	try {
-		const state = parseProxyState(readFileSync(proxyStatePath(agentDir), "utf8"));
-		if (state) return state;
-	} catch {
-		// Falls through to the legacy path below.
-	}
-	try {
-		return parseProxyState(readFileSync(legacyProxyStatePath(agentDir), "utf8"));
+		return parseProxyState(readFileSync(proxyStatePath(agentDir), "utf8"));
 	} catch {
 		return undefined;
 	}
@@ -49,12 +37,10 @@ export function writeProxyState(state: ProxyState, agentDir?: string): void {
 }
 
 export function clearProxyState(agentDir?: string): void {
-	for (const path of [proxyStatePath(agentDir), legacyProxyStatePath(agentDir)]) {
-		try {
-			unlinkSync(path);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		}
+	try {
+		unlinkSync(proxyStatePath(agentDir));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
 }
 

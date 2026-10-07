@@ -384,14 +384,14 @@ describe("offline repair", () => {
 	test("lightweight CLI status works without any dashboard modules or store writes", async () => {
 		const f = fixture();
 		const checkout = join(f.root, "cli");
-		for (const path of ["bin/omo-extension.ts", "src/modules/repair/index.ts", "src/modules/repair/engine.ts", "src/modules/repair/types.ts"]) {
+		for (const path of ["bin/omo-mods.ts", "src/modules/repair/index.ts", "src/modules/repair/engine.ts", "src/modules/repair/types.ts"]) {
 			put(join(checkout, path), readFileSync(resolve(import.meta.dir, "..", path), "utf8"));
 		}
 		put(join(checkout, "package.json"), '{"type":"module"}');
 		put(join(checkout, "src/modules/repair/catalog.ts"), `export const RECIPES = ${JSON.stringify([recipe])};`);
 		const home = join(f.root, "home");
 		mkdirSync(home);
-		const command = Bun.spawn(["node", join(checkout, "bin/omo-extension.ts"), "repair", "status", "--engine-root", f.engineRoot], {
+		const command = Bun.spawn(["node", join(checkout, "bin/omo-mods.ts"), "repair", "status", "--engine-root", f.engineRoot], {
 			env: { ...process.env, HOME: home, OMO_CODING_AGENT_DIR: join(home, "forbidden"), SENPI_CODING_AGENT_DIR: join(home, "forbidden") },
 			stdout: "pipe", stderr: "pipe",
 		});

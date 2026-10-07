@@ -3,39 +3,62 @@
 // Builds (plan) or runs (run) the guarded browser invocation that reaches the
 // web-only Pro tier for one brief. Zero dependencies beyond the pinned transport.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import os from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hazardReason, isOutside, PRO_MODEL, readManifestSafe, repoLinkOnPath, sha256, show, validateBrief } from "./handoff.mjs";
-import { prepareInvocation } from "./oracle-guard.mjs";
+import { prepareInvocation } from "./transport-guard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const GUARD = join(here, "oracle-guard.mjs");
-const ORACLE_PACKAGE = "@steipete/oracle";
-const ORACLE_VERSION = "0.21.1";
-const ORACLE_HOME = join(os.homedir(), ".oracle");
-const PROFILE_DIR = join(ORACLE_HOME, "browser-profile");
+const GUARD = join(here, "transport-guard.mjs");
+const TRANSPORT_PACKAGE = "@steipete/oracle";
+const TRANSPORT_VERSION = "0.21.1";
+// pro-review's transport home (sessions and the signed-in browser profile); ~/.oracle is where it lived before.
+const HOME_DIR = join(os.homedir(), ".pro-review");
+const LEGACY_HOME_DIR = join(os.homedir(), ".oracle");
+
+/** ~/.pro-review, or the legacy ~/.oracle while it has not been moved yet. Pure: safe at import time. */
+export function transportHome(home = HOME_DIR, legacy = LEGACY_HOME_DIR) {
+  return !existsSync(home) && existsSync(legacy) ? legacy : home;
+}
+
+/**
+ * Moves ~/.oracle to ~/.pro-review once and leaves a symlink, but never while a live Chrome holds the
+ * profile (a person may be signing in there): then the old home keeps working and the move waits.
+ */
+export function migrateTransportHome(home = HOME_DIR, legacy = LEGACY_HOME_DIR, held = (profile) => liveProfileChrome(profile) !== undefined) {
+  if (existsSync(home) || !existsSync(legacy) || lstatSync(legacy).isSymbolicLink()) return "none";
+  if (held(join(legacy, "browser-profile"))) return "deferred";
+  renameSync(legacy, home);
+  symlinkSync(home, legacy);
+  return "moved";
+}
+
+let TRANSPORT_HOME = transportHome();
+let PROFILE_DIR = join(TRANSPORT_HOME, "browser-profile");
 
 function pinnedCliIn(packageRoot) {
   try {
     const info = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     const cli = join(packageRoot, "dist/bin/oracle-cli.js");
-    return info.name === ORACLE_PACKAGE && info.version === ORACLE_VERSION && existsSync(cli) ? cli : null;
+    return info.name === TRANSPORT_PACKAGE && info.version === TRANSPORT_VERSION && existsSync(cli) ? cli : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Locate the pinned transport: PRO_REVIEW_ORACLE_CLI, then the npx cache, then
- * the global npm root. The guard re-validates name, version and layout.
+ * Locate the pinned transport: PRO_REVIEW_TRANSPORT_CLI (or its deprecated alias
+ * PRO_REVIEW_ORACLE_CLI), then the npx cache, then the global npm root. The guard re-validates name, version and layout.
  */
-export function resolveOracleCli(env = process.env, cwd = process.cwd()) {
-  if (env.PRO_REVIEW_ORACLE_CLI) {
-    if (!isAbsolute(env.PRO_REVIEW_ORACLE_CLI)) throw new Error("pro-review engine: PRO_REVIEW_ORACLE_CLI must be an absolute path");
-    return env.PRO_REVIEW_ORACLE_CLI;
+export function resolveTransportCli(env = process.env, cwd = process.cwd()) {
+  const configured = env.PRO_REVIEW_TRANSPORT_CLI ? ["PRO_REVIEW_TRANSPORT_CLI", env.PRO_REVIEW_TRANSPORT_CLI]
+    : env.PRO_REVIEW_ORACLE_CLI ? ["PRO_REVIEW_ORACLE_CLI", env.PRO_REVIEW_ORACLE_CLI] : undefined;
+  if (configured) {
+    if (!isAbsolute(configured[1])) throw new Error("pro-review engine: " + configured[0] + " must be an absolute path");
+    return configured[1];
   }
   const home = env.HOME || env.USERPROFILE || os.homedir();
   // npm runs from the user's home, so a reviewed project's .npmrc can never pick
@@ -58,18 +81,21 @@ export function resolveOracleCli(env = process.env, cwd = process.cwd()) {
   const roots = [];
   for (const cache of caches) {
     try {
-      for (const entry of readdirSync(join(cache, "_npx"))) roots.push(join(cache, "_npx", entry, "node_modules", ORACLE_PACKAGE));
+      for (const entry of readdirSync(join(cache, "_npx"))) roots.push(join(cache, "_npx", entry, "node_modules", TRANSPORT_PACKAGE));
     } catch { /* no npx cache there */ }
   }
   const globalRoot = npm(["root", "-g"]);
-  if (globalRoot) roots.push(join(globalRoot, ORACLE_PACKAGE));
+  if (globalRoot) roots.push(join(globalRoot, TRANSPORT_PACKAGE));
   for (const root of roots) {
     const cli = pinnedCliIn(root);
     if (cli && !inProject(cli)) return cli;
   }
-  throw new Error("pro-review engine: " + ORACLE_PACKAGE + "@" + ORACLE_VERSION + " not found; install it with `npx -y " +
-    ORACLE_PACKAGE + "@" + ORACLE_VERSION + " --version` or set PRO_REVIEW_ORACLE_CLI to its dist/bin/oracle-cli.js");
+  throw new Error("pro-review engine: " + TRANSPORT_PACKAGE + "@" + TRANSPORT_VERSION + " not found; install it with `npx -y " +
+    TRANSPORT_PACKAGE + "@" + TRANSPORT_VERSION + " --version` or set PRO_REVIEW_TRANSPORT_CLI to its dist/bin/oracle-cli.js");
 }
+
+/** Deprecated name of resolveTransportCli. */
+export const resolveOracleCli = resolveTransportCli;
 
 const SWITCHES = new Set(["preview", "prompt-only", "keep-browser", "harvest"]);
 const VALUES = new Set(["manifest", "brief", "report", "pass", "slug", "timeout", "session"]);
@@ -192,21 +218,21 @@ export function buildInvocation({ brief, prompt: verifiedPrompt, report, writeOu
       "--browser-input-timeout", inputTimeout, "--slug", slug ?? "omo pro review");
   }
   if (keepBrowser) guardArgs.push("--browser-keep-browser");
-  const oracleCli = resolveOracleCli();
+  const transportCli = resolveTransportCli();
   const prepared = prepareInvocation({
-    cli: oracleCli, home: ORACLE_HOME, profile: PROFILE_DIR, args: guardArgs, cwd: process.cwd(),
+    cli: transportCli, home: TRANSPORT_HOME, profile: PROFILE_DIR, args: guardArgs, cwd: process.cwd(),
   });
   return {
     guard: GUARD,
-    oracleCli,
-    oracleHome: ORACLE_HOME,
+    transportCli,
+    transportHome: TRANSPORT_HOME,
     profileDir: PROFILE_DIR,
     args: prepared.args,
     guardArgs,
     env: prepared.env,
     promptChars: prompt.length,
     report: resolve(report),
-    engine: { browser: true, model: "gpt-6-pro", thinkingTime: "pro", transport: "oracle-0.21.1" },
+    engine: { browser: true, model: "gpt-6-pro", thinkingTime: "pro", transport: "pro-review-transport-0.21.1" },
   };
 }
 
@@ -287,14 +313,37 @@ export function explainTransportFailure(stderr) {
   if (/Unable to locate the ChatGPT model selector button/.test(stderr)) {
     return "two causes produce this: the ChatGPT profile is signed out (the anonymous page has no composer), or ChatGPT's composer changed and the pinned transport's selector no longer matches it. Check the compatibility status in references/pro-engine.md first; if the transport is current, sign in once (rerun with --keep-browser, log in in the Chrome window it keeps open, then retry without the flag).";
   }
+  if (/Manual login mode timed out|waiting for ChatGPT session/i.test(stderr)) {
+    return "the ChatGPT profile is signed out, and this run kept its Chrome window hidden off-screen, so nobody could sign in before the login wait ran out. Nothing was submitted. Rerun with --keep-browser: a visible window opens and stays open, the person signs in there, and that same run continues. The sign-in persists in the Pro transport profile for later runs.";
+  }
   if (/needs_login|not signed in|login required/i.test(stderr)) {
     return "the ChatGPT profile needs a sign-in: rerun with --keep-browser, log in in the Chrome window it keeps open, then retry without the flag.";
+  }
+  if (/DevTools client disconnected/i.test(stderr)) {
+    const before = /before a ChatGPT conversation was created/i.test(stderr);
+    return "Chrome lost its control connection" + (before ? " before a conversation was created, so nothing was submitted" : "") +
+      ". The Chrome window on the Pro transport profile is usually still open, and a person may be signing in there: do not kill or close it. Ask the person to finish and quit that window themselves, then rerun with --keep-browser" +
+      (before ? "" : " only after `recover` shows no saved conversation") + ".";
   }
   return undefined;
 }
 
+/**
+ * The pid of a live Chrome that holds the profile on this host, or undefined.
+ * Chrome's SingletonLock is a symlink to "<hostname>-<pid>". A live holder may be
+ * a person mid sign-in, so the engine refuses to start rather than collide with it.
+ */
+export function liveProfileChrome(profileDir = PROFILE_DIR) {
+  let target;
+  try { target = readlinkSync(join(profileDir, "SingletonLock")); } catch { return undefined; }
+  const match = /^(.*)-(\d+)$/.exec(target);
+  if (!match || match[1] !== os.hostname()) return undefined;
+  const pid = Number(match[2]);
+  try { process.kill(pid, 0); return pid; } catch (error) { return error?.code === "EPERM" ? pid : undefined; }
+}
+
 /** Publish only after our pre-submit inspection confirmed the live picker. */
-export function modelEvidence(sessionId, home = ORACLE_HOME) {
+export function modelEvidence(sessionId, home = TRANSPORT_HOME) {
   if (!sessionId) return { ok: false, reason: "the transport reported no session id, so the composer's model label cannot be checked" };
   let meta;
   try { meta = JSON.parse(readFileSync(join(home, "sessions", sessionId, "meta.json"), "utf8")); } catch {
@@ -313,7 +362,7 @@ export function modelEvidence(sessionId, home = ORACLE_HOME) {
   return { ok: true, label, status: meta.browser.modelSelection?.status ?? "observed" };
 }
 
-export function sessionPromptPreview(sessionId, home = ORACLE_HOME) {
+export function sessionPromptPreview(sessionId, home = TRANSPORT_HOME) {
   try {
     const meta = JSON.parse(readFileSync(join(home, "sessions", sessionId, "meta.json"), "utf8"));
     const preview = typeof meta?.promptPreview === "string" ? meta.promptPreview.replace(/\s+/g, " ").trim().replace(/(\.{3}|…)$/, "") : "";
@@ -328,15 +377,27 @@ export function sessionIdFrom(stderr) {
 }
 
 function runGuard(invocation) {
+  return spawnTee(process.execPath,
+    [GUARD, "--transport-cli", invocation.transportCli, "--transport-home", TRANSPORT_HOME, "--profile-dir", PROFILE_DIR, ...invocation.guardArgs],
+    { env: invocation.env });
+}
+
+/**
+ * Spawn with stdout and stderr streamed through live and captured. The transport
+ * prints its "Reattach via:" line (the session id behind the Pro evidence) on
+ * stdout, so both streams must be captured.
+ */
+export function spawnTee(command, args, { env, quiet = false } = {}) {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath,
-      [GUARD, "--oracle-cli", invocation.oracleCli, "--oracle-home", ORACLE_HOME, "--profile-dir", PROFILE_DIR, ...invocation.guardArgs],
-      { cwd: process.cwd(), env: invocation.env, stdio: ["inherit", "inherit", "pipe"] });
+    const child = spawn(command, args, { cwd: process.cwd(), env, stdio: ["inherit", "pipe", "pipe"] });
+    let stdout = "";
     let stderr = "";
     let settled = false;
-    const settle = (status) => { if (!settled) { settled = true; done({ status, stderr }); } };
+    const settle = (status) => { if (!settled) { settled = true; done({ status, stdout, stderr }); } };
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout += chunk; if (!quiet) process.stdout.write(chunk); });
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => { stderr += chunk; process.stderr.write(chunk); });
+    child.stderr.on("data", (chunk) => { stderr += chunk; if (!quiet) process.stderr.write(chunk); });
     child.on("error", fail);
     // Settle on exit with a short drain: a descendant holding the stderr pipe must not keep `run` alive.
     child.on("exit", (status) => setTimeout(() => settle(status), 2000).unref());
@@ -397,7 +458,7 @@ function recover(flags) {
   let retain = false;
   try {
     const child = spawnSync(process.execPath,
-      [GUARD, "--oracle-cli", resolveOracleCli(), "--oracle-home", ORACLE_HOME, "--profile-dir", PROFILE_DIR,
+      [GUARD, "--transport-cli", resolveTransportCli(), "--transport-home", TRANSPORT_HOME, "--profile-dir", PROFILE_DIR,
         "session", flags.session, "--write-output", privateReply, flags.harvest === true ? "--harvest" : "--live", "--hide-prompt"],
       { cwd: process.cwd(), env: process.env, stdio: "inherit" });
     const answered = existsSync(privateReply) && readFileSync(privateReply, "utf8").trim().length > 0;
@@ -419,6 +480,11 @@ function recover(flags) {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  if (command === "run" || command === "recover" || command === "status") {
+    if (migrateTransportHome() === "moved") console.error("pro-review: moved ~/.oracle to ~/.pro-review (a symlink stays at ~/.oracle).");
+    TRANSPORT_HOME = transportHome();
+    PROFILE_DIR = join(TRANSPORT_HOME, "browser-profile");
+  }
   let flags;
   try {
     flags = parseArgs(rest);
@@ -509,6 +575,12 @@ async function main() {
     console.log(JSON.stringify({ ...visible, args: redact(visible.args), guardArgs: redact(visible.guardArgs), envKeys: Object.keys(env).length }, null, 2));
     return 0;
   }
+  const holder = flags.preview ? undefined : liveProfileChrome();
+  if (holder !== undefined) {
+    console.error(show("pro-review engine: a Chrome window already holds the Pro transport profile (pid " + holder + "). It may be a person signing in, or a window kept open by --keep-browser. Do not kill it: ask the person to finish and quit that window, then rerun. Nothing was sent."));
+    if (upload) rmSync(upload.dir, { recursive: true, force: true });
+    return 2;
+  }
   try {
     // stderr streams through live (the transport's progress and its "Reattach via:" line must be
     // visible while the run is alive, not after it exits) and is captured for the diagnostics below.
@@ -518,14 +590,14 @@ async function main() {
       return 2;
     }
     // A reply is published as a Pro report only with the composer evidence behind it.
-    const evidence = child.status === 0 ? modelEvidence(sessionIdFrom(child.stderr)) : undefined;
+    const evidence = child.status === 0 ? modelEvidence(sessionIdFrom(child.stdout + "\n" + child.stderr)) : undefined;
     const result = finishRun({ status: evidence && !evidence.ok ? 3 : child.status, privateReply: upload ? join(upload.dir, "reply.md") : undefined,
       report: invocation.report, root: publishRoot });
     if (result.retain) retainReply = true;
     if (evidence && !evidence.ok) console.error(show("pro-review engine: " + evidence.reason + "; the reply was not published as a Pro report"));
     else if (evidence) console.error(show("pro-review engine: composer evidence: " + evidence.label + " (" + evidence.status + ")"));
     if (result.message) console.error(show("pro-review engine: " + result.message));
-    const advice = explainTransportFailure(child.stderr ?? "");
+    const advice = explainTransportFailure((child.stdout ?? "") + "\n" + (child.stderr ?? ""));
     if (result.code !== 0 && advice) console.error(show("pro-review engine: " + advice));
     return result.code;
   } finally {

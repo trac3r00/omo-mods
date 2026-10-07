@@ -10,7 +10,12 @@ interface FileState {
 	offset: number;
 	days: DayBuckets;
 	keys: string[];
+	/** Keys were dropped because the file went cold; if it grows again it is re-read from scratch. */
+	pruned?: true;
 }
+
+/** A session file untouched for this long no longer grows, so its dedup keys are dead weight. */
+export const KEY_PRUNE_AGE_MS = 30 * 86_400_000;
 
 interface LedgerDoc {
 	version: 1;
@@ -134,6 +139,8 @@ export class Ledger {
 	private readonly sessionsDir: string;
 	private readonly statePath: string;
 	private readonly handoffDirs: readonly string[];
+	private seen: Set<string> | undefined;
+	private merged: DayBuckets | undefined;
 
 	/** `handoffDirs` hold Aside handoff logs: model calls served for Aside on OmO accounts, never also in a session file. */
 	constructor(sessionsDir: string, statePath: string, handoffDirs: readonly string[] = []) {
@@ -144,9 +151,13 @@ export class Ledger {
 	}
 
 	/** Incremental: only bytes appended since the last scan are parsed; forked copies are de-duplicated. */
-	scan(): { files: number; newMessages: number } {
-		const seen = new Set<string>();
-		for (const state of Object.values(this.doc.files)) for (const key of state.keys) seen.add(key);
+	scan(now = Date.now()): { files: number; newMessages: number } {
+		if (!this.seen) {
+			this.seen = new Set<string>();
+			for (const state of Object.values(this.doc.files)) for (const key of state.keys) this.seen.add(key);
+		}
+		const seen = this.seen;
+		let changed = false;
 		let newMessages = 0;
 		const present = new Set<string>();
 		const sources = [
@@ -156,25 +167,40 @@ export class Ledger {
 		for (const { path, rel } of sources) {
 			present.add(rel);
 			let size: number;
+			let mtimeMs: number;
 			try {
-				size = statSync(path).size;
+				({ size, mtimeMs } = statSync(path));
 			} catch {
 				continue;
 			}
 			let state = this.doc.files[rel];
-			if (state && size < state.size) {
+			if (state && (size < state.size || (state.pruned && size > state.offset))) {
 				for (const key of state.keys) seen.delete(key);
 				state = undefined;
 			}
-			state ??= { size: 0, offset: 0, days: {}, keys: [] };
+			if (!state) {
+				state = { size: 0, offset: 0, days: {}, keys: [] };
+				if (this.doc.files[rel] || size > 0) changed = true;
+			}
 			if (size === state.offset) {
-				this.doc.files[rel] = state;
+				if (!this.doc.files[rel]) {
+					this.doc.files[rel] = state;
+					changed = true;
+				}
+				if (!state.pruned && state.keys.length > 0 && now - mtimeMs > KEY_PRUNE_AGE_MS) {
+					for (const key of state.keys) seen.delete(key);
+					state.keys = [];
+					state.pruned = true;
+					changed = true;
+				}
 				continue;
 			}
+			if (size === state.size) continue;
 			const chunk = readFrom(path, state.offset, size);
 			const lastNewline = chunk.lastIndexOf("\n");
 			if (lastNewline === -1) {
 				this.doc.files[rel] = { ...state, size };
+				changed = true;
 				continue;
 			}
 			for (const line of chunk.slice(0, lastNewline).split("\n")) {
@@ -187,12 +213,17 @@ export class Ledger {
 				newMessages++;
 			}
 			this.doc.files[rel] = { ...state, size, offset: state.offset + Buffer.byteLength(chunk.slice(0, lastNewline + 1)) };
+			changed = true;
 		}
-		writeJsonAtomic(this.statePath, this.doc);
+		if (changed) {
+			this.merged = undefined;
+			writeJsonAtomic(this.statePath, this.doc);
+		}
 		return { files: present.size, newMessages };
 	}
 
 	days(): DayBuckets {
+		if (this.merged) return this.merged;
 		const merged: DayBuckets = {};
 		for (const state of Object.values(this.doc.files)) {
 			for (const [day, buckets] of Object.entries(state.days)) {
@@ -202,6 +233,7 @@ export class Ledger {
 				}
 			}
 		}
+		this.merged = merged;
 		return merged;
 	}
 }

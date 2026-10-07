@@ -1,8 +1,19 @@
 import { socketSend } from "../../shared/herdr-socket.js";
 import { isRecord } from "../usage/util.js";
 import { compactViewport } from "./autosize.js";
+/** Herdr layout checks: quick right after a change (maximize, restore, resize), then a slower steady pace. */
+export const WINDOW_QUICK_MS = 500;
+export const WINDOW_STEADY_MS = 2_000;
+export const WINDOW_SETTLE_MS = 5_000;
+export function windowRefreshDelay(lastChangeAt, now, socket) {
+    if (!socket)
+        return 3_000;
+    return now - lastChangeAt < WINDOW_SETTLE_MS ? WINDOW_QUICK_MS : WINDOW_STEADY_MS;
+}
 /** Native widget mouse coordinates keep the controls usable as the editor/HUD changes height. */
 export class ChatWindow {
+    /** Last zoom, maximize, compact or size change (or a button press): the layout is checked quickly around it. */
+    lastChangeAt = Date.now();
     zoomed = false;
     maximized = false;
     compact = false;
@@ -52,6 +63,8 @@ export class ChatWindow {
             if (area.width <= 0 || area.height <= 0)
                 return;
             const resized = area.width !== this.area.width || area.height !== this.area.height;
+            if (resized)
+                this.lastChangeAt = Date.now();
             this.area = area;
             const compact = compactViewport(area) && (this.options.compactEnabled?.() ?? true);
             const wasCompact = this.compact;
@@ -81,6 +94,7 @@ export class ChatWindow {
             }
             this.zoomed = zoomed;
             this.maximized = maximized;
+            this.lastChangeAt = Date.now();
             await this.options.changed();
             this.options.redraw();
         }
@@ -92,6 +106,7 @@ export class ChatWindow {
         if (this.busy)
             return;
         this.busy = true;
+        this.lastChangeAt = Date.now();
         try {
             this.autoCompact = false;
             this.compactOverride = compactViewport(this.area);

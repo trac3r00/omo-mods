@@ -1,60 +1,57 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
-import { Hub } from "./hub/hub.ts";
-import activityModule from "./modules/activity/index.ts";
-import asideModule from "./modules/aside/index.ts";
-import backlogModule from "./modules/backlog/index.ts";
-import chatModule from "./modules/chat/index.ts";
-import companionModule from "./modules/companion/index.ts";
-import controlModule from "./modules/control/index.ts";
-import dashboardModule from "./modules/dashboard/index.ts";
-import { backgroundOutput, JOB_OUTPUT_ENTRY } from "./modules/dashboard/log.ts";
-import guardModule, { healthReport } from "./modules/guard/index.ts";
-import handoffModule from "./modules/handoff/index.ts";
-import herdrModule from "./modules/herdr/index.ts";
-import learningModule from "./modules/learning/index.ts";
-import managerModule from "./modules/manager/index.ts";
-import notifyModule from "./modules/notify/index.ts";
-import remoteModule, { remoteCommand, remoteService } from "./modules/remote/index.ts";
-import reviewModule from "./modules/review/index.ts";
-import todoModule from "./modules/todo/index.ts";
-import usageModule from "./modules/usage/index.ts";
-import worktreesModule from "./modules/worktrees/index.ts";
-import { npmUpdateGlobal, packageVersion, updateExtension } from "./modules/update.ts";
-import { openInBrowser } from "./shared/open.ts";
-import { extensionDataDir, extensionPackageRoot } from "./shared/paths.ts";
+import type { Hub, HubSection } from "./hub/hub.ts";
+import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
+import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
+import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
 
-export interface OmoExtensionModule {
-	id: string;
-	description: string;
-	register(pi: ExtensionAPI, hub: Hub): void;
-}
+export const MODULES = MODULE_INFO;
 
-export const MODULES: readonly OmoExtensionModule[] = [
-	{ id: "guard", description: "Checks the engine seams on start and switches off only what an OmO update broke (/ext health)", register: guardModule },
-	{ id: "usage", description: "Quota-aware account routing, usage tracker, and dashboard (/usage)", register: usageModule },
-	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /ext)", register: managerModule },
-	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)", register: activityModule },
-	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)", register: controlModule },
-	{ id: "herdr", description: "Herdr window freeze watchdog with automatic recovery (/herdr)", register: herdrModule },
-	{ id: "todo", description: "Keeps todo checks from failing when the task text is a near miss of the list (trimmed, extended or reworded)", register: todoModule },
-	{ id: "handoff", description: "Keeps OmO's final report from being written as a quote, which OmO draws in the same grey as thinking", register: handoffModule },
-	{ id: "dashboard", description: "Herdr side panes: todo list with usage and cache on the right, subagents one page each at the bottom (/dashboard)", register: dashboardModule },
-	{ id: "chat", description: "OmO chat in the /ext dashboard, on OmO's own session host, and a way into your terminal sessions (/ext chat)", register: chatModule },
-	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return ($browser-aside, /aside)", register: asideModule },
-	{ id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)", register: backlogModule },
-	{ id: "remote", description: "Phone access to the dashboard and chat over Tailscale, served by any open OmO window (/ext remote)", register: remoteModule },
-	{ id: "notify", description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (/notify)", register: notifyModule },
-	{ id: "companion", description: "Opt-in evidence-linked next actions without automatic model calls (/companion)", register: companionModule },
-	{ id: "learning", description: "Review attributable lessons from explicitly verified task outcomes (/learn)", register: learningModule },
-	{ id: "review", description: "Interactive local document comments sent once to the originating session (/review)", register: reviewModule },
-	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)", register: worktreesModule },
-];
+const TABS = ["chat", "usage", "skills", "activity", "setup"];
 
-const TABS = ["chat", "usage", "skills", "activity"];
+export default async function omoMods(pi: ExtensionAPI): Promise<void> {
+	const dataDir = extensionDataDir(resolveAgentDir());
+	const moduleIds = MODULE_INFO.map(({ id }) => id);
+	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
+	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void>();
+	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
+		const module = await MODULE_LOADERS[id]?.();
+		if (module) loaded.set(id, module.default);
+	}));
 
-export default function omoExtension(pi: ExtensionAPI): void {
-	const hub = new Hub();
-
+	let hubInstance: Hub | undefined;
+	let hubLoading: Promise<Hub> | undefined;
+	let hubDataDir = dataDir;
+	const sections = new Map<string, HubSection>();
+	const getHub = (): Promise<Hub> => {
+		if (hubInstance) return Promise.resolve(hubInstance);
+		hubLoading ??= import("./hub/hub.ts").then(({ Hub }) => {
+			hubInstance = new Hub();
+			hubInstance.configure(hubDataDir);
+			for (const section of sections.values()) hubInstance.register(section);
+			return hubInstance;
+		});
+		return hubLoading;
+	};
+	const hub = {
+		configure: (dir: string) => {
+			hubDataDir = dir;
+			hubInstance?.configure(dir);
+		},
+		register: (section: HubSection) => {
+			sections.set(section.id, section);
+			hubInstance?.register(section);
+		},
+		open: async (tab: Parameters<Hub["open"]>[0]) => (await getHub()).open(tab),
+		openRemote: async (...args: Parameters<Hub["openRemote"]>) => (await getHub()).openRemote(...args),
+		remoteUrl: () => hubInstance?.remoteUrl(),
+		closeRemote: async () => hubInstance?.closeRemote(),
+		close: async () => {
+			if (hubLoading) await hubLoading;
+			await hubInstance?.close();
+			hubInstance = undefined;
+			hubLoading = undefined;
+		},
+	} as unknown as Hub;
 	pi.on("session_start", async (_event, ctx) => {
 		hub.configure(extensionDataDir(ctx.agentDir));
 	});
@@ -62,39 +59,58 @@ export default function omoExtension(pi: ExtensionAPI): void {
 		await hub.close();
 	});
 
-	const disabled: Set<string> = new Set(
-		(process.env.OMO_EXTENSION_DISABLE ?? "")
-			.split(",")
-			.map((id) => id.trim())
-			.filter(Boolean),
-	);
-	for (const module of MODULES) if (!disabled.has(module.id)) module.register(pi, hub);
-	if (!disabled.has("dashboard")) pi.on("tool_result", (event) => {
-		const output = backgroundOutput(event);
-		if (output) pi.appendEntry(JOB_OUTPUT_ENTRY, output);
-	});
+	for (const { id } of MODULE_INFO) loaded.get(id)?.(pi, hub);
+	if (enabled.has("dashboard")) {
+		let dashboardLog: typeof import("./modules/dashboard/log.ts") | undefined;
+		pi.on("tool_result", async (event) => {
+			dashboardLog ??= await import("./modules/dashboard/log.ts");
+			const output = dashboardLog.backgroundOutput(event);
+			if (output) pi.appendEntry(dashboardLog.JOB_OUTPUT_ENTRY, output);
+		});
+	}
 
-	pi.registerCommand("ext", {
-		description: "Open the OmO Extension dashboard (chat, usage, skills, activity); /ext health, /ext update (npm update + reload), /ext reload",
-		argumentHint: "[chat|usage|skills|activity|health|update|reload]",
-		getArgumentCompletions: (prefix) => [...TABS, "health", "update", "reload"].filter((t) => t.startsWith(prefix.trim())).map((t) => ({ value: t, label: t })),
+	const command = (name: string, description: string): void => pi.registerCommand(name, {
+		description,
+		argumentHint: "[chat|usage|skills|activity|setup|health|update|reload|modules]",
+		getArgumentCompletions: (prefix) => [...TABS, "health", "update", "reload", "modules"].filter((t) => t.startsWith(prefix.trim())).map((t) => ({ value: t, label: t })),
 		handler: async (args, ctx) => {
-			if (args.trim() === "health") return ctx.ui.notify(healthReport(), "info");
+			const words = args.trim().split(/\s+/).filter(Boolean);
+			if (words[0] === "modules") {
+				try {
+					const config = readModulesConfig(dataDir);
+					if (words.length === 1 || words[1] === "list") {
+						const desired = enabledModules(moduleIds, config);
+						const differs = desired.size !== enabled.size || [...desired].some((id) => !enabled.has(id));
+						const rows = MODULE_INFO.map(({ id }) => `${id}: ${desired.has(id) ? "on" : "off"}`);
+						return ctx.ui.notify(`Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, "info");
+					}
+					const updated = changeModules(config, words.slice(1), moduleIds);
+					writeModulesConfig(dataDir, updated);
+					return ctx.ui.notify("Saved. /mods reload to apply.", "info");
+				} catch (error) {
+					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+				}
+			}
+			if (args.trim() === "health") {
+				const { healthReport } = await import("./modules/guard/index.ts");
+				return ctx.ui.notify(healthReport(), "info");
+			}
 			if (args.trim() === "reload") {
 				await ctx.reload();
 				return;
 			}
 			if (args.trim() === "update") {
+				const { gitUpdateCheckout, packageVersion, updateExtension } = await import("./modules/update.ts");
 				await updateExtension({
-					root: extensionPackageRoot(), version: packageVersion, npmUpdate: npmUpdateGlobal,
+					root: extensionPackageRoot(), version: packageVersion, gitUpdate: gitUpdateCheckout,
 					reload: () => ctx.reload(), notify: (text, level) => ctx.ui.notify(text, level),
 				});
 				return;
 			}
 			hub.configure(extensionDataDir(ctx.agentDir));
-			const words = args.trim().split(/\s+/).filter(Boolean);
 			if (words[0] === "remote") {
 				try {
+					const { remoteCommand, remoteService } = await import("./modules/remote/index.ts");
 					return ctx.ui.notify(await remoteCommand(remoteService(hub, extensionDataDir(ctx.agentDir)), words.slice(1)), "info");
 				} catch (error) {
 					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
@@ -103,11 +119,13 @@ export default function omoExtension(pi: ExtensionAPI): void {
 			const tab = TABS.includes(args.trim()) ? args.trim() : "usage";
 			try {
 				const url = await hub.open(tab);
+				const { openInBrowser } = await import("./shared/open.ts");
 				openInBrowser(url);
-				ctx.ui.notify(`OmO Extension dashboard: ${url}`, "info");
+				ctx.ui.notify(`OmO Mods dashboard: ${url}`, "info");
 			} catch (error) {
 				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 			}
 		},
 	});
+	command("mods", "Open the OmO Mods console (chat, usage, skills, activity, setup); /mods modules, /mods health, /mods update, /mods reload, /mods remote");
 }

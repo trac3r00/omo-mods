@@ -9,7 +9,7 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const tempDir = (): string => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-aside-compat-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-aside-compat-"));
 	dirs.push(dir);
 	return dir;
 };

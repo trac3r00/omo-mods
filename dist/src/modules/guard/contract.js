@@ -1,0 +1,143 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { omoPackageRoot, tuiPathBase } from "../repair/engine.js";
+const TYPES = "core/extensions/types.d.ts";
+const SESSION = "core/session-manager.d.ts";
+const seams = [
+    { id: "seam:no-turn-retry", kind: "seam", feature: "server-pause", name: "engine skips retry for no-turn-retry errors", file: "core/agent-session.js", needle: '"senpi:no-turn-retry:"' },
+    { id: "seam:message-end-replace", kind: "seam", feature: "server-pause", name: "message_end handlers may replace the message", file: "core/agent-session.js", needle: "emitMessageEnd(" },
+    { id: "seam:credential-pool-loader", kind: "seam", feature: "steering", name: "credential pool loader", file: "core/model-runtime.js", needle: "loadCredentialPool(" },
+    {
+        id: "seam:rotation-slot-listing",
+        kind: "seam",
+        feature: "steering",
+        name: "rotation slot listing",
+        file: "core/credential-pool/rotation-stream.js",
+        needle: "export async function listRotationSlots",
+        alternatives: [{ file: "core/credential-pool/rotation-slots.js", needle: "export async function listRotationSlots" }],
+    },
+    { id: "seam:slot-health-writes", kind: "seam", feature: "steering", name: "slot health writes", file: "core/credential-pool/state-store.js", needle: "mutateSlotState(" },
+    { id: "seam:auth-read", kind: "seam", feature: "steering", name: "auth storage read", file: "core/auth-storage.js", needle: "async read(provider" },
+    { id: "seam:auth-modify", kind: "seam", feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider" },
+    { id: "seam:input-source", kind: "seam", feature: "control", name: "input events carry their source", file: TYPES, needle: 'export type InputSource = "interactive" | "rpc" | "extension"' },
+    { id: "seam:deliver-as", kind: "seam", feature: "control", alsoBreaks: ["chat", "review"], name: "steer and follow-up delivery", file: TYPES, needle: 'deliverAs?: "steer" | "followUp"' },
+    { id: "seam:registry-stream-simple", kind: "seam", feature: "aside", name: "model registry streams with request-time auth", file: "core/model-registry.d.ts", needle: "streamSimple(model" },
+    { id: "seam:fallback-chains", kind: "seam", feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(" },
+    { id: "seam:session-branch", kind: "seam", feature: "aside", alsoBreaks: ["learning", "todo"], name: "session branch reads", file: SESSION, needle: '"getBranch"' },
+];
+/** Events omo-mods subscribes to through `pi.on`; the engine's extension types must still declare them. */
+const EVENTS = [
+    ["session_start", "core"],
+    ["session_shutdown", "core"],
+    ["session_resumed", "notify", ["companion"]],
+    ["agent_start", "control", ["server-pause", "dashboard", "chat", "notify", "aside"]],
+    ["agent_end", "control", ["dashboard", "steering", "companion", "herdr"]],
+    ["agent_settled", "control", ["chat", "notify", "companion"]],
+    ["before_agent_start", "handoff"],
+    ["before_provider_request", "steering"],
+    ["context", "steering"],
+    ["input", "control", ["steering"]],
+    ["message_end", "server-pause", ["control"]],
+    ["message_update", "control"],
+    ["model_select", "dashboard"],
+    ["resources_discover", "manager"],
+    ["session_tree", "dashboard"],
+    ["tool_call", "todo"],
+    ["tool_result", "core"],
+    ["tool_execution_start", "control", ["dashboard"]],
+    ["tool_execution_update", "control"],
+    ["tool_execution_end", "control", ["dashboard"]],
+    ["turn_start", "control", ["steering"]],
+    ["ui_prompt_start", "dashboard"],
+    ["ui_prompt_end", "dashboard"],
+];
+/** Bus events (`pi.events.on`) the engine's builtin extensions emit; they are not in the extension types. */
+const BUS = [
+    ["herdr:blocked", "core/extensions/builtin/herdr/index.js", "herdr", ["notify"]],
+    ["terminal_monitor_state", "core/extensions/builtin/monitor-state-event.js", "herdr"],
+    ["wake_source_state", "core/extensions/builtin/monitor-state-event.js", "herdr"],
+];
+const events = [
+    ...EVENTS.map(([event, feature, alsoBreaks]) => ({
+        id: `event:${event}`, kind: "event", feature, ...(alsoBreaks ? { alsoBreaks } : {}), name: `extension event ${event}`, file: TYPES, needle: `"${event}"`,
+    })),
+    ...BUS.map(([event, file, feature, alsoBreaks]) => ({
+        id: `event:${event}`, kind: "event", feature, ...(alsoBreaks ? { alsoBreaks } : {}), name: `bus event ${event}`, file, needle: `"${event}"`,
+    })),
+];
+const ctx = [
+    { id: "ctx:getUsageTotals", kind: "ctx", feature: "dashboard", name: "sessionManager.getUsageTotals", file: SESSION, needle: "getUsageTotals(" },
+    { id: "ctx:getSessionFile", kind: "ctx", feature: "dashboard", alsoBreaks: ["notify", "chat", "herdr", "review"], name: "sessionManager.getSessionFile", file: SESSION, needle: "getSessionFile(" },
+    { id: "ctx:getSessionName", kind: "ctx", feature: "dashboard", alsoBreaks: ["notify", "chat", "herdr", "aside"], name: "sessionManager.getSessionName", file: SESSION, needle: "getSessionName(" },
+    { id: "ctx:getSessionDir", kind: "ctx", feature: "dashboard", name: "sessionManager.getSessionDir", file: SESSION, needle: "getSessionDir(" },
+    { id: "ctx:getSessionId", kind: "ctx", feature: "dashboard", alsoBreaks: ["review"], name: "sessionManager.getSessionId", file: SESSION, needle: "getSessionId(" },
+    { id: "ctx:getLeafId", kind: "ctx", feature: "notify", name: "sessionManager.getLeafId", file: SESSION, needle: "getLeafId(" },
+    { id: "ctx:getContextUsage", kind: "ctx", feature: "dashboard", name: "ctx.getContextUsage", file: TYPES, needle: "getContextUsage(" },
+    { id: "ctx:effectiveServiceTier", kind: "ctx", feature: "dashboard", name: "ctx.effectiveServiceTier", file: TYPES, needle: "effectiveServiceTier" },
+    { id: "ctx:reload", kind: "ctx", feature: "core", name: "ctx.reload", file: TYPES, needle: "reload(" },
+    { id: "ctx:abort", kind: "ctx", feature: "control", name: "ctx.abort", file: TYPES, needle: "abort(" },
+    { id: "ctx:isIdle", kind: "ctx", feature: "control", alsoBreaks: ["server-pause", "herdr", "chat", "review"], name: "ctx.isIdle", file: TYPES, needle: "isIdle(" },
+];
+const rest = [
+    { id: "export:RpcClient", kind: "export", feature: "chat", name: "engine exports RpcClient", file: "index.d.ts", needle: /\bRpcClient\b/ },
+    { id: "export:SessionManager", kind: "export", feature: "chat", name: "engine exports SessionManager", file: "index.d.ts", needle: /\bSessionManager\b/ },
+    { id: "export:SettingsManager", kind: "export", feature: "aside", name: "engine exports SettingsManager", file: "index.d.ts", needle: /\bSettingsManager\b/ },
+    { id: "export:matchesKey", kind: "export", feature: "usage", name: "pi-tui exports matchesKey", base: "tui", file: "dist/index.d.ts", needle: /\bmatchesKey\b/ },
+    { id: "registry:getAuth", kind: "registry", feature: "steering", name: "model runtime getAuth", file: "core/model-runtime.js", needle: "getAuth(" },
+    { id: "registry:prepareRequest", kind: "registry", feature: "steering", name: "model runtime prepareRequest", file: "core/model-runtime.js", needle: "prepareRequest(" },
+    { id: "path:omo-bin", kind: "path", feature: "repair", alsoBreaks: ["manager"], name: "omo-ai bin/omo.js exists", base: "omo", file: "bin/omo.js" },
+    { id: "recipe:repair", kind: "recipe", feature: "repair", name: "reviewed repair recipe for this exact omo-ai / engine / pi-ai build" },
+];
+export const CONTRACT = [...seams, ...events, ...ctx, ...rest];
+function matches(text, needle) {
+    return needle === undefined || (typeof needle === "string" ? text.includes(needle) : needle.test(text));
+}
+function baseDir(base, engineDir) {
+    if (base === "omo")
+        return omoPackageRoot(engineDir);
+    if (base === "tui") {
+        const tui = tuiPathBase(engineDir);
+        return tui ? join(tui, "node_modules", "@earendil-works", "pi-tui") : undefined;
+    }
+    return join(engineDir, "dist");
+}
+/** Evaluates every file-checkable item (all but `recipe`), reading each file once. */
+export function evaluateContract(engineDir, items = CONTRACT) {
+    const cache = new Map();
+    const read = (path) => {
+        if (!cache.has(path))
+            cache.set(path, existsSync(path) ? readFileSync(path, "utf8") : undefined);
+        return cache.get(path);
+    };
+    const roots = new Map();
+    const root = (base) => {
+        if (!roots.has(base))
+            roots.set(base, baseDir(base, engineDir));
+        return roots.get(base);
+    };
+    const present = (item, location) => {
+        const dir = root(location.base ?? item.base ?? "engine");
+        const text = dir ? read(join(dir, location.file)) : undefined;
+        return text !== undefined && matches(text, location.needle);
+    };
+    return items.filter((item) => item.kind !== "recipe" && item.file !== undefined).map((item) => {
+        const primary = { file: item.file, ...(item.needle !== undefined ? { needle: item.needle } : {}) };
+        const ok = [primary, ...(item.alternatives ?? [])].some((location) => present(item, location));
+        const where = `${item.base && item.base !== "engine" ? `${item.base}/` : "dist/"}${item.file}`;
+        return { ...item, ok, detail: ok ? "present" : `missing in ${where}` };
+    });
+}
+const probed = new Map();
+/** Process-wide cache: the engine on disk does not change under a running session. */
+export function probeContract(engineDir) {
+    const known = probed.get(engineDir);
+    if (known)
+        return known;
+    const results = evaluateContract(engineDir);
+    probed.set(engineDir, results);
+    return results;
+}
+/** Features whose behaviour a failing item takes away. */
+export function affectedFeatures(item) {
+    return [item.feature, ...(item.alsoBreaks ?? [])];
+}

@@ -1,0 +1,46 @@
+import type { ExtensionAPI } from "@code-yeongyu/senpi";
+import type { Hub } from "../hub/hub.ts";
+
+export const MODULE_INFO: readonly { id: string; description: string }[] = [
+	{ id: "guard", description: "Checks the engine seams on start and switches off only what an OmO update broke (/mods health)" },
+	{ id: "usage", description: "Quota-aware account routing, usage tracker, and dashboard (/usage)" },
+	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
+	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
+	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)" },
+	{ id: "herdr", description: "Herdr window freeze watchdog with automatic recovery (/herdr)" },
+	{ id: "todo", description: "Keeps todo checks from failing when the task text is a near miss of the list (trimmed, extended or reworded)" },
+	{ id: "handoff", description: "Keeps OmO's final report from being written as a quote, which OmO draws in the same grey as thinking" },
+	{ id: "dashboard", description: "Herdr side panes: todo list with usage and cache on the right, subagents one page each at the bottom (/dashboard)" },
+	{ id: "chat", description: "OmO chat in the /mods dashboard, on OmO's own session host, and a way into your terminal sessions (/mods chat)" },
+	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return ($browser-aside, /aside)" },
+	{ id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)" },
+	{ id: "remote", description: "Phone access to the dashboard and chat over Tailscale, served by any open OmO window (/mods remote)" },
+	{ id: "notify", description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (/notify)" },
+	{ id: "companion", description: "Opt-in evidence-linked next actions without automatic model calls (/companion)" },
+	{ id: "learning", description: "Review attributable lessons from explicitly verified task outcomes (/learn)" },
+	{ id: "review", description: "Interactive local document comments sent once to the originating session (/review)" },
+	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)" },
+	{ id: "console", description: "Setup tab in the /mods console: models and roles, providers and accounts, modules, setup export/import (/mods setup)" },
+];
+
+export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void }>>> = {
+	guard: () => import("./guard/index.ts"),
+	usage: () => import("./usage/index.ts"),
+	manager: () => import("./manager/index.ts"),
+	activity: () => import("./activity/index.ts"),
+	control: () => import("./control/index.ts"),
+	herdr: () => import("./herdr/index.ts"),
+	todo: () => import("./todo/index.ts"),
+	handoff: () => import("./handoff/index.ts"),
+	dashboard: () => import("./dashboard/index.ts"),
+	chat: () => import("./chat/index.ts"),
+	aside: () => import("./aside/index.ts"),
+	backlog: () => import("./backlog/index.ts"),
+	remote: () => import("./remote/index.ts"),
+	notify: () => import("./notify/index.ts"),
+	companion: () => import("./companion/index.ts"),
+	learning: () => import("./learning/index.ts"),
+	review: () => import("./review/index.ts"),
+	worktrees: () => import("./worktrees/index.ts"),
+	console: () => import("./console/index.ts"),
+};

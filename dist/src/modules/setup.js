@@ -1,9 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { extensionPackageRoot, omoCommand, resolveAgentDir } from "../shared/paths.js";
-/** Local-path package entries in OmO's settings that point at some copy of omo-extension, resolved like OmO resolves them. */
+import { extensionPackageRoot, omoCommand, PACKAGE_NAME, resolveAgentDir } from "../shared/paths.js";
+/** Local-path package entries in OmO's settings that point at some copy of omo-mods, resolved like OmO resolves them. */
 export function registeredCopies(agentDir) {
+    return registeredEntries(agentDir).map((entry) => entry.real);
+}
+/** Each registered copy as OmO resolves its entry (`path`, what `omo remove` matches) and its real path (for comparing copies). */
+export function registeredEntries(agentDir) {
     const settingsPath = join(agentDir, "settings.json");
     if (!existsSync(settingsPath))
         return [];
@@ -18,8 +22,9 @@ export function registeredCopies(agentDir) {
         if (!existsSync(manifest))
             continue;
         try {
-            if (JSON.parse(readFileSync(manifest, "utf8")).name === "omo-extension")
-                copies.push(realpathSync(path));
+            const name = JSON.parse(readFileSync(manifest, "utf8")).name;
+            if (name === PACKAGE_NAME)
+                copies.push({ path, real: realpathSync(path) });
         }
         catch {
             // Not a readable package manifest; OmO would refuse it too.
@@ -27,22 +32,23 @@ export function registeredCopies(agentDir) {
     }
     return copies;
 }
-const USAGE = "omo-extension setup";
+const USAGE = "omo-mods setup [--replace]";
 /**
- * Registers this installed copy with OmO (`omo install <root>`) so `npm i -g omo-extension` is the whole install
- * and `npm update -g omo-extension` updates the CLI and the extension together, in place.
+ * Registers this installed copy with OmO (`omo install <root>`). install.sh runs it after cloning, and running
+ * install.sh again (or `/mods update`) updates the checkout in place.
  */
-export async function setupOmoExtension(argv, deps) {
+export async function setupOmoMods(argv, deps) {
     if (argv.includes("--help") || argv.includes("-h")) {
-        deps.write(`${USAGE}\nRegisters this installed copy with OmO (omo install <its root>) so /ext, /usage and the bundled skills load from it.\n`);
+        deps.write(`${USAGE}\nRegisters this installed copy with OmO (omo install <its root>) so /mods, /usage and the bundled skills load from it.\n--replace unregisters other registered copies (omo remove; their files stay) so only this one loads.\n`);
         return 0;
     }
-    if (argv.length)
+    const replace = argv.includes("--replace");
+    if (argv.some((arg) => arg !== "--replace"))
         throw new Error(USAGE);
     const root = realpathSync(deps.root);
-    const copies = registeredCopies(deps.agentDir);
-    if (copies.includes(root)) {
-        deps.write(`omo-extension is already registered with OmO from ${root}.\n`);
+    const entries = registeredEntries(deps.agentDir);
+    if (entries.some((entry) => entry.real === root)) {
+        deps.write(`omo-mods is already registered with OmO from ${root}.\n`);
     }
     else {
         const code = await deps.omo(["install", root]);
@@ -50,9 +56,19 @@ export async function setupOmoExtension(argv, deps) {
             deps.write(`omo install ${root} exited with ${code}; the extension is not registered.\n`);
             return code;
         }
-        deps.write(`Registered ${root} with OmO. Start OmO again to load it; update later with: npm update -g omo-extension\n`);
+        deps.write(`Registered ${root} with OmO. Start OmO again to load it; update later with /mods update or by running install.sh again\n`);
     }
-    const others = copies.filter((copy) => copy !== root);
+    const others = [];
+    for (const { path: other } of entries.filter((entry) => entry.real !== root)) {
+        if (replace) {
+            const code = await deps.omo(["remove", other]);
+            if (code === 0) {
+                deps.write(`Unregistered the other copy at ${other} (its files are untouched).\n`);
+                continue;
+            }
+        }
+        others.push(other);
+    }
     for (const other of others) {
         deps.write(`Another copy is still registered and would load twice: ${other}\n  Remove it with: omo remove ${other}\n`);
     }
@@ -60,7 +76,7 @@ export async function setupOmoExtension(argv, deps) {
 }
 export async function setupCommand(argv) {
     try {
-        return await setupOmoExtension(argv, {
+        return await setupOmoMods(argv, {
             root: extensionPackageRoot(),
             agentDir: resolveAgentDir(),
             omo: (args) => new Promise((done, fail) => {

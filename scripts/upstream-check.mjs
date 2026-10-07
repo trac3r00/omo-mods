@@ -7,7 +7,7 @@
 //   node scripts/upstream-check.mjs --newest-reviewed   print the newest reviewed omo-ai version (CI pins to it)
 //
 // A new OmO without a recipe is exactly the case the release policy ships at once as a patch
-// (docs/releasing.md): port the recipe, then `node scripts/release.mjs cut --publish --push`.
+// (docs/releasing.md): port the recipe, then `node scripts/release.mjs cut --push`.
 import { fileURLToPath } from "node:url";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
 import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";

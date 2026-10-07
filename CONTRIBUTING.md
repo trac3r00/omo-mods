@@ -1,4 +1,4 @@
-# Contributing to omo-extension
+# Contributing to omo-mods
 
 ## Set up
 
@@ -12,7 +12,7 @@ npm run check              # typecheck, build dist/, Bun tests, bundled skills' 
 ```
 
 To try your checkout inside OmO: `omo install ./` from the repository (and `npm link` for the
-`omo-extension` command). Do not also keep a global install registered; `omo-extension status`
+`omo-mods` command). Do not also keep a global install registered; `omo-mods status`
 reports a second registered copy.
 
 ## Making a change
@@ -46,5 +46,5 @@ Hand-edited hashes break in-place upgrades for installations repaired by an earl
 
 ## Releases
 
-See [docs/releasing.md](docs/releasing.md). Publishing is guarded: it refuses public npm, a dirty
-working tree, and a version without a `CHANGELOG.md` section.
+See [docs/releasing.md](docs/releasing.md). A release is a tagged commit on GitHub; `cut` runs
+`npm run check` first.

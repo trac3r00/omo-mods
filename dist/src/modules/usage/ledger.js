@@ -1,6 +1,8 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isRecord, localDay, num, readJson, writeJsonAtomic } from "./util.js";
+/** A session file untouched for this long no longer grows, so its dedup keys are dead weight. */
+export const KEY_PRUNE_AGE_MS = 30 * 86_400_000;
 export function emptyAggregate() {
     return { messages: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 };
 }
@@ -118,6 +120,8 @@ export class Ledger {
     sessionsDir;
     statePath;
     handoffDirs;
+    seen;
+    merged;
     /** `handoffDirs` hold Aside handoff logs: model calls served for Aside on OmO accounts, never also in a session file. */
     constructor(sessionsDir, statePath, handoffDirs = []) {
         this.sessionsDir = sessionsDir;
@@ -126,11 +130,15 @@ export class Ledger {
         this.doc = readJson(statePath, { version: 1, files: {} });
     }
     /** Incremental: only bytes appended since the last scan are parsed; forked copies are de-duplicated. */
-    scan() {
-        const seen = new Set();
-        for (const state of Object.values(this.doc.files))
-            for (const key of state.keys)
-                seen.add(key);
+    scan(now = Date.now()) {
+        if (!this.seen) {
+            this.seen = new Set();
+            for (const state of Object.values(this.doc.files))
+                for (const key of state.keys)
+                    this.seen.add(key);
+        }
+        const seen = this.seen;
+        let changed = false;
         let newMessages = 0;
         const present = new Set();
         const sources = [
@@ -140,27 +148,45 @@ export class Ledger {
         for (const { path, rel } of sources) {
             present.add(rel);
             let size;
+            let mtimeMs;
             try {
-                size = statSync(path).size;
+                ({ size, mtimeMs } = statSync(path));
             }
             catch {
                 continue;
             }
             let state = this.doc.files[rel];
-            if (state && size < state.size) {
+            if (state && (size < state.size || (state.pruned && size > state.offset))) {
                 for (const key of state.keys)
                     seen.delete(key);
                 state = undefined;
             }
-            state ??= { size: 0, offset: 0, days: {}, keys: [] };
+            if (!state) {
+                state = { size: 0, offset: 0, days: {}, keys: [] };
+                if (this.doc.files[rel] || size > 0)
+                    changed = true;
+            }
             if (size === state.offset) {
-                this.doc.files[rel] = state;
+                if (!this.doc.files[rel]) {
+                    this.doc.files[rel] = state;
+                    changed = true;
+                }
+                if (!state.pruned && state.keys.length > 0 && now - mtimeMs > KEY_PRUNE_AGE_MS) {
+                    for (const key of state.keys)
+                        seen.delete(key);
+                    state.keys = [];
+                    state.pruned = true;
+                    changed = true;
+                }
                 continue;
             }
+            if (size === state.size)
+                continue;
             const chunk = readFrom(path, state.offset, size);
             const lastNewline = chunk.lastIndexOf("\n");
             if (lastNewline === -1) {
                 this.doc.files[rel] = { ...state, size };
+                changed = true;
                 continue;
             }
             for (const line of chunk.slice(0, lastNewline).split("\n")) {
@@ -174,11 +200,17 @@ export class Ledger {
                 newMessages++;
             }
             this.doc.files[rel] = { ...state, size, offset: state.offset + Buffer.byteLength(chunk.slice(0, lastNewline + 1)) };
+            changed = true;
         }
-        writeJsonAtomic(this.statePath, this.doc);
+        if (changed) {
+            this.merged = undefined;
+            writeJsonAtomic(this.statePath, this.doc);
+        }
         return { files: present.size, newMessages };
     }
     days() {
+        if (this.merged)
+            return this.merged;
         const merged = {};
         for (const state of Object.values(this.doc.files)) {
             for (const [day, buckets] of Object.entries(state.days)) {
@@ -188,6 +220,7 @@ export class Ledger {
                 }
             }
         }
+        this.merged = merged;
         return merged;
     }
 }

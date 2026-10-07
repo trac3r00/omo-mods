@@ -19,7 +19,7 @@ function pkg(dir: string, name: string, version = "1.0.0"): string {
 }
 
 function tree(): string {
-	const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-ext-paths-")));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-mods-paths-")));
 	dirs.push(root);
 	return root;
 }

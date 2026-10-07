@@ -122,7 +122,7 @@ export default function notifyModule(pi, _hub) {
         emitAlert({ ...where(), kind: "done", title: `OmO finished · ${label()}`, body: `The turn finished after ${ran < 60_000 ? `${Math.max(1, Math.round(ran / 1_000))}s` : formatDuration(ran)}.` });
     });
     pi.registerCommand("notify", {
-        description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (omo-extension)",
+        description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (omo-mods)",
         argumentHint: "[ntfy <topic> [server]|pushover <user> <token>|events <list>|hook <event> <cmd>|test|off <channel>]",
         getArgumentCompletions: (prefix) => ["ntfy", "ntfy-token", "pushover", "off", "events", "hook", "done-after", "test"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
         handler: async (args, ctx) => {
@@ -194,7 +194,7 @@ export default function notifyModule(pi, _hub) {
                         return save({ ...config, doneAfterSeconds: seconds }, `"done" is sent for turns over ${seconds}s`);
                     }
                     case "test": {
-                        const results = await deliver(config, await withLink({ kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-extension reach you.", at: Date.now(), ...where() }));
+                        const results = await deliver(config, await withLink({ kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-mods reach you.", at: Date.now(), ...where() }));
                         if (results.length === 0)
                             return ctx.ui.notify("Nothing is set up to receive a test. /notify ntfy <topic> to start.", "warning");
                         return ctx.ui.notify(results.map((r) => `${r.channel}: ${r.error ? `failed · ${r.error}` : "sent"}`).join("\n"), results.some((r) => r.error) ? "warning" : "info");

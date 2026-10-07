@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 function fixture(sessionId = "session-1") {
-	const agentDir = mkdtempSync(join(tmpdir(), "omo-ext-companion-"));
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-companion-"));
 	dirs.push(agentDir);
 	const events = new Map<string, EventHandler>();
 	let command: CommandHandler | undefined;

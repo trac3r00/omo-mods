@@ -41,7 +41,7 @@ export class SkillManager {
         writeJsonAtomic(this.importsPath(), entries);
     }
     installBundled() {
-        return installBundledSkills(this);
+        return installBundledSkills(this).installed;
     }
     inspect(source) {
         return inspectSkillSource(this, source, this.cwd);

@@ -1,3 +1,4 @@
+import { exportSkills, extractSkillArchive } from "./skill-archive.js";
 import { SkillManager } from "./skills.js";
 function str(body, key) {
     const value = body[key];
@@ -14,6 +15,7 @@ export function managerSections(managers) {
         {
             id: "skills",
             title: "Skills",
+            maxBody: 64 * 1024 * 1024,
             state: skillsState,
             async action(name, body) {
                 const m = managers().skills;
@@ -50,6 +52,22 @@ export function managerSections(managers) {
                         const names = Array.isArray(body.names) ? body.names.filter((n) => typeof n === "string") : undefined;
                         const imported = await m.import(str(body, "source"), { ...(names ? { names } : {}), overwrite: body.overwrite === true });
                         return { state: await skillsState(), imported };
+                    }
+                    case "export": {
+                        const names = Array.isArray(body.names) ? body.names.filter((n) => typeof n === "string") : [];
+                        const out = await exportSkills(m, names);
+                        return { filename: out.filename, base64: out.data.toString("base64"), names: out.names };
+                    }
+                    case "import-archive": {
+                        const names = Array.isArray(body.names) ? body.names.filter((n) => typeof n === "string") : undefined;
+                        const extracted = await extractSkillArchive(Buffer.from(str(body, "base64"), "base64"));
+                        try {
+                            const imported = await m.import(extracted.dir, { ...(names ? { names } : {}), overwrite: body.overwrite === true });
+                            return { state: await skillsState(), imported };
+                        }
+                        finally {
+                            extracted.cleanup();
+                        }
                     }
                     case "update": {
                         const path = str(body, "path");

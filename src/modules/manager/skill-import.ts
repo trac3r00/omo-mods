@@ -1,20 +1,19 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 import { findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.ts";
-import type { SkillCandidate, SkillManager, SkillOrigin } from "./skills.ts";
+import type { ProvenanceEntry, SkillCandidate, SkillManager, SkillOrigin } from "./skills.ts";
 
 const run = promisify(execFile);
-const BUNDLED_SOURCE = "omo-extension (bundled)";
-/** SHA-256 of each stub earlier releases shipped to hide a native skill; only exact copies are retired. */
-const RETIRED_BUNDLED_STUBS: Record<string, ReadonlySet<string>> = {
-	"coding-agent-sessions": new Set(["48915840ecf8a86dd59e4d1883da999652a89b2cf43ccf7c530318a87a7bde5b"]),
-};
+const BUNDLED_SOURCE = "omo-mods (bundled)";
 
+export function isBundledSource(source: string | undefined): boolean {
+	return source === BUNDLED_SOURCE;
+}
 export interface ImportOptions {
 	names?: string[];
 	origin?: SkillOrigin;
@@ -29,7 +28,7 @@ async function fetchSource(source: string, cwd: string): Promise<{ dir: string; 
 		if (!existsSync(full)) throw new Error(`no such path: ${full}`);
 		return { dir: full, cleanup: () => undefined };
 	}
-	const tmp = mkdtempSync(join(tmpdir(), "omo-ext-skill-"));
+	const tmp = mkdtempSync(join(tmpdir(), "omo-mods-skill-"));
 	const cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
 	try {
 		if (/^https?:\/\/.+\/SKILL\.md$/i.test(trimmed) || /^https?:\/\/raw\./i.test(trimmed)) {
@@ -110,51 +109,162 @@ function occupied(path: string): boolean {
 	}
 }
 
-/**
- * Moves only an untouched copy of a stub this extension shipped to the restorable trash. Identity is exact: the
- * directory holds nothing but a SKILL.md whose bytes match a shipped stub, and any provenance record is ours.
- * Some installs lack a provenance record, so its absence is allowed; a user's edit, extra file, symlink, or
- * foreign source keeps the copy. Assumption: an unedited, provenance-less, byte-identical regular copy is the
- * old install, because exact content cannot prove who put it there.
- */
-function retireBundledStubs(manager: SkillManager, customPath: string): void {
-	const imports = manager.provenance();
-	let forgotProvenance = false;
-	for (const [name, shippedHashes] of Object.entries(RETIRED_BUNDLED_STUBS)) {
-		const target = join(customPath, name);
-		const skillFile = join(target, "SKILL.md");
-		if (!existsSync(skillFile) || lstatSync(target).isSymbolicLink() || !lstatSync(skillFile).isFile()) continue;
-		if (readdirSync(target).join("\n") !== "SKILL.md") continue;
-		if (!shippedHashes.has(createHash("sha256").update(readFileSync(skillFile)).digest("hex"))) continue;
-		if (target in imports && imports[target]?.source !== BUNDLED_SOURCE) continue;
-		manager.remove(target);
-		if (target in imports) {
-			delete imports[target];
-			forgotProvenance = true;
+/** Entries that never count toward a skill's identity: caches, VCS data and tool scratch. */
+const HASH_SKIP = new Set([".pro-review", "__pycache__", ".DS_Store", "node_modules", ".git"]);
+function skillFiles(dir: string): string[] {
+	const out: string[] = [];
+	const walk = (current: string, prefix: string): void => {
+		for (const entry of readdirSync(current, { withFileTypes: true })) {
+			if (HASH_SKIP.has(entry.name)) continue;
+			const full = join(current, entry.name);
+			const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+			let stat;
+			try {
+				stat = statSync(full);
+			} catch {
+				continue;
+			}
+			if (stat.isDirectory()) walk(full, rel);
+			else if (stat.isFile()) out.push(rel);
 		}
-	}
-	if (forgotProvenance) manager.recordProvenance(imports);
+	};
+	walk(dir, "");
+	return out.sort();
 }
 
-/** Bundled skills install once and never shadow a skill of the same name. */
-export function installBundledSkills(manager: SkillManager): string[] {
-	const bundled = join(extensionPackageRoot(), "skills");
+/** Deterministic identity of a skill directory: sorted relative paths plus file bytes, links followed like the install copy. */
+export function skillTreeHash(dir: string): string {
+	const hash = createHash("sha256");
+	for (const rel of skillFiles(dir)) {
+		const bytes = readFileSync(join(dir, rel));
+		hash.update(`${rel}\0${bytes.length}\0`);
+		hash.update(bytes);
+	}
+	return hash.digest("hex");
+}
+
+/** parseFrontmatter drops indented keys, so the nested `metadata: { omo-mods: overrides-native }` flag is read here. */
+function declaresNativeOverride(skillText: string): boolean {
+	const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillText)?.[1];
+	if (!block) return false;
+	if (/^metadata:\s*\{[^}]*\bomo-mods:\s*["']?overrides-native["']?\s*[,}]/m.test(block)) return true;
+	const nested = /^metadata:[ \t]*\r?\n((?:[ \t]+\S.*(?:\r?\n|$))+)/m.exec(block)?.[1];
+	return nested !== undefined && /^[ \t]+omo-mods:\s*["']?overrides-native["']?\s*$/m.test(nested);
+}
+
+interface BundledSkill {
+	name: string;
+	dir: string;
+	hash: string;
+	overridesNative: boolean;
+}
+
+function bundledSkills(packageRoot: string): BundledSkill[] {
+	const root = join(packageRoot, "skills");
+	if (!existsSync(root)) return [];
+	const out: BundledSkill[] = [];
+	for (const dir of findSkillDirs(root, 1)) {
+		const text = readFileSync(join(dir, "SKILL.md"), "utf8");
+		const name = parseFrontmatter(text).name || basename(dir);
+		if (NAME_PATTERN.test(name)) out.push({ name, dir, hash: skillTreeHash(dir), overridesNative: declaresNativeOverride(text) });
+	}
+	return out;
+}
+
+type BundledState = "foreign" | "current" | "record-hash" | "update" | "outdated";
+
+/** Whether the occupant of a bundled skill's target is ours, and if so how it relates to the shipped version. */
+function bundledState(entry: ProvenanceEntry | undefined, target: string, bundled: BundledSkill): BundledState {
+	if (!entry || !isBundledSource(entry.source)) return "foreign";
+	const stat = lstatSync(target);
+	if (stat.isSymbolicLink() || !stat.isDirectory()) return "foreign";
+	const installed = skillTreeHash(target);
+	if (installed === bundled.hash) return entry.hash === installed ? "current" : "record-hash";
+	return entry.hash === installed ? "update" : "outdated";
+}
+
+/** Moves the installed copy to the restorable trash and copies the shipped one in; the caller records `imports`. */
+function replaceWithShipped(manager: SkillManager, bundled: BundledSkill, target: string, imports: Record<string, ProvenanceEntry>): string {
+	const { trashId } = manager.remove(target);
+	cpSync(bundled.dir, target, { recursive: true, dereference: true });
+	imports[target] = { source: BUNDLED_SOURCE, importedAt: Date.now(), hash: bundled.hash };
+	return trashId;
+}
+
+export interface BundledSync {
+	installed: string[];
+	/** Unedited older copies replaced by the shipped version; the old copies are in the trash. */
+	updated: string[];
+	/** Edited or hash-less copies left untouched. */
+	outdated: string[];
+}
+
+/**
+ * Installs missing bundled skills and refreshes unedited ones. A bundled skill never shadows a same-named
+ * skill, except one declaring `omo-mods: overrides-native`, which only yields to copies the user owns.
+ */
+export function installBundledSkills(manager: SkillManager, packageRoot: string = extensionPackageRoot()): BundledSync {
+	const result: BundledSync = { installed: [], updated: [], outdated: [] };
 	const custom = manager.roots().find((r) => r.origin === "custom");
-	if (!custom || !existsSync(bundled)) return [];
-	retireBundledStubs(manager, custom.path);
+	const shipped = bundledSkills(packageRoot);
+	if (!custom || shipped.length === 0) return result;
 	const present = manager.list();
 	const imports = manager.provenance();
-	const installed: string[] = [];
-	for (const dir of findSkillDirs(bundled, 1)) {
-		const name = parseFrontmatter(readFileSync(join(dir, "SKILL.md"), "utf8")).name || basename(dir);
-		const target = join(custom.path, name);
-		if (!NAME_PATTERN.test(name) || occupied(target)) continue;
-		if (present.some((skill) => skill.enabled && skill.name === name)) continue;
+	let changed = false;
+	for (const bundled of shipped) {
+		const target = join(custom.path, bundled.name);
+		if (occupied(target)) {
+			const state = bundledState(imports[target], target, bundled);
+			if (state === "record-hash") {
+				imports[target] = { source: BUNDLED_SOURCE, importedAt: imports[target]?.importedAt ?? Date.now(), hash: bundled.hash };
+				changed = true;
+			} else if (state === "update") {
+				replaceWithShipped(manager, bundled, target, imports);
+				result.updated.push(bundled.name);
+				changed = true;
+			} else if (state === "outdated") {
+				result.outdated.push(bundled.name);
+			}
+			continue;
+		}
+		const shadowed = present.some((skill) => {
+			if (!skill.enabled || skill.name !== bundled.name) return false;
+			if (!bundled.overridesNative) return true;
+			return !(skill.origin === "default" || skill.origin === "conditional" || (skill.imported && isBundledSource(skill.imported.source)));
+		});
+		if (shadowed) continue;
 		mkdirSync(custom.path, { recursive: true });
-		cpSync(dir, target, { recursive: true, dereference: true });
-		imports[target] = { source: BUNDLED_SOURCE, importedAt: Date.now() };
-		installed.push(name);
+		cpSync(bundled.dir, target, { recursive: true, dereference: true });
+		imports[target] = { source: BUNDLED_SOURCE, importedAt: Date.now(), hash: bundled.hash };
+		result.installed.push(bundled.name);
+		changed = true;
 	}
-	if (installed.length > 0) manager.recordProvenance(imports);
-	return installed;
+	if (changed) manager.recordProvenance(imports);
+	return result;
+}
+
+/** Bundled copies that differ from the shipped version and cannot be proven unedited. */
+export function outdatedBundledSkills(manager: SkillManager, packageRoot: string = extensionPackageRoot()): string[] {
+	const custom = manager.roots().find((r) => r.origin === "custom");
+	if (!custom) return [];
+	const imports = manager.provenance();
+	return bundledSkills(packageRoot)
+		.filter((bundled) => {
+			const target = join(custom.path, bundled.name);
+			return occupied(target) && bundledState(imports[target], target, bundled) === "outdated";
+		})
+		.map((bundled) => bundled.name);
+}
+
+/** Replaces an outdated (edited) bundled copy with the shipped one after the caller's confirmation; the old copy goes to the trash. */
+export function forceUpdateBundled(manager: SkillManager, name: string, packageRoot: string = extensionPackageRoot()): { trashId: string } {
+	const custom = manager.roots().find((r) => r.origin === "custom");
+	const bundled = bundledSkills(packageRoot).find((b) => b.name === name);
+	if (!custom || !bundled) throw new Error(`${name} is not a bundled skill`);
+	const target = join(custom.path, name);
+	const imports = manager.provenance();
+	if (!occupied(target) || bundledState(imports[target], target, bundled) === "foreign") throw new Error(`${name} is not an installed bundled copy`);
+	const trashId = replaceWithShipped(manager, bundled, target, imports);
+	manager.recordProvenance(imports);
+	return { trashId };
 }

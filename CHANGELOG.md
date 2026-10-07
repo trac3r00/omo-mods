@@ -1,17 +1,41 @@
 # Changelog
 
-All notable changes to omo-extension. The format follows
+All notable changes to omo-mods. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
-Releases are published to the maintainer's private npm registry. The public npm
-package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/releasing.md).
+From 0.9 omo-mods installs from GitHub with `install.sh`; it is no longer
+published to npm (`"private": true`). Earlier releases went to the maintainer's
+private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
 ### Changed
 
-- Removed runtime-repair recipes for OmO releases older than 5.1.12 (catalog
+- **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
+  are drawn (a provider with nothing longer keeps its short window),
+  percentages have one decimal, each account's plan tier sits on its row, and
+  credit bars say what they are measured against (`of $280`); a balance at or
+  below zero draws a full bar labelled exhausted. The OpenGateway team line and
+  refresh-error text are gone from the HUD (the `stale` marker stays), and
+  providers without a balance reader no longer get a "balance unavailable" row.
+- **pro-review drops the Oracle names it owns**: `transport-guard.mjs`,
+  `--transport-cli`/`--transport-home`, `PRO_REVIEW_TRANSPORT_CLI` (the old
+  names still work). Only the pinned `@steipete/oracle` package, its `ORACLE_*`
+  variables keep the name. Its home moves to `~/.pro-review` (signed-in profile
+  included): an existing `~/.oracle` moves by itself at the next
+  `run`/`recover`/`status` while no Chrome holds it, and a symlink stays behind.
+- Shorter descriptions for five bundled skills (fewer tokens in every session),
+  and calls route to phone-facetime instead of apple-suite.
+- Faster quit: the console no longer waits on open live-update connections, and
+  usage history reads only the end of its file.
+- **Install with `install.sh` instead of npm.** It clones into
+  `~/.omo/mods/omo-mods`, links `omo-mods` into `~/.local/bin`, registers the
+  checkout with OmO and unregisters any other copy (`omo-mods setup --replace`;
+  files are kept). `/mods update` fast-forwards the checkout and reloads;
+  `omo-mods status` checks the checkout's upstream instead of npm.
+
+- Removed runtime-repair recipes for OmO releases older than 5.1.16 (catalog
   keeps the newest two reviewed releases).
 - On OmO 5.1.16 the repair no longer raises the per-prompt skill cap or extends
   the usage-limit pattern: OmO provides both now. Set
@@ -21,15 +45,56 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   issue (with a `scripts/port-check.ts` trial port) instead of one issue per
   OmO release.
 - The startup notice for an OmO build without a reviewed repair is one short
-  line; `omo-extension upgrade` lists the supported builds.
+  line; `omo-mods upgrade` lists the supported builds.
 
 ### Added
 
+- **OmO Actions pane** below the OmO Agents roster (on by default,
+  `/dashboard actions on|off`): unanswered native questions, blockers (failed,
+  interrupted or stale tasks, failed or paused jobs, a blocked goal) and
+  not-started work (queued tasks, pending todos). Enter or a click opens an
+  item with a `$prompt-builder` draft; `e` edits, `r` resets, `c` copies it to
+  the clipboard, `h` shows resolved history. Drafts persist per session and
+  nothing is ever sent to an agent.
+- **Bundled skills now update.** A bundled skill you never edited is replaced
+  by the shipped version on start (old copy in the `/skills` trash); installs
+  from before this release are matched against earlier shipped versions in the
+  checkout's git history. Edited copies are left alone and listed by
+  `/skills bundled`; `/skills bundled update <name>` replaces one on request.
+- **Lighter `browser` skill.** A bundled override of OmO's browser skill at
+  45% of its size, with every safety rule kept, a `ready.mjs` that starts a
+  stopped BrowserSkill daemon, and a `withBrowser()` helper that always stops
+  the session and never re-uses a renumbered ref. It is pinned to the native
+  skill it was written against and hands back to the native one when OmO
+  changes it.
+- **Setup tab in the `/mods` console** (`/mods setup`, `omo-mods web setup`):
+  default model, model presets, agent roles and category fallback chains from
+  `~/.omo/omo.jsonc`, signed-in providers and their accounts (never tokens),
+  custom providers, module switches, and the tailnet (`tailscale serve`) toggle.
+- **Setup export/import:** `omo-mods export-setup` / `import-setup` (and the
+  Setup tab) pack models, roles, settings, providers, MCP servers and custom
+  skills into one `.tar.gz` with secrets redacted and an `apply.sh`;
+  credentials only with `--with-credentials`, on this Mac. Import has a dry run,
+  backs up what it changes and never overwrites your skills or providers.
+- **Skill archives:** the Skills tab exports skills as `.tar.gz` and imports
+  such archives through the existing collision checks.
+- **Module profiles:** modules load lazily, only when enabled;
+  `/mods modules lite|full|on <id>|off <id>`.
+- **Dashboard "now" line** (`now  running bash 12s · 2 subagents`, `thinking`,
+  `waiting for your answer`, `idle - your turn`) in the Session pane and
+  `/dashboard status`, and `/dashboard help` with a legend of panes and icons.
 - Bundled `prompt-builder` skill: `$prompt-builder <task>` wraps the task in
   Q's verbatim work prompt (ulw explore, end user and ideal state, QA
-  scenarios, quick-task split, goal with mass ulw loop); `preview` prints it.
-- OmO 5.1.16 and 5.1.12 support: exact runtime repairs for Senpi 2026.10.7
-  and 2026.10.2; `omo-extension upgrade 5.1.16` is allowed.
+  scenarios, quick-task split, goal with mass ulw loop). It shows the composed
+  prompt, with a short reading of a rough task, then runs it; `preview` only
+  prints it.
+- `pro-review` workspace bridge (`scripts/bridge.mjs`, optional): serves one
+  planned handoff to a ChatGPT conversation as a loopback MCP server over
+  OpenAI's Secure MCP Tunnel. The reviewer reads only the hash-verified scope,
+  files the report through a contract-checked `submit_report`, and can store
+  fixes as diffs that are never applied. The Pro engine stays the default.
+- OmO 5.1.21 and 5.1.16 support: exact runtime repairs for Senpi 2026.10.10-3
+  and 2026.10.7; `omo-mods upgrade 5.1.21` is allowed.
 - `/usage` says when the running engine is not repaired, so priority order and
   session stickiness are not applied and only the pin is.
 - `bun scripts/port-check.ts [latest|<version>]` trials a mechanical recipe
@@ -37,12 +102,16 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - Runtime repairs come back by themselves after an OmO update: a session on an
   unrepaired engine starts one background job that waits until every OmO window
   is closed (it never closes one), then re-applies the reviewed repair; the next
-  session reports it. `OMO_EXTENSION_AUTO_REPAIR=0` turns it off.
+  session reports it. `OMO_MODS_AUTO_REPAIR=0` turns it off.
 - Bundled skills are installed in app-server and RPC sessions too (IDEs,
   companion apps), not only in the terminal UI.
 
 ### Fixed
 
+- The roster, Actions pane and activity views read OmO's native per-project
+  task store (`~/.omo/agent/projects/<name>-<sha>/senpi-task`), so subagents
+  show up again on current OmO builds; `OMO_TASK_DIR`, `task.state_dir` and a
+  populated `<cwd>/.omo/senpi-task` keep their precedence.
 - The Clock pane reports the model and native fast-mode state at session startup
   and after model changes, including a remembered fast preference on `/new`.
 - Quota panes distinguish the account last selected for this session from the
@@ -73,7 +142,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 ### Added
 
 - OmO 5.1.6 support: runtime repairs for omo-ai 5.1.6 (engine senpi 2026.9.30);
-  `omo-extension upgrade 5.1.6` is allowed.
+  `omo-mods upgrade 5.1.6` is allowed.
 
 ## [0.8.0] - 2026-09-30
 
@@ -92,7 +161,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   to OmO; the tab closes when the job ends. Eval cells and DAG runs open on a click, and `1`-`9`
   numbering runs on from the agents into the jobs.
 
-- `omo-extension upgrade --force`, or pressing `f` while the upgrade waits, closes every running
+- `omo-mods upgrade --force`, or pressing `f` while the upgrade waits, closes every running
   OmO process instead of waiting: SIGTERM, then SIGKILL after 10 seconds. A supervising
   LaunchAgent is paused and restored as without it, and a session resumed during the install is
   closed before the repair applies. It never closes the OmO session it runs in, and gives up after
@@ -117,7 +186,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
   without running its shutdown code (killed, crashed, its pane closed), every pane closes itself
   about 6 seconds after the session's process is gone, unless a resumed session took the pane over.
 
-- `omo-extension upgrade` no longer waits forever when a launchd job keeps an OmO background
+- `omo-mods upgrade` no longer waits forever when a launchd job keeps an OmO background
   service alive (OmOcat's `io.omocat.agent` restarted its OmO host as soon as the upgrade stopped
   it, and the waiting list kept showing the old PID). On macOS a user LaunchAgent that supervises a
   service is unloaded for the upgrade and loaded again afterwards, also when the upgrade fails or is
@@ -131,7 +200,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - OmO 5.1.4 support: runtime repairs for omo-ai 5.1.4 (engine senpi 2026.9.29-5). Pooled Codex
   accounts now compact through OmO's new remote-compaction request (the old route is retired
   upstream), and a repaired install runs in place, so the engine copy OmO 5.1.4 keeps per launch
-  cannot keep running the stock code. `omo-extension upgrade 5.1.4` is allowed.
+  cannot keep running the stock code. `omo-mods upgrade 5.1.4` is allowed.
 
 - Every subagent tab gets its own OmO Agents navigator beside the agent's work: row `0 ◀ OmO` (or
   key `0` / `o`) goes back to the session's tab, `1`-`9` or a click switch to another agent's tab,
@@ -147,7 +216,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - Typechecking and `compat` work when OmO installs the engine's dependencies beside it (5.1.4):
   `scripts/link-host.mjs` links them into `.host/deps/`.
 
-- `omo-extension repair` works when OmO installs senpi-ai beside the engine instead of inside it
+- `omo-mods repair` works when OmO installs senpi-ai beside the engine instead of inside it
   (5.1.4 reported `unsupported` with `ENOENT .../senpi/node_modules`), and it treats OmO processes
   running from OmO's per-launch engine copy as running.
 
@@ -171,7 +240,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 - OmO 5.1.0 support: runtime repairs for omo-ai 5.1.0 (engine senpi 2026.9.28-7), ported onto
   upstream's new rejected-token retry and Claude stored-material retry; three edits that upstream
-  now covers natively were dropped. `omo-extension upgrade 5.1.0` is allowed.
+  now covers natively were dropped. `omo-mods upgrade 5.1.0` is allowed.
 - Web dashboard Usage: a provider with several accounts shows "X/Y usable" and a tap- or
   hover-to-open summary of each account's usage, by the same rule as the Herdr Quota pane.
 - Every release is published as a GitHub Release on the private repository, with its
@@ -191,14 +260,14 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
-- `omo-extension --version` (also `-v`, `version`).
-- `omo-extension status [--json] [--offline]`: this extension's version, whether this copy is
+- `omo-mods --version` (also `-v`, `version`).
+- `omo-mods status [--json] [--offline]`: this extension's version, whether this copy is
   registered with OmO (and any duplicate copy), whether a newer version is published on npm's
   configured registry, and the installed OmO with its tested and runtime-repair state. Exit 0 when
   everything is in order (an available update included), 1 when something needs attention.
 - `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/releasing.md`, `.editorconfig`, and a
   GitHub Actions workflow running the release checks on pull requests.
-- A publish guard: `npm publish` refuses the public npm registry unless `OMO_EXTENSION_PUBLIC=1` is set.
+- A publish guard: `npm publish` refuses the public npm registry unless `OMO_MODS_PUBLIC=1` is set.
 
 ### Fixed
 
@@ -209,7 +278,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
-- Runtime repairs for OmO 5.0.1 (engine senpi 2026.9.27); `omo-extension upgrade 5.0.1` is accepted.
+- Runtime repairs for OmO 5.0.1 (engine senpi 2026.9.27); `omo-mods upgrade 5.0.1` is accepted.
 - Dashboard: the bottom row is three Herdr panes (Todo | Session | Quota). Session and Quota size to
   their content, Todo takes the rest, and the row's height fits its tallest column.
 - Dashboard: a clock pane on top of the agent column (time with seconds, time zone, date, and the
@@ -247,7 +316,7 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 - Bundled skills: `apple-home`, `apple-suite`, `apple-tv`, `appshot`, `finder`, `iphone-mirroring`,
   `macos-settings`, `moffice`, `phone-facetime`, `session-finder`, `spotify`, `sys-health`.
 - Runtime repairs for OmO 5.0.0 (engine senpi 2026.9.26).
-- `omo-extension upgrade` supports OmO's official bun global install as well as npm.
+- `omo-mods upgrade` supports OmO's official bun global install as well as npm.
 
 ## [0.3.0] - 2026-09-25
 
@@ -264,14 +333,14 @@ First published release (public npm).
 - Skill manager with bundled `browser-aside`, `herdr`, `pro-review`, messenger and `*-init` skills.
 - Slack and Discord messaging commands.
 - Aside browser handoff with a read-only MCP server.
-- Offline runtime repairs for OmO beta.88 and beta.90, and `omo-extension upgrade`.
+- Offline runtime repairs for OmO beta.88 and beta.90, and `omo-mods upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-extension/compare/v0.8.1...HEAD
-[0.8.1]: https://github.com/trac3r00/omo-extension/compare/v0.8.0...v0.8.1
-[0.8.0]: https://github.com/trac3r00/omo-extension/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/trac3r00/omo-extension/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/trac3r00/omo-extension/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/trac3r00/omo-extension/compare/v0.4.1...v0.5.0
-[0.4.1]: https://github.com/trac3r00/omo-extension/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/trac3r00/omo-extension/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/trac3r00/omo-extension/releases/tag/v0.3.0
+[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/trac3r00/omo-mods/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/trac3r00/omo-mods/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/trac3r00/omo-mods/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/trac3r00/omo-mods/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/trac3r00/omo-mods/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/trac3r00/omo-mods/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/trac3r00/omo-mods/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/trac3r00/omo-mods/releases/tag/v0.3.0

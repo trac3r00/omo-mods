@@ -164,7 +164,7 @@ export function listenForKeys(onKey: (key: string) => void): (() => void) | unde
 	};
 }
 
-const USAGE = "omo-extension upgrade [version|latest|beta|installed] [--no-wait | --force | --when-idle]";
+const USAGE = "omo-mods upgrade [version|latest|beta|installed] [--no-wait | --force | --when-idle]";
 
 /** --when-idle runs unattended in the background: it polls gently and gives up after a day rather than lingering. */
 const IDLE_POLL_MS = 15_000;
@@ -248,7 +248,7 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 		const own = await deps.ownAncestry();
 		const mine = running.filter((line) => own.has(pidOf(line)));
 		if (mine.length > 0) {
-			deps.write(`--force cannot close the OmO session this upgrade runs in; run omo-extension upgrade from a terminal outside OmO:\n  ${mine.join("\n  ")}\n`);
+			deps.write(`--force cannot close the OmO session this upgrade runs in; run omo-mods upgrade from a terminal outside OmO:\n  ${mine.join("\n  ")}\n`);
 			return false;
 		}
 		if (++forceRounds > FORCE_ROUNDS) {
@@ -359,7 +359,7 @@ export function classifyInstall(omo: string, version: string): OmoInstall {
 	if (basename(modules) === "node_modules" && basename(dirname(modules)) === "lib") {
 		return { version, prefix: resolve(omo, "..", "..", ".."), manager: "npm" };
 	}
-	throw new Error(`omo-ai at ${omo} is neither a global bun nor a global npm install; update it yourself (bun add -g omo-ai@latest), then run omo-extension repair apply`);
+	throw new Error(`omo-ai at ${omo} is neither a global bun nor a global npm install; update it yourself (bun add -g omo-ai@latest), then run omo-mods repair apply`);
 }
 
 function installedOmo(): OmoInstall {

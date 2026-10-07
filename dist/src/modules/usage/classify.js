@@ -48,5 +48,5 @@ export function classifyFailure(errorMessage, custom) {
 export const TURN_RETRY_SUPPRESSION_PREFIX = "senpi:no-turn-retry:";
 export function pausedErrorMessage(original) {
     const detail = original.replace(/\s+/g, " ").trim().slice(0, 240);
-    return `${TURN_RETRY_SUPPRESSION_PREFIX} Paused by omo-extension: the provider reported a server-side error (${detail}). Not switching account or model, so your cache stays warm. Send a message to retry.`;
+    return `${TURN_RETRY_SUPPRESSION_PREFIX} Paused by omo-mods: the provider reported a server-side error (${detail}). Not switching account or model, so your cache stays warm. Send a message to retry.`;
 }

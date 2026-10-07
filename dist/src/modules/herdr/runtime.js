@@ -45,7 +45,7 @@ export async function probeClients(socketPath = clientSocketPath()) {
     });
 }
 export async function sampleProcess(pid, seconds = 1) {
-    const dir = mkdtempSync(join(tmpdir(), "omo-ext-sample-"));
+    const dir = mkdtempSync(join(tmpdir(), "omo-mods-sample-"));
     try {
         const file = join(dir, "sample.txt");
         await run("/usr/bin/sample", [String(pid), String(seconds), "-mayDie", "-file", file], { timeout: (seconds + 10) * 1_000 });
@@ -120,7 +120,7 @@ export async function handleFreeze(dataDir, event, policy) {
     }
     const action = policy === "notify" ? "notified" : freed ? "ended the stuck notification helper; the window kept running" : reattached ? "ended the frozen window and re-attached" : ended ? "ended the frozen window" : "could not end the frozen window";
     const evidence = saveEvidence(dataDir, event, action);
-    const next = freed ? "Ended the stuck notification helper; the window is responsive again." : reattached ? "It re-attached in the same tab." : ended ? "Type herdr in that terminal to re-attach." : policy === "notify" ? "Close that window and run herdr to re-attach, or: omo-extension herdr recover" : "Close that window and run herdr again.";
+    const next = freed ? "Ended the stuck notification helper; the window is responsive again." : reattached ? "It re-attached in the same tab." : ended ? "Type herdr in that terminal to re-attach." : policy === "notify" ? "Close that window and run herdr to re-attach, or: omo-mods herdr recover" : "Close that window and run herdr again.";
     await desktopNotify("Herdr window froze", `${freezeSummary(event)} ${next}`);
     return { event, evidence, freed, ended, reattached };
 }

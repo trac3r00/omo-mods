@@ -44,7 +44,7 @@ export async function routeProviders({ store, pool, now: clock, neededPercent }:
 		const lastPin = routing.pins[provider];
 		if (lastPin && currentPin && currentPin !== lastPin.name && routing.manualOverride[provider]?.name !== currentPin) {
 			routing.manualOverride[provider] = { name: currentPin, since: now };
-			store.appendEvent({ at: now, kind: "manual", provider, to: currentPin, reason: "pin changed outside omo-extension; respecting it" });
+			store.appendEvent({ at: now, kind: "manual", provider, to: currentPin, reason: "pin changed outside omo-mods; respecting it" });
 		}
 		const manual = routing.manualOverride[provider];
 		const needPercent = neededPercent(provider, currentPin);

@@ -29,7 +29,7 @@ function call(port: number, path: string, headers: Record<string, string>, metho
 
 describe("hub server", () => {
 	test("serves the page openly but guards section data and actions", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-hub-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-hub-"));
 		dirs.push(dir);
 		const calls: string[] = [];
 		const section: HubSection = {
@@ -46,7 +46,7 @@ describe("hub server", () => {
 		const token = JSON.parse(readFileSync(join(dir, "web.json"), "utf8")).token as string;
 		const host = { Host: `127.0.0.1:${port}` };
 
-		expect((await call(port, "/", host)).body).toContain("OmO Extension");
+		expect((await call(port, "/", host)).body).toContain("OmO Mods");
 		expect((await call(port, "/api/state/skills", { Host: "evil.example" })).status).toBe(403);
 		expect((await call(port, "/api/state/skills", host)).status).toBe(401);
 		expect((await call(port, "/api/state/skills", { ...host, "x-omo-token": token })).body).toBe('{"ok":true}');
@@ -63,9 +63,9 @@ describe("dashboard page", () => {
 	test("inlines every tab script and each tab registers its renderer", () => {
 		const page = renderPage();
 		expect(page).not.toContain("<!-- omo:tabs -->");
-		for (const tab of ["chat", "usage", "skills", "activity"]) expect(page).toContain(`RENDER.${tab} = `);
+		for (const tab of ["chat", "usage", "skills", "activity", "setup"]) expect(page).toContain(`RENDER.${tab} = `);
 		const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
-		expect(scripts).toHaveLength(6);
+		expect(scripts).toHaveLength(7);
 		for (const script of scripts) expect(() => new Function(script)).not.toThrow();
 	});
 });

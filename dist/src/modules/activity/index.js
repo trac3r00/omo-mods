@@ -51,7 +51,7 @@ export default function activityModule(pi, hub) {
             await pane().close().catch((error) => health.recordError("activity pane at quit", error));
     });
     pi.registerCommand("activity", {
-        description: "Live view of background tasks and Herdr agents (omo-extension)",
+        description: "Live view of background tasks and Herdr agents (omo-mods)",
         argumentHint: "[close|web|auto on|auto off]",
         getArgumentCompletions: (prefix) => ["close", "web", "auto on", "auto off"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
         handler: async (args, ctx) => {

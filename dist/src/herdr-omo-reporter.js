@@ -4,6 +4,8 @@ import { inHerdr } from "./shared/herdr.js";
 import { socketSend } from "./shared/herdr-socket.js";
 import { safeInterval } from "./shared/timers.js";
 const POLL_MS = 4_000;
+/** Herdr is asked whether the pane still shows our agent every Nth tick (20 s): publishing is deduped, this read is not. */
+export const VERIFY_EVERY_TICKS = 5;
 function sessionRefOf(ctx) {
     const file = ctx.sessionManager.getSessionFile?.();
     return typeof file === "string" && file.startsWith("/") ? { agent_session_path: file } : { agent_session_id: ctx.sessionManager.getSessionId() };
@@ -24,6 +26,7 @@ export default function herdrOmoReporter(pi) {
         return;
     let reporter;
     let poll;
+    let ticks = 0;
     const unsubscribe = [];
     const refreshChildren = (ctx) => {
         reporter?.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
@@ -67,7 +70,8 @@ export default function herdrOmoReporter(pi) {
             if (title)
                 await active.title(title);
             await active.publish();
-            await active.verify();
+            if (++ticks % VERIFY_EVERY_TICKS === 0)
+                await active.verify();
         }, POLL_MS);
     });
     pi.on("agent_start", async (_event, ctx) => {

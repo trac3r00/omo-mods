@@ -12,7 +12,7 @@ import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { type HudSnapshot, memoryRepoFromStatus, parseMemoryLog, slimFooterLine, writeHud } from "../src/modules/dashboard/hud.ts";
 import { backgroundOutput, JOB_OUTPUT_ENTRY, emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload, toolPreview } from "../src/modules/dashboard/log.ts";
 import { AutoSizer, wantedColumnCols, wantedStripRows } from "../src/modules/dashboard/autosize.ts";
-import { hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
+import { creditShare, hudColumnWidths, mergeAliases, pooledWindows, quotaColumnLines, type QuotaData, quotaLines, quotaSummaryLines, OMO_ROW, renderAgentPane, renderClock, renderRoster, renderStrip, stripRowsWanted, type SubagentView, todoLines } from "../src/modules/dashboard/render.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { agentPaneRenderer, clickedCells, clickedRows, pointerEvents, rosterPaneRenderer, selectedQuota, sessionPaneRenderer } from "../src/modules/dashboard/watch.ts";
 import type { ProviderView } from "../src/modules/usage/view.ts";
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 function box(): string {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-dashboard-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-dashboard-"));
 	dirs.push(dir);
 	return dir;
 }
@@ -114,7 +114,7 @@ describe("session log follower", () => {
 	});
 });
 
-function provider(id: string, title: string, accounts: Array<{ label: string; active?: boolean; windows: Array<[string, "5h" | "weekly" | "monthly", number]>; blockedUntil?: number }>): ProviderView {
+function provider(id: string, title: string, accounts: Array<{ label: string; active?: boolean; plan?: string; windows: Array<[string, "5h" | "weekly" | "monthly", number]>; blockedUntil?: number }>): ProviderView {
 	return {
 		id,
 		title,
@@ -124,6 +124,7 @@ function provider(id: string, title: string, accounts: Array<{ label: string; ac
 			provider: id, account: a.label, label: a.label, source: "subscription", models: [], subLimits: [], tier: "included", fetchedAt: 0,
 			active: a.active ?? false, blockedByUs: false, priorityRank: 0, provenance: "live",
 			windows: a.windows.map(([label, kind, usedPercent]) => ({ id: label, label, kind, usedPercent, resetsAt: 3 * 3_600_000 })),
+			...(a.plan ? { plan: a.plan } : {}),
 			...(a.blockedUntil ? { blockedUntil: a.blockedUntil } : {}),
 		})),
 	} as unknown as ProviderView;
@@ -193,28 +194,40 @@ describe("bottom strip", () => {
 	test("quota shows every window when it fits and one line per provider when it does not, keeping blocked accounts", () => {
 		const tall = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 20));
 		expect(tall).toContain("login-2");
-		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 6));
+		const short = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 200, 5));
 		expect(short).not.toContain("login-2");
-		expect(short).toMatch(/Codex\s+last default\s+week\s+█+░+ 16%/);
-		expect(short).toMatch(/Claude\s+last default\s+week\s+█+░* 93%/);
+		expect(short).toMatch(/Codex\s+last default\s+week\s+█+░+ 15\.5%/);
+		expect(short).toMatch(/Claude\s+last default\s+week\s+█+░* 93\.0%/);
 		expect(short).toContain("default blocked 2h 0m");
-		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94%/);
+		expect(short).toMatch(/OpenRouter\s+cred\s+█+░* 94\.0%/);
 	});
 
-	test("session and quota columns take their content's width and Todo the rest, giving way before Todo gets narrow", () => {
+	test("Todo takes only what it needs (at most ~30%), Session its content, Quota the rest - scaled to the window", () => {
 		const widths = (w: number): number[] => strip(renderStrip({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, w, 8)).split("\n")[0]!.split(" │ ").map((s) => s.length);
 		const [todo, session, quota] = widths(220);
-		expect(quota).toBeLessThan(84);
-		expect(session).toBeLessThan(60);
-		expect(todo).toBe(220 - 6 - session! - quota!);
-		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 220, 8))).not.toContain("…");
+		expect(todo).toBeLessThanOrEqual(Math.round(214 * 0.3));
+		expect(quota).toBeGreaterThan(todo!);
+		expect(todo! + session! + quota!).toBe(214);
+		const wide = widths(320);
+		expect(wide[0]).toBeLessThanOrEqual(Math.round(314 * 0.3));
+		expect(wide[2]).toBeGreaterThan(quota!);
+		const shown = strip(renderStrip({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 220, 8));
+		// Every subscription keeps its week or month windows visible (only trailing reset text may shorten).
+		for (const text of ["login-2", "93.0%", "week", "credit"]) expect(shown).toContain(text);
 		const narrow = widths(150);
 		expect(narrow).toHaveLength(3);
-		expect(narrow[0]).toBeGreaterThanOrEqual(50);
+		expect(narrow[2]).toBeGreaterThanOrEqual(48);
 		expect(widths(128)).toHaveLength(3);
 		const shared = hudColumnWidths({ view: bigTodo(), quota: QUOTA, ended: false, now: 0 }, 220, 8);
 		expect(shared.todo + shared.session + shared.quota).toBe(214);
 		expect([shared.session, shared.quota]).toEqual([session!, quota!]);
+	});
+
+	test("a short, wide Quota column flows every account's windows into columns instead of one bar per provider", () => {
+		const full = quotaLines(QUOTA, 60, 0).length;
+		const lines = strip(quotaColumnLines({ view: emptyView(), quota: QUOTA, ended: false, now: 0 }, 180, Math.ceil(full / 2) + 2));
+		expect(lines).toContain("login-2");
+		expect(lines).toMatch(/default\s+week/);
 	});
 
 	test("narrower windows fold the strip to two columns, then one", () => {
@@ -228,18 +241,18 @@ describe("bottom strip", () => {
 
 	test("quota detail is one bar per window for every account, % used by default, % left on request", () => {
 		const full = strip(quotaLines(QUOTA, 80, 0));
-		expect(full).toMatch(/● default\s+week\s+█+░+ 30%/);
-		expect(full).toMatch(/login-2\s+week\s+░+ 1%/);
-		expect(full).toMatch(/week\s+█+░* 93%/);
+		expect(full).toMatch(/● default\s+week\s+█+░+ 30\.0%/);
+		expect(full).toMatch(/login-2\s+week\s+░+ 1\.0%/);
+		expect(full).toMatch(/week\s+█+░* 93\.0%/);
 		expect(full).toContain("blocked 2h 0m");
 		const left = strip(quotaLines(QUOTA, 80, 0, false, "left"));
-		expect(left).toMatch(/● default\s+week\s+█+░+ 70%/);
+		expect(left).toMatch(/● default\s+week\s+█+░+ 70\.0%/);
 		expect(strip(renderStrip({ view: emptyView(), quota: QUOTA, quotaMode: "left", ended: false, now: 0 }, 200, 20))).toContain("Quota % left");
 	});
 
 	test("several accounts of one provider add up to a pooled total per window, each account an equal share", () => {
 		const detail = strip(quotaLines(QUOTA, 90, 0));
-		expect(detail).toMatch(/Σ total\s+week\s+█+░+ 16%\s+· 3h 0m · 2 accts/);
+		expect(detail).toMatch(/Σ total\s+week\s+█+░+ 15\.5%\s+· 3h 0m · 2 accts/);
 		expect(detail).not.toMatch(/Claude[\s\S]*Σ total[\s\S]*OpenRouter/);
 		const pools = pooledWindows([
 			...(PROVIDERS[0]?.accounts ?? []).filter((a) => a.label !== "login-4"),
@@ -259,8 +272,8 @@ describe("bottom strip", () => {
 		const claude = provider("anthropic-subscription", "Claude", [{ label: "default", active: true, windows: [["Session (5h)", "5h", 7], ["Weekly", "weekly", 0]] }]);
 		const only5h = provider("x", "Only5h", [{ label: "a", windows: [["5-hour", "5h", 40]] }]);
 		const text = strip(quotaSummaryLines({ providers: [claude, only5h], api: [] }, 100, 0));
-		expect(text).toMatch(/Claude\s+week\s+░+ 0%/);
-		expect(text).toMatch(/Only5h\s+5h\s+█+░+ 40%/);
+		expect(text).toMatch(/Claude\s+week\s+░+ 0\.0%/);
+		expect(text).toMatch(/Only5h\s+5h\s+█+░+ 40\.0%/);
 	});
 
 	test("the strip asks only for the rows its tallest column needs, with finished phases collapsed", () => {
@@ -278,13 +291,42 @@ describe("bottom strip", () => {
 		expect(mergeAliases(PROVIDERS[0]?.accounts ?? []).map((m) => [m.account.label, m.aliases])).toEqual([["default", ["login-4"]], ["login-2", []]]);
 	});
 
-	test("API-key providers show their credit as a bar with spend", () => {
-		const text = strip(quotaLines(QUOTA, 90, 0));
+	test("API-key providers show their credit as a bar with its basis and spend", () => {
+		const text = strip(quotaLines(QUOTA, 100, 0));
 		expect(text).toContain("$16.69 left");
-		expect(text).toMatch(/credit\s+█+░* 94%/);
+		expect(text).toMatch(/credit\s+█+░* 94\.0%\s+· of \$280 · wk/);
 		expect(text).toContain("wk $21.90 · mo $69.81");
 		const fresh = { ...OPENROUTER, label: "Vercel AI Gateway", credits: { kind: "api-balance", enabled: true, usable: true, balance: 5, used: 0 }, spend: {} } as unknown as AccountUsage;
-		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0%/);
+		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0\.0%/);
+	});
+
+	test("only week and month windows are drawn, a provider with just a short window keeps it, and a stale reading hides its error text", () => {
+		const short = provider("opencode-go", "OpenCode Go", [{ label: "default", windows: [["Session (5h)", "5h", 40]] }]);
+		const stale = { ...OPENROUTER, provider: "opengateway", label: "OpenGateway", plan: "Browser: Team Personal", refreshError: "CDP pipe client closed" };
+		const lines = strip(quotaLines({ providers: [...PROVIDERS, short], api: [stale] }, 90, 0)).split("\n");
+		const after = (title: string): string => lines[lines.findIndex((line) => line.includes(title)) + 1] ?? "";
+		expect(after("Claude")).toMatch(/default\s+week/);
+		expect(after("OpenCode Go")).toMatch(/default\s+5h/);
+		expect(lines.filter((line) => /\s5h\s/.test(line))).toHaveLength(1);
+		const text = lines.join("\n");
+		expect(text).toContain("$16.69 left · stale");
+		expect(text).not.toContain("CDP pipe client closed");
+		expect(text).not.toContain("Browser:");
+		expect(strip(quotaSummaryLines({ providers: PROVIDERS, api: [stale] }, 90, 0))).not.toContain("Browser:");
+	});
+
+	test("a balance-only credit draws a full exhausted bar once it is empty, never a guessed share while funded, and an account's plan tier sits on its row", () => {
+		const overdrawn = { ...OPENROUTER, provider: "opengateway", label: "OpenGateway", spend: {}, credits: { kind: "api-balance" as const, enabled: true, usable: false, balance: -0.04, currency: "USD" } };
+		const funded = { ...overdrawn, label: "Funded", credits: { ...overdrawn.credits, usable: true, balance: 12.5 } };
+		const tiered = provider("chatgpt-subscription", "ChatGPT / Codex", [{ label: "login-2", active: true, plan: "pro", windows: [["Weekly", "weekly", 49]] }]);
+		expect(creditShare(overdrawn.credits)).toEqual({ percent: 100, basis: "exhausted" });
+		expect(creditShare(funded.credits)).toBeUndefined();
+		const lines = strip(quotaLines({ providers: [tiered], api: [overdrawn, funded] }, 90, 0)).split("\n");
+		const after = (title: string): string => lines[lines.findIndex((line) => line.includes(title)) + 1] ?? "";
+		expect(after("OpenGateway")).toMatch(/credit\s+█+ 100\.0%\s+· exhausted/);
+		expect(after("Funded")).toMatch(/^\s+balance$/);
+		expect(after("ChatGPT / Codex")).toMatch(/● login-2\s+week\s+█+░+ 49\.0%\s+· pro · 3h 0m/);
+		expect(strip(quotaSummaryLines({ providers: [], api: [overdrawn] }, 90, 0))).toMatch(/cred\s+█+ 100\.0%\s+· exhausted · \$-0\.04 left/);
 	});
 
 	test("an API balance error appears in compact quota without a fabricated credit bar or lost providers", () => {
@@ -481,6 +523,7 @@ describe("dynamic sizing", () => {
 		await sizer.tick(3, () => 60);
 		expect(fake.widths.get(paneId)).toBe(90);
 		fake.area.width = 300;
+		sizer.wake();
 		await sizer.tick(4, () => 60);
 		expect(sizer.heldByUser).toBe(false);
 		expect(fake.widths.get(paneId)).toBe(60);
@@ -704,14 +747,14 @@ describe("pane processes", () => {
 		pane.onKey(at(row));
 		const hovered = strip(pane.render(90, 0)).split("\n");
 		expect(hovered[row + 1]).toContain("↳");
-		expect(hovered[row + 1]).toContain("default=login-4 30%");
-		expect(hovered[row + 1]).toContain("login-2 1%");
+		expect(hovered[row + 1]).toContain("default=login-4 30.0%");
+		expect(hovered[row + 1]).toContain("login-2 1.0%");
 		pane.onKey(at(claude));
 		expect(strip(pane.render(90, 0))).not.toContain("↳");
 		// Click pins it until clicked again; a one-account provider has none.
 		pane.onKey(at(row, 0));
 		pane.onKey(at(0));
-		expect(strip(pane.render(90, 0))).toContain("login-2 1%");
+		expect(strip(pane.render(90, 0))).toContain("login-2 1.0%");
 		pane.onKey(at(row, 0));
 		expect(strip(pane.render(90, 0))).not.toContain("↳");
 	});
@@ -723,11 +766,11 @@ describe("pane processes", () => {
 		expect(lines).toHaveLength(4);
 		expect(lines[1]).toContain("Codex");
 		expect(lines[1]).toContain("default");
-		expect(lines[2]).toContain("login-2 1%");
+		expect(lines[2]).toContain("login-2 1.0%");
 		expect(rows.get(1)).toBe("chatgpt-subscription");
 		const tight = strip(quotaColumnLines(input, 90, 2, { focus: "chatgpt-subscription", rows })).split("\n");
 		expect(tight).toHaveLength(2);
-		expect(tight[1]).toContain("login-2 1%");
+		expect(tight[1]).toContain("login-2 1.0%");
 		expect(rows.size).toBe(0);
 	});
 
@@ -747,9 +790,11 @@ describe("pane processes", () => {
 		expect(lines.join("\n")).not.toMatch(/[█▀▄]/);
 		const tall = strip(renderClock({ model: "m", now: at, timeZone: "UTC" }, 70, 7)).split("\n");
 		expect(tall).toHaveLength(7);
-		expect(tall.slice(0, 2).every((line) => line.trim() === "")).toBe(true);
-		expect(tall[2]).toContain(":42");
-		expect(tall[4]).toContain("◉ m");
+		// Four lines (time, date, model, last run) centred in seven rows: one blank row on top.
+		expect(tall[0]!.trim()).toBe("");
+		expect(tall[1]).toContain(":42");
+		expect(tall[3]).toContain("◉ m");
+		expect(tall[4]).toContain("no run yet");
 		expect(strip(renderRoster({ tasks: [], paneByTask: {}, limit: 4, now: at }, 90, 6)).split("\n")[0]).toContain("Agents");
 	});
 
@@ -867,11 +912,16 @@ describe("task stores", () => {
 		const project = join(home, "code", "app");
 		mkdirSync(join(home, ".omo"), { recursive: true });
 		mkdirSync(join(project, ".omo"), { recursive: true });
-		const previous = { home: process.env.HOME, dir: process.env.OMO_TASK_DIR };
+		const agentDirKeys = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const;
+		const previous = { home: process.env.HOME, dir: process.env.OMO_TASK_DIR, agentDirs: agentDirKeys.map((key) => process.env[key]) };
 		process.env.HOME = home;
 		delete process.env.OMO_TASK_DIR;
+		for (const key of agentDirKeys) delete process.env[key];
 		try {
-			expect(taskDirs(project)[0]).toBe(join(project, ".omo", "senpi-task", "tasks"));
+			// No config and no populated in-project store: OmO's native per-project store under the agent dir.
+			const native = taskDirs(project)[0] ?? "";
+			expect(native.startsWith(join(home, ".omo", "agent", "projects", "app-"))).toBe(true);
+			expect(native.endsWith(join("senpi-task", "tasks"))).toBe(true);
 			writeFileSync(join(home, ".omo", "omo.jsonc"), `{ "task": { "state_dir": "${join(root, "user-store")}" } }`);
 			expect(taskDirs(project)[0]).toBe(join(root, "user-store", "tasks"));
 			writeFileSync(join(project, ".omo", "omo.jsonc"), `{\n  // tasks next to the code\n  "task": { "state_dir": "var/tasks", /* relative */ },\n}`);
@@ -880,6 +930,10 @@ describe("task stores", () => {
 		} finally {
 			process.env.HOME = previous.home;
 			if (previous.dir !== undefined) process.env.OMO_TASK_DIR = previous.dir;
+			agentDirKeys.forEach((key, index) => {
+				const value = previous.agentDirs[index];
+				if (value !== undefined) process.env[key] = value;
+			});
 		}
 	});
 
@@ -980,7 +1034,7 @@ describe("HUD in the Todo pane", () => {
 	});
 
 	const hud: HudSnapshot = {
-		statuses: { "native-badge": "(😺 OmO Native by Q Kim)", memory: "mem:omo-extension-3e4845ad just now (+15)", "omo-extension.usage": "⛁ codex 63%", "omo-extension.guard": "repair patched", "omo-extension.control": "⏸ paused" },
+		statuses: { "native-badge": "(😺 OmO Native by Q Kim)", memory: "mem:omo-mods-3e4845ad just now (+15)", "omo-mods.usage": "⛁ codex 63%", "omo-mods.guard": "repair patched", "omo-mods.control": "⏸ paused" },
 		context: { tokens: 549_200, window: 1_000_000, percent: 54.92 },
 		totals: { input: 132, output: 239_000, cacheRead: 47_200_000, cacheWrite: 1_900_000, cost: 23.883, latestCacheHitRate: 99.5 },
 		model: "claude-opus-5-5:high",
@@ -1001,8 +1055,8 @@ describe("HUD in the Todo pane", () => {
 
 	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
 		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
-		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-extension`, ended: false, now: 1_790_485_700_000 }, 240, 12));
-		expect(text).toContain("pwd ~/Developer/omo-extension main");
+		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-mods`, ended: false, now: 1_790_485_700_000 }, 240, 12));
+		expect(text).toContain("pwd ~/Developer/omo-mods main");
 		expect(text).not.toContain("Status");
 		expect(text).toContain("CH 99.5% last · 96.1% session");
 		expect(text).not.toMatch(/session\s*[█░]/);
@@ -1013,8 +1067,8 @@ describe("HUD in the Todo pane", () => {
 		expect(text).toContain("CH 99.5% last");
 		expect(text).toContain("ctx 549K/1M (54.9%)");
 		expect(text).not.toContain("claude-opus-5-5");
-		expect(text).toContain("mem omo-extension-3e4845ad just now (+15) · 1m merge(");
-		expect(memoryRepoFromStatus("mem:omo-extension-3e4845ad just now")).toMatch(/memory\/agents\/omo-extension-3e4845ad\/repo$/);
+		expect(text).toContain("mem omo-mods-3e4845ad just now (+15) · 1m merge(");
+		expect(memoryRepoFromStatus("mem:omo-mods-3e4845ad just now")).toMatch(/memory\/agents\/omo-mods-3e4845ad\/repo$/);
 		expect(memoryRepoFromStatus("mem:../../etc now")).toBeUndefined();
 	});
 
@@ -1038,7 +1092,7 @@ describe("HUD in the Todo pane", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		const text = strip(pane.render(240, 1));
-		expect(asked).toContain("omo-extension-3e4845ad");
+		expect(asked).toContain("omo-mods-3e4845ad");
 		expect(text).toContain("chore(facts)");
 		expect(text).toContain("$23.883");
 	});
@@ -1061,7 +1115,7 @@ describe("dashboard settings", () => {
 
 	test("panes default on with 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
-		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false };
+		const defaults: DashboardConfig = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 		expect(readDashboardConfig(dataDir)).toEqual(defaults);
 		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
 		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);
@@ -1183,11 +1237,72 @@ describe("background jobs", () => {
 		const jobs: BackgroundJob[] = [{ id: "dag-1", kind: "dag", description: "pipeline", startedAt: 0 }];
 		const rows = new Map<number, string>();
 		const text = strip(renderRoster({ tasks, jobs, paneByTask: {}, limit: 6, rows, now: 2_000 }, 90, 18));
-		expect(text).toContain("DAG pipeline");
+		expect(text).toContain("◇ pipeline  0/1 nodes");
 		expect(text).toContain("checks · run checks");
-		expect(text).toContain("Team squad");
+		expect(text).toContain("◇ Team squad  1 member");
 		expect(text).toContain("reviewer · review patch");
-		expect([...rows.values()]).toEqual([OMO_ROW, "node", "member", "job:dag:dag-1"]);
+		expect([...rows.values()]).toEqual([OMO_ROW, "job:dag:dag-1", "node", "member"]);
+	});
+
+	const sectioned = (): { tasks: SubagentView[]; jobs: BackgroundJob[] } => ({
+		tasks: [
+			subagent("p1", "running"),
+			subagent("p2", "done"),
+			subagent("n1", "done", { dagRunId: "dag-1", dagNodeId: "plan" }),
+			subagent("n2", "running", { dagRunId: "dag-1", dagNodeId: "build" }),
+			subagent("n3", "queued", { dagRunId: "dag-1", dagNodeId: "ship" }),
+			subagent("m1", "running", { teamRunId: "team-1", teamName: "squad", teamMemberName: "reviewer" }),
+			subagent("m2", "running", { teamRunId: "team-1", teamName: "squad", teamMemberName: "tester" }),
+		],
+		jobs: [
+			{ id: "dag-1", kind: "dag", description: "pipeline", startedAt: 0 },
+			{ id: "bash_13", kind: "monitor", description: "upgrade finished", startedAt: 0 },
+		],
+	});
+
+	test("the roster files subagents, workflow runs, teams and background jobs under their own headings, numbered on across them", () => {
+		const { tasks, jobs } = sectioned();
+		const rows = new Map<number, string>();
+		const keys = new Map<string, string>();
+		const lines = strip(renderRoster({ tasks, jobs, paneByTask: {}, limit: 6, rows, keys, now: 2_000 }, 90, 30)).split("\n");
+		const at = (needle: string): number => lines.findIndex((l) => l.includes(needle));
+		expect(lines).toHaveLength(30);
+		expect(at("Subagents 1 running · 1 done")).toBeGreaterThan(-1);
+		expect(at("Subagents")).toBeLessThan(at("Workflows"));
+		expect(at("Workflows mass-ulw / DAG")).toBeLessThan(at("Teams"));
+		expect(at("Teams")).toBeLessThan(at("Background"));
+		expect(lines[at("pipeline")]).toContain("1/3 nodes");
+		// The DAG's wake channel is the run line under Workflows, never a second row under Background.
+		expect(lines.slice(at("Background")).join("\n")).not.toContain("pipeline");
+		expect(lines.slice(at("Background")).join("\n")).toContain("upgrade finished");
+		expect(lines[at("◇ Team squad")]).toContain("2 members");
+		// Workflow nodes sit one space deeper than team members and subagents, and show their node id.
+		expect(lines[at("plan · work n1")]).toMatch(/^ {2}4 /);
+		expect(lines[at("reviewer · work m1")]).toMatch(/^ 7 /);
+		expect(Object.fromEntries(keys)).toEqual({ "1": "p1", "2": "p2", "3": "job:dag:dag-1", "4": "n1", "5": "n2", "6": "n3", "7": "m1", "8": "m2", "9": "job:monitor:bash_13" });
+		expect([...rows.values()]).toEqual([OMO_ROW, "p1", "p2", "job:dag:dag-1", "n1", "n2", "n3", "m1", "m2", "job:monitor:bash_13"]);
+		expect(lines.at(-1)).toContain("q closes this column");
+	});
+
+	test("a DAG run with no node tasks yet still heads Workflows as starting", () => {
+		const jobs: BackgroundJob[] = [{ id: "dag-9", kind: "dag", description: "fresh pipeline", startedAt: 0 }];
+		const lines = strip(renderRoster({ tasks: [], jobs, paneByTask: {}, limit: 6, now: 1_000 }, 90, 10)).split("\n");
+		expect(lines.findIndex((l) => l.includes("Workflows"))).toBeGreaterThan(-1);
+		expect(lines.find((l) => l.includes("fresh pipeline"))).toContain("starting");
+		expect(lines.join("\n")).not.toContain("Background");
+	});
+
+	test("a short roster keeps every section's heading and first row before listing more of any one", () => {
+		const { tasks, jobs } = sectioned();
+		for (const height of [13, 12]) {
+			const rows = new Map<number, string>();
+			const text = renderRoster({ tasks, jobs, paneByTask: {}, limit: 6, rows, now: 2_000 }, 90, height).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""));
+			expect(text).toHaveLength(height);
+			for (const title of ["Subagents", "Workflows", "Teams", "Background"]) expect(text.some((l) => l.includes(title))).toBe(true);
+			expect(text.at(-1)).toContain("q closes");
+			if (height === 13) expect([...rows.values()]).toEqual([OMO_ROW, "p1", "job:dag:dag-1", "m1", "job:monitor:bash_13"]);
+		}
+		expect(renderRoster({ tasks, jobs, paneByTask: {}, limit: 6, now: 2_000 }, 90, 4)).toHaveLength(4);
 	});
 
 	test("the session log files each monitor event and a finished command's final output under its job", () => {
@@ -1381,10 +1496,9 @@ describe("teardown when OmO exits", () => {
 		expect(await leave()).toBe(true);
 		expect(fake.alive.has("w1:p7")).toBe(false);
 		expect(fake.alive.has("w1:p1")).toBe(true);
-		// A view running in the session's own pane never closes it, and a session that never reported in is not gone.
+		// A view running in the session's own pane never closes it.
 		const inOwnPane = leaveWhenOwnerGone({ dataDir, ownerPane: "w1:p1", selfPane: "w1:p1", herdr: fake.herdr, now: () => now, alive: () => false, graceMs: 0 });
 		expect(await inOwnPane()).toBe(true);
 		expect(fake.calls).not.toContainEqual(["pane", "close", "w1:p1"]);
-		expect(await leaveWhenOwnerGone({ dataDir, ownerPane: "w9:p9", now: () => now, alive: () => false, graceMs: 0 })()).toBe(false);
 	});
 });

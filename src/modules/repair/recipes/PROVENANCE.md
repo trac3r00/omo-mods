@@ -6,8 +6,8 @@ runtime code. The upstream copyright and license are preserved in
 
 | OmO release | Engine package | AI dependency alias and package |
 | --- | --- | --- |
+| 5.1.21 | `@code-yeongyu/senpi@2026.10.10-3` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.10-3` (hoisted) |
 | 5.1.16 | `@code-yeongyu/senpi@2026.10.7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.7` (hoisted) |
-| 5.1.12 | `@code-yeongyu/senpi@2026.10.2` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.2` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -184,6 +184,20 @@ delegation to the repaired core modules, as in 5.1.8. Three added edits raise
 `MAX_SKILL_EXPANSIONS_PER_PROMPT` from 5 to 10 in the core module and both
 bundles.
 
+OmO 5.1.21 ports the 5.1.16 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.10-3 with all 295 edits; its five chunk relocations and two renamed
+anchors are recorded in `test/repair-recipes/REPORT.md` (Revision 14).
+Official artifact identities (npm SHA-512 integrity):
+
+- `omo-ai@5.1.21`:
+  `sha512-nzZbwBDgkXHGI4sLiiBOU4CLpziHqYZK2D7LZ4LefOb3YgDEh/imnyPVfGUMOCeBw5/+nxZ7KGFgIwEqOQzTCw==`
+- `@code-yeongyu/senpi@2026.10.10-3`:
+  `sha512-WGOeRVr1xqVdHG2aixa1/YheaZ3GoudaKzFTFS6oDw/9cdyNwlZ+5S/SUIm5rimVY/p3x+nQH0LlcUwk/R9Z4g==`
+- `@code-yeongyu/senpi-ai@2026.10.10-3`:
+  `sha512-ngBGTZqbcCHIBU9VgNauBOqpGZ+i6Le4qDv1eRa4KxXZPq0ll4qzt6yxjv950SwhRuHPHitvCkn639T8mjesTw==`
+- `@code-yeongyu/senpi-tui@2026.10.10-3`:
+  `sha512-vuuTDgr1/UFdGNOTTAvlWz2nMLM/Ymg9lOVxHBBoYLKt2NVquKr6k6EFHHE2xKecT4ybAbIzwreoiZRb2SqKLw==`
+
 OmO 5.1.16 ports the 5.1.12 recipe onto pristine Senpi, senpi-ai and senpi-tui
 2026.10.7; its relocations, rebases and the edits dropped because upstream now
 provides them are recorded in `test/repair-recipes/REPORT.md` (Revision 13).
@@ -213,3 +227,23 @@ request-owned leases through the new seam, retain model-aware account selection,
 and adapt the plugin's changed minified bindings. The dropped
 `agent-session.js` source-map newline is upstream-normalized whitespace with no
 runtime behavior.
+
+## Revision 14 (2026-10-06): interim recipe comment rebrand (superseded)
+
+The 2026.10.2 and 2026.10.7 recipes append four exact comment/message edits
+from pristine `omo-ai@5.1.12` and `omo-ai@5.1.16` trees. The `recipe-amend.ts`
+tool generated the postimage hashes and `superseded` entries, retaining each
+released postimage as an in-place upgrade source. The two repair case fixtures
+also use the current `omo-mods` name. That interim form kept the earlier
+postimage text as upgrade anchors and was replaced by the flattened recipes
+below.
+
+## Revision 15 (2026-10-06): flattened recipe data
+
+Rebuilt the 2026.10.2 and 2026.10.7 recipes with `recipe-amend.ts --new`
+from their pristine 5.1.12 and 5.1.16 package trees. The flattened edit lists
+retain every pristine preimage and the same final postimage hashes while
+removing all superseded entries and old-name text from the recipe source.
+In-place upgrades from postimages produced before the rename are no longer
+supported; the recipes recognize only pristine preimages and the current
+postimages.

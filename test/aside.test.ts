@@ -28,7 +28,7 @@ afterEach(() => {
 	delete process.env.ASIDE_HOME;
 });
 const tempDir = (): string => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-aside-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-aside-"));
 	dirs.push(dir);
 	return dir;
 };

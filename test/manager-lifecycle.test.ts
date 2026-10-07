@@ -17,7 +17,7 @@ afterEach(() => {
 
 test("publishes skills installed after the reload resource scan", async () => {
 	// Given: no bundled skills exist when the host takes its reload snapshot.
-	const root = mkdtempSync(join(tmpdir(), "omo-ext-manager-lifecycle-"));
+	const root = mkdtempSync(join(tmpdir(), "omo-mods-manager-lifecycle-"));
 	dirs.push(root);
 	const custom = join(root, "custom");
 	const roots: SkillRoot[] = [{ origin: "custom", label: "Custom", path: custom, writable: true }];
@@ -48,7 +48,7 @@ test("publishes skills installed after the reload resource scan", async () => {
 
 test("app-server and RPC hosts get the bundled skills without a UI; one-shot print runs do not", async () => {
 	for (const [mode, expected] of [["print", false], ["app-server", true]] as const) {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-manager-mode-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-manager-mode-"));
 		dirs.push(root);
 		const custom = join(root, "custom");
 		const skills = new SkillManager(join(root, "agent"), root, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);

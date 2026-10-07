@@ -14,23 +14,37 @@ import { startupRepairStatus } from "../repair/index.ts";
 import type { RepairStatus } from "../repair/engine.ts";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair, type AutoRepairAction, type AutoRepairRecord } from "../repair/auto.ts";
 import { processAlive } from "../herdr/runtime.ts";
-import { engineVersions, findEngineDir, probeSeams, type EngineVersions, type SeamResult } from "./seams.ts";
+import { affectedFeatures, probeContract, type ContractResult } from "./contract.ts";
+import { engineVersions, findEngineDir, type EngineVersions } from "./seams.ts";
 
-const STATUS_KEY = "omo-extension.guard";
+const STATUS_KEY = "omo-mods.guard";
 const STARTUP_NOTICE_MS = 1_500;
 const run = promisify(execFile);
 let repairReport = "Runtime repairs: not inspected yet.";
 let repairState = "unknown";
 
 export interface GuardInput {
-	seams: readonly SeamResult[];
+	seams: readonly ContractResult[];
 	poolReady: boolean;
 	contextReady: boolean;
 }
 
-/** Folds static seam probes and live duck-typing into per-feature health. Only proven breakage switches a feature off. */
+export interface GuardDeps {
+	probe?: (engineDir: string) => readonly ContractResult[];
+	findEngine?: (from: string | undefined) => string | undefined;
+}
+
+const ALWAYS_REPORTED: readonly Feature[] = ["server-pause", "steering", "control", "aside"];
+const CONDITIONALLY_REPORTED: readonly Feature[] = ["herdr", "aside-app"];
+const KNOWN_FEATURES: ReadonlySet<string> = new Set<string>([...ALWAYS_REPORTED, ...CONDITIONALLY_REPORTED]);
+
+/**
+ * Folds static contract probes and live duck-typing into per-feature health. Only proven breakage switches a
+ * feature off; failures naming a feature the health registry does not know are reported as background errors.
+ */
 export function applyChecks(target: Health, input: GuardInput): void {
-	const broken = (feature: Feature): string[] => input.seams.filter((seam) => seam.feature === feature && !seam.ok).map((seam) => seam.name);
+	const failed = input.seams.filter((result) => !result.ok);
+	const broken = (feature: string): string[] => failed.filter((result) => affectedFeatures(result).includes(feature)).map((result) => result.name);
 	const verdict = (feature: Feature, extra: string[]): void => {
 		const missing = [...broken(feature), ...extra];
 		target.set(feature, missing.length === 0, missing.length === 0 ? "ok" : missing.join("; "));
@@ -39,11 +53,14 @@ export function applyChecks(target: Health, input: GuardInput): void {
 	verdict("steering", input.poolReady ? [] : ["engine does not expose the credential pool to extensions"]);
 	verdict("control", input.contextReady ? [] : ["session context lacks abort/isIdle"]);
 	verdict("aside", []);
+	for (const feature of CONDITIONALLY_REPORTED) if (broken(feature).length > 0) verdict(feature, []);
+	const unknown = new Set(failed.flatMap(affectedFeatures).filter((feature) => !KNOWN_FEATURES.has(feature)));
+	for (const feature of unknown) target.recordError("engine contract", `${feature}: ${broken(feature).join("; ")}`);
 }
 
 export function testedWith(): string[] {
-	const pkg = readJson<{ omoExtension?: { testedWith?: string[] } }>(join(extensionPackageRoot(), "package.json"), {});
-	return pkg.omoExtension?.testedWith ?? [];
+	const pkg = readJson<{ omoMods?: { testedWith?: string[] } }>(join(extensionPackageRoot(), "package.json"), {});
+	return pkg.omoMods?.testedWith ?? [];
 }
 
 export function guardNotice(versions: EngineVersions, failures: ReturnType<Health["failures"]>, tested: readonly string[]): string | undefined {
@@ -51,24 +68,24 @@ export function guardNotice(versions: EngineVersions, failures: ReturnType<Healt
 	const label = versions.omo ? `OmO ${versions.omo}` : `engine ${versions.senpi}`;
 	const why = tested.includes(versions.senpi) ? "" : " (not yet tested with this build)";
 	const off = failures.map((f) => `${f.feature}: ${f.detail}`).join(" · ");
-	return `omo-extension on ${label}${why}: switched off ${off}. Everything else keeps running.`;
+	return `omo-mods on ${label}${why}: switched off ${off}. Everything else keeps running.`;
 }
 
 /**
  * Only `patched` and `fixed` mean the repaired Codex/Claude account code is what runs. Every other
  * state - including `unsupported`, what an OmO update to a build without a reviewed recipe reports -
- * means OmO's stock account code is running, so it must be said out loud rather than shown only in /ext health.
+ * means OmO's stock account code is running, so it must be said out loud rather than shown only in /mods health.
  */
 export function repairNotice(repair: RepairStatus): string | undefined {
 	if (repair.state === "patched" || repair.state === "fixed") return undefined;
-	if (repair.state === "unsupported") return "Codex/Claude account fixes are off: this OmO build has no reviewed repair yet, so OmO's stock account code is running. Run `omo-extension upgrade` in a terminal to see supported builds.";
-	return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-extension upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
+	if (repair.state === "unsupported") return "Codex/Claude account fixes are off: this OmO build has no reviewed repair yet, so OmO's stock account code is running. Run `omo-mods upgrade` in a terminal to see supported builds.";
+	return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 
 export function autoRepairNotice(repair: RepairStatus, action: AutoRepairAction): string | undefined {
 	if (action.kind === "done") return `Runtime repairs were re-applied automatically after OmO closed (armed ${action.record.armedAt}); the Codex/Claude account fixes are active.`;
 	if (action.kind !== "arm" && action.kind !== "armed") return undefined;
-	return `Runtime repairs: ${repair.state}. OmO's stock multi-account code runs in this session; the Codex/Claude account fixes are re-applied automatically once every OmO window is closed (nothing is closed for you). Log: ${action.kind === "armed" ? action.record.log : "repair/auto.log in the extension data folder"}. OMO_EXTENSION_AUTO_REPAIR=0 turns this off.`;
+	return `Runtime repairs: ${repair.state}. OmO's stock multi-account code runs in this session; the Codex/Claude account fixes are re-applied automatically once every OmO window is closed (nothing is closed for you). Log: ${action.kind === "armed" ? action.record.log : "repair/auto.log in the extension data folder"}. OMO_MODS_AUTO_REPAIR=0 turns this off.`;
 }
 
 /** Arms, reports or leaves alone the automatic re-apply; undefined falls back to the manual repair notice. */
@@ -80,8 +97,8 @@ function autoRepair(repair: RepairStatus, engineDir: string, dataDir: string): {
 	if (action.kind === "done") clearAutoRepair(dataDir);
 	if (action.kind === "arm") {
 		const root = extensionPackageRoot();
-		const built = join(root, "dist", "bin", "omo-extension.js");
-		const cli = existsSync(built) ? built : join(root, "bin", "omo-extension.ts");
+		const built = join(root, "dist", "bin", "omo-mods.js");
+		const cli = existsSync(built) ? built : join(root, "bin", "omo-mods.ts");
 		try {
 			const armed = armAutoRepair({ dataDir, engineRoot: engineDir, command: process.execPath, args: [cli, "upgrade", "installed", "--when-idle"], alive: processAlive });
 			return { text: autoRepairNotice(repair, armed ? { kind: "armed", record: armed } : action), level: "info" };
@@ -93,12 +110,13 @@ function autoRepair(repair: RepairStatus, engineDir: string, dataDir: string): {
 	return { text: autoRepairNotice(repair, action), level: "info" };
 }
 
-export default function guardModule(pi: ExtensionAPI, _hub: Hub): void {
+export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps = {}): void {
+	const probe = deps.probe ?? probeContract;
 	let ctxRef: ExtensionContext | undefined;
 	const refreshStatus = (): void => {
 		if (!ctxRef?.hasUI) return;
 		const errors = health.recentErrors().length;
-		const text = [health.statusText(), `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/ext health)` : undefined].filter(Boolean).join(" · ");
+		const text = [health.statusText(), `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/mods health)` : undefined].filter(Boolean).join(" · ");
 		ctxRef.ui.setStatus(STATUS_KEY, text || undefined);
 	};
 	setBackgroundErrorSink((scope, error) => {
@@ -108,7 +126,7 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
-		const engineDir = findEngineDir(process.argv[1]);
+		const engineDir = (deps.findEngine ?? findEngineDir)(process.argv[1]);
 		const repair = startupRepairStatus(engineDir);
 		repairState = repair.state;
 		repairReport = `Runtime repairs: ${repair.state}. ${repair.detail}`;
@@ -119,11 +137,16 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub): void {
 		// OmO 5.1 drops some notices sent while the session is still starting (seen live: a notice sent one tick
 		// into session_start never rendered), so the repair notice waits until startup has settled.
 		if (ctx.hasUI && text) safeTimeout("guard repair notice", () => ctx.ui.notify(text, level), STARTUP_NOTICE_MS);
-		applyChecks(health, {
-			seams: engineDir ? probeSeams(engineDir) : [],
-			poolReady: PoolAdapter.from(ctx.modelRegistry as unknown as RegistryLike) instanceof PoolAdapter,
-			contextReady: typeof ctx.abort === "function" && typeof ctx.isIdle === "function",
-		});
+		if (!engineDir) health.recordError("engine contract", "engine not found: dependency checks skipped");
+		try {
+			applyChecks(health, {
+				seams: engineDir ? probe(engineDir) : [],
+				poolReady: PoolAdapter.from(ctx.modelRegistry as unknown as RegistryLike) instanceof PoolAdapter,
+				contextReady: typeof ctx.abort === "function" && typeof ctx.isIdle === "function",
+			});
+		} catch (error) {
+			health.recordError("engine contract", error);
+		}
 		const versions = engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
 		const notice = guardNotice(versions, health.failures(), testedWith());
 		const statePath = join(extensionDataDir(ctx.agentDir), "guard.json");
@@ -136,7 +159,7 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub): void {
 		if (inHerdr()) {
 			try {
 				await run("herdr", ["--version"], { timeout: 4_000 });
-				health.set("herdr", true, "ok");
+				if (health.enabled("herdr")) health.set("herdr", true, "ok");
 			} catch {
 				health.set("herdr", false, "herdr CLI not reachable from this session");
 				refreshStatus();

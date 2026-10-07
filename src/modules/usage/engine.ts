@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { neededPercent, noteRunStart, noteUsageReading, tightestUsed } from "./burn.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, ROUTED_PROVIDERS, type PoolAdapter } from "./pool.ts";
 import { fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.ts";
@@ -46,16 +47,21 @@ export class UsageEngine {
 	 * newer extension version - so long-lived background hosts never pin stale code
 	 * or starve the session the user is looking at.
 	 */
-	holdPollLease(ttlMs: number, me: { mode: string; version: string }): boolean {
+	holdPollLease(ttlMs: number, me: { mode: string; version: string; root?: string; build?: number }): boolean {
 		const path = this.store.path("poll-lease.json");
 		const now = this.now();
-		const lease = readJson<{ pid?: number; until?: number; mode?: string; version?: string }>(path, {});
+		const lease = readJson<{ pid?: number; until?: number; mode?: string; version?: string; root?: string; build?: number }>(path, {});
 		const heldElsewhere = lease.pid !== undefined && lease.pid !== process.pid && (lease.until ?? 0) > now && processAlive(lease.pid);
 		if (heldElsewhere) {
-			const outranks = (me.mode === "tui" && lease.mode !== "tui") || compareVersions(me.version, lease.version ?? "0") > 0;
+			const version = compareVersions(me.version, lease.version ?? "0");
+			// Same version number is not same code: a window that has not reloaded keeps the old build (or a
+			// checkout that has since moved). Newer code takes over so reloading any window fixes stale data.
+			const newerBuild = version === 0 && me.build !== undefined && (lease.build === undefined || me.build > lease.build);
+			const holderGone = lease.root !== undefined && !existsSync(lease.root);
+			const outranks = (me.mode === "tui" && lease.mode !== "tui") || version > 0 || newerBuild || holderGone;
 			if (!outranks) return false;
 		}
-		writeJsonAtomic(path, { pid: process.pid, until: now + ttlMs, mode: me.mode, version: me.version });
+		writeJsonAtomic(path, { pid: process.pid, until: now + ttlMs, mode: me.mode, version: me.version, ...(me.root ? { root: me.root } : {}), ...(me.build !== undefined ? { build: me.build } : {}) });
 		return readJson<{ pid?: number }>(path, {}).pid === process.pid;
 	}
 
@@ -72,11 +78,17 @@ export class UsageEngine {
 		const providers = options.providers ?? ROUTED_PROVIDERS;
 		const results = await Promise.all(providers.map((provider) => this.readSubscription(pool, provider)));
 		const accounts = results.flat();
-		if (options.includeApi ?? true) accounts.push(...(await this.readApiCredits(pool)));
+		// Each subscription provider read here and every API reader consulted is covered in full: what it no longer
+		// returns (a logged-out account, a removed key) leaves the snapshot instead of lingering as stale.
+		const replace = new Set<string>(providers);
+		if (options.includeApi ?? true) {
+			accounts.push(...(await this.readApiCredits(pool)));
+			for (const reader of API_CREDIT_READERS) replace.add(reader.provider);
+		}
 		const now = this.now();
 		for (const provider of providers) this.lastProviderRefresh.set(provider, now);
 		if (!options.providers && (options.includeApi ?? true)) this.lastFull = now;
-		const snapshot = this.store.mergeAccounts(accounts, now);
+		const snapshot = this.store.mergeAccounts(accounts, now, replace);
 		const fresh = accounts.filter((account) => !account.refreshError);
 		this.store.appendHistory(fresh);
 		let burn = this.store.burn();
@@ -94,8 +106,9 @@ export class UsageEngine {
 		let slots;
 		try {
 			slots = await pool.slots(provider);
-		} catch {
-			return [];
+		} catch (error) {
+			// Could not list the accounts: keep the last reading (a reading without accounts is a logout, an error is not).
+			return [...previous.values()].map((account) => ({ ...account, refreshError: errorText(error) }));
 		}
 		return Promise.all(
 			slots.map(async (slot): Promise<AccountUsage> => {
@@ -134,7 +147,11 @@ export class UsageEngine {
 				let key: string | undefined;
 				try {
 					key = await pool.apiKey(reader.provider);
-				} catch {
+				} catch (error) {
+					// Key lookup failed (not missing): keep what was shown rather than dropping the provider.
+					for (const account of this.store.snapshot().accounts) {
+						if (account.provider === reader.provider) out.push({ ...account, refreshError: errorText(error) });
+					}
 					return;
 				}
 				if (!key) return;

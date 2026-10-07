@@ -34,7 +34,7 @@ const SECRET = [
   new RegExp("(^|/)(credentials?|secrets?|tokens?|sessions?|cookies?|auth)([-_.][^/]*)?\\." + DATA_EXT + BACKUP + "$", "i"),
   new RegExp("(^|/)sessions?/(.*/)?[^/]*\\." + DATA_EXT + BACKUP + "$", "i"),
   /(^|\/)session\.log$/i, /(^|\/)[^/]*\.session$/i, /\.keychain(-db)?$/i,
-  /(^|\/)\.(ssh|aws|gnupg|kube|docker|oracle|azure|gcloud|codex|claude)(\/|$)/i,
+  /(^|\/)\.(ssh|aws|gnupg|kube|docker|oracle|pro-review|azure|gcloud|codex|claude)(\/|$)/i,
   /(^|\/)\.[a-z_]*_history$/i,
 ];
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", ".cache", "vendor", ".pro-review"]);
@@ -496,7 +496,7 @@ function resolveEngine(flags) {
   if (flags.engine !== undefined && flags.engine !== "pro") throw new UsageError("pro-review requires --engine pro; no client-engine fallback is allowed");
   if (flags.client !== undefined && flags.client !== "chatgpt-pro") throw new UsageError("pro-review requires --client chatgpt-pro; no client fallback is allowed");
   if (flags.model !== undefined && flags.model !== PRO_MODEL) throw new UsageError("pro-review requires --model " + PRO_MODEL);
-  return { client: "chatgpt-pro", mode: "pro", provider: "chatgpt-pro", transport: "oracle-0.21.1-browser", model: PRO_MODEL };
+  return { client: "chatgpt-pro", mode: "pro", provider: "chatgpt-pro", transport: "pro-review-transport-0.21.1", model: PRO_MODEL };
 }
 
 function commandPlan(parsed) {

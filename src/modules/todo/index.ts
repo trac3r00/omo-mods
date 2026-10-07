@@ -19,7 +19,7 @@ export default function todoModule(pi: ExtensionAPI, _hub: Hub): void {
 		if (typeof op === "string" && !TARGETED_OPS.has(op)) return undefined;
 		try {
 			const fixes = fixTodoInput(event.input, latestTodos(ctx.sessionManager.getBranch()));
-			if (fixes.length > 0 && process.env.OMO_EXTENSION_DEBUG === "1") ctx.ui.notify(`todo: matched ${fixes.map((f) => `"${f.from}" → "${f.to}"`).join(", ")}`, "info");
+			if (fixes.length > 0 && process.env.OMO_MODS_DEBUG === "1") ctx.ui.notify(`todo: matched ${fixes.map((f) => `"${f.from}" → "${f.to}"`).join(", ")}`, "info");
 		} catch (error) {
 			health.recordError("todo reference fix", error);
 		}

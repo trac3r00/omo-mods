@@ -7,15 +7,14 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     return path;
 };
 import { existsSync, mkdirSync, readlinkSync } from "node:fs";
-import { spawn } from "node:child_process";
-import { homedir } from "node:os";
+import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { omoAiRoot } from "../../../shared/paths.js";
+import { extensionStateDir, omoAiRoot } from "../../../shared/paths.js";
 import { isRecord } from "../util.js";
 export const OPENGATEWAY_BILLING_URL = "https://opengateway.ai/billing";
 export const OPENGATEWAY_LOGIN_URL = "https://opengateway.ai/login";
-export const OPENGATEWAY_PROFILE = join(homedir(), ".local", "state", "omo-extension", "opengateway-browser");
+export const OPENGATEWAY_PROFILE = join(extensionStateDir(), "opengateway-browser");
 export const OPENGATEWAY_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export class OpenGatewayBalanceError extends Error {
     name = "OpenGatewayBalanceError";
@@ -30,9 +29,10 @@ export function parseOpenGatewayBilling(raw) {
         throw new OpenGatewayBalanceError("login-required", "OpenGateway login required: /usage opengateway login");
     }
     const match = isRecord(raw) && typeof raw.balanceText === "string"
-        ? /^\s*Current balance\s*\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*$/.exec(raw.balanceText)
+        ? /^\s*Current balance\s*(-?)\s*\$\s*(-?)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*$/.exec(raw.balanceText)
         : null;
-    const balance = match?.[1] === undefined ? Number.NaN : Number(match[1].replaceAll(",", ""));
+    // A balance can go below zero ("$-0.04" or "-$0.04") when the last request overspent it.
+    const balance = match?.[3] === undefined ? Number.NaN : (match[1] || match[2] ? -1 : 1) * Number(match[3].replaceAll(",", ""));
     if (!Number.isFinite(balance)) {
         throw new OpenGatewayBalanceError("unavailable", `OpenGateway Billing balance unavailable: ${OPENGATEWAY_BILLING_URL}`);
     }
@@ -69,13 +69,79 @@ export function openGatewayProfilePid(profile = OPENGATEWAY_PROFILE) {
         throw error;
     }
 }
+/** A background read finishes well within this; one still running past it has hung. */
+export const MONITOR_READ_DEADLINE_MS = 60_000;
+const STALE_MONITOR_MS = 2 * MONITOR_READ_DEADLINE_MS;
+function elapsedMs(etime) {
+    const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
+    const parts = (clock ?? "").split(":").map(Number).reverse();
+    return ((Number(days) * 86_400) + (parts[0] ?? 0) + (parts[1] ?? 0) * 60 + (parts[2] ?? 0) * 3600) * 1000;
+}
+/**
+ * The lock holder is a headless monitor Chrome on this profile that outlived any read: a hung read leaked it.
+ * Headless means no window, so no person can be signing in there; a visible login window is never stale.
+ */
+export function staleMonitorPid(profile = OPENGATEWAY_PROFILE, inspect = (pid) => {
+    try {
+        return execFileSync("ps", ["-o", "etime=,command=", "-p", String(pid)], { encoding: "utf8" }).trim();
+    }
+    catch {
+        return "";
+    }
+}) {
+    const pid = openGatewayProfilePid(profile);
+    if (pid === undefined)
+        return undefined;
+    const line = inspect(pid);
+    const [etime = "", ...rest] = line.split(/\s+/);
+    const command = rest.join(" ");
+    if (!command.includes("--headless") || !command.includes("opengateway-browser"))
+        return undefined;
+    return elapsedMs(etime) > STALE_MONITOR_MS ? pid : undefined;
+}
+async function endProcess(pid) {
+    const alive = () => {
+        try {
+            process.kill(pid, 0);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    };
+    try {
+        process.kill(pid, "SIGTERM");
+    }
+    catch {
+        return;
+    }
+    for (let i = 0; i < 30 && alive(); i++)
+        await new Promise((r) => setTimeout(r, 100));
+    if (alive()) {
+        try {
+            process.kill(pid, "SIGKILL");
+        }
+        catch {
+            // Already gone.
+        }
+    }
+}
+/** Ends a leaked headless monitor Chrome so the profile is usable again; returns whether it did. */
+export async function clearStaleMonitor(profile = OPENGATEWAY_PROFILE) {
+    const pid = staleMonitorPid(profile);
+    if (pid === undefined)
+        return false;
+    await endProcess(pid);
+    return true;
+}
 let loginBrowser;
 /** Google sign-in runs in an ordinary app instance, without CDP or automation flags. */
 export async function openOpenGatewayLogin(options = {}) {
     const profile = options.profile ?? OPENGATEWAY_PROFILE;
     const browserPath = options.browserPath ?? OPENGATEWAY_CHROME;
+    await clearStaleMonitor(profile);
     if (openGatewayProfilePid(profile) !== undefined) {
-        throw new OpenGatewayBalanceError("profile-busy", "OpenGateway monitor profile is already open");
+        throw new OpenGatewayBalanceError("profile-busy", "OpenGateway monitor profile is already open (a balance read is running; try again in a minute)");
     }
     if (process.platform !== "darwin" || !existsSync(browserPath)) {
         throw new OpenGatewayBalanceError("unavailable", "OpenGateway monitor login requires Google Chrome on macOS");
@@ -132,7 +198,7 @@ const BILLING_READING = `new Promise(resolve => {
 		const label = [...(main?.querySelectorAll("*") ?? [])].find(e =>
 			e.childElementCount === 0 && e.textContent.trim() === "Current balance");
 		const balanceText = label?.parentElement?.textContent;
-		if (balanceText && /\\$\\s*\\d/.test(balanceText)) {
+		if (balanceText && /\\$\\s*-?\\s*\\d/.test(balanceText)) {
 			const team = [...document.querySelectorAll("button")].find(e => /Team/.test(e.textContent))?.innerText;
 			finish({ balanceText, team });
 		} else if (document.querySelector('a[href="/login"]') ||
@@ -149,6 +215,7 @@ export async function readOpenGatewayBalance(_key, signal, options = {}) {
     const profile = options.profile ?? OPENGATEWAY_PROFILE;
     if (!existsSync(join(profile, "Default")))
         return parseOpenGatewayBilling({ loginRequired: true });
+    await clearStaleMonitor(profile);
     if (openGatewayProfilePid(profile) !== undefined) {
         throw new OpenGatewayBalanceError("profile-busy", "OpenGateway monitor profile in use; finish /usage opengateway login");
     }
@@ -168,16 +235,28 @@ export async function readOpenGatewayBalance(_key, signal, options = {}) {
         commandTimeoutMs: 20_000,
         readinessTimeoutMs: 8_000,
     });
+    const chromePid = openGatewayProfilePid(profile);
     const abort = () => { void browser.close(); };
     signal?.addEventListener("abort", abort, { once: true });
+    let deadline;
     try {
         signal?.throwIfAborted();
-        const page = await browser.newTab();
-        await page.goto(OPENGATEWAY_BILLING_URL, { waitUntil: "commit" });
-        return parseOpenGatewayBilling(await page.evaluate(BILLING_READING));
+        const read = (async () => {
+            const page = await browser.newTab();
+            await page.goto(OPENGATEWAY_BILLING_URL, { waitUntil: "commit" });
+            return parseOpenGatewayBilling(await page.evaluate(BILLING_READING));
+        })();
+        const timedOut = new Promise((_, reject) => {
+            deadline = setTimeout(() => reject(new OpenGatewayBalanceError("unavailable", "OpenGateway Billing read timed out")), MONITOR_READ_DEADLINE_MS);
+        });
+        return await Promise.race([read, timedOut]);
     }
     finally {
+        clearTimeout(deadline);
         signal?.removeEventListener("abort", abort);
-        await browser.close();
+        await Promise.race([browser.close().catch(() => undefined), new Promise((r) => setTimeout(r, 5_000))]);
+        // close() can hang with the page; the Chrome it started must not outlive the read and lock the profile.
+        if (chromePid !== undefined && openGatewayProfilePid(profile) === chromePid)
+            await endProcess(chromePid);
     }
 }

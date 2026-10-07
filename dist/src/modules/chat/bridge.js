@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { omoCommand } from "../../shared/paths.js";
+import { safeInterval } from "../../shared/timers.js";
 import { isRecord } from "../usage/util.js";
 import {} from "./presence.js";
 import { imageFromDataUrl, projectCommands, projectEvent, projectMessage, projectMessages } from "./project.js";
@@ -88,8 +89,7 @@ export class ChatBridge {
         if (Array.isArray(answer.capabilities) && !answer.capabilities.includes("multi_session"))
             throw new Error("the OmO host does not support multiple sessions");
         this.socket = answer.socket;
-        this.gc ??= setInterval(() => void this.collect(), 60_000);
-        this.gc.unref?.();
+        this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
         return this.socket;
     }
     async controlClient() {
@@ -205,8 +205,7 @@ export class ChatBridge {
                         clearInterval(chat.timer);
                 },
             };
-            chat.timer = setInterval(() => this.pollTerminal(chat), 1_500);
-            chat.timer.unref?.();
+            chat.timer = safeInterval("chat.terminal-poll", () => this.pollTerminal(chat), 1_500);
             this.chats.set(id, chat);
         }
         return { chat: id, kind: "terminal", title: name || "terminal session", cwd, path: file, busy, ...lastPage(messages), palette: [], models: [], dialogs: [] };

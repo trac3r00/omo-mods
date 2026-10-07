@@ -17,7 +17,7 @@ import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork, type Powe
 import { PauseGate, RESUME_NUDGE } from "./pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "./timer.ts";
 
-const STATUS_KEY = "omo-extension.control";
+const STATUS_KEY = "omo-mods.control";
 const TICK_MS = 5_000;
 const POWER_EVERY_TICKS = 12;
 const execFileAsync = promisify(execFile);
@@ -110,7 +110,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	function halt(ctx: ExtensionContext, mode: "paused" | "stopped", reason: string): void {
 		if (!health.enabled("control")) {
-			ctx.ui.notify("Pause/stop is off: this OmO build changed the session controls it needs (/ext health)", "warning");
+			ctx.ui.notify("Pause/stop is off: this OmO build changed the session controls it needs (/mods health)", "warning");
 			return;
 		}
 		if (mode === "paused") gate.pause(!ctx.isIdle());
@@ -302,7 +302,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 				status();
 				ctx.ui.notify(`Timer set · OmO ${action}s at ${formatWallClock(state.deadline, now)} (${formatRemaining(state.deadline - now)})`, "info");
 				if (inHerdr()) {
-					const bin = join(extensionPackageRoot(), "bin", "omo-extension.ts");
+					const bin = join(extensionPackageRoot(), "bin", "omo-mods.ts");
 					const owner = process.env.HERDR_PANE_ID ? ["--owner", process.env.HERDR_PANE_ID] : [];
 					await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
 				}

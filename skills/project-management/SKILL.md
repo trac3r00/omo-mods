@@ -1,6 +1,6 @@
 ---
 name: project-management
-description: "Plan, review, or run product, program, and delivery management for software initiatives using evidence-labeled practices from Google, Amazon, Meta, Apple, and Netflix. Use for initiative briefs, decision rights, forecasts, release and launch readiness, SLO policy, incident roles, delivery metrics, and benefit reviews; not for writing or reviewing code itself, or for a decision-complete implementation plan (ulw-plan)."
+description: "Plan, review, or run product, program, and delivery management for software initiatives: initiative briefs, decision rights, forecasts, launch readiness, SLO policy, incident roles, delivery metrics. Not for code itself or implementation plans (ulw-plan)."
 compatibility: "Instruction-only; use public sources and the host project's own tools and policies."
 metadata:
   version: "2.0.1"

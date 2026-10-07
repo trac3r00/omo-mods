@@ -27,7 +27,7 @@ export class Keychain {
     }
     async get(service) {
         this.check();
-        const result = await this.run({ command: "/usr/bin/security", args: ["find-generic-password", "-s", `omo-extension.messaging.${service}`, "-a", "omo-extension", "-w"] });
+        const result = await this.run({ command: "/usr/bin/security", args: ["find-generic-password", "-s", `omo-mods.messaging.${service}`, "-a", "omo-mods", "-w"] });
         if (result.code === 44)
             return undefined;
         if (result.code !== 0)
@@ -41,7 +41,7 @@ export class Keychain {
         // parseToken excludes quotes, whitespace and command separators.
         const result = await this.run({
             command: "/usr/bin/security", args: ["-i"],
-            input: `add-generic-password -U -s omo-extension.messaging.${service} -a omo-extension -w "${token}"\n`,
+            input: `add-generic-password -U -s omo-mods.messaging.${service} -a omo-mods -w "${token}"\n`,
         });
         // One command per invocation: security exits with that command's status.
         if (result.code !== 0) {
@@ -50,7 +50,7 @@ export class Keychain {
     }
     async remove(service) {
         this.check();
-        const result = await this.run({ command: "/usr/bin/security", args: ["delete-generic-password", "-s", `omo-extension.messaging.${service}`, "-a", "omo-extension"] });
+        const result = await this.run({ command: "/usr/bin/security", args: ["delete-generic-password", "-s", `omo-mods.messaging.${service}`, "-a", "omo-mods"] });
         if (result.code !== 0 && result.code !== 44)
             throw new MessagingError("keychain", "Cannot remove the token from Keychain. Unlock it and try again.");
     }

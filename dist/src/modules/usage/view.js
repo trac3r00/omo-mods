@@ -1,5 +1,5 @@
 import { effectivePriority, forecastAccount } from "./forecast.js";
-import { apiSpend, buildInsights, capBreach, isApiProvider, readingProvenance } from "./insights.js";
+import { apiSpend, buildInsights, capBreach, readingProvenance } from "./insights.js";
 import { cacheHitRate, summarize } from "./ledger.js";
 import { headroomPercent } from "./policy.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
@@ -86,21 +86,20 @@ export function buildDashboard(input) {
     const firstSeenFloor = Math.min(...models.map((m) => m.firstSeen));
     const api = snapshot.accounts.filter((a) => a.source === "api");
     const seenApi = new Set(api.map((a) => a.provider));
-    for (const model of models) {
-        if (!model.available || !isApiProvider(model.provider) || seenApi.has(model.provider))
-            continue;
-        seenApi.add(model.provider);
+    // Only OpenGateway gets a row without a reading: its row carries the login step. A provider whose
+    // models are merely available (an API key in the environment) has nothing actionable to show.
+    if (!seenApi.has("opengateway") && models.some((model) => model.available && model.provider === "opengateway")) {
         api.push({
-            provider: model.provider,
+            provider: "opengateway",
             account: "default",
-            label: model.provider === "opengateway" ? "OpenGateway" : model.provider,
+            label: "OpenGateway",
             source: "api",
             windows: [],
             subLimits: [],
             models: [],
             tier: "unknown",
             fetchedAt: now,
-            error: model.provider === "opengateway" ? `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}` : "balance unavailable",
+            error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
         });
     }
     return {

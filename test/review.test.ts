@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-	const directory = mkdtempSync(join(tmpdir(), "omo-ext-review-"));
+	const directory = mkdtempSync(join(tmpdir(), "omo-mods-review-"));
 	directories.push(directory);
 	return directory;
 }
@@ -232,8 +232,8 @@ describe("review command", () => {
 		const sent: Array<{ readonly text: string; readonly deliverAs?: "followUp" }> = [];
 		const notices: string[] = [];
 		let shutdown: (() => Promise<void>) | undefined;
-		const originalOpenSetting = process.env.OMO_EXTENSION_NO_OPEN;
-		process.env.OMO_EXTENSION_NO_OPEN = "1";
+		const originalOpenSetting = process.env.OMO_MODS_NO_OPEN;
+		process.env.OMO_MODS_NO_OPEN = "1";
 		const pi: ReviewExtensionApi = {
 			registerCommand: (name, options) => commands.set(name, options),
 			on: (_event, handler) => { shutdown = handler; },
@@ -274,8 +274,8 @@ describe("review command", () => {
 			expect(sent[0]?.text.endsWith(JSON.stringify({ comments }, null, 2))).toBe(true);
 		} finally {
 			await shutdown?.();
-			if (originalOpenSetting === undefined) delete process.env.OMO_EXTENSION_NO_OPEN;
-			else process.env.OMO_EXTENSION_NO_OPEN = originalOpenSetting;
+			if (originalOpenSetting === undefined) delete process.env.OMO_MODS_NO_OPEN;
+			else process.env.OMO_MODS_NO_OPEN = originalOpenSetting;
 		}
 	});
 
@@ -286,8 +286,8 @@ describe("review command", () => {
 		const notices: string[] = [];
 		const sent: string[] = [];
 		let shutdown: (() => Promise<void>) | undefined;
-		const originalOpenSetting = process.env.OMO_EXTENSION_NO_OPEN;
-		process.env.OMO_EXTENSION_NO_OPEN = "1";
+		const originalOpenSetting = process.env.OMO_MODS_NO_OPEN;
+		process.env.OMO_MODS_NO_OPEN = "1";
 		const pi: ReviewExtensionApi = {
 			registerCommand: (name, options) => commands.set(name, options),
 			on: (_event, handler) => { shutdown = handler; },
@@ -320,8 +320,8 @@ describe("review command", () => {
 			expect(sent).toEqual([]);
 		} finally {
 			await shutdown?.();
-			if (originalOpenSetting === undefined) delete process.env.OMO_EXTENSION_NO_OPEN;
-			else process.env.OMO_EXTENSION_NO_OPEN = originalOpenSetting;
+			if (originalOpenSetting === undefined) delete process.env.OMO_MODS_NO_OPEN;
+			else process.env.OMO_MODS_NO_OPEN = originalOpenSetting;
 		}
 	});
 });

@@ -13,6 +13,12 @@ Pieces:
 - `references/review-brief.md` - how to compose the brief.
 - `references/report-template.md` - the report contract the client must fill.
 - `scripts/handoff.mjs` - zero-dependency scope/brief/verify/status engine.
+- `scripts/bridge.mjs` - optional loopback MCP server that serves one verified
+  handoff to ChatGPT over Secure MCP Tunnel ([bridge.md](bridge.md)). Official
+  sources: OpenAI's Secure MCP Tunnel guide
+  (developers.openai.com/api/docs/guides/secure-mcp-tunnels), the custom MCP
+  server guide (developers.openai.com/api/docs/guides/custom-mcp-server), and
+  github.com/openai/tunnel-client (Apache-2.0).
 
 ## Why it is built this way
 

@@ -26,7 +26,7 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 	};
 }
 
-describe("omo-extension upgrade", () => {
+describe("omo-mods upgrade", () => {
 	test("installs the latest tag's version into the existing prefix, then applies the repair", async () => {
 		const d = deps();
 		expect(await upgradeOmo([], d)).toBe(0);

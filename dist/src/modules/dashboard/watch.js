@@ -12,8 +12,8 @@ import { readJson } from "../usage/util.js";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.js";
 import { agentTabLabel, closeAgentPanes, jobTabLabel, showAgentPane, showJobPane } from "./agents.js";
 import { isJobKey, jobKey, readJobs } from "./jobs.js";
-import { AutoSizer, dashboardSize } from "./autosize.js";
-import { CLOCK_ROWS, clockPaneStatePath, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, SIZE_LIMITS } from "./config.js";
+import { AutoSizer, dashboardSize, onTerminalResize } from "./autosize.js";
+import { CLOCK_ROWS, clockPaneStatePath, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, slotsPath, SIZE_LIMITS } from "./config.js";
 import { emptyView, todoProgress, SessionLogFollower } from "./log.js";
 import { agentLabel, OMO_ROW, renderClock, renderAgentPane, renderJobPane, fit, hudColumnWidths, hudRowsWanted, quotaColumnLines, renderRoster, renderStrip, sessionColumnLines, stripRowsWanted, todoColumnLines } from "./render.js";
 const gitLog = async (repo) => (await promisify(execFile)("git", ["-C", repo, "log", "-3", "--format=%ct%x09%s"], { timeout: 4_000 })).stdout;
@@ -37,6 +37,11 @@ export function selectedQuota(quota, selected, ownerPid) {
         }),
     };
 }
+/** How long a pane waits between frames: quick only while a spinner is on screen, slow otherwise. */
+export const PANE_ANIMATING_MS = 250;
+export const PANE_IDLE_MS = 1_000;
+/** Herdr is asked whether a sibling pane is alive this often, not every few seconds. */
+export const LIVENESS_MS = 10_000;
 /** Left-button presses and pointer moves in SGR mouse reports (0-based cells); moves need `mouse: "hover"`. */
 export function pointerEvents(input) {
     return [...input.matchAll(/\x1b\[<(\d+);(\d+);(\d+)M/g)].flatMap((m) => {
@@ -67,7 +72,7 @@ function owners(options) {
     };
 }
 /** Renames the pane only when the label changes; a failed rename is cosmetic and retried on the next change. */
-function titler(options) {
+export function titler(options) {
     let last;
     const run = options.run ?? defaultRunner;
     return (label) => {
@@ -79,13 +84,23 @@ function titler(options) {
         });
     };
 }
-class Subagents {
+export class Subagents {
     locator;
     followers = new Map();
     options;
     constructor(options) {
         this.options = options;
         this.locator = new SessionLocator(options.sessionsDir);
+    }
+    /** Sessions being followed; a task that finished and is no longer listed stops being followed. */
+    get following() {
+        return this.followers.size;
+    }
+    prune(shown) {
+        const keep = new Set(shown);
+        for (const id of this.followers.keys())
+            if (!keep.has(id))
+                this.followers.delete(id);
     }
     roots(cwd) {
         return this.options.taskDir ? [this.options.taskDir] : taskDirs(cwd);
@@ -128,11 +143,14 @@ class Subagents {
     }
     of(sessionId, now, cwd, startedAt) {
         const roots = this.roots(cwd);
-        return sessionTasks(collectTasks(now, roots), sessionId, roots, startedAt)
+        const shown = sessionTasks(collectTasks(now, roots), sessionId, roots, startedAt)
             .filter((task) => task.state !== "stale")
             .map((task) => this.enrich(task, roots));
+        this.prune(shown.map((task) => task.id));
+        return shown;
     }
     one(taskId, now, cwd) {
+        this.prune([taskId]);
         const roots = this.roots(cwd);
         const workflow = collectTasks(now, roots).find((task) => task.id === taskId && task.dagRunId);
         if (workflow)
@@ -153,7 +171,27 @@ class Subagents {
         return undefined;
     }
 }
-function throttle(ms, now, read) {
+/** Changes whenever the file is replaced or rewritten (the writers rename atomically, so inode and mtime both move). */
+export function fileStamp(path) {
+    const stat = statSync(path, { throwIfNoEntry: false });
+    return stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "missing";
+}
+/** Re-reads a file only when its stamp moved: one stat per call instead of a read and parse. */
+export function mtimeCache(read) {
+    let cached;
+    return (path) => {
+        const stamp = fileStamp(path);
+        if (!cached || cached.path !== path || cached.stamp !== stamp)
+            cached = { path, stamp, value: read(path) };
+        return cached.value;
+    };
+}
+function slotReader(options) {
+    const path = slotsPath(options.dataDir, options.ownerPane);
+    const cached = mtimeCache(() => readSlots(options.dataDir, options.ownerPane));
+    return () => cached(path);
+}
+export function throttle(ms, now, read) {
     let value;
     let at = Number.NEGATIVE_INFINITY;
     return () => {
@@ -170,11 +208,11 @@ function throttle(ms, now, read) {
  * before it exists, the same border belongs to an outer split, and resizing would move that instead
  * (the clock pane shrinking before the roster is below it squeezed the whole chat).
  */
-function paneAlive(options, statePath, clock) {
+export function paneAlive(options, statePath, clock) {
     let alive = false;
     let checkedAt = Number.NEGATIVE_INFINITY;
     return () => {
-        if (clock() - checkedAt >= 3_000) {
+        if (clock() - checkedAt >= LIVENESS_MS) {
             checkedAt = clock();
             new ManagedPane(new Herdr(options.run ?? defaultRunner, options.ownerPane), statePath)
                 .current()
@@ -191,12 +229,13 @@ function sizerFor(options, axis, edge = "start") {
     if (!options.selfPane)
         return undefined;
     const sizer = new AutoSizer(new Herdr(options.run ?? defaultRunner, options.selfPane), options.selfPane, axis, 3_000, edge);
+    onTerminalResize(() => sizer.wake());
     return (now, wantFor, setting) => {
         sizer.tick(now, wantFor, setting).catch(() => undefined);
     };
 }
 /** Follows the session a Herdr pane hosts: its log for todos and usage, and the owner pointer for identity. */
-function sessionFollower(options) {
+export function sessionFollower(options) {
     const owner = owners(options);
     const locator = new SessionLocator(options.sessionsDir);
     let follower;
@@ -227,6 +266,7 @@ export function sessionPaneRenderer(options, part = "strip") {
     let sessionId = "";
     const watchdog = throttle(1_000, clock, () => (sessionId ? readWatchdogState(options.dataDir, sessionId) : undefined));
     const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
+    const identityOf = mtimeCache((path) => readJson(path, { pid: 0, providers: {} }));
     // Quota pane: the provider line under the pointer, or clicked, shows each account's usage below it.
     const quotaRows = new Map();
     let hovered;
@@ -272,7 +312,7 @@ export function sessionPaneRenderer(options, part = "strip") {
             const state = watchdog();
             const snapshot = hud();
             refreshMemory(snapshot?.statuses.memory);
-            const selected = readJson(sessionIdentityPath(options.dataDir, current.sessionId), { pid: 0, providers: {} });
+            const selected = identityOf(sessionIdentityPath(options.dataDir, current.sessionId));
             const input = {
                 view: view ?? emptyView(),
                 quota: selectedQuota(options.quota(selected.pid === current.pid ? selected.providers : undefined), selected, current.pid),
@@ -316,6 +356,7 @@ export function sessionPaneRenderer(options, part = "strip") {
             }
             return undefined;
         },
+        intervalMs: () => PANE_IDLE_MS,
         ...(part === "quota" ? { mouse: "hover" } : {}),
     };
 }
@@ -330,17 +371,32 @@ export function clockPaneRenderer(options) {
     const size = sizerFor(options, "height", "end");
     const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
     const rosterBelow = paneAlive(options, rosterPaneStatePath(options.dataDir), clock);
+    // OmO appends every message to the session log, so its mtime is when the last message ran.
+    const lastRun = throttle(1_000, clock, () => {
+        const file = readOwner(options.dataDir, options.ownerPane)?.sessionFile;
+        if (!file)
+            return undefined;
+        try {
+            return statSync(file).mtimeMs;
+        }
+        catch {
+            return undefined;
+        }
+    });
     return {
         render(width) {
             const now = clock();
-            const { view } = session();
             const snapshot = hud();
-            const model = snapshot?.model ?? view?.usage.model;
+            const lastRunAt = lastRun();
+            const running = snapshot?.now !== undefined && !/^idle|^waiting|^paused/.test(snapshot.now);
+            // The session log is only followed when the HUD snapshot names no model.
+            const model = snapshot?.model ?? session().view?.usage.model;
             title("OmO Clock");
             if (rosterBelow())
                 size?.(now, () => CLOCK_ROWS, "auto");
-            return renderClock({ now, ...(model ? { model } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+            return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
         },
+        intervalMs: () => PANE_IDLE_MS,
         onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
     };
 }
@@ -355,6 +411,8 @@ export function rosterPaneRenderer(options) {
     const config = throttle(2_000, clock, () => readDashboardConfig(options.dataDir));
     const size = sizerFor(options, "width");
     const subagents = new Subagents(options);
+    const slotsOf = slotReader(options);
+    let animating = false;
     const rows = new Map();
     const keys = new Map();
     let listed = [];
@@ -425,6 +483,7 @@ export function rosterPaneRenderer(options) {
     return {
         render(width, frame) {
             const now = clock();
+            animating = false;
             const { current, ended } = session();
             const settings = config();
             size?.(now, (area) => dashboardSize(area, settings.columnWidth, "width"), String(settings.columnWidth));
@@ -444,8 +503,9 @@ export function rosterPaneRenderer(options) {
             jobs = doc?.sessionId === current.sessionId ? doc.jobs.filter((job) => !scope || job.endedAt === undefined || job.startedAt >= scope.startedAt) : [];
             const running = listed.filter((task) => task.state === "running").length;
             const background = jobs.filter((job) => job.endedAt === undefined).length;
+            animating = running > 0 || jobs.some((job) => job.kind === "background" && job.endedAt === undefined);
             title(`OmO Agents${running ? ` ${running} running` : ""}${background ? ` · ${background} background` : ""}`);
-            const slots = readSlots(options.dataDir, options.ownerPane);
+            const slots = slotsOf();
             const paneByTask = Object.fromEntries(slots.flatMap((slot) => (slot.taskId ? [[slot.taskId, slot.paneId]] : [])));
             const note = notice && notice.until > now ? notice.text : undefined;
             const tab = options.navigator ? tabOfSelf() : undefined;
@@ -484,6 +544,7 @@ export function rosterPaneRenderer(options) {
                 openKey(rows.get(row));
             return undefined;
         },
+        intervalMs: () => (animating ? PANE_ANIMATING_MS : PANE_IDLE_MS),
         mouse: true,
     };
 }
@@ -498,7 +559,9 @@ export function agentPaneRenderer(options) {
     const owner = owners(options);
     const title = titler(options);
     const subagents = new Subagents(options);
-    const slot = throttle(1_000, clock, () => readSlots(options.dataDir, options.ownerPane).find((s) => s.paneId === options.selfPane));
+    const slots = slotReader(options);
+    const slot = () => slots().find((s) => s.paneId === options.selfPane);
+    let animating = false;
     const jobsDoc = throttle(1_000, clock, () => readJobs(options.dataDir, options.ownerPane));
     let ownerSession;
     let scroll = 0;
@@ -540,6 +603,7 @@ export function agentPaneRenderer(options) {
                 const label = job ? jobTabLabel(job) : "OmO Job";
                 title(label);
                 labelTab(mine?.tabId, label);
+                animating = job !== undefined && job.kind === "background" && job.endedAt === undefined;
                 const out = renderJobPane({ ...(job ? { job } : {}), events, now, scroll, ended, archived: !currentJob && !!job }, width, options.rows?.() ?? 14, frame);
                 maxScroll = out.maxScroll;
                 return out.lines;
@@ -548,6 +612,7 @@ export function agentPaneRenderer(options) {
             const label = task ? agentTabLabel(task) : "OmO Agent";
             title(task ? `${label.slice(0, 1)} ${agentLabel(task)}` : label);
             labelTab(mine?.tabId, label);
+            animating = task?.state === "running" || (task?.view?.feed.some((item) => item.kind === "tool" && item.status === "running") ?? false);
             const out = renderAgentPane({ ...(task ? { task } : {}), now, scroll, ended }, width, options.rows?.() ?? 14, frame);
             maxScroll = out.maxScroll;
             return out.lines;
@@ -584,6 +649,7 @@ export function agentPaneRenderer(options) {
                 scroll = maxScroll;
             return undefined;
         },
+        intervalMs: () => (animating ? PANE_ANIMATING_MS : PANE_IDLE_MS),
         mouse: true,
     };
 }

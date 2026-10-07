@@ -129,7 +129,7 @@ export default function notifyModule(pi: ExtensionAPI, _hub: Hub): void {
 	});
 
 	pi.registerCommand("notify", {
-		description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (omo-extension)",
+		description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (omo-mods)",
 		argumentHint: "[ntfy <topic> [server]|pushover <user> <token>|events <list>|hook <event> <cmd>|test|off <channel>]",
 		getArgumentCompletions: (prefix) =>
 			["ntfy", "ntfy-token", "pushover", "off", "events", "hook", "done-after", "test"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
@@ -191,7 +191,7 @@ export default function notifyModule(pi: ExtensionAPI, _hub: Hub): void {
 						return save({ ...config, doneAfterSeconds: seconds }, `"done" is sent for turns over ${seconds}s`);
 					}
 					case "test": {
-						const results = await deliver(config, await withLink({ kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-extension reach you.", at: Date.now(), ...where() }));
+						const results = await deliver(config, await withLink({ kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-mods reach you.", at: Date.now(), ...where() }));
 						if (results.length === 0) return ctx.ui.notify("Nothing is set up to receive a test. /notify ntfy <topic> to start.", "warning");
 						return ctx.ui.notify(results.map((r) => `${r.channel}: ${r.error ? `failed · ${r.error}` : "sent"}`).join("\n"), results.some((r) => r.error) ? "warning" : "info");
 					}

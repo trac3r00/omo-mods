@@ -1,6 +1,7 @@
 import { health } from "../../shared/health.js";
 import { openInBrowser } from "../../shared/open.js";
 import { createManagers, managerSections } from "./section.js";
+import { forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.js";
 const ORIGIN = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
 function skillLabel(skill) {
     const flags = [skill.enabled ? "" : "off", skill.imported ? "imported" : "", skill.shadowedBy ? "shadowed" : ""].filter(Boolean).join(", ");
@@ -10,6 +11,7 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
     let managers;
     let registered = false;
     let installed = [];
+    let updated = [];
     const ensure = (agentDir, cwd) => {
         managers ??= makeManagers(agentDir, cwd);
         if (!registered) {
@@ -22,14 +24,19 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
     pi.on("session_start", async (_event, ctx) => {
         const m = ensure(ctx.agentDir, ctx.cwd);
         installed = [];
+        updated = [];
         // Every session people work in gets the bundled skills, including the RPC and app-server hosts that
         // IDEs and companion apps drive; one-shot print/json runs (subagent children among them) do not.
         if (ctx.mode === "print" || ctx.mode === "json")
             return;
         try {
-            installed = m.skills.installBundled();
+            const synced = installBundledSkills(m.skills);
+            installed = synced.installed;
+            updated = synced.updated;
             if (installed.length > 0 && ctx.hasUI)
-                ctx.ui.notify(`omo-extension installed ${installed.join(", ")} into ~/.agents/skills`, "info");
+                ctx.ui.notify(`omo-mods installed ${installed.join(", ")} into ~/.agents/skills`, "info");
+            if (updated.length > 0 && ctx.hasUI)
+                ctx.ui.notify(`omo-mods updated bundled skills: ${updated.join(", ")} (old copies in /skills trash)`, "info");
         }
         catch (error) {
             if (ctx.hasUI)
@@ -73,7 +80,7 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
             ctx.ui.notify(`${skill.name} ${choice === "Enable" ? "enabled" : "disabled"} · applies to new sessions`, "info");
         }
         else if (choice.startsWith("Delete")) {
-            if (!(await ctx.ui.confirm(`Delete ${skill.name}?`, "It moves to the omo-extension trash; /skills restore brings it back.")))
+            if (!(await ctx.ui.confirm(`Delete ${skill.name}?`, "It moves to the omo-mods trash; /skills restore brings it back.")))
                 return;
             const { trashId } = m.skills.remove(skill.path);
             ctx.ui.notify(`${skill.name} deleted · undo with /skills restore ${trashId}`, "info");
@@ -84,9 +91,9 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
         }
     }
     pi.registerCommand("skills", {
-        description: "Browse, edit, import and remove skills (omo-extension)",
-        argumentHint: "[import <github|url|path>|new <name>|restore <id>|web]",
-        getArgumentCompletions: (prefix) => ["import", "new", "restore", "web"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
+        description: "Browse, edit, import and remove skills (omo-mods)",
+        argumentHint: "[import <github|url|path>|new <name>|restore <id>|bundled [update <name>]|web]",
+        getArgumentCompletions: (prefix) => ["import", "new", "restore", "bundled", "web"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
         handler: async (args, ctx) => {
             const m = ensure(ctx.agentDir, ctx.cwd);
             const [sub = "", ...rest] = args.trim().split(/\s+/);
@@ -131,6 +138,26 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
                     if (edited !== undefined)
                         m.skills.save(path, edited);
                     ctx.ui.notify(`Created ${name} in ~/.agents/skills · /reload to load`, "info");
+                    return;
+                }
+                if (sub === "bundled") {
+                    const outdated = outdatedBundledSkills(m.skills);
+                    if (rest[0] === "update") {
+                        const name = rest[1];
+                        if (!name)
+                            throw new Error("usage: /skills bundled update <name>");
+                        if (!outdated.includes(name))
+                            throw new Error(`${name} is not an outdated bundled skill`);
+                        if (!(await ctx.ui.confirm(`Replace your ${name} with the shipped version?`, "Your edits are lost from the live copy; the current one moves to the omo-mods trash and /skills restore brings it back.")))
+                            return;
+                        const { trashId } = forceUpdateBundled(m.skills, name);
+                        ctx.ui.notify(`${name} replaced by the shipped version · undo with /skills restore ${trashId}`, "info");
+                        return;
+                    }
+                    ctx.ui.notify([
+                        `Updated this session: ${updated.length > 0 ? updated.join(", ") : "none"}`,
+                        `Outdated (edited or origin unknown): ${outdated.length > 0 ? `${outdated.join(", ")} · /skills bundled update <name>` : "none"}`,
+                    ].join("\n"), "info");
                     return;
                 }
                 if (sub === "restore") {

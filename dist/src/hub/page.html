@@ -53,7 +53,7 @@ code,kbd,pre{font:var(--t-code)}
 .topbar .spacer,.spacer{flex:1}
 .topbar #age{display:none}
 .body{min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-.tabbar{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface-1);box-shadow:0 -1px 0 var(--line-soft);padding:0 var(--s-2) var(--safe-b)}
+.tabbar{display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface-1);box-shadow:0 -1px 0 var(--line-soft);padding:0 var(--s-2) var(--safe-b)}
 .tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;color:var(--ink-3);text-decoration:none;font:var(--t-label);position:relative;border-radius:var(--r-md);transition:color var(--dur-micro) var(--ease-out)}
 .tabbar a.on{color:var(--ink)}.tabbar a.on svg{color:var(--accent-ink)}
 .tabbar a:active{background:var(--wash-2)}
@@ -251,7 +251,7 @@ body.chat-focus #toast{bottom:calc(var(--chat-compose-h, 0px) + var(--s-4))}
 <body>
 <div class="shell" id="app">
   <header class="topbar">
-    <a class="brand" href="#chat" data-tab="chat" aria-label="OmO home"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6" class="fill" style="fill:currentColor;stroke:none"/></svg><span id="brand-name">OmO Extension</span></a>
+    <a class="brand" href="#chat" data-tab="chat" aria-label="OmO home"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6" class="fill" style="fill:currentColor;stroke:none"/></svg><span id="brand-name">OmO Mods</span></a>
     <nav class="tabs-top seg" id="tabs" aria-label="Sections"></nav>
     <div class="spacer"></div>
     <span id="age" aria-live="off"></span>
@@ -266,15 +266,15 @@ body.chat-focus #toast{bottom:calc(var(--chat-compose-h, 0px) + var(--s-4))}
 <script>
 const params = new URLSearchParams(location.hash.slice(1));
 const REMOTE = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
-const token = params.get("t") || (REMOTE ? localStorage.getItem("omo-ext-device") : sessionStorage.getItem("omo-ext-token")) || "";
+const token = params.get("t") || (REMOTE ? localStorage.getItem("omo-mods-device") : sessionStorage.getItem("omo-mods-token")) || "";
 let tab = params.get("tab") || location.hash.replace(/^#/, "").split("&")[0] || (REMOTE ? "chat" : "usage");
 if (!/^[a-z-]+$/.test(tab)) tab = REMOTE ? "chat" : "usage";
 const openOnLoad = params.get("open") || "";
 if (openOnLoad) tab = "chat";
-if (token && !REMOTE) sessionStorage.setItem("omo-ext-token", token);
+if (token && !REMOTE) sessionStorage.setItem("omo-mods-token", token);
 history.replaceState(null, "", location.pathname + "#" + tab);
 
-const TABS = [["chat","Chat","chat"],["usage","Usage","gauge"],["skills","Skills","sparkle"],["activity","Activity","pulse"]];
+const TABS = [["chat","Chat","chat"],["usage","Usage","gauge"],["skills","Skills","sparkle"],["activity","Activity","pulse"],["setup","Setup","tool"]];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pct = (v) => v === undefined || v === null ? "–" : Math.round(v) + "%";
 const tok = (n) => n >= 1e9 ? (n/1e9).toFixed(2)+"B" : n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"k" : String(Math.round(n||0));
@@ -397,7 +397,7 @@ RENDER.showcase = () => {
   const chips = '<div class="toolbar">' + chip("neutral") + chip("ok", "ok") + chip("warn", "warn") + chip("bad", "bad") + chip("live", "live") + chip("code", "code") + "</div>";
   const fields = '<div style="display:grid;gap:12px"><input class="field" placeholder="Field"><div class="field-icon">' + icon("search", 18) + '<input class="field" placeholder="Search"></div><select class="field"><option>Select</option></select><textarea class="field" rows="2" placeholder="Textarea"></textarea><label class="check"><input type="checkbox" checked> Checkbox</label></div>';
   const seg = '<div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Default</button><button aria-pressed="false">Custom</button><button aria-pressed="false">Imported</button><button aria-pressed="false">Project</button><button aria-pressed="false">Disabled</button></div>';
-  const rows = '<div class="rows"><button class="row-item" aria-current="true"><span class="lead"><span class="dot live"></span></span><span><div class="t">Selected row with a very long title that has to truncate cleanly</div><div class="m">12m · omo-extension</div></span>' + icon("check", 18) + '</button><button class="row-item"><span class="lead"><span class="dot ok"></span></span><span><div class="t">Terminal session</div><div class="m">4m · Developer</div></span><span class="chip ok">terminal</span></button><button class="row-item"><span class="lead"><span class="dot hollow"></span></span><span><div class="t">Saved session</div><div class="m">3d · ~</div></span><span></span></button></div>';
+  const rows = '<div class="rows"><button class="row-item" aria-current="true"><span class="lead"><span class="dot live"></span></span><span><div class="t">Selected row with a very long title that has to truncate cleanly</div><div class="m">12m · omo-mods</div></span>' + icon("check", 18) + '</button><button class="row-item"><span class="lead"><span class="dot ok"></span></span><span><div class="t">Terminal session</div><div class="m">4m · Developer</div></span><span class="chip ok">terminal</span></button><button class="row-item"><span class="lead"><span class="dot hollow"></span></span><span><div class="t">Saved session</div><div class="m">3d · ~</div></span><span></span></button></div>';
   const meters = meter("Weekly", 50, "resets in 2d 4h") + meter("5-hour", 88, "resets in 1h 12m") + meter("Weekly", 100, "resets in 4d") + meter("gpt-reserve", 12, "", true);
   const stats = '<div class="stats">' + stat("today", "1.2M", "cache 94% · $0.00") + stat("7 days", "48.3M", "cache 91%") + stat("30 days", "210M") + "</div>";
   const misc = '<div style="display:grid;gap:12px"><div class="banner warn">' + icon("alert", 18) + "<span>Reconnecting to your Mac…</span></div>" + disc("Thought for 12s", '<p class="muted" style="margin:0">Thinking text</p>') + '<div class="toolbar"><span class="dot live"></span><span class="spinner"></span><span class="dot ok"></span><span class="dot hollow"></span></div>' + '<div class="skeleton"></div></div>';
@@ -458,8 +458,8 @@ async function load(which = tab) {
   catch (e) {
     if (epoch !== loadEpoch[which] || document.hidden || which !== tab) return;
     if (state[which] && /fetch|network|load failed/i.test(e.message)) { toast("Reconnecting to your Mac…"); return; }
-    if (REMOTE && /token required/.test(e.message)) { localStorage.removeItem("omo-ext-device"); return showLogin(token ? "This phone was signed out. Sign in again." : ""); }
-    document.getElementById("main").innerHTML = '<div class="screen">' + emptyState("alert", "Can't load this page", e.message + (token ? "" : " Open the link printed by /ext."), btn("Try again", 'id="btn-retry"', "primary", "refresh")) + "</div>";
+    if (REMOTE && /token required/.test(e.message)) { localStorage.removeItem("omo-mods-device"); return showLogin(token ? "This phone was signed out. Sign in again." : ""); }
+    document.getElementById("main").innerHTML = '<div class="screen">' + emptyState("alert", "Can't load this page", e.message + (token ? "" : " Open the link printed by /mods."), btn("Try again", 'id="btn-retry"', "primary", "refresh")) + "</div>";
   }
 }
 function deviceName() {
@@ -471,7 +471,7 @@ function showLogin(msg) {
   document.getElementById("tabbar").style.display = "none";
   document.getElementById("btn-refresh").style.display = "none";
   document.querySelector(".topbar").style.display = "none";
-  document.getElementById("main").innerHTML = '<div class="login"><div class="mark"><svg class="ic" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6" style="fill:currentColor;stroke:none"/></svg></div><div style="display:grid;gap:8px"><h1>Sign in to OmO</h1><p>Enter the 6-digit code shown by <code>/ext remote on</code> or <code>/ext remote pair</code>, or your passphrase. This ' + esc(deviceName()) + " stays signed in after that.</p></div>"
+  document.getElementById("main").innerHTML = '<div class="login"><div class="mark"><svg class="ic" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6" style="fill:currentColor;stroke:none"/></svg></div><div style="display:grid;gap:8px"><h1>Sign in to OmO</h1><p>Enter the 6-digit code shown by <code>/mods remote on</code> or <code>/mods remote pair</code>, or your passphrase. This ' + esc(deviceName()) + " stays signed in after that.</p></div>"
     + '<form id="login" novalidate><label class="sr-only" for="pass">Code or passphrase</label><input id="pass" class="field code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="000000" autofocus>'
     + (msg ? '<div class="err" role="alert" style="display:flex;gap:8px;align-items:center">' + icon("alert", 16) + esc(msg) + "</div>" : "")
     + '<button class="btn primary" id="login-go" type="submit">Sign in</button></form><p class="hint" style="text-align:center">Your Mac must be on and an OmO window open.</p></div>';
@@ -483,7 +483,7 @@ function showLogin(msg) {
     const res = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: value, device: deviceName() }) }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res || !res.ok) return showLogin(res ? (res.status === 401 ? "That code didn't work. Codes last 10 minutes and work once." : data.error || "Sign-in failed") : "Can't reach your Mac. Is Tailscale on, and an OmO window open?");
-    localStorage.setItem("omo-ext-device", data.token);
+    localStorage.setItem("omo-mods-device", data.token);
     location.reload();
   };
 }

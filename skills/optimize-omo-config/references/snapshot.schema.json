@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://omo-extension.invalid/skills/optimize-omo-config/snapshot-v1.schema.json",
+  "$id": "https://omo-mods.invalid/skills/optimize-omo-config/snapshot-v1.schema.json",
   "title": "OmO configuration optimizer snapshot v1",
   "type": "object",
   "additionalProperties": false,

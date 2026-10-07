@@ -119,7 +119,7 @@ export async function learningCommand(args: string, ctx: LearningContext): Promi
 
 export default function register(pi: ExtensionAPI, _hub: Hub): void {
 	pi.registerCommand("learn", {
-		description: "Journal verified task outcomes and review user-authored lesson proposals (omo-extension)",
+		description: "Journal verified task outcomes and review user-authored lesson proposals (omo-mods)",
 		argumentHint: "[review|outcome <pass|fail> <entry-id> | <excerpt> | <task> | <lesson>|acknowledge <id>|dismiss <id>]",
 		getArgumentCompletions: (prefix) => ["review", "outcome pass ", "outcome fail ", "record pass ", "record fail ", "acknowledge ", "dismiss "].filter((part) => part.startsWith(prefix.trim())).map((part) => ({ value: part, label: part })),
 		handler: (args, ctx) => learningCommand(args, ctx),

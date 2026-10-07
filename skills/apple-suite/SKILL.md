@@ -1,6 +1,6 @@
 ---
 name: apple-suite
-description: Automates macOS Notes, Reminders, Maps, Mail, Calendar, Terminal, Shortcuts, Contacts, Photos, App Store search, and Phone through native AppleScript and URL schemes. Use for explicit macOS app workflows; it requires Automation permission and does not replace iCloud sync.
+description: Automates macOS Notes, Reminders, Maps, Mail, Calendar, Terminal, Shortcuts, Contacts, Photos and App Store search via AppleScript and URL schemes. Use for explicit macOS app workflows; for calls use phone-facetime.
 when_to_use: "Use when the user explicitly asks to inspect or change an Apple built-in app on macOS. Mutating actions such as creating notes, completing reminders, running Terminal commands, or running Shortcuts require an explicit user request."
 version: 1.0.0
 license: MIT
@@ -41,6 +41,7 @@ python3 scripts/apple_suite.py phone open "+1234567890"
 
 ## Boundaries
 
+- For calls and FaceTime prefer `phone-facetime`; `phone open` only opens a `tel:` URL.
 - macOS only; the helper exits `2` when `osascript` is unavailable.
 - macOS asks for Automation permission the first time each app is driven.
 - `terminal run` opens Terminal and executes the supplied command; use only

@@ -18,7 +18,7 @@ export function startupRepairStatus(engineRoot) {
     return status;
 }
 export async function repairCommand(argv) {
-    const usage = "omo-extension repair status|apply|recover|revert [--engine-root PATH]";
+    const usage = "omo-mods repair status|apply|recover|revert [--engine-root PATH]";
     try {
         const [action, flag, root, ...extra] = argv;
         if (!action || !["status", "apply", "recover", "revert"].includes(action)

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import type { RpcClient } from "@code-yeongyu/senpi";
 import type { Engine } from "../../shared/engine.ts";
 import { omoCommand } from "../../shared/paths.ts";
+import { safeInterval } from "../../shared/timers.ts";
 import { isRecord } from "../usage/util.ts";
 import { type Inbox, type PresenceBoard } from "./presence.ts";
 import { type ChatEvent, type ChatMessage, type Dialog, imageFromDataUrl, type PaletteEntry, projectCommands, projectEvent, projectMessage, projectMessages } from "./project.ts";
@@ -154,8 +155,7 @@ export class ChatBridge {
 		if (!isRecord(answer) || typeof answer.socket !== "string") throw new Error("omo host ensure did not report a socket");
 		if (Array.isArray(answer.capabilities) && !answer.capabilities.includes("multi_session")) throw new Error("the OmO host does not support multiple sessions");
 		this.socket = answer.socket;
-		this.gc ??= setInterval(() => void this.collect(), 60_000);
-		this.gc.unref?.();
+		this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
 		return this.socket;
 	}
 
@@ -259,8 +259,7 @@ export class ChatBridge {
 					if (chat.timer) clearInterval(chat.timer);
 				},
 			};
-			chat.timer = setInterval(() => this.pollTerminal(chat), 1_500);
-			chat.timer.unref?.();
+			chat.timer = safeInterval("chat.terminal-poll", () => this.pollTerminal(chat), 1_500);
 			this.chats.set(id, chat);
 		}
 		return { chat: id, kind: "terminal", title: name || "terminal session", cwd, path: file, busy, ...lastPage(messages), palette: [], models: [], dialogs: [] };
