@@ -1,7 +1,7 @@
 import { type Herdr, Herdr as HerdrClient, ManagedPane } from "../../shared/herdr.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { closeAgentPanes } from "./agents.ts";
-import { clockPaneStatePath, hudPaneStatePath, readOwner, rosterPaneStatePath, todoPaneStatePath } from "./config.ts";
+import { actionsPaneStatePath, clockPaneStatePath, hudPaneStatePath, readOwner, rosterPaneStatePath, todoPaneStatePath } from "./config.ts";
 
 export interface ClosedPanes {
 	huds: boolean;
@@ -26,6 +26,7 @@ export async function closeSessionPanes(herdr: Herdr, dataDir: string): Promise<
 		close(todoPaneStatePath(dataDir)),
 		close(rosterPaneStatePath(dataDir)),
 		close(clockPaneStatePath(dataDir)),
+		close(actionsPaneStatePath(dataDir)),
 	]);
 	return {
 		huds: panes.slice(0, 4).some((result) => result.status === "fulfilled" && result.value),

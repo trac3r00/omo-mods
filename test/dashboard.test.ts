@@ -1085,7 +1085,7 @@ describe("dashboard settings", () => {
 
 	test("panes default on with 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
-		const defaults: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+		const defaults: DashboardConfig = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 		expect(readDashboardConfig(dataDir)).toEqual(defaults);
 		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
 		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);

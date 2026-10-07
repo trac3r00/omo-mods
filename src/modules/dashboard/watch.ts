@@ -104,7 +104,7 @@ function owners(options: PaneWatchOptions): () => { owner: OwnerPointer | undefi
 }
 
 /** Renames the pane only when the label changes; a failed rename is cosmetic and retried on the next change. */
-function titler(options: PaneWatchOptions): (label: string) => void {
+export function titler(options: PaneWatchOptions): (label: string) => void {
 	let last: string | undefined;
 	const run = options.run ?? defaultRunner;
 	return (label) => {
@@ -272,7 +272,7 @@ function sizerFor(options: PaneWatchOptions, axis: "width" | "height", edge: "st
 }
 
 /** Follows the session a Herdr pane hosts: its log for todos and usage, and the owner pointer for identity. */
-function sessionFollower(options: PaneWatchOptions): () => { current: OwnerPointer | undefined; ended: boolean; view: ReturnType<SessionLogFollower["refresh"]> | undefined } {
+export function sessionFollower(options: PaneWatchOptions): () => { current: OwnerPointer | undefined; ended: boolean; view: ReturnType<SessionLogFollower["refresh"]> | undefined } {
 	const owner = owners(options);
 	const locator = new SessionLocator(options.sessionsDir);
 	let follower: SessionLogFollower | undefined;
