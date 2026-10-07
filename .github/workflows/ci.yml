@@ -32,6 +32,8 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/omo" --ignore-scripts --no-audit --no-fund "omo-ai@$OMO_AI_VERSION"
           OMO_AI_ROOT="$RUNNER_TEMP/omo/node_modules/omo-ai" node scripts/link-host.mjs
+          # The browser skill's tests locate the native skill through OMO_AI_ROOT; the runner has no global OmO.
+          echo "OMO_AI_ROOT=$RUNNER_TEMP/omo/node_modules/omo-ai" >> "$GITHUB_ENV"
 
       - name: Install what the bundled skills' tests drive
         run: |
