@@ -25,6 +25,11 @@ package stopped at 0.3.0 and is deprecated there; see [docs/releasing.md](docs/r
 
 ### Added
 
+- `pro-review` workspace bridge (`scripts/bridge.mjs`, optional): serves one
+  planned handoff to a ChatGPT conversation as a loopback MCP server over
+  OpenAI's Secure MCP Tunnel. The reviewer reads only the hash-verified scope,
+  files the report through a contract-checked `submit_report`, and can store
+  fixes as diffs that are never applied. The Pro engine stays the default.
 - Bundled `prompt-builder` skill: `$prompt-builder <task>` wraps the task in
   Q's verbatim work prompt (ulw explore, end user and ideal state, QA
   scenarios, quick-task split, goal with mass ulw loop); `preview` prints it.
