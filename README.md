@@ -7,7 +7,7 @@
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-0.8.0-2e7d32)](CHANGELOG.md)
-[![OmO](https://img.shields.io/badge/OmO-5.1.16%20%7C%205.1.12-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![OmO](https://img.shields.io/badge/OmO-5.1.21%20%7C%205.1.16-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -204,7 +204,7 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-mods upgrade            # latest release; or: omo-mods upgrade 5.1.16 / beta
+omo-mods upgrade            # latest release; or: omo-mods upgrade 5.1.21 / beta
 ```
 
 It refuses a version that has no reviewed repair recipe before changing
@@ -214,10 +214,10 @@ manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
 accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.1.16 and 5.1.12. The catalog retains the newest two reviewed OmO releases;
+OmO 5.1.21 and 5.1.16. The catalog retains the newest two reviewed OmO releases;
 an install repaired with an older, removed recipe is reported unsupported and
 is restored by reinstalling a reviewed version, for example
-`omo-mods upgrade 5.1.16`. From 5.1.16 the skill cap is OmO's own
+`omo-mods upgrade 5.1.21`. From 5.1.16 the skill cap is OmO's own
 `maxSkillExpansionsPerPrompt` setting (default 5), so the repair no longer raises it.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
@@ -463,7 +463,7 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
 - `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$prompt-builder preview <task>` only prints it. Explicit-only, instruction-only, and unbenchmarked.
 - `create-skills`: turn reports, documentation, and real workflows into focused, evidence-backed skill packages. Use `/skill:create-skills <source or task>` or `$create-skills <source or task>`. For `/create-skills`, copy `~/.agents/skills/create-skills/assets/omo-command.md` to `~/.omo/agent/prompts/create-skills.md` and run `/reload`. Includes conditional authoring, evaluation/token-accounting, and source-provenance references; no performance improvement is claimed without a local evaluation.
-- `pro-review`: an explicit second-opinion review through the guarded GPT-6 Pro browser workflow, with model-selection evidence and a verified report artifact.
+- `pro-review`: an explicit second-opinion review through the guarded GPT-6 Pro browser workflow, with model-selection evidence and a verified report artifact. An optional workspace bridge lets a ChatGPT chat read the planned scope on demand over OpenAI's Secure MCP Tunnel (read-only; fixes come back as diffs that are never applied).
 - `obsidian-vault`: use verified, relevant notes from an installed Obsidian app and an explicitly selected vault. It requires actual readable content, preserves source paths and timestamps, and does not bulk-import notes or modify a vault merely to test access.
 - `notion`: use an already-authorized Notion MCP connection or an explicitly supplied API credential to fetch bounded, attributable excerpts. App presence, search titles, and credentials alone do not prove usable workspace content.
 - `handoff`: continue an authorized task while the user is away. Resolve reversible choices and record decisions or approval-only blockers in plain text while completing independent work; it does not bypass permissions, pause, or spending limits.

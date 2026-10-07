@@ -1,6 +1,6 @@
 export const recipe = {
-    "engineVersion": "2026.10.2",
-    "aiVersion": "2026.10.2",
+    "engineVersion": "2026.10.10-3",
+    "aiVersion": "2026.10.10-3",
     "files": [
         {
             "path": "dist/core/credential-pool/codex-quota.js",
@@ -19,7 +19,7 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/rotation-stream.js",
             "beforeSha256": "1ea1a60145a51ba5299ea0514b034d798aa62500efb2343e17adeb0da1b19c07",
-            "afterSha256": "fbdf06aec198353528ca69c62c00522c20cb467612f435757531be300570a609",
+            "afterSha256": "72d6da0120c7e8834c0593cce0bc645806603d31f9904e3322a3e29c4c915d73",
             "edits": [
                 {
                     "before": "ort { createHash, randomUUID } from \"node:crypto\";\nimport { rendezvousOrder } from \"@earendil-works/pi-ai/auth/pool/select\";\n",
@@ -47,11 +47,11 @@ export const recipe = {
                 },
                 {
                     "before": "            const winner = pinned ?? ordered[0];\n",
-                    "after": "            // An automatic pin (omo-mods records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
+                    "after": "            // An automatic pin (omo-extension records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
                 },
                 {
                     "before": "            const winner = sticky ?? pinned ?? ordered[0];\n",
-                    "after": "            // After the pin, the user's order (omo-mods writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
+                    "after": "            // After the pin, the user's order (omo-extension writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
                 },
                 {
                     "before": "        persistBlock: async (slot, block) => {\n",
@@ -90,12 +90,8 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/classify.js",
             "beforeSha256": "25500b0aad4e156075f2806f6d2b42932ac38c6f8e6924936691cdf4dc17841c",
-            "afterSha256": "9d3d6b654fd081181962795ebbe931e63f2dadc8ea53b1bd627eaba639792da3",
+            "afterSha256": "d6c77214af4a71b61949def700f60a98e212749ce3485ee5dacd055f9692459f",
             "edits": [
-                {
-                    "before": "TEXT = /rate[ _-]?limit|too many requests|resource_exhausted/i;\nconst BILLING_TEXT = /billing|credits?[ _-]?(?:required|",
-                    "after": "TEXT = /rate[ _-]?limit|too many requests|resource_exhausted|(?:chatgpt )?usage[ _-]?limit/i;\nconst BILLING_TEXT = /billing|credits?[ _-]?(?:required|"
-                },
                 {
                     "before": "nd: \"fail_request\" };\n}\n//# sourceMappingURL=classify.js.map",
                     "after": "nd: \"fail_request\" };\n}\n//# sourceMappingURL=classify.js.map\n"
@@ -206,12 +202,12 @@ export const recipe = {
         },
         {
             "path": "dist/core/agent-session.js",
-            "beforeSha256": "f57d30f8f4ee222ef5dde07191558afce1562cab0ec27e34969eaca5e3e86785",
-            "afterSha256": "9ec82c143f1f424dd245e47824beceedcda784e602ff5ea8d74b0eac25ecdedb",
+            "beforeSha256": "d4ac95fd6eaad826ad9dea1f6417d573de6dc1767cf5557da6c1bad7f62d5230",
+            "afterSha256": "a86eb3209ec9cb20bf0918400ba52b73dfc742f505739b36f84cfe1fee9a0926",
             "edits": [
                 {
-                    "before": "yAnchorValid } from \"./compaction/warm-anchor.js\";\nimport { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./curs",
-                    "after": "yAnchorValid } from \"./compaction/warm-anchor.js\";\nimport { emitAccountSwitch, subscribeAccountSwitch } from \"./credential-pool/account-notices.js\";\nimport { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./curs"
+                    "before": "import { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./cursor-history-admission.js\";",
+                    "after": "import { emitAccountSwitch, subscribeAccountSwitch } from \"./credential-pool/account-notices.js\";\nimport { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./cursor-history-admission.js\";"
                 },
                 {
                     "before": "ighReasoning } from \"./high-reasoning-warning.js\";\nimport { ",
@@ -230,8 +226,8 @@ export const recipe = {
                     "after": "emit(event) {\n        this._logSessionEvent(event);\n        if (event.type === \"account_failover\") {\n            emitAccountSwitch(event, this._eventListeners);\n            return;\n        }\n        for (const l of [...this._eventListeners]) {\n            l(event);\n   "
                 },
                 {
-                    "before": "bscribeSettingsSource = undefined;\n        this._unsubscribeWakeSources?.();\n        this._unsubscribeWakeSources = unde",
-                    "after": "bscribeSettingsSource = undefined;\n        this._unsubscribeAccountSwitch?.();\n        this._unsubscribeAccountSwitch = undefined;\n        this._unsubscribeWakeSources?.();\n        this._unsubscribeWakeSources = unde"
+                    "before": "        this._unsubscribeSettingsSource = undefined;\n        this._unregisterMemoryReport();",
+                    "after": "        this._unsubscribeSettingsSource = undefined;\n        this._unsubscribeAccountSwitch?.();\n        this._unsubscribeAccountSwitch = undefined;\n        this._unregisterMemoryReport();"
                 },
                 {
                     "before": "essionTitle(firstPrompt, model, abortController);\n    }\n    async _generateSessionTitle(firstPrompt, model, abortController) {\n        try {\n ",
@@ -399,7 +395,7 @@ export const recipe = {
         {
             "path": "dist/core/extensions/builtin/compaction/openai-remote.js",
             "beforeSha256": "889de1c53e7fc891a099136866c831bd5dfe8ecc15b2dda8d354657e0ec1377b",
-            "afterSha256": "9cc7cafe655ed0e9aa6221d0bac718e32a079e7e26d59449369684c74e27fccb",
+            "afterSha256": "dbeee835c857053e799958d80dcd0651214ca81754c2cc1fb3ad95c8da0dcb22",
             "edits": [
                 {
                     "before": "ses\",\n        });\n        return undefined;\n    }\n    const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);\n    if (!",
@@ -435,7 +431,7 @@ export const recipe = {
                 },
                 {
                     "before": "}\nfunction latestRemoteCompaction(entries) {\n",
-                    "after": "}\n/**\n * omo-mods repair: since senpi#2378 the ChatGPT subscription lane compacts only through responses v2.\n * A pooled lane sends that one request inside the Codex account rotation: the selected account's token and\n * headers drive it and derive its replay origin, and a credential rejection (401/402/403/429) rotates.\n */\nasync function runPooledResponsesV2Compaction(options) {\n    const { ctx, event, emit, dependencies, runtime, model, request, providerRequest, timeoutMs } = options;\n    const stream = resolveRemoteStreamRunner(ctx, dependencies);\n    try {\n        return await runtime.requestWithCredentialRotation(model, {\n            signal: event.signal,\n            sessionId: ctx.sessionManager.getSessionId(),\n            purpose: \"remote compaction\",\n            transformHeaders: providerRequest\n                ? (headers) => providerRequest.transformHeaders(headers)\n                : undefined,\n        }, async (prepared) => {\n            const selectedModel = prepared?.model ?? model;\n            const headers = createOpenAiRemoteCompactionHeaders(selectedModel, { apiKey: prepared.options.apiKey, headers: prepared.options.headers }, request.body.prompt_cache_key);\n            const origin = headers ? openAiRemoteCompactionOrigin(selectedModel, headers) : undefined;\n            if (!headers || !origin) {\n                emit?.({\n                    version: 1,\n                    action: \"remote_fallback\",\n                    route: \"builtin.compaction.openai_remote\",\n                    requestId: event.requestId,\n                    modelId: selectedModel.id,\n                    reason: headers ? MISSING_REMOTE_REPLAY_ORIGIN_REASON : \"missing-openai-auth\",\n                    transport: \"responses-v2\",\n                });\n                return undefined;\n            }\n            let rejection;\n            const result = await attemptOpenAiResponsesV2Compaction({\n                auth: { apiKey: prepared.options.apiKey, extraBody: prepared.options.extraBody },\n                emit,\n                event,\n                headers: selectedModel.api === \"openai-codex-responses\"\n                    ? { ...prepared.options.headers }\n                    : Object.fromEntries(headers.entries()),\n                model: selectedModel,\n                origin,\n                providerRequest,\n                request,\n                requestId: event.requestId,\n                sessionId: ctx.sessionManager.getSessionId(),\n                stream: (streamModel, context, streamOptions) => {\n                    let response;\n                    const output = stream(streamModel, context, {\n                        ...streamOptions,\n                        onResponse: async (info, responseModel) => {\n                            response = info;\n                            await streamOptions.onResponse?.(info, responseModel);\n                        },\n                    });\n                    output.result().then((message) => {\n                        if (message.stopReason !== \"error\" || ![401, 402, 403, 429].includes(response?.status))\n                            return;\n                        const hint = response.headers?.[\"retry-after\"];\n                        rejection = Object.assign(new Error(`${response.status}: ${message.errorMessage ?? \"remote compaction rejected\"}${hint ? ` (retry-after: ${hint})` : \"\"}`), { status: response.status });\n                    }, () => undefined);\n                    return output;\n                },\n                systemPrompt: ctx.getSystemPrompt(),\n                timeoutMs,\n            });\n            if (!result && rejection)\n                throw rejection;\n            return result;\n        });\n    }\n    catch (error) {\n        if (event.signal.aborted)\n            throw error;\n        emit?.({\n            version: 1,\n            action: \"remote_fallback\",\n            route: \"builtin.compaction.openai_remote\",\n            requestId: event.requestId,\n            modelId: model.id,\n            reason: \"Codex account pool unavailable\",\n            transport: \"responses-v2\",\n        });\n        return undefined;\n    }\n}\nfunction latestRemoteCompaction(entries) {\n"
+                    "after": "}\n/**\n * omo-extension repair: since senpi#2378 the ChatGPT subscription lane compacts only through responses v2.\n * A pooled lane sends that one request inside the Codex account rotation: the selected account's token and\n * headers drive it and derive its replay origin, and a credential rejection (401/402/403/429) rotates.\n */\nasync function runPooledResponsesV2Compaction(options) {\n    const { ctx, event, emit, dependencies, runtime, model, request, providerRequest, timeoutMs } = options;\n    const stream = resolveRemoteStreamRunner(ctx, dependencies);\n    try {\n        return await runtime.requestWithCredentialRotation(model, {\n            signal: event.signal,\n            sessionId: ctx.sessionManager.getSessionId(),\n            purpose: \"remote compaction\",\n            transformHeaders: providerRequest\n                ? (headers) => providerRequest.transformHeaders(headers)\n                : undefined,\n        }, async (prepared) => {\n            const selectedModel = prepared?.model ?? model;\n            const headers = createOpenAiRemoteCompactionHeaders(selectedModel, { apiKey: prepared.options.apiKey, headers: prepared.options.headers }, request.body.prompt_cache_key);\n            const origin = headers ? openAiRemoteCompactionOrigin(selectedModel, headers) : undefined;\n            if (!headers || !origin) {\n                emit?.({\n                    version: 1,\n                    action: \"remote_fallback\",\n                    route: \"builtin.compaction.openai_remote\",\n                    requestId: event.requestId,\n                    modelId: selectedModel.id,\n                    reason: headers ? MISSING_REMOTE_REPLAY_ORIGIN_REASON : \"missing-openai-auth\",\n                    transport: \"responses-v2\",\n                });\n                return undefined;\n            }\n            let rejection;\n            const result = await attemptOpenAiResponsesV2Compaction({\n                auth: { apiKey: prepared.options.apiKey, extraBody: prepared.options.extraBody },\n                emit,\n                event,\n                headers: selectedModel.api === \"openai-codex-responses\"\n                    ? { ...prepared.options.headers }\n                    : Object.fromEntries(headers.entries()),\n                model: selectedModel,\n                origin,\n                providerRequest,\n                request,\n                requestId: event.requestId,\n                sessionId: ctx.sessionManager.getSessionId(),\n                stream: (streamModel, context, streamOptions) => {\n                    let response;\n                    const output = stream(streamModel, context, {\n                        ...streamOptions,\n                        onResponse: async (info, responseModel) => {\n                            response = info;\n                            await streamOptions.onResponse?.(info, responseModel);\n                        },\n                    });\n                    output.result().then((message) => {\n                        if (message.stopReason !== \"error\" || ![401, 402, 403, 429].includes(response?.status))\n                            return;\n                        const hint = response.headers?.[\"retry-after\"];\n                        rejection = Object.assign(new Error(`${response.status}: ${message.errorMessage ?? \"remote compaction rejected\"}${hint ? ` (retry-after: ${hint})` : \"\"}`), { status: response.status });\n                    }, () => undefined);\n                    return output;\n                },\n                systemPrompt: ctx.getSystemPrompt(),\n                timeoutMs,\n            });\n            if (!result && rejection)\n                throw rejection;\n            return result;\n        });\n    }\n    catch (error) {\n        if (event.signal.aborted)\n            throw error;\n        emit?.({\n            version: 1,\n            action: \"remote_fallback\",\n            route: \"builtin.compaction.openai_remote\",\n            requestId: event.requestId,\n            modelId: model.id,\n            reason: \"Codex account pool unavailable\",\n            transport: \"responses-v2\",\n        });\n        return undefined;\n    }\n}\nfunction latestRemoteCompaction(entries) {\n"
                 },
                 {
                     "before": " } from \"./openai-remote-timeout.js\";\n",
@@ -476,8 +472,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/extensions/builtin/compaction/index.js",
-            "beforeSha256": "0f65d5360e1fa6b2a3c5df1722eb7bba6ce2456570f26cca689da91d75b4e69e",
-            "afterSha256": "ae31625715e338253f96ff04b7799bae49d79e21dda0ad39034a6312ca54da64",
+            "beforeSha256": "118c32f6ab544c122a5cf774ce9267de07cb7ac850d1685313bbaae0d69e2ef4",
+            "afterSha256": "d3cda9365775adc5e296a2569bc9035adc7d64b18b76c0d6d6ca452756e0f007",
             "edits": [
                 {
                     "before": "urePendingMetadata(event.requestId, ctx);\n            const model = ctx.model;\n            if (!model) {\n                return undefined",
@@ -518,8 +514,8 @@ export const recipe = {
         },
         {
             "path": "dist/modes/interactive/interactive-mode.js",
-            "beforeSha256": "b5acc6fd74c511f5920ddb205e65f13f463f8a3de5594b5fee305f7933568467",
-            "afterSha256": "f23fd25b0e91cbf80dba51012efbf0652db297091a537768036ac1ec7cd77063",
+            "beforeSha256": "b4b5bbc6e071022828198d56d642c181fe986ac80c471150a893aed5efd038e3",
+            "afterSha256": "66c1b61014e3077f6dae3ee881f1db16d6791f230a45f1ecb4a88b0450805587",
             "edits": [
                 {
                     "before": "ion/branch-summarization.js\";\nimport { findExtensionStackMatches } from \"../../c",
@@ -548,9 +544,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-PA7DXEUM.js",
-            "beforeSha256": "ac85163e7fc89b43916b52b669d7dd24c547a4149391417214a4c83c542f1206",
-            "afterSha256": "3d4fd70f6226731847bf332b4101711699439e4efa8ca653b5977c203454b953",
+            "path": "dist/bundle/chunks/chunk-MT2C4I5R.js",
+            "beforeSha256": "40a69b12cbe73b807aa9bb108d2d500a4421857b38088abc312486bcbf332205",
+            "afterSha256": "9723fa54e6c58c28929d4d207a0886f4524d614a40f7d2c132b8ccfa160a73d2",
             "edits": [
                 {
                     "before": "markAsUncloneable = () => {}; } }\nimport{ANTHROPIC_SUBSCRIPTION_PROVIDER_ID,Assi",
@@ -565,7 +561,7 @@ export const recipe = {
                     "after": "eq=new Map,this.credentialOperations=new Map,this.credentialSelectionState=new Map,this.credentials=credentials,this.poolStatePath=poolStatePath,this.config=co"
                 },
                 {
-                    "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-ZD6AU3R5.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
+                    "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-C5BM7TMM.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
                     "after": "loadCredentialPool() {\n        this.credentialPoolModules ??= (async () => {\n            const [rotation, stateStore, quota] = await Promise.all([\n                import(\"../../core/credential-pool/rotation-stream.js\"),\n                import(\"../../core/credential-pool/state-store.js\"),\n                import(\"../../core/credential-pool/codex-quota.js\"),\n            ]);\n            return {\n                rotation,\n                quota,\n                repository: new stateStore.CredentialSlotRepository(this.poolStatePath),\n            };\n        })();\n        return this.credentialPoolModules;\n    }"
                 },
                 {
@@ -593,8 +589,8 @@ export const recipe = {
                     "after": "attemptWithTokenRecovery(model,options,slotAuth,send,transcript,rotation){return retryOnceOnRejectedToken(async rejectedAccess=>{let prepared=await this.prepareRequest(model,options,rejectedAccess===void 0?slotAuth:{...slotAuth,rejectedAccess});rotation&&await this.refreshRotationSlot(rotation.sources,rotation.slot);let inner="
                 },
                 {
-                    "before": "n runOpenAiRemoteCompaction(ctx,event,emit,dependencies={}){let model=ctx.model;if(!isOpenAiRemoteCompactionModel(model)||event.reason===\"branch\"){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model?.id,reason:event.reason===\"branch\"?\"branch-compaction\":\"not-openai-responses\"});return}let auth=await ctx.modelRegistry.getApiKeyAndHeaders(model);if(!auth.ok){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:auth.error});return}let requestModel=auth.upstreamModelId||auth.baseUrl?{...model,...auth.upstreamModelId?{id:auth.upstreamModelId}:{},...auth.baseUrl?{baseUrl:auth.baseUrl}:{}}:model,serviceTier=ctx.serviceTier??auth.serviceTier,providerRequest=await ctx.prepareProviderRequest?.(buildSessionContext2(event.branchEntries).messages),request2=createOpenAiRemoteCompactionRequest({model:requestModel,systemPrompt:ctx.getSystemPrompt(),branchEntries:event.branchEntries,messages:providerRequest?.messages,tokensBefore:event.preparation.tokensBefore,promptCacheKey:ctx.sessionManager.getSessionId(),serviceTier});if(!request2){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:\"empty-compaction-input\"});return}let remoteTimeoutMs=dependencies.remoteTimeoutMs??openAiRemoteCompactionTimeoutMs(requestModel,request2.tokensBefore),remoteDeadline=createRemoteCompactionDeadline(remoteTimeoutMs),timedOut=(waitedMs,next)=>({waitedMs,tokens:request2.tokensBefore,next:remoteDeadline.remainingMs()>0?next:\"local-summary\"}),remoteBudgetExhausted=transport=>remoteDeadline.remainingMs()>0?!1:(emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_BUDGET_EXHAUSTED_REASON,transport}),!0),transformedHeaders=providerRequest?await providerRequest.transformHeaders(auth.headers??{}):auth.headers,requestHeaders2=createOpenAiRemoteCompactionHeaders(requestModel,{...auth,headers:transformedHeaders},request2.body.prompt_cache_key);if(!requestHeaders2){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:\"missing-openai-auth\"});return}let origin=openAiRemoteCompactionOrigin(requestModel,requestHeaders2);if(!origin){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:MISSING_REMOTE_REPLAY_ORIGIN_REASON});return}if(supportsOpenAiResponsesRemoteCompactionV2(requestModel)){let result3=await attemptOpenAiResponsesV2Compaction({auth:{apiKey:auth.apiKey,extraBody:auth.extraBody},emit,event,headers:requestModel.api===\"openai-codex-responses\"?{...transformedHeaders}:Object.fromEntries(requestHeaders2.entries()),model:requestModel,origin,providerRequest,request:request2,requestId:event.requestId,sessionId:ctx.sessionManager.getSessionId(),stream:resolveRemoteStreamRunner(ctx,dependencies),systemPrompt:ctx.getSystemPrompt(),timeoutMs:remoteDeadline.nextAttemptMs(),describeTimeout:waitedMs=>timedOut(waitedMs,requestModel.api===\"openai-codex-responses\"?\"local-summary\":supportsOpenAiResponsesWebSocket(requestModel)?\"websocket\":\"compact-endpoint\")});if(result3||requestModel.api===\"openai-codex-responses\")return result3}if(supportsOpenAiResponsesWebSocket(requestModel)&&!remoteBudgetExhausted(\"websocket\")){let websocketHeaders=Object.fromEntries(requestHeaders2.entries());emit?.({version:1,action:\"remote_started\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,inputItemCount:request2.inputItemCount,transport:\"websocket\"});try{let result3=await runWithRemoteTimeout({signal:event.signal,timeoutMs:remoteDeadline.nextAttemptMs(),onTimeout:waitedMs=>emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_TIMEOUT_REASON,transport:\"websocket\",timeout:timedOut(waitedMs,\"compact-endpoint\")}),run:signal=>runOpenAiResponsesStreamCompaction({model:requestModel,auth:{apiKey:auth.apiKey,extraBody:auth.extraBody},firstKeptEntryId:event.preparation.firstKeptEntryId,now:dependencies.now??Date.now,request:request2,signal,streamRunner:resolveRemoteStreamRunner(ctx,dependencies),systemPrompt:ctx.getSystemPrompt(),headers:websocketHeaders,providerRequest,origin})});if(result3)return emit?.({version:1,action:\"remote_completed\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,responseId:result3.details.responseId,retainedInputItemCount:result3.details.retainedInputItemCount,transport:\"websocket\"}),result3;emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:\"websocket-compaction-no-result\",transport:\"websocket\"})}catch(error2){if(event.signal.aborted)throw error2;emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:error2 instanceof Error?error2.message:String(error2),transport:\"websocket\"})}}let transformedPayload=providerRequest?await providerRequest.transformPayload(request2.body):request2.body;if(!isOpenAiCompactBody(transformedPayload)){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:INVALID_COMPACT_REQUEST_PAYLOAD_REASON,transport:\"compact-endpoint\"});return}let transformedRequest={...request2,body:transformedPayload};if(!remoteBudgetExhausted(\"compact-endpoint\"))return runWithRemoteTimeout({signal:event.signal,timeoutMs:remoteDeadline.nextAttemptMs(),onTimeout:waitedMs=>emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_TIMEOUT_REASON,transport:\"compact-endpoint\",timeout:timedOut(waitedMs,\"local-summary\")}),run:signal=>runOpenAiCompactEndpointCompaction({fetchImpl:dependencies.fetch??fetch,headers:requestHeaders2,model:requestModel,request:transformedRequest,requestId:event.requestId,signal,firstKeptEntryId:event.preparation.firstKeptEntryId,now:dependencies.now??Date.now,emit,origin})})}function latestRemoteCompaction(entries){for(let index=entries.length-1;index>=0;index--){let entry=entries[index];if(entry?.type",
-                    "after": "n runOpenAiRemoteCompaction(ctx,event,emit,dependencies={}){return restoredRunOpenAiRemoteCompaction(ctx,event,emit,dependencies)}function latestRemoteCompaction(entries){for(let index=entries.length-1;index>=0;index--){let entry=entries[index];if(entry?.type"
+                    "before": "async function runOpenAiRemoteCompaction(ctx,event,emit,dependencies={}){let model=ctx.model;if(!isOpenAiRemoteCompactionModel(model)||event.reason===\"branch\"){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model?.id,reason:event.reason===\"branch\"?\"branch-compaction\":\"not-openai-responses\"});return}let auth=await ctx.modelRegistry.getApiKeyAndHeaders(model);if(!auth.ok){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:auth.error});return}let requestModel=auth.upstreamModelId||auth.baseUrl?{...model,...auth.upstreamModelId?{id:auth.upstreamModelId}:{},...auth.baseUrl?{baseUrl:auth.baseUrl}:{}}:model,serviceTier=ctx.serviceTier??auth.serviceTier,providerRequest=await ctx.prepareProviderRequest?.(buildSessionContext(event.branchEntries).messages),request2=createOpenAiRemoteCompactionRequest({model:requestModel,systemPrompt:ctx.getSystemPrompt(),branchEntries:event.branchEntries,messages:providerRequest?.messages,tokensBefore:event.preparation.tokensBefore,promptCacheKey:ctx.sessionManager.getSessionId(),serviceTier});if(!request2){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:\"empty-compaction-input\"});return}let remoteTimeoutMs=dependencies.remoteTimeoutMs??openAiRemoteCompactionTimeoutMs(requestModel,request2.tokensBefore),remoteDeadline=createRemoteCompactionDeadline(remoteTimeoutMs),timedOut=(waitedMs,next)=>({waitedMs,tokens:request2.tokensBefore,next:remoteDeadline.remainingMs()>0?next:\"local-summary\"}),remoteBudgetExhausted=transport=>remoteDeadline.remainingMs()>0?!1:(emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_BUDGET_EXHAUSTED_REASON,transport}),!0),transformedHeaders=providerRequest?await providerRequest.transformHeaders(auth.headers??{}):auth.headers,requestHeaders2=createOpenAiRemoteCompactionHeaders(requestModel,{...auth,headers:transformedHeaders},request2.body.prompt_cache_key);if(!requestHeaders2){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:model.id,reason:\"missing-openai-auth\"});return}let origin=openAiRemoteCompactionOrigin(requestModel,requestHeaders2);if(!origin){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:MISSING_REMOTE_REPLAY_ORIGIN_REASON});return}if(supportsOpenAiResponsesRemoteCompactionV2(requestModel)){let result3=await attemptOpenAiResponsesV2Compaction({auth:{apiKey:auth.apiKey,extraBody:auth.extraBody},emit,event,headers:requestModel.api===\"openai-codex-responses\"?{...transformedHeaders}:Object.fromEntries(requestHeaders2.entries()),model:requestModel,origin,providerRequest,request:request2,requestId:event.requestId,sessionId:ctx.sessionManager.getSessionId(),stream:resolveRemoteStreamRunner(ctx,dependencies),systemPrompt:ctx.getSystemPrompt(),timeoutMs:remoteDeadline.nextAttemptMs(),describeTimeout:waitedMs=>timedOut(waitedMs,requestModel.api===\"openai-codex-responses\"?\"local-summary\":supportsOpenAiResponsesWebSocket(requestModel)?\"websocket\":\"compact-endpoint\")});if(result3||requestModel.api===\"openai-codex-responses\")return result3}if(supportsOpenAiResponsesWebSocket(requestModel)&&!remoteBudgetExhausted(\"websocket\")){let websocketHeaders=Object.fromEntries(requestHeaders2.entries());emit?.({version:1,action:\"remote_started\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,inputItemCount:request2.inputItemCount,transport:\"websocket\"});try{let result3=await runWithRemoteTimeout({signal:event.signal,timeoutMs:remoteDeadline.nextAttemptMs(),onTimeout:waitedMs=>emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_TIMEOUT_REASON,transport:\"websocket\",timeout:timedOut(waitedMs,\"compact-endpoint\")}),run:signal=>runOpenAiResponsesStreamCompaction({model:requestModel,auth:{apiKey:auth.apiKey,extraBody:auth.extraBody},firstKeptEntryId:event.preparation.firstKeptEntryId,now:dependencies.now??Date.now,request:request2,signal,streamRunner:resolveRemoteStreamRunner(ctx,dependencies),systemPrompt:ctx.getSystemPrompt(),headers:websocketHeaders,providerRequest,origin})});if(result3)return emit?.({version:1,action:\"remote_completed\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,responseId:result3.details.responseId,retainedInputItemCount:result3.details.retainedInputItemCount,transport:\"websocket\"}),result3;emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:\"websocket-compaction-no-result\",transport:\"websocket\"})}catch(error2){if(event.signal.aborted)throw error2;emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:error2 instanceof Error?error2.message:String(error2),transport:\"websocket\"})}}let transformedPayload=providerRequest?await providerRequest.transformPayload(request2.body):request2.body;if(!isOpenAiCompactBody(transformedPayload)){emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:INVALID_COMPACT_REQUEST_PAYLOAD_REASON,transport:\"compact-endpoint\"});return}let transformedRequest={...request2,body:transformedPayload};if(!remoteBudgetExhausted(\"compact-endpoint\"))return runWithRemoteTimeout({signal:event.signal,timeoutMs:remoteDeadline.nextAttemptMs(),onTimeout:waitedMs=>emit?.({version:1,action:\"remote_fallback\",route:\"builtin.compaction.openai_remote\",requestId:event.requestId,modelId:requestModel.id,reason:REMOTE_COMPACTION_TIMEOUT_REASON,transport:\"compact-endpoint\",timeout:timedOut(waitedMs,\"local-summary\")}),run:signal=>runOpenAiCompactEndpointCompaction({fetchImpl:dependencies.fetch??fetch,headers:requestHeaders2,model:requestModel,request:transformedRequest,requestId:event.requestId,signal,firstKeptEntryId:event.preparation.firstKeptEntryId,now:dependencies.now??Date.now,emit,origin})})}",
+                    "after": "async function runOpenAiRemoteCompaction(ctx,event,emit,dependencies={}){return restoredRunOpenAiRemoteCompaction(ctx,event,emit,dependencies)}"
                 },
                 {
                     "before": "\"stopReason\"in message}function summarizationStream(context,model,requestContext,options){let runtime=context.modelRegistry?.modelRuntime;return runtime?runtime.stream(model,requestContext,options):stream(model,requestContext,options)}async function generateSummaryMessage(options){let requestC",
@@ -617,8 +613,8 @@ export const recipe = {
                     "after": "remoteCompaction};let inheritedWarmFailure;if(claimedWarmJob&&claimedWarmJob.snapshot.model.provider===model.provider&&claimedWarmJob.snapshot.model.id===model.id){let unlinkAbort=linkAbortSignal(event.signal,claimedWarmJo"
                 },
                 {
-                    "before": "out(timer)}}var WIDGET_KEY2=\"btw\";function btwExtension(pi){let active;function dismiss(ctx,options){let current=active;current&&(active=void 0,options.abort&&current.controller.abort(),current.unsubscribeEscape?.(),current.panel&&ctx.ui.setWidget(WIDGET_KEY2,void 0))}pi.on(\"session_before_switch\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"session_before_fork\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"session_shutdown\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"input\",(_event,ctx)=>{active?.settled&&dismiss(ctx,{abort:!1})}),pi.registerCommand(\"btw\",{description:\"Ask a side question in parallel without touching the main session\",argumentHint:\"<question>\",requiresArguments:!1,handler:async(args,ctx)=>{let question=args.trim();if(!question){if(active){dismiss(ctx,{abort:!0});return}ctx.ui.notify(\"Usage: /btw <question>\",\"warning\");return}let model=ctx.model;if(!model){ctx.ui.notify(\"No active model available for /btw.\",\"error\");return}let snapshot=buildSessionContext2(ctx.sessionManager.getEntries(),ctx.sessionManager.getLeafId()),history=convertToLlm2(snapshot.messages),systemPrompt=ctx.getSystemPrompt(),thinkingLevel=pi.getThinkingLevel(),sessionId=ctx.sessionManager.getSessionId();dismiss(ctx,{abort:!0});let controller=new AbortController,entry={controller,panel:void 0,unsubscribeEscape:void 0,settled:!1};active=entry,ctx.mode===\"tui\"&&ctx.hasUI&&(ctx.ui.setWidget(WIDGET_KEY2,(tui,theme2)=>{let panel=new BtwPanel(question,tui,theme2);return entry.panel=panel,panel.component}),entry.unsubscribeEscape=ctx.ui.onTerminalInput(data=>{active!==entry||isKeyRelease(data)||!matchesKey(data,\"escape\")||dismiss(ctx,{abort:!0})}));let auth=await ctx.modelRegistry.getApiKeyAndHeaders(model);if(!auth.ok){if(active!==entry)return;dismiss(ctx,{abort:!1}),ctx.ui.notify(`/btw: ${auth.error}`,\"error\");return}try{let context=buildSideQueryContext({systemPrompt,history,question,promptContextWindow:getSideQueryPromptContextWindow(model)}),{replyText}=await runSideQuery({model:auth.baseUrl?{...model,baseUrl:auth.baseUrl}:model,auth:{apiKey:auth.apiKey,headers:auth.headers,extraBody:auth.extraBody},sessionId,thinkingLevel:thinkingLevel===\"off\"?void 0:thinkingLevel,streamFn:(streamModel,streamContext,options)=>ctx.modelRegistry.modelRuntime.streamSimple(streamModel,streamContext,options)},context,{signal:controller.signal,onTextDelta:delta=>{active===entry&&entry.panel?.appendText(delta)}});if(active!==entry)return;entry.settled=!0,entry.panel?entry.panel.markDone():ctx.ui.notify(replyText,\"info\")}catch(error2){if(active!==entry)return;entry.settled=!0;let message=error2 instanceof Error?error2.message:String(error2);if(controller.signal.aborted){entry.panel?.markAborted();return}entry.panel?entry.panel.markError(message):ctx.ui.notify(`/btw failed: ${message}`,\"error\")}}})}var GOAL_CACHE_WARMUP_ENTRY_TYPE=\"goal-cache-warmup\",GOAL_",
-                    "after": "out(timer)}}var WIDGET_KEY2=\"btw\";function btwExtension(pi){return restoredBtwExtension(pi)}var GOAL_CACHE_WARMUP_ENTRY_TYPE=\"goal-cache-warmup\",GOAL_"
+                    "before": "function btwExtension(pi){let active;function dismiss(ctx,options){let current=active;current&&(active=void 0,options.abort&&current.controller.abort(),current.unsubscribeEscape?.(),current.panel&&ctx.ui.setWidget(WIDGET_KEY2,void 0))}pi.on(\"session_before_switch\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"session_before_fork\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"session_shutdown\",(_event,ctx)=>{dismiss(ctx,{abort:!0})}),pi.on(\"input\",(_event,ctx)=>{active?.settled&&dismiss(ctx,{abort:!1})}),pi.registerCommand(\"btw\",{description:\"Ask a side question in parallel without touching the main session\",argumentHint:\"<question>\",requiresArguments:!1,handler:async(args,ctx)=>{let question=args.trim();if(!question){if(active){dismiss(ctx,{abort:!0});return}ctx.ui.notify(\"Usage: /btw <question>\",\"warning\");return}let model=ctx.model;if(!model){ctx.ui.notify(\"No active model available for /btw.\",\"error\");return}let snapshot=buildSessionContext(ctx.sessionManager.getEntries(),ctx.sessionManager.getLeafId()),history=convertToLlm(snapshot.messages),systemPrompt=ctx.getSystemPrompt(),thinkingLevel=pi.getThinkingLevel(),sessionId=ctx.sessionManager.getSessionId();dismiss(ctx,{abort:!0});let controller=new AbortController,entry={controller,panel:void 0,unsubscribeEscape:void 0,settled:!1};active=entry,ctx.mode===\"tui\"&&ctx.hasUI&&(ctx.ui.setWidget(WIDGET_KEY2,(tui,theme2)=>{let panel=new BtwPanel(question,tui,theme2);return entry.panel=panel,panel.component}),entry.unsubscribeEscape=ctx.ui.onTerminalInput(data=>{active!==entry||isKeyRelease(data)||!matchesKey(data,\"escape\")||dismiss(ctx,{abort:!0})}));let auth=await ctx.modelRegistry.getApiKeyAndHeaders(model);if(!auth.ok){if(active!==entry)return;dismiss(ctx,{abort:!1}),ctx.ui.notify(`/btw: ${auth.error}`,\"error\");return}try{let context=buildSideQueryContext({systemPrompt,history,question,promptContextWindow:getSideQueryPromptContextWindow(model)}),{replyText}=await runSideQuery({model:auth.baseUrl?{...model,baseUrl:auth.baseUrl}:model,auth:{apiKey:auth.apiKey,headers:auth.headers,extraBody:auth.extraBody},sessionId,thinkingLevel:thinkingLevel===\"off\"?void 0:thinkingLevel,streamFn:(streamModel,streamContext,options)=>ctx.modelRegistry.modelRuntime.streamSimple(streamModel,streamContext,options)},context,{signal:controller.signal,onTextDelta:delta=>{active===entry&&entry.panel?.appendText(delta)}});if(active!==entry)return;entry.settled=!0,entry.panel?entry.panel.markDone():ctx.ui.notify(replyText,\"info\")}catch(error2){if(active!==entry)return;entry.settled=!0;let message=error2 instanceof Error?error2.message:String(error2);if(controller.signal.aborted){entry.panel?.markAborted();return}entry.panel?entry.panel.markError(message):ctx.ui.notify(`/btw failed: ${message}`,\"error\")}}})}",
+                    "after": "function btwExtension(pi){return restoredBtwExtension(pi)}"
                 },
                 {
                     "before": "c function runLookAt(args,signal,ctx,store,dependencies={}){throwIfAborted(signal);let inputs=await loadLookAtInputs(ctx,inputPaths(args),inputData(args)),resolved=resolveVisionModel(loadLookAtChain(ctx,store),ctx.modelRegistry.getAvailable());if(!resolved)throw new Error(\"No image-capable model is available. Configure a vision-capable provider and try look_at again.\");let auth=await ctx.modelRegistry.getApiKeyAndHeaders(resolved.model);if(!auth.ok)throw new Error(`look_at cannot use ${resolved.model.provider}/${resolved.model.id}: ${auth.error}. Configure credentials with /login ${resolved.model.provider} and try again.`);throwIfAborted(signal);let request2=createRequestSignal(signal);try{let userMessage2={role:\"user\",content:[...inputs.map(toImageBlock),{type:\"text\",text:buildLookAtUserMessage(args.goal,inputs.map(input=>input.label))}],timestamp:Date.now()},streamRunner=dependencies.streamRunner??((model,context,options)=>ctx.modelRegistry.modelRuntime.streamSimple(model,context,options)),reasoning=toStreamReasoning(resolved.thinkingLevel),response=await streamRunner(resolved.model,{systemPrompt:LOOK_AT_SYSTEM_PROMPT,messages:[userMessage2]},{...reasoning===void 0?{}:{reasoning},maxTokens:4096,signal:request2.signal}).result();return{model:`${resolved.model.provider}/${resolved.model.id}`,sources:inputs.map(input=>input.label),mimeTypes:inputs.map(input=>input.mimeType),text:responseText(response,request2.signal)}}catch(error2){throw request2.signal.aborted?new Error(\"look_at analysis was aborted.\"):error2}finally{request2.dispose()}}function inputPaths(args){return args.file_paths??(args.file_p",
@@ -641,8 +637,8 @@ export const recipe = {
                     "after": "ppended(entry.id)}_emit(event){this._logSessionEvent(event);if(event.type===\"account_failover\"){emitAccountSwitch(event,this._eventListeners);return;}for(let l of[...this._eventListeners])l(event)}async _emitSessionCompactFailed(event){this._extensi"
                 },
                 {
-                    "before": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev",
-                    "after": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeAccountSwitch?.(),this._unsubscribeAccountSwitch=void 0,this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev"
+                    "before": ".(),this._unsubscribeSettingsSource=void 0,this._unregisterMemoryReport(),this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev",
+                    "after": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeAccountSwitch?.(),this._unsubscribeAccountSwitch=void 0,this._unregisterMemoryReport(),this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev"
                 },
                 {
                     "before": "is._generateSessionTitle(firstPrompt,model,abortController)}async _generateSessionTitle(firstPrompt,model,abortController){try{let auth=await ",
@@ -665,8 +661,8 @@ export const recipe = {
                     "after": ",reserveTokens:branchSummarySettings.reserveTokens,streamFn:(model,context,options)=>this._streamInternalModel(model,context,options,\"branch summary\"),retry:this.settingsManager.getRetrySettings(),callbacks:this."
                 },
                 {
-                    "before": "in configured \\u2014 set one with /fallback.\"});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get",
-                    "after": "in configured \\u2014 set one with /fallback.\"});break;case\"account_failover\":{const notice=formatAccountSwitchNotice(event);this.showNoticeBox({title:notice.title,tone:\"warning\",why:notice.why});break}case\"internal_model_fallback\":this.showNoticeBox({title:`\\u21c6 Model fallback \\u00b7 ${event.source} \\u00b7 ${event.from} \\u2192 ${event.to}`,tone:\"warning\",why:`Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get"
+                    "before": "in configured \\u2014 set one with /fallback.\"});break;case\"auto_retry_start\":{isRetryableProviderError(event.errorMessage)&&this.get",
+                    "after": "in configured \\u2014 set one with /fallback.\"});break;case\"account_failover\":{const notice=formatAccountSwitchNotice(event);this.showNoticeBox({title:notice.title,tone:\"warning\",why:notice.why});break}case\"internal_model_fallback\":this.showNoticeBox({title:`\\u21c6 Model fallback \\u00b7 ${event.source} \\u00b7 ${event.from} \\u2192 ${event.to}`,tone:\"warning\",why:`Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`});break;case\"auto_retry_start\":{isRetryableProviderError(event.errorMessage)&&this.get"
                 },
                 {
                     "before": "function anthropicSubscriptionExtension(pi){registerAnthropicSubscriptionExtension(pi)}",
@@ -771,17 +767,13 @@ export const recipe = {
                 {
                     "before": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}",
                     "after": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.detachAll(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}"
-                },
-                {
-                    "before": "var MAX_SKILL_EXPANSIONS_PER_PROMPT=5;",
-                    "after": "var MAX_SKILL_EXPANSIONS_PER_PROMPT=10;"
                 }
             ]
         },
         {
             "path": "dist/bundle/chunks/session-worker.js",
-            "beforeSha256": "6d2fd7339d6d57d835ca373756e98b0691baa6d0a5fd9e3389ed60df67b6f7f7",
-            "afterSha256": "b8746f276ca7ce36aea54c00074e54425e5bfbb82e1957f7c2fe9fb623a55356",
+            "beforeSha256": "7b7292bb4f04436c98096461095930ef70332744264405da2a08879360b49bb6",
+            "afterSha256": "f412554a4d0b5cbcced178f3d53a5debbc495b68e4f12277b94c7141536a383d",
             "edits": [
                 {
                     "before": "ion\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\nvar __create=Object.create;var __defProp=Object.defineProper",
@@ -840,8 +832,8 @@ export const recipe = {
                     "after": "pended(entry2.id)}_emit(event){this._logSessionEvent(event);if(event.type===\"account_failover\"){emitAccountSwitch(event,this._eventListeners);return;}for(let l11 of[...this._eventListeners])l11(event)}async _emitSessionCompactFailed(event){this._extensi"
                 },
                 {
-                    "before": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev",
-                    "after": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeAccountSwitch?.(),this._unsubscribeAccountSwitch=void 0,this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev"
+                    "before": ".(),this._unsubscribeSettingsSource=void 0,this._unregisterMemoryReport(),this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev",
+                    "after": ".(),this._unsubscribeSettingsSource=void 0,this._unsubscribeAccountSwitch?.(),this._unsubscribeAccountSwitch=void 0,this._unregisterMemoryReport(),this._unsubscribeWakeSources?.(),this._unsubscribeWakeSources=void 0,this._ev"
                 },
                 {
                     "before": "is._generateSessionTitle(firstPrompt,model,abortController)}async _generateSessionTitle(firstPrompt,model,abortController){try{let auth2=await",
@@ -892,12 +884,12 @@ export const recipe = {
                     "after": "T_ESTABLISHMENT_TIMEOUT_MS=3e4}});function btwExtension(pi){return restoredBtwExtension(pi)}var WIDGET_KEY2,init_btw=__esm({\"packages/coding-agent/dis"
                 },
                 {
-                    "before": "lain\",\".webp\":\"image/webp\"}}});async function runLookAt(args2,signal,ctx,store2,dependencies={}){throwIfAborted(signal);let inputs=await loadLookAtInputs(ctx,inputPaths(args2),inputData(args2)),resolved2=resolveVisionModel(loadLookAtChain(ctx,store2),ctx.modelRegistry.getAvailable());if(!resolved2)throw new Error(\"No image-capable model is available. Configure a vision-capable provider and try look_at again.\");let auth2=await ctx.modelRegistry.getApiKeyAndHeaders(resolved2.model);if(!auth2.ok)throw new Error(`look_at cannot use ${resolved2.model.provider}/${resolved2.model.id}: ${auth2.error}. Configure credentials with /login ${resolved2.model.provider} and try again.`);throwIfAborted(signal);let request2=createRequestSignal(signal);try{let userMessage2={role:\"user\",content:[...inputs.map(toImageBlock),{type:\"text\",text:buildLookAtUserMessage(args2.goal,inputs.map(input2=>input2.label))}],timestamp:Date.now()},streamRunner=dependencies.streamRunner??((model,context,options)=>ctx.modelRegistry.modelRuntime.streamSimple(model,context,options)),reasoning=toStreamReasoning(resolved2.thinkingLevel),response=await streamRunner(resolved2.model,{systemPrompt:LOOK_AT_SYSTEM_PROMPT,messages:[userMessage2]},{...reasoning===void 0?{}:{reasoning},maxTokens:4096,signal:request2.signal}).result();return{model:`${resolved2.model.provider}/${resolved2.model.id}`,sources:inputs.map(input2=>input2.label),mimeTypes:inputs.map(input2=>input2.mimeType),text:responseText(response,request2.signal)}}catch(error65){throw request2.signal.aborted?new Error(\"look_at analysis was aborted.\"):error65}finally{request2.dispose()}}function inputPaths(args2){return args2.file_paths??(args2.fil",
-                    "after": "lain\",\".webp\":\"image/webp\"}}});async function runLookAt(args,signal,ctx,store,dependencies={}){return restoredRunLookAt(args,signal,ctx,store,dependencies)}function inputPaths(args2){return args2.file_paths??(args2.fil"
+                    "before": "async function runLookAt(args2,signal,ctx,store3,dependencies={}){throwIfAborted(signal);let inputs=await loadLookAtInputs(ctx,inputPaths(args2),inputData(args2)),resolved2=resolveVisionModel(loadLookAtChain(ctx,store3),ctx.modelRegistry.getAvailable());if(!resolved2)throw new Error(\"No image-capable model is available. Configure a vision-capable provider and try look_at again.\");let auth2=await ctx.modelRegistry.getApiKeyAndHeaders(resolved2.model);if(!auth2.ok)throw new Error(`look_at cannot use ${resolved2.model.provider}/${resolved2.model.id}: ${auth2.error}. Configure credentials with /login ${resolved2.model.provider} and try again.`);throwIfAborted(signal);let request2=createRequestSignal(signal);try{let userMessage2={role:\"user\",content:[...inputs.map(toImageBlock),{type:\"text\",text:buildLookAtUserMessage(args2.goal,inputs.map(input2=>input2.label))}],timestamp:Date.now()},streamRunner=dependencies.streamRunner??((model,context,options)=>ctx.modelRegistry.modelRuntime.streamSimple(model,context,options)),reasoning=toStreamReasoning(resolved2.thinkingLevel),response=await streamRunner(resolved2.model,{systemPrompt:LOOK_AT_SYSTEM_PROMPT,messages:[userMessage2]},{...reasoning===void 0?{}:{reasoning},maxTokens:4096,signal:request2.signal}).result();return{model:`${resolved2.model.provider}/${resolved2.model.id}`,sources:inputs.map(input2=>input2.label),mimeTypes:inputs.map(input2=>input2.mimeType),text:responseText(response,request2.signal)}}catch(error65){throw request2.signal.aborted?new Error(\"look_at analysis was aborted.\"):error65}finally{request2.dispose()}}",
+                    "after": "async function runLookAt(args2,signal,ctx,store3,dependencies={}){return restoredRunLookAt(args2,signal,ctx,store3,dependencies)}"
                 },
                 {
-                    "before": "in configured \\u2014 set one with /fallback.\"});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get",
-                    "after": "in configured \\u2014 set one with /fallback.\"});break;case\"account_failover\":{const notice=formatAccountSwitchNotice(event);this.showNoticeBox({title:notice.title,tone:\"warning\",why:notice.why});break}case\"internal_model_fallback\":this.showNoticeBox({title:`\\u21c6 Model fallback \\u00b7 ${event.source} \\u00b7 ${event.from} \\u2192 ${event.to}`,tone:\"warning\",why:`Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`});break;case\"auto_retry_start\":{isNetworkProviderError(event.errorMessage)&&this.get"
+                    "before": "in configured \\u2014 set one with /fallback.\"});break;case\"auto_retry_start\":{isRetryableProviderError2(event.errorMessage)&&this.get",
+                    "after": "in configured \\u2014 set one with /fallback.\"});break;case\"account_failover\":{const notice=formatAccountSwitchNotice(event);this.showNoticeBox({title:notice.title,tone:\"warning\",why:notice.why});break}case\"internal_model_fallback\":this.showNoticeBox({title:`\\u21c6 Model fallback \\u00b7 ${event.source} \\u00b7 ${event.from} \\u2192 ${event.to}`,tone:\"warning\",why:`Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`});break;case\"auto_retry_start\":{isRetryableProviderError2(event.errorMessage)&&this.get"
                 },
                 {
                     "before": "console.error(`Model fallback reverted: ${event.from} -> ${event.to}${cause}`)}mode===\"json\"&&writeRawStdout(`${JSON.stringify(toJsonEvent",
@@ -1054,17 +1046,13 @@ export const recipe = {
                 {
                     "before": "            providerId: model.provider,\n            modelId: model.id,\n",
                     "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
-                },
-                {
-                    "before": "MAX_SKILL_EXPANSIONS_PER_PROMPT=5}});",
-                    "after": "MAX_SKILL_EXPANSIONS_PER_PROMPT=10}});"
                 }
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-U45BOWV5.js",
-            "beforeSha256": "aefc2076edb822063536b41209f9894965760da7c20c934b7ddd1f4d67d3afae",
-            "afterSha256": "482c9fc6cf63525df327bfaee13b83c2eceda47b37a5bbd8a10e1ab79feb6d1e",
+            "path": "dist/bundle/chunks/chunk-4TK7VCZZ.js",
+            "beforeSha256": "d9a275074f52eacbc3b081cb0ee84bf5b50003a1cee5e6015cfa5c6326ec2ea6",
+            "afterSha256": "141ded0fe0d0d22b71c72133db18a5a7a82d5d20706dac62edb5769ea44f2849",
             "edits": [
                 {
                     "before": "T_TEXT=/rate[ _-]?limit|too many requests|resource_exhausted/i,BILLING_TEXT=/billing|credits?[ _-]?(?:required|exhausted",
@@ -1093,9 +1081,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/rotation-stream-ZD6AU3R5.js",
-            "beforeSha256": "8db3eebe580268ba2a5e417498618af91d6eab6492fa1d62097c5f97baeacc79",
-            "afterSha256": "ec2bf72abb32e8ce1605a4a41e756ada193df7e67aebbc2532f3dd963b908c9b",
+            "path": "dist/bundle/chunks/rotation-stream-C5BM7TMM.js",
+            "beforeSha256": "2cc0480523efe696a58443222839907cf590dab856b62b44ddbfecde5691f811",
+            "afterSha256": "374e759cf79fb919aba4e7da691031db987b772bde5bc7f066403d608e4fbc73",
             "edits": [
                 {
                     "before": "))},now})}export{listRotationSlots,sha256SlotHasher,streamWithCredentialRotation};\n",
@@ -1310,8 +1298,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/settings-manager.js",
-            "beforeSha256": "3d4281ba24eb79a17b4c3266bd5409ba35c90bd5b66caf8077920fc6fc172196",
-            "afterSha256": "030a9d12e41f7a08704d85e33bbb6ff06d92e18f371c64cf137790a8237b0228",
+            "beforeSha256": "a93d35728507dbb92682ce1ec99963d569aabd3db2af83f3bdd3b1e720e38417",
+            "afterSha256": "f5d21fcaea3394821ac692689cf15b3cddda65de50d0629bceb37e41b15fde01",
             "edits": [
                 {
                     "before": "    getRetryFallbackSettings() {",
@@ -1331,9 +1319,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-GIK2N57G.js",
-            "beforeSha256": "610483b6768622927c0b8cbba02f94b8af4b1fe57ab082817ff9555895dd7332",
-            "afterSha256": "38298758579ddb59961c4d9855145c5990c4426ac931ab09f05743cf243784a4",
+            "path": "dist/bundle/chunks/chunk-H4UIUFU5.js",
+            "beforeSha256": "3431c564031e5c9af848e0af7c3a7b7e33d453e4e4ce9a1aed1675022d693a5c",
+            "afterSha256": "42013ed1f179294af85aa3218f5680fdd9c263647fb69df156dcaabfabf0d924",
             "edits": [
                 {
                     "before": "getRetryFallbackSettings(){",
@@ -1351,12 +1339,12 @@ export const recipe = {
         },
         {
             "path": "plugin/extensions/omo-task.js",
-            "beforeSha256": "f0383f72ffd06d5fd3889eee369cdf5a939b43cdcde3cce1a5a1b546d06e16b3",
-            "afterSha256": "1b797381ccc9a5d6e05987e96b4fd6ce26951730ad9cefeeaa116c952f355c51",
+            "beforeSha256": "39e77393fb3b11a656609313e9882e1ec34d4e4b191943bb97854bd6474ae739",
+            "afterSha256": "eeeb2091631446a6c58fb8ec15679120923e6d32dfa205da0b93aa409ddd4ff6",
             "edits": [
                 {
-                    "before": "u=function(e,t,n,r){let{SettingsManager:i}=Fb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=VF(o.getGlobalSettings(),s),l=VF(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(QF)}}:{}}};return i.fromStorage(new YF(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Fb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
-                    "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Fb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(QF)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(QF)}let d=VF(o.getGlobalSettings(),s),l=VF(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new YF(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Fb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
+                    "before": "u=function(e,t,n,r){let{SettingsManager:i}=Lb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=eL(o.getGlobalSettings(),s),l=eL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(nL)}}:{}}};return i.fromStorage(new tL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Lb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
+                    "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Lb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(nL)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(nL)}let d=eL(o.getGlobalSettings(),s),l=eL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new tL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Lb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
                 },
                 {
                     "before": "if(this.workpools.ownsTask(e.taskId))return!1;if(\"error\"!==e.outcome.status",
@@ -1366,19 +1354,19 @@ export const recipe = {
         },
         {
             "path": "dist/bundle/cli.js",
-            "beforeSha256": "dd7f38fb531de5f6a39bdccf070092cfeb19c1f7fc76e89238348db5c0a76edd",
-            "afterSha256": "8acfd5afe2571b0854c37242beca7ed064ebfb8ecce8f86597473d787e311745",
+            "beforeSha256": "d93255c064dc8dd3190741634a60902fdb465c118830197eb117580554f98ba1",
+            "afterSha256": "4e3dcd7183f2d3e2090a071626063a069fee402f93ca432fc80ffd2f565c91f9",
             "edits": [
                 {
                     "before": "snapshot=isBundledNode?await prepareRuntimeSnapshot(entryPath,findNodePackageDir(dirname3(entryPath)),getAgentDir()):void 0;",
-                    "after": "snapshot=void 0;/* omo-mods repair: run the repaired install in place; a runtime snapshot of this build taken before the repair would keep running the stock bundle */"
+                    "after": "snapshot=void 0;/* omo-extension repair: run the repaired install in place; a runtime snapshot of this build taken before the repair would keep running the stock bundle */"
                 }
             ]
         },
         {
             "path": "node_modules/@earendil-works/pi-tui/dist/terminal.js",
-            "beforeSha256": "495e5026c28af0fa448103aa81326831fc49ca0df9c9ffba1e88ec87308787ad",
-            "afterSha256": "f200b44f02fbdfb2ddd6ba1fc5ea2656f8c9c89cb1568656a83bbe22925b49d5",
+            "beforeSha256": "6a76df4ae1cf7cd6fd4f33f19881a1090907186ee7e38da250163156ea397b54",
+            "afterSha256": "c88035ba488a194c741baedf2320c0c630afcbb8261b5588d8ed3e9f165ab204",
             "edits": [
                 {
                     "before": "export function parseCursorPositionResponse(sequence) {\n    const match = /^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);\n    return match\n        ? {\n            row: Number(match[1]),\n            column: Number(match[2]),\n            ...(match[3] === undefined ? {} : { page: Number(match[3]) }),\n        }\n        : undefined;\n}",
@@ -1392,8 +1380,8 @@ export const recipe = {
         },
         {
             "path": "node_modules/@earendil-works/pi-tui/dist/tui.js",
-            "beforeSha256": "d4d5b893c23085cf362f6c7241b8e8da2bf5c1c3836f865e5f75cdf93d277006",
-            "afterSha256": "cbf821572f15a4092057d2975cf5feed8f087cab4bd2d51e655c9aad6158e8e4",
+            "beforeSha256": "297486c09a0e563f6efd25e59df6922aa44ed75cd0bad6194f758e2b18d3a429",
+            "afterSha256": "0355d511716e0bfe068083fcc5bf1b6a4c323d61b8184bf416e0bc74af476fe1",
             "edits": [
                 {
                     "before": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, reason);\n        if (first) {\n            this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n                this.placementEpoch++;\n                this.mouseExternalWritePending = true;\n            });\n            this.applyMouseTracking(this.mouseCaptureEnabled);\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            if (!this.mouseLeases.delete(token))\n                return;\n            if (this.mouseLeases.size === 0)\n                this.applyMouseTracking(false);\n        };\n    }\n    resetMouseCaptureState()",
@@ -1406,9 +1394,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-5N4ZSDFS.js",
-            "beforeSha256": "98e95bd2e21df5fd9f81796b7764af7ea8eff297be63bfa6c1c504ebc32b8c79",
-            "afterSha256": "de4d5373338742dea5a749941a13dc917ab53fe2c248e85a4084bf1c08cfa49f",
+            "path": "dist/bundle/chunks/chunk-J5MUMVWB.js",
+            "beforeSha256": "7a2745cb79f53a0d39cd87c9fe6e222c9acd656588def1205ad06c164e94c2e4",
+            "afterSha256": "97d729dff1dd90f1f4f24792e4d0421babc57eb5390915d51d4ffca412abf6a3",
             "edits": [
                 {
                     "before": "function parseCursorPositionResponse(sequence){let match=/^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);return match?{row:Number(match[1]),column:Number(match[2]),...match[3]===void 0?{}:{page:Number(match[3])}}:void 0}",
@@ -1441,17 +1429,6 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/core/skill-invocation.js",
-            "beforeSha256": "a192b18bb09b93ed7abfb0fcc0aa060f741732f076c0cf4285a129232468b620",
-            "afterSha256": "87ec7bc6e72391a9f0587d0cf93460c69366b7f1710f21e6e7b5e365005c7350",
-            "edits": [
-                {
-                    "before": "export const MAX_SKILL_EXPANSIONS_PER_PROMPT = 5;",
-                    "after": "export const MAX_SKILL_EXPANSIONS_PER_PROMPT = 10;"
-                }
-            ]
-        },
-        {
             "path": "dist/core/credential-pool/rotation-slots.js",
             "beforeSha256": "e18dd1ec9523122679896bc38a0363e0d42da9dcb0e4b6be424687db647b3416",
             "afterSha256": "cf4d111400d99a0189bc96bc2b4ca73d033bc81eab23f5870bc21bb2e864035f",
@@ -1479,6 +1456,6 @@ export const recipe = {
             ]
         }
     ],
-    "omoVersion": "5.1.12",
-    "tuiVersion": "2026.10.2"
+    "omoVersion": "5.1.21",
+    "tuiVersion": "2026.10.10-3"
 };

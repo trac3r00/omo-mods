@@ -6,8 +6,8 @@ runtime code. The upstream copyright and license are preserved in
 
 | OmO release | Engine package | AI dependency alias and package |
 | --- | --- | --- |
+| 5.1.21 | `@code-yeongyu/senpi@2026.10.10-3` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.10-3` (hoisted) |
 | 5.1.16 | `@code-yeongyu/senpi@2026.10.7` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.7` (hoisted) |
-| 5.1.12 | `@code-yeongyu/senpi@2026.10.2` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.2` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -183,6 +183,20 @@ retry inheritance and per-candidate chains on top). Four bundled
 delegation to the repaired core modules, as in 5.1.8. Three added edits raise
 `MAX_SKILL_EXPANSIONS_PER_PROMPT` from 5 to 10 in the core module and both
 bundles.
+
+OmO 5.1.21 ports the 5.1.16 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.10-3 with all 295 edits; its five chunk relocations and two renamed
+anchors are recorded in `test/repair-recipes/REPORT.md` (Revision 14).
+Official artifact identities (npm SHA-512 integrity):
+
+- `omo-ai@5.1.21`:
+  `sha512-nzZbwBDgkXHGI4sLiiBOU4CLpziHqYZK2D7LZ4LefOb3YgDEh/imnyPVfGUMOCeBw5/+nxZ7KGFgIwEqOQzTCw==`
+- `@code-yeongyu/senpi@2026.10.10-3`:
+  `sha512-WGOeRVr1xqVdHG2aixa1/YheaZ3GoudaKzFTFS6oDw/9cdyNwlZ+5S/SUIm5rimVY/p3x+nQH0LlcUwk/R9Z4g==`
+- `@code-yeongyu/senpi-ai@2026.10.10-3`:
+  `sha512-ngBGTZqbcCHIBU9VgNauBOqpGZ+i6Le4qDv1eRa4KxXZPq0ll4qzt6yxjv950SwhRuHPHitvCkn639T8mjesTw==`
+- `@code-yeongyu/senpi-tui@2026.10.10-3`:
+  `sha512-vuuTDgr1/UFdGNOTTAvlWz2nMLM/Ymg9lOVxHBBoYLKt2NVquKr6k6EFHHE2xKecT4ybAbIzwreoiZRb2SqKLw==`
 
 OmO 5.1.16 ports the 5.1.12 recipe onto pristine Senpi, senpi-ai and senpi-tui
 2026.10.7; its relocations, rebases and the edits dropped because upstream now

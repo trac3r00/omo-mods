@@ -96,6 +96,17 @@ engine. Installing the skill, or merely reading this file, does not request a
 live review. Stay inside the user's existing credentials: never add API keys, copy
 another client's auth, or switch a client's account.
 
+### Optional: the workspace bridge
+
+Only when the user asks for it, the reviewer can instead read the planned scope on
+demand through `scripts/bridge.mjs`: a loopback MCP server for this handoff only,
+reached from a ChatGPT conversation over OpenAI's Secure MCP Tunnel. Reading is
+read-only; the reviewer files the report with `submit_report` (contract-checked)
+and may store fixes with `propose_patch` as diffs that are never applied. It needs
+the user's one-time tunnel and plugin setup, and its model choice is not attested:
+label such a review "ChatGPT via bridge, model not attested". Read
+[The workspace bridge](references/bridge.md) before using it.
+
 ## 4. Harvest the artifact, never the echo
 
 Wait for the report file the brief named - watch that path. A marker echoed back from your
