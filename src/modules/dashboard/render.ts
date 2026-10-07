@@ -361,12 +361,11 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 		}
 		if (account.provider === "opengateway" && account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
 		if (account.refreshError) lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
-		const used = credits?.used ?? 0;
-		const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
+		const share = creditShare(credits);
 		const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
 		const tail = spend ? c.dim(` · ${spend}`) : "";
-		if (total && total > 0) lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${tail}`, width));
-		else lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${tail}`, width));
+		if (share) lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${tail}`, width));
+		else lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(creditNote(account))}${tail}`, width));
 	}
 	return lines;
 }
@@ -377,6 +376,22 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
  * longer one (plus any blocked account), then one line per API-key provider. What the strip shows
  * when full quota detail would not fit.
  */
+/**
+ * Share of a prepaid credit used, only when the provider reports how much was spent against it (OpenRouter's
+ * total and usage, Vercel's total_used). A balance alone (OpenGateway's Billing page) has no known total, so
+ * no bar: assuming nothing was spent would draw a false 0%.
+ */
+export function creditShare(credits: AccountRow["credits"]): { percent: number } | undefined {
+	if (!credits || credits.used === undefined) return undefined;
+	const total = credits.limit ?? (credits.balance !== undefined ? credits.used + credits.balance : undefined);
+	return total && total > 0 ? { percent: (credits.used / total) * 100 } : undefined;
+}
+
+function creditNote(account: Pick<AccountRow, "error" | "credits">): string {
+	if (account.error) return "balance unavailable";
+	return account.credits?.balance !== undefined ? "balance" : "no spend yet";
+}
+
 export function quotaSummaryLines(quota: QuotaData, width: number, now: number, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
 	const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...quota.api.map((a) => visibleWidth(a.label))));
@@ -404,7 +419,9 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		const usable = merged.filter((m) => m.account.tier === "included").length;
 		const count = merged.length > 1 ? c.faint(usable < merged.length ? ` · ${usable}/${merged.length} usable` : ` · ${merged.length} accts`) : "";
 		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
-		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${count}`, width));
+		const others = pools.filter((pool) => pool !== tight).map((pool) => `${WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 5)} ${Math.max(0, Math.round(mode === "used" ? pool.usedPercent : 100 - pool.usedPercent))}%`);
+		const rest = others.length ? c.dim(` · ${others.join(" · ")}`) : "";
+		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${rest}${count}`, width));
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
 		if (provider.accounts.length > 1 && interact.identity !== false) lines.push(...quotaIdentity(provider, width));
 		for (const { account } of merged) {
@@ -414,8 +431,7 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 	for (const account of quota.api) {
 		const credits = account.credits;
 		const currency = credits?.currency ?? account.spend?.currency ?? "USD";
-		const used = credits?.used ?? 0;
-		const total = credits?.limit ?? (credits?.balance !== undefined ? used + credits.balance : undefined);
+		const share = creditShare(credits);
 		const stale = account.refreshError;
 		const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left${stale ? " · stale" : ""}`) : "";
 		const name = pad(c.bold(account.label), nameWidth);
@@ -424,10 +440,9 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 			else lines.push(truncateToWidth(`${name} ${c.dim("monitor login required")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
 			continue;
 		}
-		lines.push(truncateToWidth(total && total > 0 ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar((used / total) * 100, barWidth, mode)} ${pct((used / total) * 100)}${left}` : `${name} ${c.dim(account.error ? "balance unavailable" : "no spend yet")}${left}`, width));
+		lines.push(truncateToWidth(share ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${left}` : `${name} ${c.dim(creditNote(account))}${left}`, width));
 		if (account.provider === "opengateway" && interact.identity !== false) {
 			if (account.plan) lines.push(truncateToWidth(`   ${c.dim(account.plan)}`, width));
-			if (account.refreshError) lines.push(truncateToWidth(`   ${c.warn(account.refreshError)}`, width));
 		}
 	}
 	return lines;
@@ -526,6 +541,9 @@ export interface ClockInput {
 	fastMode?: boolean;
 	now: number;
 	timeZone?: string;
+	/** When the session last wrote a message (its log's mtime), and whether a turn is running now. */
+	lastRunAt?: number;
+	running?: boolean;
 }
 
 /**
@@ -542,10 +560,21 @@ export function renderClock(input: ClockInput, width: number, height: number): s
 	const head = ` ${paint("1;38;5;79", time)}  ${c.bold(c.warn(abbreviation))}`;
 	const clockLine = visibleWidth(head) + visibleWidth(iana) + 1 <= width ? `${head} ${c.dim(iana)}` : head;
 	const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model}${input.fastMode ? " · fast" : ""} `) : c.faint(" model not reported yet ");
-	const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width)];
+	const at = input.lastRunAt === undefined ? "" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", ...zone }).format(new Date(input.lastRunAt));
+	const last = input.running ? c.ok(" ● running now") : input.lastRunAt === undefined ? c.faint(" no run yet") : ` ${c.dim("last run")} ${formatDuration(Math.max(0, input.now - input.lastRunAt))} ago ${c.dim(`(${at})`)}`;
+	const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width), truncateToWidth(last, width)];
 	// Herdr keeps a split at least a tenth of its column, so the pane is often taller than its three lines: centre them.
 	const top = Math.max(0, Math.floor((height - lines.length) / 2));
 	return fit([...Array<string>(top).fill(""), ...lines], width, height);
+}
+
+/** One roster line: a sub-heading, or a row that a click or digit key opens by `id`. */
+type RosterEntry = { sub: string } | { id: string; row: (digit: string) => string };
+
+interface RosterSection {
+	heading: string;
+	entries: RosterEntry[];
+	jobs?: boolean;
 }
 
 export function renderRoster(input: RosterInput, width: number, height: number, frame = 0): string[] {
@@ -562,56 +591,117 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	];
 	if (input.ended) lines.push(c.warn(" the session that owned these agents has ended"));
 	if (input.notice) lines.push(truncateToWidth(` ${c.accent(input.notice)}`, width));
-	const room = Math.max(1, height - lines.length - 1);
 	input.rows?.clear();
 	input.keys?.clear();
 	const hereMark = c.accent("● here");
 	input.rows?.set(lines.length, OMO_ROW);
 	lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
 	if (tasks.length === 0 && jobs.length === 0) lines.push(c.dim(" no subagents yet · they appear here as they start"));
-	// Background jobs keep a few rows even when many agents are listed.
-	const jobRows = jobs.length > 0 ? Math.min(jobs.length + 1, Math.max(2, Math.floor((room - 1) / 2))) : 0;
-	const groups = new Map<string, SubagentView[]>();
-	for (const task of tasks) {
-		const key = task.dagRunId ? `dag:${task.dagRunId}` : task.teamRunId ? `team:${task.teamRunId}` : task.id;
-		const members = groups.get(key) ?? [];
-		members.push(task);
-		groups.set(key, members);
-	}
-	const agents: SubagentView[] = [];
-	for (const group of groups.values()) {
-		const first = group[0];
-		const heading = first?.dagRunId ? `DAG ${first.dagName ?? jobs.find((job) => job.kind === "dag" && job.id === first.dagRunId)?.description ?? first.dagRunId}`
-			: first?.teamRunId ? `Team ${first.teamName ?? first.teamRunId}` : undefined;
-		if (heading && lines.length + 2 <= height - 1 - jobRows) lines.push(truncateToWidth(` ${c.accent("◇")} ${c.bold(heading)}`, width));
-		for (const task of group) {
-			if (lines.length >= height - 1 - jobRows) break;
-			const index = agents.length;
-			agents.push(task);
-			input.rows?.set(lines.length, task.id);
-			if (index < LISTED_AGENTS) input.keys?.set(String(index + 1), task.id);
-			const where = input.here === task.id ? hereMark : input.paneByTask[task.id] ? c.teal("▣") : c.faint(elapsed(task, input.now));
+	const mark = (id: string, age: string): string => (input.here === id ? hereMark : input.paneByTask[id] ? c.teal("▣") : c.faint(age));
+	const taskEntry = (task: SubagentView, indent: string): RosterEntry => ({
+		id: task.id,
+		row: (digit) => {
 			const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
 			const identity = task.dagNodeId ?? task.teamMemberName;
-			lines.push(spread(` ${c.faint(index < LISTED_AGENTS ? String(index + 1) : " ")} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${where} `, width));
+			return spread(`${indent}${c.faint(digit)} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${mark(task.id, elapsed(task, input.now))} `, width);
+		},
+	});
+	const heading = (title: string, note: string): string => ` ${c.accent("◆")} ${c.bold(title)} ${c.dim(note)}`;
+	const sections: RosterSection[] = [];
+	const plain = tasks.filter((task) => !task.dagRunId && !task.teamRunId);
+	if (plain.length > 0) {
+		const bad = plain.filter((task) => task.state === "failed").length;
+		sections.push({ heading: heading("Subagents", `${plain.filter((task) => task.state === "running").length} running · ${plain.filter((task) => task.state === "done").length} done${bad ? ` · ${bad} failed` : ""}`), entries: plain.map((task) => taskEntry(task, " ")) });
+	}
+	const runs = new Map<string, SubagentView[]>();
+	const squads = new Map<string, SubagentView[]>();
+	for (const task of tasks) {
+		if (task.dagRunId) runs.set(task.dagRunId, [...(runs.get(task.dagRunId) ?? []), task]);
+		else if (task.teamRunId) squads.set(task.teamRunId, [...(squads.get(task.teamRunId) ?? []), task]);
+	}
+	const dagJobs = jobs.filter((job) => job.kind === "dag");
+	const workflow: RosterEntry[] = [];
+	// A run's line opens its job tab (click or digit) when the run has a job, as its Background row used to.
+	const runLine = (job: BackgroundJob | undefined, text: string): RosterEntry => {
+		if (!job) return { sub: ` ${c.accent("◇")} ${text}` };
+		const key = jobKey(job);
+		return { id: key, row: (digit) => spread(` ${c.faint(digit)} ${c.accent("◇")} ${text}`, `${mark(key, jobAge(job, input.now))} `, width) };
+	};
+	for (const [runId, nodes] of runs) {
+		const job = dagJobs.find((candidate) => candidate.id === runId);
+		const name = nodes.find((node) => node.dagName)?.dagName ?? job?.description ?? runId;
+		const finished = nodes.filter((node) => node.state === "done" || node.state === "failed" || node.state === "cancelled").length;
+		workflow.push(runLine(job, `${c.bold(name)}  ${c.dim(`${finished}/${nodes.length} nodes`)}`), ...nodes.map((node) => taskEntry(node, "  ")));
+	}
+	for (const job of dagJobs) {
+		if (!runs.has(job.id)) workflow.push(runLine(job, `${c.bold(job.description)}  ${c.dim(job.endedAt === undefined ? "starting" : "ended")}`));
+	}
+	if (workflow.length > 0) sections.push({ heading: heading("Workflows", "mass-ulw / DAG"), entries: workflow });
+	if (squads.size > 0) {
+		const entries: RosterEntry[] = [];
+		for (const [runId, members] of squads) entries.push({ sub: ` ${c.accent("◇")} ${c.bold(`Team ${members.find((member) => member.teamName)?.teamName ?? runId}`)}  ${c.dim(`${members.length} member${members.length === 1 ? "" : "s"}`)}` }, ...members.map((member) => taskEntry(member, " ")));
+		sections.push({ heading: heading("Teams", `${squads.size} team${squads.size === 1 ? "" : "s"}`), entries });
+	}
+	const background = jobs.filter((job) => job.kind !== "dag");
+	if (background.length > 0) {
+		const live = background.filter((job) => job.endedAt === undefined).length;
+		sections.push({
+			heading: heading("Background", `${live} live · ${background.length - live} ended`),
+			jobs: true,
+			entries: background.map((job): RosterEntry => {
+				const key = jobKey(job);
+				return { id: key, row: (digit) => spread(` ${c.faint(digit)} ${jobIcon(job, frame)} ${job.description} ${c.dim(jobMeta(job))}`, `${mark(key, jobAge(job, input.now))} `, width) };
+			}),
+		});
+	}
+	// Height budget: every section keeps its heading and first row before any section lists more rows.
+	let remaining = Math.max(0, height - 1 - lines.length);
+	const visible = sections.slice(0, remaining);
+	remaining -= visible.length;
+	const take = visible.map(() => 0);
+	for (const [i, section] of visible.entries()) {
+		const firstRow = section.entries.findIndex((entry) => "id" in entry);
+		const unit = firstRow < 0 ? Math.min(1, section.entries.length) : firstRow + 1;
+		if (unit <= remaining) {
+			take[i] = unit;
+			remaining -= unit;
 		}
 	}
 	const hidden = running.filter((task) => !input.paneByTask[task.id]).length;
-	if (hidden > 0 && lines.length < height - 1 - jobRows) lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
-	if (jobs.length > 0 && lines.length < height - 2) {
-		const live = jobs.filter((job) => job.endedAt === undefined).length;
-		lines.push(truncateToWidth(` ${c.accent("◆")} ${c.bold("Background")} ${c.dim(`${live} live · ${jobs.length - live} ended`)}`, width));
-		let number = agents.length;
-		for (const job of jobs) {
-			if (lines.length >= height - 1) break;
-			const key = jobKey(job);
+	let warn = hidden > 0 && remaining > 0;
+	if (warn) remaining--;
+	for (const [i, section] of visible.entries()) {
+		let at = take[i] ?? 0;
+		while (at < section.entries.length) {
+			const entry = section.entries[at];
+			const next = section.entries[at + 1];
+			const cost = entry && "sub" in entry && next && "id" in next ? 2 : 1;
+			if (cost > remaining) break;
+			at += cost;
+			remaining -= cost;
+		}
+		take[i] = at;
+	}
+	const warning = (): void => {
+		if (warn) lines.push(truncateToWidth(c.warn(` ${hidden} running without a tab (limit ${input.limit})`), width));
+		warn = false;
+	};
+	let number = 0;
+	for (const [i, section] of visible.entries()) {
+		if (section.jobs) warning();
+		lines.push(truncateToWidth(section.heading, width));
+		for (const entry of section.entries.slice(0, take[i])) {
+			if ("sub" in entry) {
+				lines.push(truncateToWidth(entry.sub, width));
+				continue;
+			}
 			const digit = ++number <= LISTED_AGENTS ? String(number) : " ";
-			if (number <= LISTED_AGENTS) input.keys?.set(digit, key);
-			input.rows?.set(lines.length, key);
-			const where = input.here === key ? hereMark : input.paneByTask[key] ? c.teal("▣") : c.faint(jobAge(job, input.now));
-			lines.push(spread(` ${c.faint(digit)} ${jobIcon(job, frame)} ${job.description} ${c.dim(jobMeta(job))}`, `${where} `, width));
+			if (number <= LISTED_AGENTS) input.keys?.set(digit, entry.id);
+			input.rows?.set(lines.length, entry.id);
+			lines.push(entry.row(digit));
 		}
 	}
+	warning();
 	while (lines.length < height - 1) lines.push("");
 	lines.push(truncateToWidth(c.faint(` click or 0-9 switches tabs (0 = OmO) · q closes ${input.navigator ? "this tab" : "this column"}`), width));
 	return lines.slice(0, height);
@@ -648,7 +738,6 @@ const SESSION_MAX = 60;
 const SESSION_MIN = 46;
 const QUOTA_MAX = 84;
 const QUOTA_MIN = 48;
-const TODO_WANT = 56;
 const TODO_MIN = 28;
 
 /** Visible width of a column rendered at its maximum, ignoring trailing padding. */
@@ -659,6 +748,7 @@ function contentWidth(lines: readonly string[]): number {
 /** The Session HUD: where, what it cost, context, cache, memory, watchdog and attention statuses. */
 export function sessionColumnLines(input: StripInput, width: number): string[] {
 	return [
+		...(input.hud?.now ? [truncateToWidth(`${c.dim("now")}  ${input.hud.now}`, width)] : []),
 		...pwdLine(input.cwd, input.hud?.branch, width),
 		...sessionLines(input.view.usage, width, input.hud, input.contextWindow),
 		...memoryLines(input.memory, width, input.now, input.hud !== undefined),
@@ -715,6 +805,8 @@ export function quotaColumnLines(input: StripInput, width: number, height: numbe
 		const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode, { ...(focus ? { focus } : {}), rows }).map((l) => l.replace(/^ {1,3}/, ""));
 		if (detail.length <= height - 1) return detail;
 		rows.clear();
+		const flowed = flowQuotaColumns(input, width, height - 1);
+		if (flowed) return flowed;
 		return quotaSummaryLines(input.quota, width, input.now, input.quotaMode, { ...(focus ? { focus } : {}), rows, identity: height >= 10 });
 	};
 	const rows = new Map<number, string>();
@@ -737,25 +829,78 @@ export function quotaColumnLines(input: StripInput, width: number, height: numbe
 }
 
 /**
+ * Full quota detail in side-by-side columns when it is too tall for one but the column is wide: providers stay
+ * whole (a provider and its account and window lines never split), so each keeps its own windows visible.
+ */
+function flowQuotaColumns(input: StripInput, width: number, rows: number): string[] | undefined {
+	const gap = "  ";
+	// A column never goes narrower than one full detail line needs, so flowing never cuts a line short.
+	// Bars stretch to the width they get, so the need is the narrowest width at which no line is cut.
+	let need = QUOTA_MIN;
+	// Only a cut that reaches a usage line's bar or percentage counts: notes and the trailing reset text may shorten.
+	while (need < QUOTA_MAX && quotaLines(input.quota, need, input.now, false, input.quotaMode, {}).some((line) => line.includes("…") && /[█░]/.test(line) && !/\d%/.test(line))) need += 4;
+	for (let n = 2; n * need + (n - 1) * gap.length <= width; n++) {
+		const colWidth = Math.floor((width - (n - 1) * gap.length) / n);
+		const lines = quotaLines(input.quota, colWidth, input.now, false, input.quotaMode, {}).map((l) => l.replace(/^ {1,3}/, ""));
+		const titles = [...input.quota.providers.map((p) => p.title), ...input.quota.api.map((a) => a.label)];
+		const startsProvider = (line: string): boolean => {
+			const text = line.replace(/\x1b\[[0-9;]*m/g, "");
+			// A provider header is its name alone or padded out to its right-aligned summary (never one space).
+			return titles.some((title) => text.trimEnd() === title || text.startsWith(`${title}  `));
+		};
+		const blocks: string[][] = [];
+		for (const line of lines) {
+			if (startsProvider(line) || blocks.length === 0) blocks.push([line]);
+			else blocks[blocks.length - 1]!.push(line);
+		}
+		const cols: string[][] = [[]];
+		for (const block of blocks) {
+			if (block.length > rows) {
+				// A provider taller than the column continues at the top of the next one.
+				if (cols[cols.length - 1]!.length > 0) cols.push([]);
+				for (let i = 0; i < block.length; i += rows) {
+					if (i > 0) cols.push([]);
+					cols[cols.length - 1]!.push(...block.slice(i, i + rows));
+				}
+				continue;
+			}
+			if (cols[cols.length - 1]!.length + block.length > rows) cols.push([]);
+			cols[cols.length - 1]!.push(...block);
+		}
+		if (cols.length > n) continue;
+		const fitted = cols.map((col) => fit(col, colWidth, rows));
+		return Array.from({ length: Math.max(...cols.map((col) => col.length)) }, (_, row) => fitted.map((col) => col[row] ?? "").join(gap).replace(/\s+$/, ""));
+	}
+	return undefined;
+}
+
+/**
  * Content widths of the Todo, Session and Quota columns sharing `width` cells, 6 of which go to
  * the two separators (or the three panes' borders). Used by the one-pane strip and by the separate
  * Session and Quota panes to size themselves.
  */
 export function hudColumnWidths(input: StripInput, width: number, height: number): { todo: number; session: number; quota: number } {
 	const avail = width - 6;
-	let session = Math.min(SESSION_MAX, contentWidth(sessionColumnLines(input, SESSION_MAX)));
-	let quota = Math.min(QUOTA_MAX, contentWidth(quotaColumnLines(input, QUOTA_MAX, height)));
-	let short = TODO_WANT - (avail - session - quota);
-	const giveSession = Math.max(0, Math.min(short, session - SESSION_MIN));
-	session -= giveSession;
-	short -= giveSession;
-	quota -= Math.max(0, Math.min(short, quota - QUOTA_MIN));
-	if (avail - session - quota < TODO_MIN) {
-		const room = Math.max(0, avail - TODO_MIN);
-		const share = Math.round((room * session) / Math.max(1, session + quota));
-		[session, quota] = [share, room - share];
+	// Todo takes what its longest task needs (never most of the row); Session its content; Quota the rest,
+	// since every subscription's own windows (5h, week, month, credit) need room. Shares scale with the window.
+	// Task rows right-align their counts, so measure the narrowest width at which no task is cut short.
+	const todoCap = Math.max(TODO_MIN, Math.round(avail * 0.3));
+	let todo = TODO_MIN;
+	while (todo < todoCap && todoColumnLines(input, todo, height).slice(1).some((line) => line.includes("…"))) todo = Math.min(todoCap, todo + 4);
+	const sessionCap = Math.max(SESSION_MIN, Math.min(SESSION_MAX, Math.round(avail * 0.28)));
+	let session = Math.max(Math.min(SESSION_MIN, sessionCap), Math.min(sessionCap, contentWidth(sessionColumnLines(input, sessionCap))));
+	let quota = avail - todo - session;
+	if (quota < QUOTA_MIN) {
+		const fromTodo = Math.min(QUOTA_MIN - quota, todo - TODO_MIN);
+		todo -= fromTodo;
+		quota += fromTodo;
 	}
-	return { todo: avail - session - quota, session, quota };
+	if (quota < QUOTA_MIN) {
+		const fromSession = Math.min(QUOTA_MIN - quota, session - SESSION_MIN);
+		session -= Math.max(0, fromSession);
+		quota += Math.max(0, fromSession);
+	}
+	return { todo: avail - session - Math.max(0, quota), session, quota: Math.max(0, quota) };
 }
 
 /**

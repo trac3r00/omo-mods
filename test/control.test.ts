@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 function harness(mode = "print") {
-	const agentDir = mkdtempSync(join(tmpdir(), "omo-ext-control-"));
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-control-"));
 	dirs.push(agentDir);
 	const handlers = new Map<string, Handler>();
 	const commands = new Map<string, Command>();
@@ -205,7 +205,7 @@ describe("control commands", () => {
 		const h = harness("tui");
 		await h.start();
 		await h.command("timer", "25m");
-		const path = timerPath(join(h.agentDir, "omo-extension"));
+		const path = timerPath(join(h.agentDir, "omo-mods"));
 		const timer = readTimer(path);
 		expect(timer?.action).toBe("stop");
 		expect((timer?.deadline ?? 0) - (timer?.startedAt ?? 0)).toBe(1_500_000);

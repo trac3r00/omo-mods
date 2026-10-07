@@ -5,7 +5,7 @@ description: Read Discord server channels and draft or send replies from the CLI
 
 # Discord Messenger
 
-Use `omo-extension discord`. Primary: the official Discord API with a **bot token only**, never a user token or self-bot. Create a bot in the Developer Portal, enable Message Content intent (approval may be required), and invite it to the server with View Channel, Read Message History and Send Messages permissions. Supply its token to `omo-extension discord login` on stdin. Login checks that the account is a bot. Tokens live only in macOS Keychain; never put them in arguments, files, transcripts or logs. Interactive zsh: `read -rs 'TOKEN?Bot token: '; printf '%s' "$TOKEN" | omo-extension discord login; unset TOKEN`.
+Use `omo-mods discord`. Primary: the official Discord API with a **bot token only**, never a user token or self-bot. Create a bot in the Developer Portal, enable Message Content intent (approval may be required), and invite it to the server with View Channel, Read Message History and Send Messages permissions. Supply its token to `omo-mods discord login` on stdin. Login checks that the account is a bot. Tokens live only in macOS Keychain; never put them in arguments, files, transcripts or logs. Interactive zsh: `read -rs 'TOKEN?Bot token: '; printf '%s' "$TOKEN" | omo-mods discord login; unset TOKEN`.
 
 `status` shows the path; `logout` removes the local token, not the provider credential. Without a token, use the signed-in Discord desktop app in `/Applications` through macOS Accessibility. Install/open it and grant your terminal Accessibility permission; Xcode Command Line Tools compile the bundled helper. Missing apps and unsupported AX layouts are reported plainly.
 
@@ -13,11 +13,11 @@ Use `omo-extension discord`. Primary: the official Discord API with a **bot toke
 
 | The user says | Run |
 | --- | --- |
-| "check Discord" | `omo-extension discord chats` (does not mark anything read) |
-| "read the project channel" | `omo-extension discord read "<chat>" -n 80` |
-| "write back..." | `omo-extension discord draft "<chat>" "<text>"`, then show exact chat ID and text |
-| "send it" about that draft | `omo-extension discord send "<exact printed chat ID>" "<exact same text>" --yes` |
-| "cancel the draft" | `omo-extension discord clear "<chat>"` |
+| "check Discord" | `omo-mods discord chats` (does not mark anything read) |
+| "read the project channel" | `omo-mods discord read "<chat>" -n 80` |
+| "write back..." | `omo-mods discord draft "<chat>" "<text>"`, then show exact chat ID and text |
+| "send it" about that draft | `omo-mods discord send "<exact printed chat ID>" "<exact same text>" --yes` |
+| "cancel the draft" | `omo-mods discord clear "<chat>"` |
 
 Add `--json` for processing. Partial names work except for send; use IDs when ambiguous. Use `--` before literal text beginning with `--`, placing flags before it.
 

@@ -7,13 +7,8 @@ const TRANSITION_SLACK_MS = 30_000;
 const FAILURE_RETRY_MS = 10 * 60_000;
 const PRICES_TTL_MS = 5 * 60_000;
 const STATE_DIR = "proxy";
-const LEGACY_STATE_DIR = "ogproxy";
 export function windowStatePath(agentDir) {
     return join(extensionDataDir(agentDir ?? resolveAgentDir()), STATE_DIR, "windows.json");
-}
-/** Legacy read so the first check after the ogproxy rename still sees the last recorded windows. */
-function legacyWindowStatePath(agentDir) {
-    return join(extensionDataDir(agentDir ?? resolveAgentDir()), LEGACY_STATE_DIR, "windows.json");
 }
 function parseWindowState(raw) {
     try {
@@ -31,15 +26,7 @@ function parseWindowState(raw) {
 }
 export function readWindowState(agentDir) {
     try {
-        const state = parseWindowState(readFileSync(windowStatePath(agentDir), "utf8"));
-        if (state)
-            return state;
-    }
-    catch {
-        // Falls through to the legacy path below.
-    }
-    try {
-        return parseWindowState(readFileSync(legacyWindowStatePath(agentDir), "utf8"));
+        return parseWindowState(readFileSync(windowStatePath(agentDir), "utf8"));
     }
     catch {
         return undefined;

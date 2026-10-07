@@ -12,7 +12,7 @@ import { finishOpenGatewayLogin, openGatewayProfilePid, openOpenGatewayLogin, Op
 import { API_CREDIT_READERS } from "../src/modules/usage/providers/api-credits.ts";
 
 test("OpenGateway monitor setup points to Billing when its model is configured", () => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-opengateway-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-opengateway-"));
 	try {
 		const now = Date.parse("2026-09-30T00:00:00Z");
 		const store = new UsageStore(dir);
@@ -68,7 +68,7 @@ test("login and changed Billing markup never turn an unavailable balance into ze
 });
 
 test("a missing dedicated profile requires login without launching or attaching a browser", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-gateway-profile-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-gateway-profile-"));
 	try {
 		await expect(readOpenGatewayBalance("unused", undefined, { profile: dir })).rejects.toMatchObject({ reason: "login-required" });
 	} finally {
@@ -77,7 +77,7 @@ test("a missing dedicated profile requires login without launching or attaching 
 });
 
 test("login cleanup follows the child exit even when its profile lock stays unchanged", async () => {
-	const profile = mkdtempSync(join(tmpdir(), "omo-ext-login-exit-"));
+	const profile = mkdtempSync(join(tmpdir(), "omo-mods-login-exit-"));
 	const executable = join(profile, "browser");
 	writeFileSync(executable, `#!/usr/bin/env node
 const { createServer } = require("node:net");
@@ -117,7 +117,7 @@ server.listen(0, "127.0.0.1", () => symlinkSync("fixture-" + process.pid, join(p
 });
 
 test("quota shows the measured balance and distinguishes a retained stale reading", () => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-gateway-view-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-gateway-view-"));
 	try {
 		const now = Date.parse("2026-09-30T00:00:00Z");
 		const store = new UsageStore(dir);
@@ -137,4 +137,33 @@ test("quota shows the measured balance and distinguishes a retained stale readin
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("only a long-running headless monitor Chrome counts as a stale profile holder", async () => {
+	const { staleMonitorPid } = await import("../src/modules/usage/providers/opengateway.ts");
+	const { mkdtempSync, symlinkSync, rmSync } = await import("node:fs");
+	const { hostname, tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-og-stale-"));
+	try {
+		const profile = join(dir, "opengateway-browser");
+		(await import("node:fs")).mkdirSync(profile);
+		symlinkSync(`${hostname()}-${process.pid}`, join(profile, "SingletonLock"));
+		const headless = "Chrome --headless --user-data-dir=" + profile;
+		expect(staleMonitorPid(profile, () => `01-19:14:45 ${headless}`)).toBe(process.pid);
+		expect(staleMonitorPid(profile, () => `00:30 ${headless}`)).toBeUndefined();
+		expect(staleMonitorPid(profile, () => `01-19:14:45 Chrome --user-data-dir=${profile}`)).toBeUndefined();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a negative Billing balance is read, not reported as unavailable", async () => {
+	const { parseOpenGatewayBilling } = await import("../src/modules/usage/providers/opengateway.ts");
+	for (const text of ["Current balance$-0.04", "Current balance -$0.04"]) {
+		const reading = parseOpenGatewayBilling({ balanceText: text });
+		expect(reading.credits?.balance).toBe(-0.04);
+		expect(reading.tier).toBe("exhausted");
+	}
+	expect(parseOpenGatewayBilling({ balanceText: "Current balance$1,234.50" }).credits?.balance).toBe(1234.5);
 });

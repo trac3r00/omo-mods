@@ -79,11 +79,11 @@ upstream-fixed. Already repaired files are left alone.
 The catalog retains the newest two reviewed OmO releases. An install repaired
 with an older recipe that has since been removed is reported as unsupported;
 restore it by reinstalling OmO with a reviewed version, for example
-`omo-extension upgrade 5.1.16`.
+`omo-mods upgrade 5.1.16`.
 
 ## Maintenance workflow
 
-`omo-extension upgrade [version]` performs the whole workflow below together
+`omo-mods upgrade [version]` performs the whole workflow below together
 with the OmO update itself: it refuses an unreviewed version up front, waits for
 OmO windows to close, stops OmO's background services (`omo host stop`,
 `omo app-server daemon stop`, then SIGTERM for the LSP daemon), installs
@@ -93,23 +93,23 @@ for an npm global install), then applies the recipe.
 
 Automatically: a session that starts on an engine a reviewed recipe covers, with
 the repairs not applied (`pristine` or `outdated`, typically after `omo update`),
-starts one detached `omo-extension upgrade installed --when-idle` job pinned to
-that engine (`OMO_EXTENSION_ENGINE_ROOT`). It never closes a window: it waits
+starts one detached `omo-mods upgrade installed --when-idle` job pinned to
+that engine (`OMO_MODS_ENGINE_ROOT`). It never closes a window: it waits
 until no OmO window is left (15-second polls, gives up after a day and is armed
 again by the next session), stops OmO's background services with that install's
 own `omo`, applies the recipe, and the next session reports the result once. The
-record and log live in `<agent dir>/omo-extension/repair/auto.{json,log}`; a record
+record and log live in `<agent dir>/omo-mods/repair/auto.{json,log}`; a record
 whose process is alive keeps other windows from starting a second job.
-`OMO_EXTENSION_AUTO_REPAIR=0` turns it off. `unsupported`, `mixed` and
+`OMO_MODS_AUTO_REPAIR=0` turns it off. `unsupported`, `mixed` and
 `recovery-needed` are never handled automatically.
 
 Manually:
 
-1. Inspect with `omo-extension repair status`.
+1. Inspect with `omo-mods repair status`.
 2. Close OmO processes using that installation, including shared hosts and
    background memory workers. Do not start an update or another OmO process
    during the repair.
-3. Run `omo-extension repair apply`.
+3. Run `omo-mods repair apply`.
 4. Start fresh OmO processes. Re-login to Claude if the account remains
    authentication-blocked.
 
@@ -126,8 +126,8 @@ The repair command validates the complete recipe, stages its output, and records
 backups and a transaction journal. Individual file replacements are atomic;
 the multi-file operation is not globally atomic.
 
-If interrupted, keep OmO stopped and use `omo-extension repair recover` before
-launching it. `omo-extension repair revert` restores transaction-owned changes,
+If interrupted, keep OmO stopped and use `omo-mods repair recover` before
+launching it. `omo-mods repair revert` restores transaction-owned changes,
 not files subsequently changed by an updater or another writer.
 
 The repair lock coordinates repair commands only. Package managers and new OmO
@@ -139,7 +139,7 @@ replace the maintenance window.
 When a recipe is improved, each changed file keeps its earlier reviewed
 postimages under `superseded`, with the bounded edits that bring each one to the
 current postimage. An installation repaired by an earlier revision (through this
-command or by hand) reports `outdated`; `omo-extension repair apply` upgrades it
+command or by hand) reports `outdated`; `omo-mods repair apply` upgrades it
 in place in the same maintenance window, and `revert` returns exactly the
 previous bytes. Any state other than `patched` or `fixed` - including
 `unsupported` after an OmO update with no reviewed recipe - means OmO's stock

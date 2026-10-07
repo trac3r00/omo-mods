@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { isRecord, writeJsonAtomic } from "../modules/usage/util.js";
+import { safeInterval } from "../shared/timers.js";
 import { iconPng, MANIFEST } from "./icon.js";
 const MAX_BODY = 256 * 1024;
 const PAGE_URL = new URL("./page.html", import.meta.url);
-const TABS = ["chat", "usage", "skills", "activity"];
+const TABS = ["chat", "usage", "skills", "activity", "setup"];
 /** Read per request so page edits apply without restarting OmO; each tab ships as its own script file. */
 export function renderPage() {
     const tabs = TABS.map((tab) => `<script>\n${readFileSync(new URL(`./tabs/${tab}.js`, import.meta.url), "utf8")}</script>`).join("\n");
@@ -50,7 +51,7 @@ function openStream(req, res, start) {
         if (!controller.signal.aborted)
             res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
-    const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
+    const heartbeat = safeInterval("hub.stream.heartbeat", () => res.write(": keep-alive\n\n"), 15_000);
     const stop = () => {
         clearInterval(heartbeat);
         controller.abort();
@@ -79,6 +80,14 @@ function listen(server, port, host = "127.0.0.1") {
         server.once("error", onError);
         server.once("listening", onListening);
         server.listen(port, host);
+    });
+}
+function closeServer(server, connections) {
+    return new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+        for (const socket of connections)
+            socket.destroy();
     });
 }
 const LOGIN_WINDOW_MS = 60_000;
@@ -137,7 +146,7 @@ function createHandler(options) {
                 const section = sections.get(actionMatch[1]);
                 if (!section?.action)
                     return send(res, 404, '{"error":"no such action"}');
-                return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody))));
+                return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: options.login !== undefined })));
             }
             const streamMatch = /^\/api\/stream\/([a-z-]+)$/.exec(url.pathname);
             if (req.method === "GET" && streamMatch?.[1]) {
@@ -165,6 +174,11 @@ export async function startHubServer(options) {
     const token = randomBytes(24).toString("hex");
     let boundPort = options.port;
     const server = createServer(createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` }));
+    const connections = new Set();
+    server.on("connection", (socket) => {
+        connections.add(socket);
+        socket.once("close", () => connections.delete(socket));
+    });
     let lastError;
     for (let attempt = 0; attempt < 10; attempt++) {
         try {
@@ -184,13 +198,18 @@ export async function startHubServer(options) {
     return {
         url,
         port: boundPort,
-        close: () => new Promise((resolve) => server.close(() => resolve())),
+        close: () => closeServer(server, connections),
         async remote(bind, port, hosts, url, login) {
             const allowed = new Set(hosts);
             const remote = createServer(createHandler({ token, sections: options.sections, hostAllowed: (h) => allowed.has(h), login }));
+            const remoteConnections = new Set();
+            remote.on("connection", (socket) => {
+                remoteConnections.add(socket);
+                socket.once("close", () => remoteConnections.delete(socket));
+            });
             await listen(remote, port, bind);
             remote.unref();
-            return { url, close: () => new Promise((resolve) => remote.close(() => resolve())) };
+            return { url, close: () => closeServer(remote, remoteConnections) };
         },
     };
 }
@@ -200,7 +219,7 @@ export class Hub {
     remote;
     dataDir;
     port;
-    constructor(port = Number(process.env.OMO_EXTENSION_PORT ?? 47823)) {
+    constructor(port = Number(process.env.OMO_MODS_PORT ?? 47823)) {
         this.port = port;
     }
     configure(dataDir) {

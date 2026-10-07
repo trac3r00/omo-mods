@@ -1,18 +1,25 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { isRecord, writeJsonAtomic } from "../modules/usage/util.ts";
+import { safeInterval } from "../shared/timers.ts";
 import { iconPng, MANIFEST } from "./icon.ts";
 
 export interface HubSection {
 	id: string;
 	title: string;
 	state(): Promise<unknown>;
-	action?(name: string, body: Record<string, unknown>): Promise<unknown>;
+	/** The hub always passes `context`; secret-bearing actions must treat a missing context like a remote request and refuse. */
+	action?(name: string, body: Record<string, unknown>, context?: ActionContext): Promise<unknown>;
 	/** Largest action body this section accepts (image attachments need more than the default). */
 	maxBody?: number;
 	stream?(params: URLSearchParams, emit: (event: string, data: unknown) => void, signal: AbortSignal): void | Promise<void>;
+}
+
+export interface ActionContext {
+	remote: boolean;
 }
 
 export interface RemoteHub {
@@ -30,7 +37,7 @@ export interface RunningHub {
 
 const MAX_BODY = 256 * 1024;
 const PAGE_URL = new URL("./page.html", import.meta.url);
-const TABS = ["chat", "usage", "skills", "activity"];
+const TABS = ["chat", "usage", "skills", "activity", "setup"];
 
 /** Read per request so page edits apply without restarting OmO; each tab ships as its own script file. */
 export function renderPage(): string {
@@ -75,7 +82,7 @@ function openStream(req: IncomingMessage, res: ServerResponse, start: (emit: (ev
 	const emit = (event: string, data: unknown): void => {
 		if (!controller.signal.aborted) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 	};
-	const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
+	const heartbeat = safeInterval("hub.stream.heartbeat", () => res.write(": keep-alive\n\n"), 15_000);
 	const stop = (): void => {
 		clearInterval(heartbeat);
 		controller.abort();
@@ -105,6 +112,14 @@ function listen(server: Server, port: number, host = "127.0.0.1"): Promise<numbe
 		server.once("error", onError);
 		server.once("listening", onListening);
 		server.listen(port, host);
+	});
+}
+
+function closeServer(server: Server, connections: ReadonlySet<Socket>): Promise<void> {
+	return new Promise((resolve) => {
+		server.close(() => resolve());
+		server.closeAllConnections();
+		for (const socket of connections) socket.destroy();
 	});
 }
 
@@ -164,7 +179,7 @@ function createHandler(options: { token: string; sections: () => ReadonlyMap<str
 				if (headerToken === undefined) return send(res, 401, '{"error":"header token required for actions"}');
 				const section = sections.get(actionMatch[1]);
 				if (!section?.action) return send(res, 404, '{"error":"no such action"}');
-				return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody))));
+				return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: options.login !== undefined })));
 			}
 			const streamMatch = /^\/api\/stream\/([a-z-]+)$/.exec(url.pathname);
 			if (req.method === "GET" && streamMatch?.[1]) {
@@ -191,6 +206,11 @@ export async function startHubServer(options: { port: number; sections: () => Re
 	const token = randomBytes(24).toString("hex");
 	let boundPort = options.port;
 	const server = createServer(createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` }));
+	const connections = new Set<Socket>();
+	server.on("connection", (socket) => {
+		connections.add(socket);
+		socket.once("close", () => connections.delete(socket));
+	});
 	let lastError: unknown;
 	for (let attempt = 0; attempt < 10; attempt++) {
 		try {
@@ -208,13 +228,18 @@ export async function startHubServer(options: { port: number; sections: () => Re
 	return {
 		url,
 		port: boundPort,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: () => closeServer(server, connections),
 		async remote(bind: string, port: number, hosts: readonly string[], url: string, login: RemoteAuth): Promise<RemoteHub> {
 			const allowed = new Set(hosts);
 			const remote = createServer(createHandler({ token, sections: options.sections, hostAllowed: (h) => allowed.has(h), login }));
+			const remoteConnections = new Set<Socket>();
+			remote.on("connection", (socket) => {
+				remoteConnections.add(socket);
+				socket.once("close", () => remoteConnections.delete(socket));
+			});
 			await listen(remote, port, bind);
 			remote.unref();
-			return { url, close: () => new Promise<void>((resolve) => remote.close(() => resolve())) };
+			return { url, close: () => closeServer(remote, remoteConnections) };
 		},
 	};
 }
@@ -226,7 +251,7 @@ export class Hub {
 	private dataDir: string | undefined;
 	private readonly port: number;
 
-	constructor(port = Number(process.env.OMO_EXTENSION_PORT ?? 47823)) {
+	constructor(port = Number(process.env.OMO_MODS_PORT ?? 47823)) {
 		this.port = port;
 	}
 

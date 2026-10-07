@@ -129,7 +129,7 @@ async function mcpCommand(words: readonly string[], ctx: ExtensionContext): Prom
 			enabled: true,
 			transport: "stdio",
 			command: process.execPath,
-			args: [join(extensionPackageRoot(), "bin", "omo-extension.ts"), "aside-mcp"],
+			args: [join(extensionPackageRoot(), "bin", "omo-mods.ts"), "aside-mcp"],
 			env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir },
 		};
 		const tools = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
@@ -203,7 +203,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 		if (starting) return "Aside is still connecting; wait for it.";
 		if (!dataDir) throw new Error("the session has not started yet");
 		if (!ctx.model) throw new Error("select a model first; Aside will use this session's model");
-		if (!health.enabled("aside")) throw new Error(`this OmO build lacks what the handoff needs (${health.all().find((c) => c.feature === "aside")?.detail}); see /ext health`);
+		if (!health.enabled("aside")) throw new Error(`this OmO build lacks what the handoff needs (${health.all().find((c) => c.feature === "aside")?.detail}); see /mods health`);
 		starting = true;
 		try {
 			mkdirSync(dataDir, { recursive: true, mode: 0o700 });

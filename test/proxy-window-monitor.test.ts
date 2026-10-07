@@ -51,7 +51,7 @@ test("the next check lands just after the next scheduled change, and idles when 
 });
 
 test("checks fetch only when due, remember the transition, and never notify it twice", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-ogwin-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-ogwin-"));
 	try {
 		const now = Date.parse("2026-10-03T14:00:00Z");
 		let fetches = 0;
@@ -85,7 +85,7 @@ test("checks fetch only when due, remember the transition, and never notify it t
 });
 
 test("a failed fetch backs off without throwing and keeps the recorded windows", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-ogwin-fail-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-ogwin-fail-"));
 	try {
 		const now = Date.parse("2026-10-03T14:00:00Z");
 		const failing = (async () => {
@@ -95,7 +95,7 @@ test("a failed fetch backs off without throwing and keeps the recorded windows",
 		const state = readWindowState(dir)!;
 		expect(state.nextCheckAt).toBe(now + 10 * 60_000);
 		expect(state.windows).toEqual({});
-		const stored = JSON.parse(readFileSync(join(dir, "omo-extension", "proxy", "windows.json"), "utf8")) as { nextCheckAt: number };
+		const stored = JSON.parse(readFileSync(join(dir, "omo-mods", "proxy", "windows.json"), "utf8")) as { nextCheckAt: number };
 		expect(stored.nextCheckAt).toBe(now + 10 * 60_000);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

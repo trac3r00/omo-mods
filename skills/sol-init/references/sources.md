@@ -31,7 +31,7 @@ not evidence that Astra's observed behaviors occur on Sol.
 The preset files were inspected on 2026-09-26; host documentation was
 previously inspected on 2026-09-25 under this exact root:
 
-`/Users/cminseo/Developer/omo-extension/.qa/omo/5.0.0-0.beta.90/node_modules/@code-yeongyu/senpi/`
+the installed `@code-yeongyu/senpi` package (verified against 5.0.0-0.beta.90)
 
 - dist/core/extensions/builtin/prompt-preset/gpt-6-astra.js:
   a GPT-6 Astra-named preset with Astra-specific commentary. Its claims about
@@ -57,7 +57,7 @@ skill copies; invoking the initializer only writes a gated project profile.
 
 ## Structural provenance and limits
 
-Read all seven files in /Users/cminseo/.agents/skills/astra-init before authoring:
+Read all seven files in the `astra-init` skill directory before authoring:
 SKILL.md, assets/working-agreement.md, assets/task-contract.md,
 references/hosts.md, references/sources.md, references/evaluation.md, and
 agents/openai.yaml. Retained its identity/authority boundaries, task-contract

@@ -5,7 +5,7 @@ description: Read Slack chats and draft or send replies from the CLI. Use when t
 
 # Slack Messenger
 
-Use `omo-extension slack`. Primary: official Slack Web API. Setup: create a Slack app, install it in the workspace, and supply its `xoxp` user token or `xoxb` bot token to `omo-extension slack login` on stdin. Never put tokens in command arguments, files, transcripts or logs. In an interactive zsh terminal: `read -rs 'TOKEN?Token: '; printf '%s' "$TOKEN" | omo-extension slack login; unset TOKEN`. Tokens live only in macOS Keychain. `status` shows the selected path; `logout` removes the local token.
+Use `omo-mods slack`. Primary: official Slack Web API. Setup: create a Slack app, install it in the workspace, and supply its `xoxp` user token or `xoxb` bot token to `omo-mods slack login` on stdin. Never put tokens in command arguments, files, transcripts or logs. In an interactive zsh terminal: `read -rs 'TOKEN?Token: '; printf '%s' "$TOKEN" | omo-mods slack login; unset TOKEN`. Tokens live only in macOS Keychain. `status` shows the selected path; `logout` removes the local token.
 
 Request `channels:read`, `groups:read`, `im:read`, `mpim:read`, corresponding `*:history` scopes, `users:read`, and `chat:write` where that token type supports them. Desktop controls additionally use `users.profile:write`, `dnd:read`, and `dnd:write`. Invite a bot to the channels it needs. Scope changes require reinstalling the Slack app.
 
@@ -15,16 +15,16 @@ Without a token, the fallback reads the signed-in Slack desktop app in `/Applica
 
 | The user says | Run |
 | --- | --- |
-| "anything new in Slack?" | `omo-extension slack chats` (known unread counts first; marks nothing read) |
-| "read the team channel" | `omo-extension slack read "<chat>" -n 80` |
-| "reply to the team..." | `omo-extension slack draft "<chat>" "<text>"`, then show the exact chat ID and text |
-| "send it" about that draft | `omo-extension slack send "<exact printed chat ID>" "<exact same text>" --yes` |
-| "never mind" | `omo-extension slack clear "<chat>"` |
-| "open the team channel in Slack" | `omo-extension slack open "<chat>"` (needs API login to resolve a named chat) |
-| "what's my Slack status?" | `omo-extension slack status-set "text" --emoji :wave: --expires 1h` shows a preview; this does not change status |
+| "anything new in Slack?" | `omo-mods slack chats` (known unread counts first; marks nothing read) |
+| "read the team channel" | `omo-mods slack read "<chat>" -n 80` |
+| "reply to the team..." | `omo-mods slack draft "<chat>" "<text>"`, then show the exact chat ID and text |
+| "send it" about that draft | `omo-mods slack send "<exact printed chat ID>" "<exact same text>" --yes` |
+| "never mind" | `omo-mods slack clear "<chat>"` |
+| "open the team channel in Slack" | `omo-mods slack open "<chat>"` (needs API login to resolve a named chat) |
+| "what's my Slack status?" | `omo-mods slack status-set "text" --emoji :wave: --expires 1h` shows a preview; this does not change status |
 | "set my Slack status to..." | after preview and explicit approval, rerun the exact command with `--yes`; `status-clear --yes` clears it |
-| "turn on DND for 30 minutes" | `omo-extension slack dnd on 30 --yes` after explicit approval; `dnd status` reads, `dnd off --yes` ends it |
-| "which channels are unread?" | `omo-extension slack unread` (unknown counts are kept separate) |
+| "turn on DND for 30 minutes" | `omo-mods slack dnd on 30 --yes` after explicit approval; `dnd status` reads, `dnd off --yes` ends it |
+| "which channels are unread?" | `omo-mods slack unread` (unknown counts are kept separate) |
 
 Add `--json` for processing. Names may be partial for read/draft/clear; ambiguous names require a channel ID. Send requires the exact ID printed by draft. Use `--` before literal text starting with `--` (put flags before it).
 

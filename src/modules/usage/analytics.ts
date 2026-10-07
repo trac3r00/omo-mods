@@ -1,5 +1,6 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { KEY_PRUNE_AGE_MS } from "./ledger.ts";
 import { isRecord, num, readJson, writeJsonAtomic } from "./util.ts";
 
 export interface PerfAggregate {
@@ -198,8 +199,9 @@ export class Analytics {
 			}
 			const rel = relative(this.sessionsDir, path);
 			let size: number;
+			let mtimeMs: number;
 			try {
-				size = statSync(path).size;
+				({ size, mtimeMs } = statSync(path));
 			} catch {
 				continue;
 			}
@@ -210,6 +212,11 @@ export class Analytics {
 			if (size === base.offset) {
 				if (!previous) {
 					this.doc.files[rel] = { ...base, size };
+					changed = true;
+				} else if (base.keys.length > 0 && now - mtimeMs > KEY_PRUNE_AGE_MS) {
+					// A cold file does not grow; its dedup keys are dead weight (aggregates stay).
+					for (const key of base.keys) seen.delete(key);
+					base.keys = [];
 					changed = true;
 				}
 				continue;

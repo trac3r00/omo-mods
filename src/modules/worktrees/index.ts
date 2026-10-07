@@ -31,7 +31,7 @@ export default function worktreesModule(pi: ExtensionAPI, _hub: Hub): void {
 	}
 
 	pi.registerCommand("parallel", {
-		description: "Run an OmO agent in its own git worktree and Herdr workspace, then review and merge its diff (omo-extension)",
+		description: "Run an OmO agent in its own git worktree and Herdr workspace, then review and merge its diff (omo-mods)",
 		argumentHint: "<task> | list | review <n> | feedback <n> <msg> | merge <n> | discard <n>",
 		getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {

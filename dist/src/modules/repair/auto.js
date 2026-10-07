@@ -4,7 +4,7 @@ import { join } from "node:path";
 /** Only states a reviewed recipe can move to `patched` are armed; `unsupported` needs a new recipe, `mixed`/recovery need a person. */
 const REPAIRABLE = new Set(["pristine", "outdated"]);
 export function autoRepairEnabled(env = process.env) {
-    return env.OMO_EXTENSION_AUTO_REPAIR !== "0";
+    return env.OMO_MODS_AUTO_REPAIR !== "0";
 }
 export function autoRepairAction(repair, record, alive, enabled) {
     const live = record !== undefined && alive(record.pid);
@@ -50,7 +50,7 @@ export function armAutoRepair(options) {
         const child = spawn(options.command, [...options.args], {
             detached: true,
             stdio: ["ignore", out, out],
-            env: { ...process.env, OMO_EXTENSION_ENGINE_ROOT: options.engineRoot },
+            env: { ...process.env, OMO_MODS_ENGINE_ROOT: options.engineRoot },
         });
         child.unref();
         if (!child.pid)

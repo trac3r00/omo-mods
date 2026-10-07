@@ -1,6 +1,6 @@
 ---
 name: phone-facetime
-description: Places and manages macOS Phone and FaceTime calls using call URL schemes, Contacts lookup, and Accessibility; reads live call controls and recents without an AppleScript dictionary. Use when the user asks to call someone, check a call, hang up, mute, or inspect recent calls on the Mac.
+description: "Owns phone and FaceTime calls on macOS: place calls via URL schemes and Contacts, read live call state, hang up, mute, list recents. Use when the user asks to call someone or check or end a call on the Mac; prefer it over apple-suite for calls."
 when_to_use: "Use for macOS 26 Phone.app and FaceTime call tasks. Preview the exact call URL and ask the user to confirm before passing --yes; never place a real call merely to test the skill."
 version: 1.0.0
 license: MIT

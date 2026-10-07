@@ -5,16 +5,13 @@ import { join } from "node:path";
 import { managerSections } from "../src/modules/manager/section.ts";
 import { parseFrontmatter, SkillManager, type SkillRoot } from "../src/modules/manager/skills.ts";
 
-// Exact bytes of the stub earlier releases shipped; only this is ever retired.
-const RETIRED_STUB = readFileSync(join(import.meta.dir, "fixtures", "retired-coding-agent-sessions-SKILL.md"), "utf8");
-
 const dirs: string[] = [];
 afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function sandbox() {
-	const root = mkdtempSync(join(tmpdir(), "omo-ext-mgr-"));
+	const root = mkdtempSync(join(tmpdir(), "omo-mods-mgr-"));
 	dirs.push(root);
 	const agentDir = join(root, "agent");
 	const cwd = join(root, "project");
@@ -81,6 +78,7 @@ describe("SkillManager", () => {
 			"apple-suite",
 			"apple-tv",
 			"appshot",
+			"browser",
 			"browser-aside",
 			"create-skills",
 			"discord-messenger",
@@ -108,7 +106,8 @@ describe("SkillManager", () => {
 			"sys-health",
 		]);
 		expect(readFileSync(join(custom, "herdr", "SKILL.md"), "utf8")).toContain("user copy");
-		expect(skills.list().find((s) => s.name === "pro-review")?.imported?.source).toBe("omo-extension (bundled)");
+		expect(skills.list().find((s) => s.name === "pro-review")?.imported?.source).toBe("omo-mods (bundled)");
+		expect(skills.list().find((s) => s.name === "pro-review")?.imported?.hash).toMatch(/^[0-9a-f]{64}$/);
 		expect(skills.installBundled()).toEqual([]);
 	});
 
@@ -142,70 +141,6 @@ describe("SkillManager", () => {
 		expect(installed).not.toContain("coding-agent-sessions");
 		expect(existsSync(join(custom, "coding-agent-sessions"))).toBe(false);
 		expect(skills.list().filter((s) => s.name === "coding-agent-sessions").map((s) => s.origin)).toEqual(["default"]);
-	});
-
-	test("retires a previously bundled disabled stub but keeps user copies", () => {
-		// Given: an earlier release installed the disabled-native stub; real installs lack a provenance record.
-		const box = sandbox();
-		const defaultRoot = join(box.root, "default");
-		const custom = join(box.root, "custom");
-		writeSkill(join(defaultRoot, "coding-agent-sessions"), "coding-agent-sessions", "native transcript router");
-		const stub = join(custom, "coding-agent-sessions");
-		mkdirSync(stub, { recursive: true });
-		writeFileSync(join(stub, "SKILL.md"), RETIRED_STUB);
-		const skills = new SkillManager(box.agentDir, box.cwd, [
-			{ origin: "default", label: "OmO default", path: defaultRoot, writable: false },
-			{ origin: "custom", label: "Custom", path: custom, writable: true },
-		]);
-
-		// When: the new release installs bundled skills.
-		skills.installBundled();
-
-		// Then: the stub is gone and the native router is the only copy.
-		expect(existsSync(stub)).toBe(false);
-		expect(skills.list().filter((s) => s.name === "coding-agent-sessions").map((s) => s.origin)).toEqual(["default"]);
-
-		// And: a user's own copy with the same name is never retired.
-		const userRoot = join(box.root, "user");
-		writeSkill(join(userRoot, "coding-agent-sessions"), "coding-agent-sessions", "user transcript router");
-		const userManager = new SkillManager(box.agentDir, box.cwd, [
-			{ origin: "default", label: "OmO default", path: defaultRoot, writable: false },
-			{ origin: "custom", label: "Custom", path: userRoot, writable: true },
-		]);
-		userManager.installBundled();
-		expect(readFileSync(join(userRoot, "coding-agent-sessions", "SKILL.md"), "utf8")).toContain("user transcript router");
-	});
-
-	test("keeps a marked stub that the user edited, extended, or imported from elsewhere", () => {
-		// Given: three custom copies that still carry the marker but are not the exact shipped stub.
-		const cases = {
-			edited: (dir: string) => writeFileSync(join(dir, "SKILL.md"), `${RETIRED_STUB}\nMy own routing notes.\n`),
-			extended: (dir: string) => {
-				writeFileSync(join(dir, "SKILL.md"), RETIRED_STUB);
-				writeFileSync(join(dir, "notes.md"), "user file");
-			},
-			foreign: (dir: string) => writeFileSync(join(dir, "SKILL.md"), RETIRED_STUB),
-			linked: (dir: string) => {
-				const source = join(dir, "..", "..", "my-linked-stub.md");
-				writeFileSync(source, RETIRED_STUB);
-				symlinkSync(source, join(dir, "SKILL.md"));
-			},
-		};
-		for (const [label, arrange] of Object.entries(cases)) {
-			const box = sandbox();
-			const custom = join(box.root, "custom");
-			const stub = join(custom, "coding-agent-sessions");
-			mkdirSync(stub, { recursive: true });
-			arrange(stub);
-			const skills = new SkillManager(box.agentDir, box.cwd, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);
-			if (label === "foreign") skills.recordProvenance({ [stub]: { source: "https://github.com/someone/skills", importedAt: 1 } });
-
-			// When: bundled skills are installed.
-			skills.installBundled();
-
-			// Then: nothing the user owns is retired.
-			expect(existsSync(join(stub, "SKILL.md"))).toBe(true);
-		}
 	});
 
 	test("creates a skill scaffold and rejects unsafe names", () => {

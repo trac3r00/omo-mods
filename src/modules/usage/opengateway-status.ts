@@ -72,7 +72,7 @@ export function formatOpenGatewayStatus(input: {
 		input.balance
 			? `Balance: ${input.balance.currency} ${input.balance.balance.toFixed(2)}${input.balance.plan ? ` (${input.balance.plan})` : ""}${input.balance.stale ? " (stale)" : ""}`
 			: "Balance unavailable",
-		`Proxy: ${input.proxy?.running ? `running${input.proxy.url ? ` at ${input.proxy.url}` : ""}` : "not running (omo-extension proxy start)"}`,
+		`Proxy: ${input.proxy?.running ? `running${input.proxy.url ? ` at ${input.proxy.url}` : ""}` : "not running (omo-mods proxy start)"}`,
 	];
 	for (const line of input.lines) {
 		const next = nextLabel(line, input.timeZone);

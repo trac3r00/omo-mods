@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import type { RoomAction } from "../src/modules/activity/control-room.ts";
 import type { TaskActivity } from "../src/modules/activity/collect.ts";
 import type { Ledger } from "../src/modules/usage/ledger.ts";
@@ -10,7 +11,7 @@ import type { DashboardState } from "../src/modules/usage/view.ts";
 // Repair, version and status must remain usable even when the normal dashboard/runtime imports are broken.
 if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[2] === "version") {
 	const { packageVersion } = await import("../src/modules/status.ts");
-	process.stdout.write(`omo-extension ${packageVersion()}\n`);
+	process.stdout.write(`omo-mods ${packageVersion()}\n`);
 } else if (process.argv[2] === "status") {
 	const { statusCommand } = await import("../src/modules/status.ts");
 	process.exitCode = await statusCommand(process.argv.slice(3));
@@ -23,6 +24,8 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 } else if (process.argv[2] === "setup") {
 	const { setupCommand } = await import("../src/modules/setup.ts");
 	process.exitCode = await setupCommand(process.argv.slice(3));
+} else if (process.argv[2] === "export-setup" || process.argv[2] === "import-setup") {
+	process.exitCode = await setupBundleCommand(process.argv[2], process.argv.slice(3));
 } else if (process.argv[2] === "aside-mcp") {
 	const { serveAsideMcp } = await import("../src/modules/aside/mcp.ts");
 	await serveAsideMcp();
@@ -35,6 +38,36 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 	process.exitCode = await proxyCommand(process.argv.slice(3));
 } else {
 	process.exitCode = await dashboardMain();
+}
+
+async function setupBundleCommand(command: "export-setup" | "import-setup", args: string[]): Promise<number> {
+	const { exportSetup, importSetup } = await import("../src/modules/console/bundle.ts");
+	const { resolveAgentDir } = await import("../src/shared/paths.ts");
+	const { writeFileSync } = await import("node:fs");
+	const withCredentials = args.includes("--with-credentials");
+	try {
+		if (command === "export-setup") {
+			const flag = args.indexOf("-o");
+			const bundle = await exportSetup({ agentDir: resolveAgentDir(), home: homedir(), withCredentials });
+			const target = resolve(flag >= 0 && args[flag + 1] ? (args[flag + 1] as string) : bundle.filename);
+			writeFileSync(target, bundle.data, { mode: withCredentials ? 0o600 : 0o644 });
+			process.stdout.write(`${target}\n${bundle.files.map((file) => `  ${file}`).join("\n")}\n`);
+			if (withCredentials) process.stdout.write("WARNING: this bundle contains your credentials (auth.json). Keep it private and delete it after use.\n");
+			return 0;
+		}
+		const source = args.find((arg) => !arg.startsWith("-"));
+		if (!source) {
+			process.stdout.write("usage: omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]\n");
+			return 1;
+		}
+		const dryRun = args.includes("--dry-run");
+		const result = await importSetup(resolve(source), { agentDir: resolveAgentDir(), home: homedir(), dryRun, withCredentials });
+		process.stdout.write(`${result.actions.map((line) => `  ${line}`).join("\n")}\n${result.applied ? "Applied." : "Dry run: nothing was written."}\n`);
+		return 0;
+	} catch (error) {
+		process.stderr.write(`${command}: ${error instanceof Error ? error.message : String(error)}\n`);
+		return 1;
+	}
 }
 
 async function dashboardMain(): Promise<number> {
@@ -61,26 +94,28 @@ const [
 	import("../src/modules/dashboard/teardown.ts"),
 ]);
 
-const HELP = `omo-extension - add-ons for OmO
+const HELP = `omo-mods - add-ons for OmO
 
-  omo-extension --version                                    Print this extension's version
-  omo-extension status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
-  omo-extension web [usage|skills|activity]                  Open the dashboard in your browser (chat needs a running OmO: /ext chat)
-  omo-extension usage [status|json]                          Usage, quota and token stats from stored data
-  omo-extension usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
-  omo-extension activity [--watch]                           Background tasks and Herdr agents
-  omo-extension dashboard todo|stats|quota|clock|roster|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
-  omo-extension timer [--watch]                              The running OmO timer
-  omo-extension herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
-  omo-extension setup                                        Register this npm install with OmO (once, after npm i -g omo-extension)
-  omo-extension upgrade [version|latest|beta|installed] [--no-wait|--force|--when-idle]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it; installed --when-idle is the unattended re-apply sessions start
-  omo-extension repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
-  omo-extension slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
-  omo-extension discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
-  omo-extension proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
-  omo-extension aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
+  omo-mods --version                                    Print this extension's version
+  omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
+  omo-mods web [usage|skills|activity|setup]            Open the dashboard in your browser (chat needs a running OmO: /mods chat)
+  omo-mods usage [status|json]                          Usage, quota and token stats from stored data
+  omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
+  omo-mods activity [--watch]                           Background tasks and Herdr agents
+  omo-mods dashboard todo|stats|quota|clock|roster|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
+  omo-mods timer [--watch]                              The running OmO timer
+  omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
+  omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)
+  omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
+  omo-mods upgrade [version|latest|beta|installed] [--no-wait|--force|--when-idle]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it; installed --when-idle is the unattended re-apply sessions start
+  omo-mods repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
+  omo-mods slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
+  omo-mods discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
+  omo-mods proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
+  omo-mods aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
-Inside OmO: /ext, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
+Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
 
 const color: ThemeLike = {
 	fg: (c, text) => {
@@ -105,6 +140,8 @@ async function watch(
 	shouldExit: () => boolean | Promise<boolean> = () => false,
 	onKey: (key: string) => "quit" | undefined = (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
 	mouse: boolean | "hover" | (() => boolean | "hover") = false,
+	/** Milliseconds to wait before the next frame; a key press or a resize cuts the wait short. */
+	delay: () => number = () => 250,
 ): Promise<void> {
 	// 1000 reports clicks, 1003 adds pointer motion (hover), 1006 makes both SGR-encoded.
 	// Any of them makes Herdr hand wheel and drag to this pane, so native scroll and selection stop while they are on.
@@ -122,6 +159,7 @@ async function watch(
 	const screen = new Screen(out);
 	let frame = 0;
 	let stopped = false;
+	let wake: (() => void) | undefined;
 	const stop = (): void => {
 		if (stopped) return;
 		stopped = true;
@@ -138,11 +176,15 @@ async function watch(
 	syncMouse();
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
 	out.on("error", stop);
-	out.on("resize", () => screen.invalidate());
+	out.on("resize", () => {
+		screen.invalidate();
+		wake?.();
+	});
 	if (process.stdin.isTTY) {
 		process.stdin.setRawMode(true);
 		process.stdin.on("data", (data) => {
 			if (onKey(data.toString()) === "quit") stop();
+			wake?.();
 		});
 		process.stdin.on("end", stop);
 	}
@@ -155,7 +197,14 @@ async function watch(
 		} catch (error) {
 			screen.draw(errorLines(error, width));
 		}
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, delay());
+			wake = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+		});
+		wake = undefined;
 	}
 }
 
@@ -250,10 +299,12 @@ async function main(argv: string[]): Promise<number> {
 	const leave = (ownerPane = ownerArg): (() => Promise<boolean>) =>
 		ownerPane ? leaveWhenOwnerGone({ dataDir: extensionDataDir(agentDir), ownerPane, ...selfPane }) : async () => false;
 	const store = new UsageStore(agentDir);
-	const ledger = new Ledger(join(agentDir, "sessions"), store.path("ledger.json"));
+	// Parsing the ledger (megabytes) is only worth it for the commands that read it, never for a pane view.
+	let ledgerOnce: Ledger | undefined;
+	const ledger = (): Ledger => (ledgerOnce ??= new Ledger(join(agentDir, "sessions"), store.path("ledger.json")));
 	switch (command) {
 		case "usage": {
-			const state = usageState(store, ledger, agentDir);
+			const state = usageState(store, ledger(), agentDir);
 			if (arg === "snapshot") {
 				const accounts = state.providers.flatMap((provider) => provider.accounts);
 				const snapshot = publicSnapshot({ accounts, config: state.config, spend: state.spend, ...(state.insights ? { insights: state.insights } : {}), now: state.generatedAt });
@@ -280,20 +331,21 @@ async function main(argv: string[]): Promise<number> {
 			const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent"] as const;
 			const view = views.find((name) => name === arg);
 			if (!view || !ownerPane) {
-				process.stdout.write("usage: omo-extension dashboard todo|stats|quota|clock|session|roster|agent --owner <herdr pane id of the OmO session>\n");
+				process.stdout.write("usage: omo-mods dashboard todo|stats|quota|clock|session|roster|agent --owner <herdr pane id of the OmO session>\n");
 				return 1;
 			}
-			const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer } = await import("../src/modules/dashboard/watch.ts");
+			const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer, fileStamp, mtimeCache, PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.ts");
 			const { readDashboardConfig } = await import("../src/modules/dashboard/config.ts");
 			let quota: { providers: DashboardState["providers"]; api: DashboardState["api"] } = { providers: [], api: [] };
 			let quotaAt = 0;
 			let quotaIdentity = "";
+			const models = mtimeCache(() => store.models());
 			const options = {
 				dataDir: extensionDataDir(agentDir),
 				ownerPane,
 				sessionsDir: join(agentDir, "sessions"),
 				quota: (identity?: Parameters<typeof buildDashboard>[0]["identity"]) => {
-					const key = JSON.stringify([identity ?? null, store.snapshot().updatedAt]);
+					const key = JSON.stringify([identity ?? null, fileStamp(store.path("snapshot.json"))]);
 					if (key !== quotaIdentity || Date.now() - quotaAt >= 10_000) {
 						const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, ...(identity ? { identity } : {}), now: Date.now() });
 						quota = { providers: state.providers, api: state.api };
@@ -302,7 +354,7 @@ async function main(argv: string[]): Promise<number> {
 					}
 					return quota;
 				},
-				contextWindow: (key: string | undefined) => (key ? Object.values(store.models()).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
+				contextWindow: (key: string | undefined) => (key ? Object.values(models(store.path("models.json"))).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
 				rows: () => process.stdout.rows || 40,
 				...(process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {}),
 				...(argv.includes("--nav") ? { navigator: true } : {}),
@@ -313,7 +365,7 @@ async function main(argv: string[]): Promise<number> {
 				: view === "agent" ? agentPaneRenderer(options)
 				: sessionPaneRenderer(options, view === "session" ? "strip" : view);
 			const paneMouse = pane.mouse ?? false;
-			await watch(pane.render, leave(ownerPane), pane.onKey, () => (readDashboardConfig(options.dataDir).mouse ? paneMouse : false));
+			await watch(pane.render, leave(ownerPane), pane.onKey, () => (readDashboardConfig(options.dataDir).mouse ? paneMouse : false), () => pane.intervalMs?.() ?? PANE_IDLE_MS);
 			return 0;
 		}
 		case "timer": {
@@ -365,19 +417,27 @@ async function main(argv: string[]): Promise<number> {
 			hub.register({
 				id: "usage",
 				title: "Usage",
-				state: async () => usageState(store, ledger),
+				state: async () => usageState(store, ledger()),
 				action: async (name, body) => {
 					if (name === "paid") store.saveConfig({ paidPolicy: body.value === "never" ? "never" : "last-resort" });
 					else if (name !== "refresh") throw new Error("account routing changes need a running OmO session: use /usage there");
-					return usageState(store, ledger);
+					return usageState(store, ledger());
 				},
 			});
 			const managers = createManagers(agentDir, process.cwd());
 			for (const section of managerSections(() => managers)) hub.register(section);
 			hub.register(activitySection(() => dataDir));
+			const { consoleSection } = await import("../src/modules/console/section.ts");
+			const { MODULE_INFO } = await import("../src/modules/registry.ts");
+			const { exportSetup, importSetup } = await import("../src/modules/console/bundle.ts");
+			hub.register(consoleSection({
+				agentDir, dataDir, home: homedir(), moduleInfo: () => MODULE_INFO,
+				exportSetup: (o) => exportSetup({ agentDir, home: homedir(), ...o }),
+				importSetup: (d, o) => importSetup(d, { agentDir, home: homedir(), ...o }),
+			}));
 			const url = await hub.open(arg ?? "usage");
 			openInBrowser(url);
-			process.stdout.write(`OmO Extension dashboard: ${url}\n(ctrl+c to stop)\n`);
+			process.stdout.write(`OmO Mods dashboard: ${url}\n(ctrl+c to stop)\n`);
 			setInterval(() => undefined, 60_000);
 			await new Promise<void>((resolve) => process.once("SIGINT", () => resolve()));
 			await hub.close();

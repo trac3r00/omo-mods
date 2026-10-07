@@ -7,7 +7,6 @@ import { createPriceCache } from "../proxy/pricing.js";
 import { proxyAlive, readProxyState } from "../proxy/state.js";
 import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.js";
 import { shortProvider } from "./runtime.js";
-import { DashboardPanel } from "./tui.js";
 import { statusLine } from "./view.js";
 const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"];
 const openGatewayPriceCache = createPriceCache({ ttlMs: 60_000 });
@@ -47,6 +46,7 @@ async function openOverlay(ctx, rt, run, hub) {
     };
     await rt.refreshIdentity(ctx);
     const state = rt.dashboard();
+    const { DashboardPanel } = await import("./tui.js");
     await ctx.ui.custom((tui, theme, _keybindings, done) => new DashboardPanel(tui, theme, state, onAction, done), {
         overlay: true,
         overlayOptions: { width: "90%", maxHeight: "90%", anchor: "center" },
@@ -85,7 +85,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                 const state = readProxyState();
                 return ctx.ui.notify(state && proxyAlive(state)
                     ? `OpenGateway proxy: running at ${state.url}`
-                    : "OpenGateway proxy: not running (omo-extension proxy start)", "info");
+                    : "OpenGateway proxy: not running (omo-mods proxy start)", "info");
             }
             if (rest[0] !== undefined && rest[0] !== "status" && rest[0] !== "prices") {
                 throw new Error("usage: /usage opengateway login | status | prices [filter] | proxy");
@@ -215,7 +215,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
         }
         case "snapshot": {
             rt.writePublicSnapshot();
-            return ctx.ui.notify(`Wrote ${store.path("state.json")} (schema omo-extension.usage/v1)`, "info");
+            return ctx.ui.notify(`Wrote ${store.path("state.json")} (schema omo-mods.usage/v1)`, "info");
         }
         default:
             return ctx.ui.notify(`Unknown subcommand "${sub}". Try: ${SUBCOMMANDS.join(", ")}`, "warning");
@@ -223,7 +223,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
 }
 export function registerUsageCommand(pi, rt, run, hub) {
     pi.registerCommand("usage", {
-        description: "Quota, usage and account routing dashboard (omo-extension)",
+        description: "Quota, usage and account routing dashboard (omo-mods)",
         argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]|proxy]",
         getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
         handler: async (args, ctx) => {

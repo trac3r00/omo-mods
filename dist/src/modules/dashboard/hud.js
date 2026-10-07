@@ -4,9 +4,9 @@ import { color as c, truncateToWidth } from "../../shared/ansi.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardDir } from "./config.js";
 /** Statuses that need eyes in the input area stay in OmO's footer; everything else moves to the Todo pane. */
-export const FOOTER_STATUS_KEYS = new Set(["omo-extension.control", "aside"]);
+export const FOOTER_STATUS_KEYS = new Set(["omo-mods.control", "aside"]);
 /** Shown in their own pane sections, so the pane's status line skips them. */
-export const SECTION_STATUS_KEYS = new Set(["memory", "omo-extension.usage"]);
+export const SECTION_STATUS_KEYS = new Set(["memory", "omo-mods.usage"]);
 function hudPath(dataDir, ownerPane) {
     return join(dashboardDir(dataDir), "hud", `${ownerPane.replace(/[^\w.-]/g, "_")}.json`);
 }

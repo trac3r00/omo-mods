@@ -63,7 +63,7 @@ export class AsideRepl {
             throw new Error("the Aside CLI is not installed (Aside > Settings > Developers > Install)");
         const repl = new AsideRepl(bin);
         try {
-            await repl.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "omo-extension", version: "1" } });
+            await repl.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "omo-mods", version: "1" } });
             repl.child.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`);
             return repl;
         }

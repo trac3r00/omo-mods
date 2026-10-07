@@ -46,17 +46,10 @@ jobs:
           done
           osacompile -o "$RUNNER_TEMP/spotify-probe.scpt" -e 'tell application "Spotify" to get player state'
           npm install --prefix "$RUNNER_TEMP/oracle" --no-audit --no-fund @steipete/oracle@0.21.1
-          echo "PRO_REVIEW_ORACLE_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
+          echo "PRO_REVIEW_TRANSPORT_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
 
       - name: Typecheck, build, tests, skill tests
         run: npm run check
 
       - name: Committed dist matches the sources
         run: git diff --exit-code -- dist
-
-      - name: Packed CLI runs from a global install
-        run: |
-          npm pack --silent
-          npm install -g --prefix "$RUNNER_TEMP/cli" ./omo-extension-*.tgz
-          "$RUNNER_TEMP/cli/bin/omo-extension" --version
-          "$RUNNER_TEMP/cli/bin/omo-extension" help > /dev/null

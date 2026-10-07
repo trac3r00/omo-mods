@@ -28,6 +28,26 @@ test("native task redraws stay hidden without clearing unrelated widgets", () =>
 	expect(ui.setWidget).toBe(original);
 });
 
+test("OmO's DAG / mass-ulw widget leaves the chat with the subagent widget and each comes back with its own latest content", () => {
+	const writes: Array<{ key: string; content: unknown }> = [];
+	const ui: Pick<ExtensionUIContext, "setWidget"> = { setWidget: (key, content) => { writes.push({ key, content }); } };
+	const route = routeTaskWidget(ui);
+	ui.setWidget("omo-dag", ["run 1/3"]);
+	ui.setWidget("omo-task", ["agent"]);
+	route.setHidden(true);
+	expect(writes.slice(-2).sort((a, b) => a.key.localeCompare(b.key))).toEqual([{ key: "omo-dag", content: undefined }, { key: "omo-task", content: undefined }]);
+	writes.length = 0;
+	ui.setWidget("omo-dag", ["run 2/3"]);
+	expect(writes).toEqual([]);
+	route.setHidden(false);
+	expect(writes).toContainEqual({ key: "omo-dag", content: ["run 2/3"] });
+	expect(writes).toContainEqual({ key: "omo-task", content: ["agent"] });
+	route.setHidden(true);
+	writes.length = 0;
+	route.dispose();
+	expect(writes).toContainEqual({ key: "omo-dag", content: ["run 2/3"] });
+});
+
 test("reload cleanup restores the last native write including removal", () => {
 	const writes: unknown[] = [];
 	const ui: Pick<ExtensionUIContext, "setWidget"> = { setWidget: (_key, content) => { writes.push(content); } };

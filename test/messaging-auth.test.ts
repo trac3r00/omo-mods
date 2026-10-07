@@ -138,5 +138,5 @@ test("removes only the local Keychain entry when logging out", async () => {
 	// When
 	await keychain.remove("discord");
 	// Then
-	expect(calls).toEqual([{ command: "/usr/bin/security", args: ["delete-generic-password", "-s", "omo-extension.messaging.discord", "-a", "omo-extension"] }]);
+	expect(calls).toEqual([{ command: "/usr/bin/security", args: ["delete-generic-password", "-s", "omo-mods.messaging.discord", "-a", "omo-mods"] }]);
 });

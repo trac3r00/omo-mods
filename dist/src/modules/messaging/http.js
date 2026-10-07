@@ -18,7 +18,7 @@ export class Http {
             // Match the repo's native HTTP seam, with a deadline and no automatic POST retries.
             response = await this.fetcher(url.href, {
                 method: request.body ? "POST" : "GET",
-                headers: { Authorization: this.authorization, "Content-Type": "application/json", "User-Agent": "omo-extension messaging" },
+                headers: { Authorization: this.authorization, "Content-Type": "application/json", "User-Agent": "omo-mods messaging" },
                 ...(request.body ? { body: JSON.stringify(request.body) } : {}),
                 signal: AbortSignal.timeout(15_000),
                 redirect: "error",

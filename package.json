@@ -1,16 +1,17 @@
 {
-  "name": "omo-extension",
+  "name": "omo-mods",
   "version": "0.8.1",
+  "private": true,
   "description": "Make complex OmO ideas and features easy to use and automate routine work through native workflows, with quota-aware routing, warm caches, live agent control, interactive feedback, and reliable upgrades for the best OmO performance.",
   "type": "module",
   "license": "MIT",
   "author": "trac3r00 (https://github.com/trac3r00)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/trac3r00/omo-extension.git"
+    "url": "git+https://github.com/trac3r00/omo-mods.git"
   },
-  "homepage": "https://github.com/trac3r00/omo-extension#readme",
-  "bugs": "https://github.com/trac3r00/omo-extension/issues",
+  "homepage": "https://github.com/trac3r00/omo-mods#readme",
+  "bugs": "https://github.com/trac3r00/omo-mods/issues",
   "keywords": [
     "omo",
     "omo-ai",
@@ -29,20 +30,8 @@
     ]
   },
   "bin": {
-    "omo-extension": "./dist/bin/omo-extension.js"
+    "omo-mods": "./dist/bin/omo-mods.js"
   },
-  "files": [
-    "src",
-    "bin",
-    "dist",
-    "skills",
-    "docs/runtime-repairs.md",
-    "docs/images/dashboard-usage.png",
-    "docs/images/dashboard-skills.png",
-    "CHANGELOG.md",
-    "README.md",
-    "LICENSE"
-  ],
   "engines": {
     "node": ">=24.0.0"
   },
@@ -50,13 +39,12 @@
     "link-host": "node scripts/link-host.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
-    "prepack": "npm run build",
     "test": "bun test",
     "check": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "compat": "bun scripts/compat.ts",
-    "prepublishOnly": "node scripts/publish-guard.mjs && npm run check && bun scripts/compat.ts latest"
+    "preflight": "bun scripts/preflight.ts"
   },
-  "omoExtension": {
+  "omoMods": {
     "testedWith": [
       "2026.10.2",
       "2026.10.7"

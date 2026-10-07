@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cacheHitRate, Ledger, summarize } from "../src/modules/usage/ledger.ts";
@@ -20,7 +20,7 @@ function assistantLine(at: number, usage: Record<string, unknown>, model = "gpt-
 
 describe("Ledger", () => {
 	test("scans incrementally, ignores partial lines, and de-duplicates forked copies", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-ledger-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-ledger-"));
 		dirs.push(root);
 		const sessions = join(root, "sessions", "proj");
 		mkdirSync(sessions, { recursive: true });
@@ -46,7 +46,7 @@ describe("Ledger", () => {
 	});
 
 	test("counts model calls an Aside handoff served, under the responding model, incrementally", () => {
-		const root = mkdtempSync(join(tmpdir(), "omo-ext-ledger-"));
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-ledger-"));
 		dirs.push(root);
 		mkdirSync(join(root, "sessions"), { recursive: true });
 		const handoffs = join(root, "aside");
@@ -64,5 +64,53 @@ describe("Ledger", () => {
 
 		const month = summarize(ledger.days(), at);
 		expect(month.byModel).toEqual([{ bucket: "anthropic-subscription/claude-opus-5-5", month: { messages: 2, input: 4, output: 150, cacheRead: 40000, cacheWrite: 1000, total: 41154, cost: 0.02 } }]);
+	});
+});
+
+describe("Ledger scan cost", () => {
+	const DAY = 86_400_000;
+	const usage = { input: 100, output: 50, cacheRead: 900, cacheWrite: 0, totalTokens: 1050, cost: { total: 0.01 } };
+
+	function setup(): { root: string; file: string; ledgerPath: string; at: number } {
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-ledger-"));
+		dirs.push(root);
+		mkdirSync(join(root, "sessions", "proj"), { recursive: true });
+		return { root, file: join(root, "sessions", "proj", "a.jsonl"), ledgerPath: join(root, "ledger.json"), at: Date.now() };
+	}
+
+	test("a scan with nothing new does not rewrite ledger.json", () => {
+		const { root, file, ledgerPath, at } = setup();
+		writeFileSync(file, `${assistantLine(at, usage)}\n`);
+		const ledger = new Ledger(join(root, "sessions"), ledgerPath);
+		expect(ledger.scan().newMessages).toBe(1);
+		const past = new Date(at - 1_000_000);
+		utimesSync(ledgerPath, past, past);
+		const before = statSync(ledgerPath).mtimeMs;
+		expect(ledger.scan().newMessages).toBe(0);
+		expect(ledger.scan().newMessages).toBe(0);
+		expect(statSync(ledgerPath).mtimeMs).toBe(before);
+	});
+
+	test("cold files lose their keys but keep totals; a file that grows again is recounted once", () => {
+		const { root, file, ledgerPath, at } = setup();
+		const old = at - 40 * DAY;
+		writeFileSync(file, `${assistantLine(old, usage)}\n${assistantLine(old + 1, { ...usage, output: 60, totalTokens: 1060 })}\n`);
+		utimesSync(file, new Date(old), new Date(old));
+		const ledger = new Ledger(join(root, "sessions"), ledgerPath);
+		ledger.scan(at);
+		const before = summarize(ledger.days(), at).all;
+		ledger.scan(at);
+		const doc = JSON.parse(readFileSync(ledgerPath, "utf8")) as { files: Record<string, { keys: string[]; pruned?: boolean }> };
+		expect(doc.files["proj/a.jsonl"]?.keys).toEqual([]);
+		expect(doc.files["proj/a.jsonl"]?.pruned).toBe(true);
+		expect(summarize(ledger.days(), at).all).toEqual(before);
+		expect(summarize(new Ledger(join(root, "sessions"), ledgerPath).days(), at).all).toEqual(before);
+
+		appendFileSync(file, `${assistantLine(at, { ...usage, output: 70, totalTokens: 1070 })}\n`);
+		const grown = new Ledger(join(root, "sessions"), ledgerPath);
+		expect(grown.scan(at).newMessages).toBe(3);
+		const all = summarize(grown.days(), at).all;
+		expect(all.messages).toBe(3);
+		expect(all.total).toBe(before.total + 1070);
 	});
 });

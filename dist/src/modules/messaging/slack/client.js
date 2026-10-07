@@ -21,7 +21,7 @@ export class SlackClient {
                     "dnd.setSnooze": "dnd:write",
                     "dnd.endSnooze": "dnd:write",
                 }[path] ?? "the scope required by this Slack method");
-                throw new MessagingError("missing_scope", `Slack needs ${scope}. Add that scope to the Slack app, reinstall it, then run omo-extension slack login again.`);
+                throw new MessagingError("missing_scope", `Slack needs ${scope}. Add that scope to the Slack app, reinstall it, then run omo-mods slack login again.`);
             }
             // Only known codes enter output; a malicious response must not echo a token.
             const known = ["missing_scope", "not_allowed_token_type", "invalid_auth", "token_revoked", "channel_not_found", "not_in_channel", "ratelimited"];

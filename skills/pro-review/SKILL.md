@@ -71,6 +71,11 @@ The **Pro engine** reaches the web-only GPT-6 Pro tier through the pinned,
 guarded transport. Read [The Pro engine](references/pro-engine.md) before the
 first live run. The adapter refuses to submit without a visible GPT-6 Pro
 selection, and the engine refuses to publish without recorded Pro evidence.
+When the profile's sign-in state is unknown, or after any login failure, add
+`--keep-browser` and tell the user a ChatGPT window will appear for them to sign
+in; a run without it hides the window, so nobody can sign in. Never kill or
+close a Chrome on the dedicated Pro browser profile, even after a transport disconnect: a
+person may be signing in there, so ask them to quit it.
 If the profile is signed out or the selection cannot be proved, ask for that
 exact human action. Do not use another engine or call a non-Pro result a Pro review.
 

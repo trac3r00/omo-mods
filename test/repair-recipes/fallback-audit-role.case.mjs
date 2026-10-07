@@ -116,7 +116,7 @@ test("D11: parent role handoff must respect no-turn-retry errors", async t => {
   const hopped = await host.handoff({
     taskId: record.task_id, handle, model: role.model, epoch: 0, timestamp: "2026-09-25",
     outcome: { status: "error", failure: { kind: "child-turn-failed",
-      message: "senpi:no-turn-retry: Paused by omo-extension: provider overloaded" } },
+      message: "senpi:no-turn-retry: Paused by omo-mods: provider overloaded" } },
     runStats: { tool_calls: 0 },
   });
   t.diagnostic(JSON.stringify({ hopped, effects }));

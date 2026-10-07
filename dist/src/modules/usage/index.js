@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { watch } from "node:fs";
+import { readdirSync, statSync, watch } from "node:fs";
 import { emitAlert } from "../../shared/alerts.js";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
@@ -18,6 +18,21 @@ const STATUS_REFRESH_MS = 5 * 60_000;
 import { apiSpend, capBreach, isApiProvider } from "./insights.js";
 import { readJson } from "./util.js";
 const EXTENSION_VERSION = readJson(join(extensionPackageRoot(), "package.json"), {}).version ?? "0";
+/** Newest source file this process loaded from: two windows on the same version can still run different code. */
+const EXTENSION_BUILD = (() => {
+    try {
+        const src = join(extensionPackageRoot(), "src");
+        let newest = 0;
+        for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+            if (file.endsWith(".ts"))
+                newest = Math.max(newest, statSync(join(src, file)).mtimeMs);
+        }
+        return newest || undefined;
+    }
+    catch {
+        return undefined;
+    }
+})();
 const isRouted = (provider) => provider !== undefined && ROUTED_PROVIDERS.includes(provider);
 export default function usageModule(pi, hub) {
     // A fallback model must not inherit the previous model's reasoning as visible text.
@@ -29,6 +44,8 @@ export default function usageModule(pi, hub) {
     const run = createUsageActions(rt);
     let pollTimer;
     let stopAuthWatch;
+    // One instance serves every session in the multi-session host; polling stops with the last one.
+    let liveSessions = 0;
     const readingTimers = new Map();
     async function tick(force = false) {
         if (!rt.parts)
@@ -61,7 +78,7 @@ export default function usageModule(pi, hub) {
                 // The window monitor is advisory; polling must keep going.
             }
         }
-        if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION })) {
+        if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION, root: extensionPackageRoot(), ...(EXTENSION_BUILD !== undefined ? { build: EXTENSION_BUILD } : {}) })) {
             await rt.refreshIdentity();
             rt.updateStatus();
             return;
@@ -97,6 +114,7 @@ export default function usageModule(pi, hub) {
         readingTimers.set(provider, timer);
     }
     pi.on("session_start", async (_event, ctx) => {
+        liveSessions++;
         const { parts, created } = rt.init(ctx);
         if (created)
             hub.register({ id: "usage", title: "Usage", state: async () => {
@@ -135,16 +153,19 @@ export default function usageModule(pi, hub) {
                 try {
                     while (pending && !stopped) {
                         pending = false;
-                        const changed = await rt.refreshIdentity();
+                        await rt.refreshIdentity();
                         if (stopped)
                             return;
                         rt.updateStatus();
-                        if (changed)
-                            guarded("usage account quota refresh", async () => {
-                                await parts.engine.refresh({ includeApi: false });
-                                if (!stopped)
-                                    rt.updateStatus();
-                            })();
+                        // A login or logout of any provider (API keys included) re-reads which models are usable and every
+                        // provider's quota, so the Quota pane follows it right away.
+                        guarded("usage account quota refresh", async () => {
+                            if (rt.lastCtx)
+                                updateModelCatalog(parts.store, rt.lastCtx.modelRegistry, Date.now());
+                            await parts.engine.refresh({});
+                            if (!stopped)
+                                rt.updateStatus();
+                        })();
                     }
                 }
                 finally {
@@ -238,6 +259,9 @@ export default function usageModule(pi, hub) {
         rt.updateStatus(ctx);
     });
     pi.on("session_shutdown", async () => {
+        liveSessions = Math.max(0, liveSessions - 1);
+        if (liveSessions > 0)
+            return;
         stopAuthWatch?.();
         stopAuthWatch = undefined;
         if (pollTimer)

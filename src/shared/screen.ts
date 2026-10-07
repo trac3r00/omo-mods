@@ -45,5 +45,5 @@ export class Screen {
 
 export function errorLines(error: unknown, width: number): string[] {
 	const message = error instanceof Error ? error.message : String(error);
-	return [" omo-extension: this view hit an error and keeps retrying", "", ` ${message.split("\n")[0]?.slice(0, Math.max(10, width - 2)) ?? ""}`];
+	return [" omo-mods: this view hit an error and keeps retrying", "", ` ${message.split("\n")[0]?.slice(0, Math.max(10, width - 2)) ?? ""}`];
 }

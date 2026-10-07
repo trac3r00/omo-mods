@@ -34,7 +34,7 @@ function fakeCredential(): Record<string, unknown> {
 }
 
 function harness(policy?: { slots: Record<string, { env: string }> }) {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-pool-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-pool-"));
 	dirs.push(dir);
 	const repository = new CredentialSlotRepository(join(dir, "credential-pool-state.json"));
 	let credential = fakeCredential();
@@ -130,7 +130,7 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 	});
 
 	// Session stickiness exists only in a repaired engine; compat reports a missing recipe as its own failing check.
-	test.skipIf(process.env.OMO_EXTENSION_ENGINE_UNREPAIRED === "1")("native request selects a manual pin over an established session account", async () => {
+	test.skipIf(process.env.OMO_MODS_ENGINE_UNREPAIRED === "1")("native request selects a manual pin over an established session account", async () => {
 		const { adapter, credential, repository } = harness();
 		const selectionState = new Map<string, string | number>([["chatgpt-subscription\0session-a", "default"]]);
 		await adapter.setPin("chatgpt-subscription", "default");
@@ -149,7 +149,7 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 
 	test("quota pin action switches the native account without rewriting priority", async () => {
 		const { adapter, credential } = harness();
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-action-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-action-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		store.saveConfig({ accountPriority: { "chatgpt-subscription": ["default", "login-2", "login-3"] } });

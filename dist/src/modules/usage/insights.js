@@ -110,7 +110,7 @@ export function readingProvenance(account, now, pollSeconds) {
         return "stale";
     return "official";
 }
-export const SNAPSHOT_SCHEMA = "omo-extension.usage/v1";
+export const SNAPSHOT_SCHEMA = "omo-mods.usage/v1";
 export const EXIT = { ok: 0, staleData: 3, allExhausted: 4, spendCapReached: 5 };
 export function publicSnapshot(input) {
     const accounts = input.accounts

@@ -1,4 +1,5 @@
 import type { HubSection } from "../../hub/hub.ts";
+import { exportSkills, extractSkillArchive } from "./skill-archive.ts";
 import { SkillManager, type SkillOrigin } from "./skills.ts";
 
 function str(body: Record<string, unknown>, key: string): string {
@@ -21,6 +22,7 @@ export function managerSections(managers: () => Managers): HubSection[] {
 		{
 			id: "skills",
 			title: "Skills",
+			maxBody: 64 * 1024 * 1024,
 			state: skillsState,
 			async action(name, body) {
 				const m = managers().skills;
@@ -57,6 +59,21 @@ export function managerSections(managers: () => Managers): HubSection[] {
 						const names = Array.isArray(body.names) ? body.names.filter((n): n is string => typeof n === "string") : undefined;
 						const imported = await m.import(str(body, "source"), { ...(names ? { names } : {}), overwrite: body.overwrite === true });
 						return { state: await skillsState(), imported };
+					}
+					case "export": {
+						const names = Array.isArray(body.names) ? body.names.filter((n): n is string => typeof n === "string") : [];
+						const out = await exportSkills(m, names);
+						return { filename: out.filename, base64: out.data.toString("base64"), names: out.names };
+					}
+					case "import-archive": {
+						const names = Array.isArray(body.names) ? body.names.filter((n): n is string => typeof n === "string") : undefined;
+						const extracted = await extractSkillArchive(Buffer.from(str(body, "base64"), "base64"));
+						try {
+							const imported = await m.import(extracted.dir, { ...(names ? { names } : {}), overwrite: body.overwrite === true });
+							return { state: await skillsState(), imported };
+						} finally {
+							extracted.cleanup();
+						}
 					}
 					case "update": {
 						const path = str(body, "path");

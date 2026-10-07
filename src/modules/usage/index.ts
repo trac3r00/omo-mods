@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { watch } from "node:fs";
+import { readdirSync, statSync, watch } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
@@ -22,6 +22,19 @@ import { apiSpend, capBreach, isApiProvider } from "./insights.ts";
 import { readJson } from "./util.ts";
 
 const EXTENSION_VERSION = readJson<{ version?: string }>(join(extensionPackageRoot(), "package.json"), {}).version ?? "0";
+/** Newest source file this process loaded from: two windows on the same version can still run different code. */
+const EXTENSION_BUILD = ((): number | undefined => {
+	try {
+		const src = join(extensionPackageRoot(), "src");
+		let newest = 0;
+		for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+			if (file.endsWith(".ts")) newest = Math.max(newest, statSync(join(src, file)).mtimeMs);
+		}
+		return newest || undefined;
+	} catch {
+		return undefined;
+	}
+})();
 
 const isRouted = (provider: string | undefined): provider is string => provider !== undefined && (ROUTED_PROVIDERS as readonly string[]).includes(provider);
 
@@ -35,6 +48,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	const run = createUsageActions(rt);
 	let pollTimer: ReturnType<typeof setInterval> | undefined;
 	let stopAuthWatch: (() => void) | undefined;
+	// One instance serves every session in the multi-session host; polling stops with the last one.
+	let liveSessions = 0;
 	const readingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	async function tick(force = false): Promise<void> {
@@ -64,7 +79,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 				// The window monitor is advisory; polling must keep going.
 			}
 		}
-		if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION })) {
+		if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION, root: extensionPackageRoot(), ...(EXTENSION_BUILD !== undefined ? { build: EXTENSION_BUILD } : {}) })) {
 			await rt.refreshIdentity();
 			rt.updateStatus();
 			return;
@@ -98,6 +113,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	}
 
 	pi.on("session_start", async (_event, ctx) => {
+		liveSessions++;
 		const { parts, created } = rt.init(ctx);
 		if (created) hub.register({ id: "usage", title: "Usage", state: async () => {
 			await rt.refreshIdentity();
@@ -130,11 +146,14 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 				try {
 					while (pending && !stopped) {
 						pending = false;
-						const changed = await rt.refreshIdentity();
+						await rt.refreshIdentity();
 						if (stopped) return;
 						rt.updateStatus();
-						if (changed) guarded("usage account quota refresh", async () => {
-							await parts.engine.refresh({ includeApi: false });
+						// A login or logout of any provider (API keys included) re-reads which models are usable and every
+						// provider's quota, so the Quota pane follows it right away.
+						guarded("usage account quota refresh", async () => {
+							if (rt.lastCtx) updateModelCatalog(parts.store, rt.lastCtx.modelRegistry, Date.now());
+							await parts.engine.refresh({});
 							if (!stopped) rt.updateStatus();
 						})();
 					}
@@ -224,6 +243,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	});
 
 	pi.on("session_shutdown", async () => {
+		liveSessions = Math.max(0, liveSessions - 1);
+		if (liveSessions > 0) return;
 		stopAuthWatch?.();
 		stopAuthWatch = undefined;
 		if (pollTimer) clearInterval(pollTimer);

@@ -29,7 +29,7 @@ const good: AccountUsage = {
 
 describe("full poll schedule", () => {
 	test("a single-provider refresh does not postpone polling the other accounts, and a failing account does not force a poll every tick", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-engine-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-engine-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		store.mergeAccounts([good], 1_000);
@@ -53,7 +53,7 @@ describe("full poll schedule", () => {
 
 describe("refresh failures", () => {
 	test("a failed browser refresh retains its balance timestamp and adds no fresh history", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-browser-engine-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-browser-engine-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		store.mergeAccounts([{
@@ -84,7 +84,7 @@ describe("refresh failures", () => {
 	});
 
 	test("a failed refresh keeps the last good reading, marks it, and teaches the burn estimator nothing", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-engine-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-engine-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		store.mergeAccounts([good], 1_000);
@@ -103,7 +103,7 @@ describe("refresh failures", () => {
 	});
 
 	test("with no earlier reading the account is reported unknown with the error", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-engine-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-engine-"));
 		dirs.push(dir);
 		const store = new UsageStore(dir);
 		const pool = {

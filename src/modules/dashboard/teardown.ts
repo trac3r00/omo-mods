@@ -50,6 +50,7 @@ export interface OwnerWatch {
  * A killed or crashed OmO runs no shutdown code, so each pane process watches its session's owner
  * pointer too: a dead pid for the whole grace period means nobody took the Herdr pane over (a session
  * resumed there rewrites the pointer with its own live pid well within it), and the pane closes itself.
+ * A pointer that stays missing for the grace period counts the same way: nothing owns the pane any more.
  * Resolves true once the process should exit, which also covers a close Herdr refused.
  */
 export function leaveWhenOwnerGone(watch: OwnerWatch): () => Promise<boolean> {
@@ -63,7 +64,7 @@ export function leaveWhenOwnerGone(watch: OwnerWatch): () => Promise<boolean> {
 		if (at - checkedAt < 1_000) return false;
 		checkedAt = at;
 		const owner = readOwner(watch.dataDir, watch.ownerPane);
-		if (!owner || alive(owner.pid)) {
+		if (owner && alive(owner.pid)) {
 			deadSince = undefined;
 			return false;
 		}

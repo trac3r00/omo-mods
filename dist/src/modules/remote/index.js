@@ -64,7 +64,7 @@ export async function ensureServe(plan) {
     if (current.proxy === target)
         return;
     if (current.used)
-        throw new Error(`Tailscale Serve already uses https for something else (see: tailscale serve status). Free it, or use /ext remote on --host <tailscale ip> for plain http.`);
+        throw new Error(`Tailscale Serve already uses https for something else (see: tailscale serve status). Free it, or use /mods remote on --host <tailscale ip> for plain http.`);
     await tailscale(["serve", "--bg", "--https=443", target], 20_000);
 }
 /** Removes the Serve route only when it still points at our listener. */
@@ -142,7 +142,7 @@ export class RemoteService {
             rmSync(remotePaths(this.dataDir).lease, { force: true });
     }
 }
-const USAGE = "/ext remote [on [--host <ip>] [--port <n>] | off | pair | devices | revoke <n|all> | new-passphrase]";
+const USAGE = "/mods remote [on [--host <ip>] [--port <n>] | off | pair | devices | revoke <n|all> | new-passphrase]";
 export async function remoteCommand(service, words) {
     const [verb = "status"] = words;
     const flag = (name) => {
@@ -176,14 +176,14 @@ export async function remoteCommand(service, words) {
                 `Remote access on: ${await service.url()}`,
                 `On your phone, open that address and enter the code ${code} (valid 10 minutes). The phone then stays signed in.`,
                 passphrase ? `Your passphrase for signing in later, shown once: ${passphrase}` : "",
-                "It keeps working while any OmO window is open; /ext remote off turns it off.",
+                "It keeps working while any OmO window is open; /mods remote off turns it off.",
             ]
                 .filter(Boolean)
                 .join("\n") + warning;
         }
         case "pair": {
             if (!store.read().enabled)
-                throw new Error("Remote access is off. /ext remote on first.");
+                throw new Error("Remote access is off. /mods remote on first.");
             return `Enter ${store.newPairingCode(Date.now())} on your phone at ${await service.url()} (valid 10 minutes, once).`;
         }
         case "off": {
@@ -192,7 +192,7 @@ export async function remoteCommand(service, words) {
             await service.stop();
             if (plan)
                 await removeServe(plan);
-            return "Remote access off. Signed-in phones stay remembered for when you turn it on again; /ext remote revoke all forgets them.";
+            return "Remote access off. Signed-in phones stay remembered for when you turn it on again; /mods remote revoke all forgets them.";
         }
         case "devices": {
             const devices = store.read().devices;
@@ -201,7 +201,7 @@ export async function remoteCommand(service, words) {
         case "revoke": {
             const which = words[1];
             if (!which)
-                throw new Error("usage: /ext remote revoke <n|all>");
+                throw new Error("usage: /mods remote revoke <n|all>");
             const removed = store.revoke(which);
             return removed ? `Signed out ${removed} device${removed === 1 ? "" : "s"}.` : `No device "${which}".`;
         }
@@ -210,7 +210,7 @@ export async function remoteCommand(service, words) {
         case "status": {
             const state = store.read();
             if (!state.enabled)
-                return `Remote access off · /ext remote on opens the dashboard to your phone over Tailscale · ${state.devices.length} remembered device(s)`;
+                return `Remote access off · /mods remote on opens the dashboard to your phone over Tailscale · ${state.devices.length} remembered device(s)`;
             const by = service.servedBy();
             return `Remote access on: ${await service.url()} · ${by === process.pid ? "served by this window" : by ? `served by OmO pid ${by}` : "waiting for an OmO window to serve it"} · ${state.devices.length} signed-in device(s)`;
         }

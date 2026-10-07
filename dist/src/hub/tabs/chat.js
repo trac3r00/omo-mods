@@ -110,7 +110,7 @@ body.tab-chat .body{overflow:hidden}
   #chat-root .swap > .off{transform:none;filter:none}
 }`;
 
-const SCRATCH = /^(\/private)?\/(var\/folders|tmp)(\/|$)|\/\.tmp-chat(\/|$)|\/\.herdr\/worktrees\/|\/omo-extension-research\//;
+const SCRATCH = /^(\/private)?\/(var\/folders|tmp)(\/|$)|\/\.tmp-chat(\/|$)|\/\.herdr\/worktrees\//;
 const isScratch = (cwd) => SCRATCH.test(cwd || "");
 function chatAgo(t) { const s = (Date.now() - t) / 1000; return s < 60 ? "now" : s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; }
 function shortPath(p, home) { return home && p.startsWith(home) ? "~" + p.slice(home.length) : p; }

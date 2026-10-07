@@ -9,7 +9,7 @@ const PAID = {
   credits: { has_credits: true, balance: "25" },
 };
 
-// omo-extension moves `pinned` and records the same name as `autoPin`; a pin set any other way
+// omo-mods moves `pinned` and records the same name as `autoPin`; a pin set any other way
 // (OmO's account command, a manual edit) leaves the two different.
 function pool({ pinned, autoPin, accountPriority, model, usage = {} }) {
   let now = 1_000_000;

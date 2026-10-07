@@ -34,7 +34,7 @@ to unconfigured models; only user-given budgets belong in the task contract.
 
 Inspected on 2026-09-25 under this exact root:
 
-`/Users/cminseo/Developer/omo-extension/.qa/omo/5.0.0-0.beta.90/node_modules/@code-yeongyu/senpi/`
+the installed `@code-yeongyu/senpi` package (verified against 5.0.0-0.beta.90)
 
 - dist/core/extensions/builtin/prompt-preset/claude-opus-5-5.js:
   context-before-action, four premature text-only endings, scoped verification,
@@ -59,7 +59,7 @@ compact agreement adds scoped project facts, not a second copy of the preset.
 
 ## Structural provenance and limits
 
-Read all seven files in /Users/cminseo/.agents/skills/astra-init before authoring:
+Read all seven files in the `astra-init` skill directory before authoring:
 SKILL.md, assets/working-agreement.md, assets/task-contract.md,
 references/hosts.md, references/sources.md, references/evaluation.md, and
 agents/openai.yaml. Retained its identity/authority boundaries, task-contract

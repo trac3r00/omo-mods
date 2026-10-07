@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/images/dashboard-usage.png" alt="omo-extension dashboard: quota-aware account routing" width="880">
+  <img src="docs/images/dashboard-usage.png" alt="omo-mods dashboard: quota-aware account routing" width="880">
 </p>
 
-# omo-extension
+# omo-mods
 
-**An extension of [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent.** It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
+**Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-0.8.0-2e7d32)](CHANGELOG.md)
 [![OmO](https://img.shields.io/badge/OmO-5.1.16%20%7C%205.1.12-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
@@ -22,7 +22,7 @@ caches, not more background model calls.
 | | Module | What you get |
 | --- | --- | --- |
 | Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
-| Chat | **chat** | OmO in your browser, and on your phone over Tailscale (`/ext remote on`). Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
+| Chat | **chat** | OmO in your browser, and on your phone over Tailscale (`/mods remote on`). Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
 | Awareness | **activity**, **herdr** | A live Herdr pane with your background tasks and every sibling agent (OmO, Codex, Claude); jump to, steer or interrupt any of them. A Herdr freeze watchdog with automatic recovery. |
 | Throughput | **parallel**, **backlog** | Agents on their own branches in isolated git worktrees, with review, feedback and merge. A backlog that starts tasks by itself when subscription quota would otherwise reset unused. |
 | Control | **control**, **notify** | `/pause`, `/timer`, a stuck-turn watchdog, low-battery pause and resume after wake. Push to ntfy or Pushover and shell hooks for blocked, done, paused, stall, incident and cap events. |
@@ -36,83 +36,79 @@ caches, not more background model calls.
 
 ## Install
 
-Releases are published to a private npm registry; the public npm package
-stopped at 0.3.0 and is deprecated. Install from the registry you were given
-(or one that npm is already configured to use):
+One script, no npm:
 
 ```sh
-npm i -g omo-extension --registry <registry URL> && omo-extension setup
-omo-extension status             # version, OmO registration, update check, OmO and repair state
+curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+omo-mods status             # version, OmO registration, update check, OmO and repair state
 ```
 
-`setup` runs `omo install <the global install>` for you, so OmO loads the same
-copy that provides the `omo-extension` command. Start OmO again and the
-extension is live: status line, `/ext`, `/usage` and the rest. Requires
-Node.js 24+ and OmO 5.1.16 (or 5.1.12); newer builds run under the
-guard, which switches off only what changed. Both OmO's official bun install
-(`bun add -g omo-ai`) and an npm global install are supported.
-
-For a specific version or a local release tarball, use the same two-step flow:
+The repository is private for now, so the raw URL needs a token. Either run it
+through `gh` (signed in with `gh auth login`):
 
 ```sh
-npm i -g omo-extension@<version> --registry <registry URL>
-npm i -g ./omo-extension-<version>.tgz # local tarball
-omo-extension setup
+gh api repos/trac3r00/omo-mods/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
 ```
 
-The npm global bin directory must be on `PATH`. Check it with `npm prefix -g`;
-on Unix the command directory is `<prefix>/bin`. Verify the installation before
-setup with `command -v omo-extension`.
+or clone it yourself and run `bash install.sh` from the checkout (`--repo
+<path>` installs from a local clone). The script clones into
+`~/.omo/mods/omo-mods`, installs its one runtime dependency, puts an `omo-mods`
+command in `~/.local/bin`, and runs `omo-mods setup --replace`: OmO loads this
+copy, and any other registered copy is
+unregistered so nothing loads twice; its files are left alone. Start OmO again
+and the mods are live: status line, `/mods`, `/usage` and the rest.
 
-From a checkout instead: `omo install ./path/to/omo-extension` (and `npm link`
-for the command). Do not mix the two: `setup` tells you if another copy is
-still registered.
+Options: `--ref <branch|tag>`, `--dir <path>`, `--repo <owner/name|url|path>`,
+`--uninstall` (or `OMO_MODS_REF`, `OMO_MODS_DIR`, `OMO_MODS_REPO`,
+`OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO 5.1.16 (or
+5.1.12); newer builds run under the guard, which switches off only what changed.
+
+From a checkout you develop in: `omo install ./path/to/omo-mods`; `omo-mods
+setup` tells you if another copy is still registered.
 
 ## Update
 
-```sh
-npm update -g omo-extension      # from a terminal: CLI and extension together, in place
-```
-
-or, without leaving OmO, `/ext update`: it runs that npm update for the copy
-OmO is using and then reloads the session through OmO's own `/reload`, so the
+Run the installer again (same command as above), or, without leaving OmO,
+`/mods update`: it fast-forwards the checkout OmO is using (`git pull
+--ff-only`) and then reloads the session through OmO's own `/reload`, so the
 new code is active in that session immediately. Other open OmO windows and the
-shared session host pick it up when they restart or run `/ext reload`.
-`/ext reload` reloads without updating.
+shared session host pick it up when they restart or run `/mods reload`.
+`/mods reload` reloads without updating.
 
-Updating **OmO** is a different thing: `omo-extension upgrade` moves OmO to a
+Updating **OmO** is a different thing: `omo-mods upgrade` moves OmO to a
 reviewed version and re-applies the runtime repairs in one maintenance window.
 A plain `omo update`, `bun add -g omo-ai` or `npm i -g omo-ai` rewrites the engine files and removes
 the repairs; the next OmO session notices and re-applies them by itself once you have closed every
-OmO window (see "Runtime repairs" below). `omo-extension repair status` shows the state.
+OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the state.
 
 ## Uninstall
 
-1. Close OmO. To put OmO's own code back first, run `omo-extension repair revert`
+1. Close OmO. To put OmO's own code back first, run `omo-mods repair revert`
    (otherwise the repairs stay until the next OmO update replaces those files).
-2. Unregister and remove the package; `omo-extension status` prints the registered path:
+2. Unregister it and remove the command (`omo-mods status` prints the registered path):
 
    ```sh
-   omo remove "$(npm prefix -g)/lib/node_modules/omo-extension"   # the path status shows
-   npm rm -g omo-extension
+   bash ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
+   The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
+
 3. Optional: delete this extension's data (usage history, settings, dashboard state) in
-   `~/.omo/agent/omo-extension`. Bundled skills it installed stay in your skills folder
+   `~/.omo/agent/omo-mods`. Bundled skills it installed stay in your skills folder
    until you remove them with `/skills` or by hand.
 
 ## Troubleshooting
 
-Start with `omo-extension status`: it exits 1 when something needs attention and says what to run.
+Start with `omo-mods status`: it exits 1 when something needs attention and says what to run.
 
 | Symptom | What to do |
 | --- | --- |
-| `not registered with OmO` | `omo-extension setup` |
+| `not registered with OmO` | `omo-mods setup` |
 | `another copy is registered and would load twice` | `omo remove <that path>`, keep one copy |
-| `runtime repairs pristine` or `outdated` (often after an OmO update) | Nothing: they are re-applied automatically once every OmO window is closed (footer: `re-applied when OmO closes`; log in `~/.omo/agent/omo-extension/repair/auto.log`). With `OMO_EXTENSION_AUTO_REPAIR=0`: close OmO, then `omo-extension repair apply` |
-| `no reviewed runtime repairs for this OmO` | Move OmO to a reviewed version with `omo-extension upgrade`, or wait for a release that supports yours |
-| `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/ext health`) |
-| `omo-extension: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
+| `runtime repairs pristine` or `outdated` (often after an OmO update) | Nothing: they are re-applied automatically once every OmO window is closed (footer: `re-applied when OmO closes`; log in `~/.omo/agent/omo-mods/repair/auto.log`). With `OMO_MODS_AUTO_REPAIR=0`: close OmO, then `omo-mods repair apply` |
+| `no reviewed runtime repairs for this OmO` | Move OmO to a reviewed version with `omo-mods upgrade`, or wait for a release that supports yours |
+| `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/mods health`) |
+| `omo-mods: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
 | Dashboard panes do not open | They need OmO inside Herdr and a window of at least 128×36 cells; `/dashboard status` |
 | A dashboard change does not show | `/reload` reloads OmO's side; a pane shows new code after `/dashboard close` and `/dashboard open` |
 
@@ -152,7 +148,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 
 | Command | What it does |
 | --- | --- |
-| `/ext [tab]` | Opens the dashboard in your browser (tabs: chat, usage, skills, activity); `/ext health` lists engine checks and background errors; `/ext update` updates and reloads; `/ext remote on\|off\|pair\|devices` opens it to your phone over Tailscale |
+| `/mods [tab]` | Opens the console in your browser (tabs: chat, usage, skills, activity, setup); `/mods health` lists engine checks and background errors; `/mods update` updates and reloads; `/mods remote on\|off\|pair\|devices` opens it to your phone over Tailscale; `/mods modules [list\|lite\|full\|on <id>\|off <id>]` chooses which modules load |
 | `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. `/usage opengateway login` sets up its isolated balance-monitor profile; `/usage opengateway status` shows each scheduled model's live discount and next change (local time), `prices [filter]` lists live prices, and `proxy` reports the local price gate; the background watch notifies when a window changes. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
 | `/notify` | Phone push through ntfy or Pushover, plus shell hooks per event; `/notify ntfy <topic>`, `pushover <user> <token>`, `events <list>`, `hook <event> <command>`, `test` |
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
@@ -162,30 +158,32 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>` |
 | `/activity` | Opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity auto on\|off` |
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
-| `/dashboard` | Herdr panes: a bottom row of todo, session and quota panes, and a right column with a clock and one live pane per subagent; `/dashboard open\|close\|status`, `/dashboard todo on\|off`, `/dashboard subagents on\|off\|max N` |
+| `/dashboard` | Herdr panes: a bottom row with todo, session and quota (`/dashboard row one\|three`), and a right column with a clock and one live pane per subagent; `/dashboard open\|close\|status\|help`, `/dashboard todo on\|off`, `/dashboard subagents on\|off\|max N` |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
 
 ### Command line
 
-`omo-extension help` prints the full list; the commands are:
+`omo-mods help` prints the full list; the commands are:
 
 | Command | What it does |
 | --- | --- |
-| `omo-extension --version` | Print this extension's version |
-| `omo-extension status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
-| `omo-extension setup` | Register this global install with OmO (once, after installing) |
-| `omo-extension upgrade [version\|latest\|beta\|installed] [--no-wait\|--force\|--when-idle]` | Update OmO and re-apply the runtime repairs in one step; `installed --when-idle` is the unattended re-apply sessions start by themselves |
-| `omo-extension repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
-| `omo-extension web [usage\|skills\|activity]` | Open the dashboard in your browser |
-| `omo-extension usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
-| `omo-extension proxy start\|stop\|status [--port N]` | Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their deeper off-peak discount is active; the smaller peak-window discount gets `429` + `Retry-After` until it opens |
-| `omo-extension activity [--watch]` | Background tasks and Herdr agents |
-| `omo-extension timer [--watch]` | The running OmO timer |
-| `omo-extension herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously |
-| `omo-extension slack …`, `omo-extension discord …` | Messaging from the terminal (sends need approval) |
-| `omo-extension aside-mcp` | Read-only MCP server that Aside starts itself |
-| `omo-extension dashboard …` | Herdr pane views; `/dashboard` opens them, you do not run these by hand |
+| `omo-mods --version` | Print this extension's version |
+| `omo-mods status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
+| `omo-mods setup [--replace]` | Register this copy with OmO (install.sh runs it); `--replace` unregisters other copies (files are kept) |
+| `omo-mods export-setup [-o FILE] [--with-credentials]` | Pack this machine's OmO setup (models and roles, settings, providers, MCP servers, custom skills) into a `.tar.gz` with secrets redacted; `--with-credentials` adds `auth.json` |
+| `omo-mods import-setup <FILE\|DIR> [--dry-run] [--with-credentials]` | Apply an exported setup: backs up what it changes, never overwrites your skills or providers, lists values to fill in |
+| `omo-mods upgrade [version\|latest\|beta\|installed] [--no-wait\|--force\|--when-idle]` | Update OmO and re-apply the runtime repairs in one step; `installed --when-idle` is the unattended re-apply sessions start by themselves |
+| `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
+| `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
+| `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
+| `omo-mods proxy start\|stop\|status [--port N]` | Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their deeper off-peak discount is active; the smaller peak-window discount gets `429` + `Retry-After` until it opens |
+| `omo-mods activity [--watch]` | Background tasks and Herdr agents |
+| `omo-mods timer [--watch]` | The running OmO timer |
+| `omo-mods herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously |
+| `omo-mods slack …`, `omo-mods discord …` | Messaging from the terminal (sends need approval) |
+| `omo-mods aside-mcp` | Read-only MCP server that Aside starts itself |
+| `omo-mods dashboard …` | Herdr pane views; `/dashboard` opens them, you do not run these by hand |
 
 The status line shows what the extension is doing without a command:
 
@@ -206,7 +204,7 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-extension upgrade            # latest release; or: omo-extension upgrade 5.1.16 / beta
+omo-mods upgrade            # latest release; or: omo-mods upgrade 5.1.16 / beta
 ```
 
 It refuses a version that has no reviewed repair recipe before changing
@@ -219,11 +217,11 @@ accounts and this extension's registration are untouched. Reviewed builds:
 OmO 5.1.16 and 5.1.12. The catalog retains the newest two reviewed OmO releases;
 an install repaired with an older, removed recipe is reported unsupported and
 is restored by reinstalling a reviewed version, for example
-`omo-extension upgrade 5.1.16`. From 5.1.16 the skill cap is OmO's own
+`omo-mods upgrade 5.1.16`. From 5.1.16 the skill cap is OmO's own
 `maxSkillExpansionsPerPrompt` setting (default 5), so the repair no longer raises it.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
-Not willing to wait? `omo-extension upgrade --force`, or `f` while it waits,
+Not willing to wait? `omo-mods upgrade --force`, or `f` while it waits,
 closes every running OmO process instead: SIGTERM first, so sessions are saved
 and dashboards close, then SIGKILL after 10 seconds for anything still running.
 Sessions can be resumed afterwards. It never closes the OmO session it runs in
@@ -231,18 +229,18 @@ Sessions can be resumed afterwards. It never closes the OmO session it runs in
 
 **After an OmO update you do nothing.** When a session starts on an engine a
 reviewed recipe covers but the repairs are not applied (an `omo update`, or any
-reinstall), it starts one background job, `omo-extension upgrade installed
+reinstall), it starts one background job, `omo-mods upgrade installed
 --when-idle`, for exactly that engine. The job never closes anything: it waits
 until you have closed every OmO window (checking every 15 seconds, for up to a
 day), stops OmO's background services, applies the repair, and the next session
 says so once. The footer shows `repair pristine, re-applied when OmO closes`
-while it waits; its log is `~/.omo/agent/omo-extension/repair/auto.log`. Set
-`OMO_EXTENSION_AUTO_REPAIR=0` to turn this off. An OmO without a reviewed recipe
+while it waits; its log is `~/.omo/agent/omo-mods/repair/auto.log`. Set
+`OMO_MODS_AUTO_REPAIR=0` to turn this off. An OmO without a reviewed recipe
 is not touched; a new extension release has to support it first.
 
-`omo-extension repair status` checks whether an installed engine matches a
+`omo-mods repair status` checks whether an installed engine matches a
 reviewed repair recipe. Applying a repair by hand is an offline operation: stop
-processes using that installation, run `omo-extension repair apply`, then start
+processes using that installation, run `omo-mods repair apply`, then start
 fresh OmO processes.
 
 The recipes restore Claude same-name re-login persistence and Codex
@@ -256,7 +254,7 @@ requirement, recovery/revert commands, scope, and upstream retirement policy.
 
 ### chat: OmO in your browser and on your phone
 
-`/ext chat` opens a chat with OmO in the dashboard. It isn't a separate app: chats run on OmO's own shared session host (the one `omo host` manages), through the engine's own client. So they are real OmO sessions with your extensions, skills, models and settings, saved where every other session is, and they keep running when you close the page.
+`/mods chat` opens a chat with OmO in the dashboard. It isn't a separate app: chats run on OmO's own shared session host (the one `omo host` manages), through the engine's own client. So they are real OmO sessions with your extensions, skills, models and settings, saved where every other session is, and they keep running when you close the page.
 
 - **Sessions:** every saved session, newest first, searchable. Pick one to continue it, or start a new chat in a folder.
 - **Live output:** the moment you send, a live line shows what OmO is doing (Sending, Thinking, Running a tool, Writing) with the elapsed time. Replies stream in with thinking folded into "Thought for 12s" and tool calls grouped under "Ran 5 tools". OmO's one-line plan ("I read this as …") is shown as a quiet note above the answer, not as part of it. Headings, lists, tables, code and links render. Send while OmO works to steer it; the square **Stop** button interrupts, even before the first word arrives.
@@ -267,13 +265,13 @@ requirement, recovery/revert commands, scope, and upstream retirement policy.
 
 The page is on this Mac only (`127.0.0.1`). To use it from your phone:
 
-1. Run `/ext remote on`. It prints an HTTPS address on your Tailscale network (your Mac's name, like `https://my-mac.tailnet.ts.net/`) and a 6-digit code. Tailscale Serve provides the HTTPS and forwards to the dashboard, which listens on `127.0.0.1` only. If your tailnet has HTTPS certificates turned off, you get plain `http://my-mac.tailnet.ts.net:47900/` on the Tailscale address instead. Either way, Tailscale's **Allow incoming connections** must be on (Shields Up off), or the phone times out.
-2. Open the address on your phone and enter the code. The phone stays signed in from then on, so there's nothing to type next time. For a second phone, `/ext remote pair` makes a new code (valid 10 minutes, once).
+1. Run `/mods remote on`. It prints an HTTPS address on your Tailscale network (your Mac's name, like `https://my-mac.tailnet.ts.net/`) and a 6-digit code. Tailscale Serve provides the HTTPS and forwards to the dashboard, which listens on `127.0.0.1` only. If your tailnet has HTTPS certificates turned off, you get plain `http://my-mac.tailnet.ts.net:47900/` on the Tailscale address instead. Either way, Tailscale's **Allow incoming connections** must be on (Shields Up off), or the phone times out.
+2. Open the address on your phone and enter the code. The phone stays signed in from then on, so there's nothing to type next time. For a second phone, `/mods remote pair` makes a new code (valid 10 minutes, once).
 3. Add it to your home screen (Share → Add to Home Screen) and it opens like an app, straight into Chat.
 
-Remote access stays on until `/ext remote off`, and any open OmO window serves it. If the window serving it closes, another takes over within seconds, and the phone reconnects and resends by itself. When remote access is on, phone alerts from `/notify` open the session they're about.
+Remote access stays on until `/mods remote off`, and any open OmO window serves it. If the window serving it closes, another takes over within seconds, and the phone reconnects and resends by itself. When remote access is on, phone alerts from `/notify` open the session they're about.
 
-`/ext remote devices` lists signed-in phones and `/ext remote revoke <n|all>` signs them out; a phone unused for 90 days is signed out by itself. A passphrase (shown once when you first turn it on, `/ext remote new-passphrase` to replace it) also signs in. Only hashes of the passphrase, codes and device keys are stored, and five wrong tries lock an address out for a minute. Tailscale encrypts the traffic. `/ext remote off` also removes the Serve route, and OmO never replaces a Serve route you set up for something else. `/ext remote on --host <ip>` binds another address directly and warns you when the connection is plain HTTP off Tailscale.
+`/mods remote devices` lists signed-in phones and `/mods remote revoke <n|all>` signs them out; a phone unused for 90 days is signed out by itself. A passphrase (shown once when you first turn it on, `/mods remote new-passphrase` to replace it) also signs in. Only hashes of the passphrase, codes and device keys are stored, and five wrong tries lock an address out for a minute. Tailscale encrypts the traffic. `/mods remote off` also removes the Serve route, and OmO never replaces a Serve route you set up for something else. `/mods remote on --host <ip>` binds another address directly and warns you when the connection is plain HTTP off Tailscale.
 
 ### usage: quota-aware routing and usage tracking
 
@@ -291,16 +289,16 @@ Remote access stays on until `/ext remote off`, and any open OmO window serves i
 - **Spend cap.** `/usage cap daily 20` or `monthly 200` limits pay-per-token API spend (subscription accounts don't count). When the cap is reached, new turns on API providers pause with a notice instead of running.
 - **Provider status.** The Claude and OpenAI status pages (`status.claude.com`, `status.openai.com`) are read every 5 minutes and shown at the top of `/usage` and the dashboard. When a server error pauses OmO, the extension checks that provider's page right away and says whether an incident is declared. If one is, OmO continues by itself once the page reports it resolved; set `autoResumeAfterIncident` to `false` in `usage/config.json` to only get told.
 - **Your own error patterns.** `/usage errors server add <regex>` makes an error text count as an outage (pause), and `/usage errors account add <regex>` makes it count as an account problem (switch account, then the fallback chain). Yours are checked before the built-in lists. `/usage errors test <message>` shows how a message would be handled.
-- **Snapshot for scripts.** `omo-extension usage snapshot` prints a versioned JSON document (`schema: omo-extension.usage/v1`) and exits `0` when fine, `3` for stale data, `4` when every account is exhausted and `5` when the spend cap is reached. The extension also keeps a copy at `~/.omo/agent/omo-extension/usage/state.json`.
+- **Snapshot for scripts.** `omo-mods usage snapshot` prints a versioned JSON document (`schema: omo-mods.usage/v1`) and exits `0` when fine, `3` for stale data, `4` when every account is exhausted and `5` when the spend cap is reached. The extension also keeps a copy at `~/.omo/agent/omo-mods/usage/state.json`.
 
 It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes native OAuth tokens itself or copies native credentials. Chrome retains the OpenGateway website login only in the dedicated monitor profile. Account labels never show an email address.
 
 ### proxy: OpenGateway (and other providers) at discounted prices
 
-OpenGateway bills its ultrafast models at two recurring discounts: a smaller one during peak hours and a deeper one off peak (the site shows it as e.g. `-50% now`, `-90% after 00:00`). The live table is public at `https://opengateway.ai/api/model-prices`, and each scheduled model's `pricing.next.at` says exactly when the next change starts, so the window is detected from data rather than a hardcoded clock. `omo-extension proxy` runs a local OpenAI-compatible proxy that only forwards those scheduled models while the deeper discount is active:
+OpenGateway bills its ultrafast models at two recurring discounts: a smaller one during peak hours and a deeper one off peak (the site shows it as e.g. `-50% now`, `-90% after 00:00`). The live table is public at `https://opengateway.ai/api/model-prices`, and each scheduled model's `pricing.next.at` says exactly when the next change starts, so the window is detected from data rather than a hardcoded clock. `omo-mods proxy` runs a local OpenAI-compatible proxy that only forwards those scheduled models while the deeper discount is active:
 
-- `omo-extension proxy start` listens on `http://127.0.0.1:44771` (override `OMO_PROXY_PORT`). While a scheduled model is in its smaller peak-window discount, a request for it gets `429` with `Retry-After` until the deeper discount starts instead of being forwarded, so OmO's fallback chains pick another model. Models without a schedule, `/v1/models`, health checks and other traffic stream through untouched.
-- `omo-extension proxy status` reports the running endpoint and how many models are gated; `omo-extension proxy stop` ends it.
+- `omo-mods proxy start` listens on `http://127.0.0.1:44771` (override `OMO_PROXY_PORT`). While a scheduled model is in its smaller peak-window discount, a request for it gets `429` with `Retry-After` until the deeper discount starts instead of being forwarded, so OmO's fallback chains pick another model. Models without a schedule, `/v1/models`, health checks and other traffic stream through untouched.
+- `omo-mods proxy status` reports the running endpoint and how many models are gated; `omo-mods proxy stop` ends it.
 - The upstream key comes from `OPENGATEWAY_API_KEY` or the `opengateway` entry in OmO's `auth.json` and is never logged. `OMO_PROXY_PRICES_URL` overrides the price table and `OMO_PROXY_UPSTREAM` the data plane.
 - Point any OpenAI-compatible client at `http://127.0.0.1:44771/v1` instead of `https://apis.opengateway.ai/v1`.
 
@@ -310,7 +308,7 @@ Inside OmO, `/usage opengateway status` shows the balance, the proxy state and e
 
 ### Messaging: Slack, Discord and KakaoTalk
 
-`omo-extension slack` and `omo-extension discord` support `chats`,
+`omo-mods slack` and `omo-mods discord` support `chats`,
 `read CHAT [-n N]`, `draft CHAT "text"`, `send CHAT "text" --yes`,
 `clear CHAT`, `login`, `logout` and `status`. Add `--json` for scripts.
 
@@ -343,6 +341,21 @@ blocking and reporting are not implemented.
   - **Import:** from GitHub (`owner/repo`, or a `…/tree/<branch>/<path>` URL), a raw `SKILL.md` URL, or a local folder. You see what was found before anything is copied.
   - **Collisions:** skills that share a name are flagged, so you know which copy actually loads.
   - **Delete** goes to a trash folder and can be undone.
+  - **Export / import archive:** *Export* downloads the writable skills shown as one `.tar.gz`; *Import archive* takes such a file (or any `.tar.gz` of skill folders) through the same collision checks. Archives with absolute paths, `..` or links are refused.
+
+### console: your setup at a glance (`/mods setup`)
+
+The Setup tab of the `/mods` console shows what OmO runs with, read from OmO's own files and never showing a token:
+
+- **Models and roles:** the default model, every model preset in `~/.omo/omo.jsonc`, and each agent role and category as its fallback chain (`plan-reviewer: luna-max → opus-max → sonnet-high`).
+- **Providers and accounts:** every signed-in provider with its accounts (blocked and pinned ones marked) and custom providers with whether a key is set. Add accounts with OmO's own login.
+- **Modules:** Full or Lite profile and a switch per module (applies after `/mods reload`).
+- **Tailnet:** turns the console on or off for your other devices through `tailscale serve` (tailnet only, never public; pair a phone with `/mods remote pair`).
+- **Export setup / Import setup:** one `.tar.gz` with your models and roles, settings, providers, MCP servers and custom skills, secrets replaced by `<redacted>`, plus `apply.sh` for the new machine. Credentials are added only when you tick *Include credentials*, and only on this Mac. Import shows a dry run first, backs up every file it changes to `~/.omo/backups/`, and never overwrites your skills or providers. Over the tailnet, importing, exporting credentials and the tailnet switch are refused.
+
+### Module profiles: lighter inside OmO
+
+Only enabled modules are loaded, so a module you switch off costs nothing at startup: no import, no hooks, no timers. `/mods modules lite` keeps account routing (usage), skills, the Herdr dashboard, the console and the safety modules (guard, control, todo, handoff, herdr) and skips chat, Aside, worktrees, backlog, remote, notify, companion, learning, review and activity. `/mods modules full` brings everything back, `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` still works on top. Changes apply after `/mods reload`.
 
 ### activity: background work, live
 
@@ -362,7 +375,7 @@ Orphaned task records from dead sessions are counted as stale instead of clutter
 
 Inside [Herdr](https://herdr.dev), OmO lays out two things around your session. Both follow the session through `/new` and `/resume`.
 
-**The bottom row** spans the full width. It opens as soon as OmO starts inside Herdr, as three panes side by side:
+**The bottom row** spans the full width. It opens as soon as OmO starts inside Herdr, as one pane with three sections side by side (one process instead of three; `/dashboard row three` gives each its own Herdr pane, `/dashboard row one` goes back):
 
 - **Todo:** the list with live progress. Finished phases fold up, and the task in progress stays in view.
 - **Session:** this session's usage, context and cache, as OmO's own footer computes them (cost to three decimals, context as `549K/1M (54.9%)`, `CH` as the cache hit of the last request and of the whole session, in percent). Below that:
@@ -392,6 +405,8 @@ Session and Quota take the width their content needs and Todo gets the rest; in 
 
 **OmO's HUD** moves into the bottom row while it is open (`/dashboard hud pane`, the default). OmO keeps one slim line: where you are, the branch, context use and the model, plus the statuses that need attention there (pause, timer, Aside). The todo widget above the input goes away. `/dashboard hud omo` brings OmO's own footer and widget back.
 
+**What is OmO doing?** The first line of the Session pane (and of `/dashboard status`) says it in words: `now  running bash 12s · 2 subagents`, `thinking`, `waiting for your answer`, `paused` or `idle - your turn`. `/dashboard help` prints a short legend of every pane, icon and bar.
+
 Other settings: `/dashboard todo on|off` and `/dashboard subagents on|off` (both on by default), `/dashboard status`, `/dashboard open` to show the bottom row now, and `/dashboard close` to close everything. Tip: herdr's own sidebar toggles with its prefix+b, which gives the panes about 20 more columns.
 
 ### control: pause, timer, watchdog
@@ -400,7 +415,7 @@ Built for long unattended runs and laptops:
 
 - **Pause:** `/pause` cuts the current turn and holds anything that would start a new one automatically. Resuming replays what was held, or tells the model to continue.
 - **Timer:** `/timer` checks its deadline every few seconds rather than relying on one long sleep, so it survives the laptop sleeping and works for days or weeks.
-- **Laptop mode (macOS, automatic):** on battery at 10% or less, OmO pauses, and plugging in resumes it. Change the threshold with `pauseBelowBatteryPercent` in `~/.omo/agent/omo-extension/control/config.json`; `0` turns it off. Closing the lid sleeps the machine. If a turn died from the lost connection, OmO continues where it stopped once the network is back after wake.
+- **Laptop mode (macOS, automatic):** on battery at 10% or less, OmO pauses, and plugging in resumes it. Change the threshold with `pauseBelowBatteryPercent` in `~/.omo/agent/omo-mods/control/config.json`; `0` turns it off. Closing the lid sleeps the machine. If a turn died from the lost connection, OmO continues where it stopped once the network is back after wake.
 
 - **Watchdog:** `/watchdog 10m` warns when a turn has shown no progress for 10 minutes (30 while a tool is running, since builds can be quiet). `/watchdog 15m retry` stops the stuck turn and asks OmO to continue, at most twice in a row. OmO's own timeouts only cover a provider stream that never starts; this catches a turn that is alive but going nowhere.
 
@@ -416,7 +431,7 @@ Built for long unattended runs and laptops:
 
 ### guard: safe across OmO updates
 
-On every start, the extension checks the engine internals it relies on beyond the public API, such as the credential pool and the no-retry marker. It also checks the live session objects. If an OmO update broke one of them, only that feature switches off, and the status line and `/ext health` say which feature and why. Everything else keeps running. Background timers are guarded too: a failure in one is recorded in `/ext health` and can never take the OmO session down.
+On every start, the extension checks the engine internals it relies on beyond the public API, such as the credential pool and the no-retry marker. It also checks the live session objects. If an OmO update broke one of them, only that feature switches off, and the status line and `/mods health` say which feature and why. Everything else keeps running. Background timers are guarded too: a failure in one is recorded in `/mods health` and can never take the OmO session down.
 
 ### Herdr panes
 
@@ -440,13 +455,13 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 ### herdr: status reporting and the freeze watchdog
 
 - **Accurate status.** The extension replaces OmO's built-in Herdr reporter. It reports working, blocked and idle, counting background tasks and monitors. It uses whatever agent label Herdr detected, because Herdr ignores reports under a different label, and with OmO's Claude Code sidecar the pane reads as `claude`.
-- **Freeze watchdog (macOS).** Herdr 0.9.1's window process can stop drawing and stop reading input while the server stays healthy (herdr issues #4540 and #3213). Every 10 seconds the watchdog checks whether the window has stopped reading its socket. A window that has been waiting on a notification helper (`terminal-notifier` or `osascript`) for a few seconds is checked right away. It confirms with two stack samples and saves the evidence under `~/.omo/agent/omo-extension/herdr/freezes/`. When the window is stuck on a notification helper, the watchdog ends only the helper, so the window unfreezes where it is. Otherwise it ends the frozen window and runs `herdr` again in the same Terminal or iTerm2 tab. Either way, your panes and agents keep running in the server. `/herdr freeze notify` only alerts, and `off` disables it.
+- **Freeze watchdog (macOS).** Herdr 0.9.1's window process can stop drawing and stop reading input while the server stays healthy (herdr issues #4540 and #3213). Every 10 seconds the watchdog checks whether the window has stopped reading its socket. A window that has been waiting on a notification helper (`terminal-notifier` or `osascript`) for a few seconds is checked right away. It confirms with two stack samples and saves the evidence under `~/.omo/agent/omo-mods/herdr/freezes/`. When the window is stuck on a notification helper, the watchdog ends only the helper, so the window unfreezes where it is. Otherwise it ends the frozen window and runs `herdr` again in the same Terminal or iTerm2 tab. Either way, your panes and agents keep running in the server. `/herdr freeze notify` only alerts, and `off` disables it.
 
 ### Bundled skills
 
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
-- `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. `$prompt-builder preview <task>` only prints the composed prompt. Explicit-only, instruction-only, and unbenchmarked.
+- `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$prompt-builder preview <task>` only prints it. Explicit-only, instruction-only, and unbenchmarked.
 - `create-skills`: turn reports, documentation, and real workflows into focused, evidence-backed skill packages. Use `/skill:create-skills <source or task>` or `$create-skills <source or task>`. For `/create-skills`, copy `~/.agents/skills/create-skills/assets/omo-command.md` to `~/.omo/agent/prompts/create-skills.md` and run `/reload`. Includes conditional authoring, evaluation/token-accounting, and source-provenance references; no performance improvement is claimed without a local evaluation.
 - `pro-review`: an explicit second-opinion review through the guarded GPT-6 Pro browser workflow, with model-selection evidence and a verified report artifact.
 - `obsidian-vault`: use verified, relevant notes from an installed Obsidian app and an explicitly selected vault. It requires actual readable content, preserves source paths and timestamps, and does not bulk-import notes or modify a vault merely to test access.
@@ -463,7 +478,7 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 - `moffice`: Microsoft Word, Excel and PowerPoint through their AppleScript dictionaries. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
 - `opus-init`, `fable-init`, `sol-init`, `luna-init`: explicitly initialize a lean, project-specific working agreement for Claude Opus 5.5, Claude Fable 5.1, GPT-5.6 Sol and GPT-5.6 Luna, grounded in each vendor's official prompting guidance. Each checks the active session model and refuses a mismatch without switching models, keeps the filled agreement under about 2,100 bytes, and never rewrites `AGENTS.md` or touches credentials, providers or permissions. The four share parallel templates and an evaluation recipe (pass rate, tokens, turns) so they can be compared and merged later. Luna's `-fast` alias is accepted only with evidence that it maps to canonical Luna.
 
-They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. The Skills tab shows them as *imported* from `omo-extension (bundled)`.
+They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. The Skills tab shows them as *imported* from `omo-mods (bundled)`.
 
 ### Left to OmO itself
 
@@ -471,7 +486,7 @@ These overlap with what OmO already does, so the extension doesn't duplicate the
 
 ## Safety
 
-- The dashboard listens on `127.0.0.1` only, unless you turn on `/ext remote`. It checks the `Host` header, which blocks DNS rebinding.
+- The dashboard listens on `127.0.0.1` only, unless you turn on `/mods remote`. It checks the `Host` header, which blocks DNS rebinding.
 - Chats reach OmO through its local session socket, which only your user can open. The browser only ever gets message text, tool names and model names, never headers, keys or account details.
 - Every data route needs a per-launch token, which is carried in the URL fragment. Actions accept the token only as a header.
 - Imported skills are copied, never executed.
@@ -485,13 +500,15 @@ npm run check        # tsc + bun test
 npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```
 
-**Releasing against a moving OmO.** OmO ships several betas a day, so publishing is gated on the newest one. `npm run compat` does the following:
+**Preflight.** `npm run preflight -- latest` (or `installed`, `beta`, an omo-ai version, or an engine folder) checks a new OmO build against everything omo-mods needs from it: engine internals, extension events, session methods, exports and the repair recipe. It packs and unpacks the candidate into a temp folder without installing it or running any scripts, so it takes a second or two, prints PASS/WARN/FAIL grouped by the feature that would break, and exits 1 on any FAIL. `--port` also dry-runs the repair-recipe port when the build has no recipe, and `--json` prints the report as JSON. The list it checks is `src/modules/guard/contract.ts`, the same list the startup guard uses.
+
+**Releasing against a moving OmO.** OmO ships several betas a day, so a release is gated on the newest one. `npm run compat` does the following:
 
 1. Installs the candidate into a throwaway folder; your real OmO is never touched.
 2. Points the typecheck and tests at the candidate's engine.
 3. Runs the typecheck, the full test suite, the seam probes and an extension-API diff against the last passing build.
 4. Restores the link.
 
-A pass records the engine build in `package.json` (`omoExtension.testedWith`) and writes `compat/reports/<version>.json`. `prepublishOnly` runs it against the latest beta, so `npm publish` refuses a build that fails. Users on a newer OmO are still covered by the guard at runtime.
+A pass records the engine build in `package.json` (`omoMods.testedWith`) and writes `compat/reports/<version>.json`. Users on a newer OmO are still covered by the guard at runtime.
 
-A module is a function `(pi, hub) => void`. It can register slash commands, hooks and a dashboard section with `hub.register({ id, title, state, action })`. Add yours to `MODULES` in `src/index.ts`. Set `OMO_EXTENSION_DISABLE=usage,activity` to switch modules off.
+A module is a function `(pi, hub) => void`. It can register slash commands, hooks and a dashboard section with `hub.register({ id, title, state, action })`. Add yours to `MODULE_INFO` and `MODULE_LOADERS` in `src/modules/registry.ts`. Set `OMO_MODS_DISABLE=usage,activity` to switch modules off.

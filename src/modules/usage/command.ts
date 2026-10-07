@@ -11,7 +11,7 @@ import { proxyAlive, readProxyState } from "../proxy/state.ts";
 import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.ts";
 import type { ThemeLike } from "./render.ts";
 import { shortProvider, type UsageRuntime } from "./runtime.ts";
-import { DashboardPanel, type DashboardAction } from "./tui.ts";
+import type { DashboardAction } from "./tui.ts";
 import { statusLine } from "./view.ts";
 
 const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"] as const;
@@ -48,6 +48,7 @@ async function openOverlay(ctx: ExtensionContext, rt: UsageRuntime, run: UsageAc
 	};
 	await rt.refreshIdentity(ctx);
 	const state = rt.dashboard();
+	const { DashboardPanel } = await import("./tui.ts");
 	await ctx.ui.custom<undefined>((tui, theme, _keybindings, done) => new DashboardPanel(tui, theme as unknown as ThemeLike, state, onAction, done), {
 		overlay: true,
 		overlayOptions: { width: "90%", maxHeight: "90%", anchor: "center" },
@@ -83,7 +84,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 				const state = readProxyState();
 				return ctx.ui.notify(state && proxyAlive(state)
 					? `OpenGateway proxy: running at ${state.url}`
-					: "OpenGateway proxy: not running (omo-extension proxy start)", "info");
+					: "OpenGateway proxy: not running (omo-mods proxy start)", "info");
 			}
 			if (rest[0] !== undefined && rest[0] !== "status" && rest[0] !== "prices") {
 				throw new Error("usage: /usage opengateway login | status | prices [filter] | proxy");
@@ -199,7 +200,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 		}
 		case "snapshot": {
 			rt.writePublicSnapshot();
-			return ctx.ui.notify(`Wrote ${store.path("state.json")} (schema omo-extension.usage/v1)`, "info");
+			return ctx.ui.notify(`Wrote ${store.path("state.json")} (schema omo-mods.usage/v1)`, "info");
 		}
 		default:
 			return ctx.ui.notify(`Unknown subcommand "${sub}". Try: ${SUBCOMMANDS.join(", ")}`, "warning");
@@ -208,7 +209,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 
 export function registerUsageCommand(pi: ExtensionAPI, rt: UsageRuntime, run: UsageAction, hub: Hub): void {
 	pi.registerCommand("usage", {
-		description: "Quota, usage and account routing dashboard (omo-extension)",
+		description: "Quota, usage and account routing dashboard (omo-mods)",
 		argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]|proxy]",
 		getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
 		handler: async (args, ctx) => {

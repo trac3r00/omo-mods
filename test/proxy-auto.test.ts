@@ -6,7 +6,7 @@ import { ensureProxy, proxyArgv, proxyCliEntry } from "../src/modules/proxy/auto
 import { readProxyState, writeProxyState } from "../src/modules/proxy/state.ts";
 
 function dir(): string {
-	return mkdtempSync(join(tmpdir(), "omo-ext-proxy-auto-"));
+	return mkdtempSync(join(tmpdir(), "omo-mods-proxy-auto-"));
 }
 
 test("ensureProxy starts a proxy when none is live and reports it as started", async () => {
@@ -75,7 +75,7 @@ test("a stale pid is replaced and a failed spawn leaves the session usable", asy
 
 test("proxyArgv runs the extension's own CLI, never the host process argv", () => {
 	const entry = proxyCliEntry();
-	expect(entry.endsWith("omo-extension.js")).toBe(true);
+	expect(entry.endsWith("omo-mods.js")).toBe(true);
 	expect(entry).not.toBe(process.argv[1]);
 	expect(proxyArgv()).toEqual([process.execPath, entry, "proxy", "start"]);
 	expect(proxyArgv(45555).slice(-2)).toEqual(["--port", "45555"]);

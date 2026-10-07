@@ -9,15 +9,16 @@ import { isRecord } from "../usage/util.ts";
 import { syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { closeSessionPanes } from "./teardown.ts";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
-import { clockPaneSpec, clockPaneStatePath, type DashboardConfig, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.ts";
+import { clockPaneSpec, clockPaneStatePath, type DashboardConfig, HUD_START, hudPaneSpec, hudPaneStatePath, MAX_AGENT_PANES, readDashboardConfig, readSlots, rosterPaneSpec, rosterPaneStatePath, SIZE_LIMITS, startSize, stripPaneSpec, todoPaneSpec, todoPaneStatePath, writeDashboardConfig, writeOwner } from "./config.ts";
 import { type HudSnapshot, slimFooterLine, writeHud } from "./hud.ts";
-import { ChatWindow } from "./window.ts";
+import { ChatWindow, windowRefreshDelay } from "./window.ts";
 import { SessionLogFollower, todoProgress } from "./log.ts";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.ts";
 import { compactViewport } from "./autosize.ts";
+import { nowLine } from "./now.ts";
 
-const COMMANDS = ["open", "close", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
-const USAGE = `usage: /dashboard [open|close|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
+const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
+const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
 
 export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	let dataDir: string | undefined;
@@ -34,7 +35,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const todoPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "todo"));
 	const statsPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "stats"));
 	const quotaPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "quota"));
-	const legacyStrip = (dir: string): ManagedPane => new ManagedPane(new Herdr(), todoPaneStatePath(dir));
+	const stripPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), todoPaneStatePath(dir));
+	/** The pane that stands for the bottom row: the one-pane strip, or the Todo pane of the three. */
+	const bottomPane = (dir: string): ManagedPane => (readDashboardConfig(dir).bottomRow === "one" ? stripPane(dir) : todoPane(dir));
 	const rosterPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), rosterPaneStatePath(dir));
 	const clockPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), clockPaneStatePath(dir));
 	let ctxRef: ExtensionContext | undefined;
@@ -64,7 +67,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const { area } = await new Herdr().tabLayout(owner);
 		if (compactViewport(area)) return rosterPane(dir).current();
 		const config = readDashboardConfig(dir);
-		if (config.todoPane && ctxRef && !(await todoPane(dir).current())) await openTodo(ctxRef, true);
+		if (config.todoPane && ctxRef && !(await bottomPane(dir).current())) await openTodo(ctxRef, true);
 		let roster = await rosterPane(dir).current();
 		// A column opened before the clock pane existed is rebuilt with it on top, once no agent pane would be disturbed.
 		if (roster && !(await clockPane(dir).current()) && readSlots(dir, owner).length === 0) {
@@ -93,7 +96,30 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	let lastStatuses: ReadonlyMap<string, string> = new Map();
 	let lastBranch: string | undefined;
 	let lastHud = "";
+	let lastHudNow: string | undefined;
 	let hudAt = 0;
+	let busy = false;
+	let waitingForUser = false;
+	const activeTools = new Map<string, { tool: string; startedAt: number }>();
+
+	function currentNow(ctx: ExtensionContext, now: number): string {
+		const sessionId = ctx.sessionManager.getSessionId();
+		const dirs = taskDirs(ctx.cwd);
+		const scope = goalScope(ctx.sessionManager.getSessionDir(), sessionId);
+		const subagents = sessionTasks(collectTasks(now, dirs), sessionId, dirs, scope?.startedAt).filter((task) => task.state === "running").length;
+		const jobs = jobBook.jobs().filter((job) => job.endedAt === undefined).length;
+		const tool = [...activeTools.values()].at(-1);
+		const paused = [...lastStatuses].some(([key, status]) => key === "omo-mods.control" && /\bpaused\b/i.test(status));
+		return nowLine({
+			busy,
+			...(tool ? { tool: tool.tool, toolStartedAt: tool.startedAt } : {}),
+			subagents,
+			jobs,
+			paused,
+			waitingForUser,
+			now,
+		});
+	}
 
 	/** Publishes OmO's own HUD figures for the Todo pane; unchanged snapshots are rewritten at most every 5s. */
 	function snapshotHud(ctx: ExtensionContext): void {
@@ -105,6 +131,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 		const thinking = ctx.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
 		const sessionName = ctx.sessionManager.getSessionName();
+		const now = Date.now();
+		const nowText = currentNow(ctx, now);
 		const hud: HudSnapshot = {
 			statuses: Object.fromEntries(lastStatuses),
 			...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } } : {}),
@@ -119,12 +147,14 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			...(ctx.model ? { model: `${ctx.model.id}${thinking}`, fastMode: (ctx.effectiveServiceTier ?? ctx.serviceTier) === "priority" } : {}),
 			...(sessionName ? { sessionName } : {}),
 			...(lastBranch ? { branch: lastBranch } : {}),
-			updatedAt: Date.now(),
+			now: nowText,
+			updatedAt: now,
 		};
-		const key = JSON.stringify({ ...hud, updatedAt: 0 });
-		if (key === lastHud && Date.now() - hudAt < 5_000) return;
+		const key = JSON.stringify({ ...hud, now: undefined, updatedAt: 0 });
+		if (key === lastHud && nowText === lastHudNow && now - hudAt < 5_000) return;
 		lastHud = key;
-		hudAt = Date.now();
+		lastHudNow = nowText;
+		hudAt = now;
 		writeHud(dataDir, owner, hud);
 	}
 
@@ -136,7 +166,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	async function applyHud(ctx: ExtensionContext): Promise<void> {
 		if (!dataDir || ctx.mode !== "tui" || !ctx.hasUI) return;
 		taskWidget?.setHidden(await agentColumnShown(dataDir));
-		const want = !window?.zoomed && readDashboardConfig(dataDir).hud === "pane" && inHerdr() && (await todoPane(dataDir).current()) !== undefined;
+		const want = !window?.zoomed && readDashboardConfig(dataDir).hud === "pane" && inHerdr() && (await bottomPane(dataDir).current()) !== undefined;
 		if (want === hudActive) return;
 		hudActive = want;
 		if (!want) {
@@ -193,9 +223,18 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const { area } = await new Herdr().tabLayout(owner);
 		if (compactViewport(area)) return;
 		publish(ctx);
-		// Earlier versions drew all three HUDs in one pane; it gives way to the three panes below.
-		await legacyStrip(dataDir).close();
-		const todo = await todoPane(dataDir).ensure(todoPaneSpec(owner, startSize(readDashboardConfig(dataDir), "stripHeight", area)));
+		const config = readDashboardConfig(dataDir);
+		const rows = startSize(config, "stripHeight", area);
+		if (config.bottomRow === "one") {
+			for (const pane of [quotaPane(dataDir), statsPane(dataDir), todoPane(dataDir)]) await pane.close();
+			const strip = await stripPane(dataDir).ensure(stripPaneSpec(owner, rows));
+			snapshotHud(ctx);
+			await applyHud(ctx);
+			if (!quiet || strip.created) ctx.ui.notify(strip.created ? `Todo, session and quota are live in pane ${strip.paneId}` : `The HUD pane ${strip.paneId} is already open`, "info");
+			return;
+		}
+		await stripPane(dataDir).close();
+		const todo = await todoPane(dataDir).ensure(todoPaneSpec(owner, rows));
 		const stats = await statsPane(dataDir).ensure(hudPaneSpec("stats", owner, todo.paneId, HUD_START.stats + HUD_START.quota));
 		const quota = await quotaPane(dataDir).ensure(hudPaneSpec("quota", owner, stats.paneId, HUD_START.quota));
 		snapshotHud(ctx);
@@ -251,6 +290,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		dataDir = extensionDataDir(ctx.agentDir);
 		ctxRef = ctx;
+		busy = false;
+		waitingForUser = false;
+		activeTools.clear();
 		jobBook.setScope(ctx.sessionManager.getSessionId(), goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.id);
 		jobFeed.start();
 		if (!inHerdr()) return;
@@ -286,7 +328,16 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			mountWindow(ctx, controls);
 			await window.refresh();
 			if (windowWatcher) clearInterval(windowWatcher);
-			windowWatcher = safeInterval("dashboard window state", () => window?.refresh(), process.env.HERDR_SOCKET_PATH ? 500 : 3_000);
+			// Herdr is asked for the layout often only around a change; steady state is 4x lighter than a fixed 500 ms.
+			const schedule = (): void => {
+				const delay = window ? windowRefreshDelay(window.lastChangeAt, Date.now(), Boolean(process.env.HERDR_SOCKET_PATH)) : 3_000;
+				const handle: ReturnType<typeof setTimeout> = safeTimeout("dashboard window state", async () => {
+					await window?.refresh();
+					if (windowWatcher === handle) schedule();
+				}, delay);
+				windowWatcher = handle;
+			};
+			schedule();
 		}
 		await applyHud(ctx);
 		hideTodoWidget(ctx);
@@ -324,6 +375,37 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	pi.on("model_select", async (_event, ctx) => {
 		publish(ctx);
+		snapshotHud(ctx);
+	});
+
+	pi.on("agent_start", async (_event, ctx) => {
+		busy = true;
+		snapshotHud(ctx);
+	});
+
+	pi.on("agent_end", async (_event, ctx) => {
+		busy = false;
+		activeTools.clear();
+		snapshotHud(ctx);
+	});
+
+	pi.on("tool_execution_start", async (event, ctx) => {
+		activeTools.set(event.toolCallId, { tool: event.toolName, startedAt: Date.now() });
+		snapshotHud(ctx);
+	});
+
+	pi.on("tool_execution_end", async (event, ctx) => {
+		activeTools.delete(event.toolCallId);
+		snapshotHud(ctx);
+	});
+
+	pi.on("ui_prompt_start", async (event, ctx) => {
+		waitingForUser = event.kind === "question";
+		snapshotHud(ctx);
+	});
+
+	pi.on("ui_prompt_end", async (event, ctx) => {
+		if (event.kind === "question") waitingForUser = false;
 		snapshotHud(ctx);
 	});
 
@@ -365,17 +447,29 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			`Quota bars show % ${config.quotaMode} (/dashboard quota used|left)`,
 			`HUD: ${config.hud === "pane" ? "in the Todo pane while it is open; OmO keeps one slim line" : "OmO's own footer and todo widget"} (/dashboard hud pane|omo)`,
 			`Mouse: ${config.mouse ? "on - chat buttons, roster clicks and quota hover work; Herdr's native scroll and drag-select are off in those panes" : "off - native scroll and drag-select everywhere; keys drive the panes (roster 1-9/0, agent o j k PgUp PgDn)"} (/dashboard mouse on|off)`,
+			`Bottom row: ${config.bottomRow === "one" ? "one pane with todo, session and quota" : "three panes"} (/dashboard row one|three)`,
 			inHerdr() ? "/dashboard maximize focuses the chat · restore returns the layout · open/close shows/hides dashboard panes" : "Not inside Herdr: the panes need OmO running in a Herdr pane",
+		].join("\n");
+	const help = (): string =>
+		[
+			"Bottom row panes: Todo, Session and Quota.",
+			"Right column: clock, OmO Agents roster, and one tab per subagent.",
+			"Todo icons: ✓ complete, spinner in progress, ⊘ abandoned, ○ pending.",
+			"Task icons: spinner running, ✓ done, ✗ failed, ◌ queued, ⊘ cancelled, ⏸ interrupted.",
+			"Quota bars fill to % used or left; color shows usage: green <50%, yellow <80%, red ≥80%.",
+			"now shows pause, question, tool and thinking before idle; then subagents and background jobs.",
+			"Commands: open/close · row one|three · quota used|left · mouse on|off · hud pane|omo · subagents max N.",
 		].join("\n");
 
 	pi.registerCommand("dashboard", {
-		description: "Herdr panes: a bottom row of todo, session and quota panes; a right column with a clock and the OmO Agents roster; one tab per running subagent (omo-extension)",
-		argumentHint: `[open|close|maximize|restore|status|hud pane|omo|size strip|column auto|N|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`,
+		description: "Herdr panes: a bottom row of todo, session and quota panes; a right column with a clock and the OmO Agents roster; one tab per running subagent (omo-mods)",
+		argumentHint: `[help|open|close|maximize|restore|status|hud pane|omo|size strip|column auto|N|quota used|left|mouse on|off|todo on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`,
 		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
 			dataDir ??= extensionDataDir(ctx.agentDir);
 			const [sub = "status", value] = args.trim().split(/\s+/).filter(Boolean);
 			try {
+				if (sub === "help") return ctx.ui.notify(help(), "info");
 				if ((sub === "todo" || sub === "subagents") && (value === "on" || value === "off")) {
 					const key = sub === "todo" ? "todoPane" : "subagentPane";
 					const config = writeDashboardConfig(dataDir, { [key]: value === "on" });
@@ -387,7 +481,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 					if (!Number.isInteger(count) || count < 1 || count > MAX_AGENT_PANES) throw new Error(`subagents max takes 1-${MAX_AGENT_PANES}`);
 					return ctx.ui.notify(describe(writeDashboardConfig(dataDir, { maxAgentPanes: count })), "info");
 				}
-				if (sub === "status") return ctx.ui.notify(describe(readDashboardConfig(dataDir)), "info");
+				if (sub === "status") return ctx.ui.notify(`now  ${currentNow(ctx, Date.now())}\n${describe(readDashboardConfig(dataDir))}`, "info");
 				const owner = selfPane();
 				if (sub === "size") {
 					const raw = args.trim().split(/\s+/)[2];
@@ -402,6 +496,12 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				}
 				if (sub === "quota" && (value === "used" || value === "left")) {
 					return ctx.ui.notify(describe(writeDashboardConfig(dataDir, { quotaMode: value })), "info");
+				}
+				if (sub === "row" && (value === "one" || value === "three")) {
+					const open = (await stripPane(dataDir).current()) ?? (await todoPane(dataDir).current());
+					const config = writeDashboardConfig(dataDir, { bottomRow: value });
+					if (open) await openTodo(ctx, true);
+					return ctx.ui.notify(describe(config), "info");
 				}
 				if (sub === "mouse" && (value === "on" || value === "off")) {
 					const config = writeDashboardConfig(dataDir, { mouse: value === "on" });

@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function tmp(): string {
-	const dir = mkdtempSync(join(tmpdir(), "omo-ext-views-"));
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-views-"));
 	dirs.push(dir);
 	return dir;
 }
@@ -165,12 +165,12 @@ describe("CLI", () => {
 		const run = promisify(execFile);
 		const options = { cwd: join(import.meta.dir, ".."), env, encoding: "utf8" as const, timeout: 20_000 };
 		const [json, help, timer] = await Promise.all([
-			run("node", ["bin/omo-extension.ts", "usage", "json"], options),
-			run("node", ["bin/omo-extension.ts", "--help"], options),
-			run("node", ["bin/omo-extension.ts", "timer"], options),
+			run("node", ["bin/omo-mods.ts", "usage", "json"], options),
+			run("node", ["bin/omo-mods.ts", "--help"], options),
+			run("node", ["bin/omo-mods.ts", "timer"], options),
 		]);
 		expect(JSON.parse(json.stdout).providers).toEqual([]);
-		expect(help.stdout).toContain("omo-extension timer");
+		expect(help.stdout).toContain("omo-mods timer");
 		expect(timer.stdout).toContain("no timer running");
 	}, 25_000);
 });

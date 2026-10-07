@@ -82,7 +82,7 @@ describe("Herdr client", () => {
 	});
 
 	test("a managed pane is reused while alive and re-created after the user closes it", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-herdr-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-herdr-"));
 		dirs.push(dir);
 		const { herdr, calls, alive } = fakeHerdr({ width: 300, height: 80 });
 		const pane = new ManagedPane(herdr, join(dir, "pane.json"));
@@ -130,7 +130,7 @@ describe("Herdr client", () => {
 	});
 
 	test("sessions in different panes keep separate managed panes in one state file", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "omo-ext-herdr-"));
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-herdr-"));
 		dirs.push(dir);
 		const statePath = join(dir, "pane.json");
 		const alive = new Set<string>();

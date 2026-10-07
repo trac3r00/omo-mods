@@ -1,4 +1,4 @@
-// OmO Pro Review - exact-source compatibility adapter for pinned Oracle 0.21.1.
+// OmO Pro Review - exact-source compatibility adapter for the pinned Pro transport 0.21.1.
 import { registerHooks } from "node:module";
 
 export const TRANSPORT_CONSTANTS_SUFFIX = "/@steipete/oracle/dist/src/browser/constants.js";
@@ -9,7 +9,7 @@ export const WIDENED_MODEL_BUTTON_SELECTOR =
 export const TRANSPORT_TURNS_SUFFIX = "/@steipete/oracle/dist/src/browser/conversationTurns.js";
 const PINNED_TURN_SELECTOR = 'const containers = Array.from(root.querySelectorAll(${containerSelector}));';
 const ADAPTED_TURN_SELECTOR = `const containers = Array.from(root.querySelectorAll(\${containerSelector}));
-    // ChatGPT's current turns are div[data-turn-key]; older Oracle readers
+    // ChatGPT's current turns are div[data-turn-key]; older transport readers
     // expect the role and message identity on the turn itself. Adapt only
     // observed user/assistant turns, without changing the site's application code.
     const units = Array.from(root.querySelectorAll('[data-content-search-unit-key]'))

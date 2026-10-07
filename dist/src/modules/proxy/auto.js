@@ -46,7 +46,7 @@ function defaultSpawn(argv) {
  * The extension ships its own CLI, which is what must run the proxy.
  */
 export function proxyCliEntry() {
-    return join(extensionPackageRoot(), "dist", "bin", "omo-extension.js");
+    return join(extensionPackageRoot(), "dist", "bin", "omo-mods.js");
 }
 export function proxyArgv(port) {
     const argv = [process.execPath, proxyCliEntry(), "proxy", "start"];

@@ -10,7 +10,7 @@ export interface ProxyCliOverrides {
 	shutdown?: () => Promise<void>;
 }
 
-const USAGE = "usage: omo-extension proxy start [--port N] [--foreground] | stop | status";
+const USAGE = "usage: omo-mods proxy start [--port N] [--foreground] | stop | status";
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
 

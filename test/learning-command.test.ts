@@ -7,7 +7,7 @@ import { learningCommand } from "../src/modules/learning/index.ts";
 import { LearningStore } from "../src/modules/learning/store.ts";
 
 function fixture() {
-	const agentDir = mkdtempSync(join(tmpdir(), "omo-ext-learn-"));
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-learn-"));
 	const entries: SessionEntry[] = [];
 	const notices: Array<{ message: string; level: string }> = [];
 	let sessionId = "session-one";
@@ -17,7 +17,7 @@ function fixture() {
 		sessionManager: { getSessionId: () => sessionId, getBranch: () => entries },
 		ui: { notify: (message: string, level: "info" | "error") => notices.push({ message, level }) },
 	};
-	const store = new LearningStore(join(agentDir, "omo-extension", "learning", "proposals.json"));
+	const store = new LearningStore(join(agentDir, "omo-mods", "learning", "proposals.json"));
 	const result = (id: string, text: string, isError = false, exitCode = 0): void => {
 		entries.push({
 			type: "message", id, parentId: null, timestamp: "2026-09-30T00:00:00Z",
@@ -285,8 +285,8 @@ test("malformed queue data fails closed without overwriting the file", async () 
 	// Given
 	using h = fixture();
 	h.result("entry-1", "12 tests pass");
-	const path = join(h.ctx.agentDir, "omo-extension", "learning", "proposals.json");
-	mkdirSync(join(h.ctx.agentDir, "omo-extension", "learning"), { recursive: true });
+	const path = join(h.ctx.agentDir, "omo-mods", "learning", "proposals.json");
+	mkdirSync(join(h.ctx.agentDir, "omo-mods", "learning"), { recursive: true });
 	writeFileSync(path, '{"unexpected":true}');
 	// When
 	await learningCommand(record("entry-1"), h.ctx);

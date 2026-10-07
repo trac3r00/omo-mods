@@ -49,7 +49,7 @@ export async function collectStatus(deps) {
     try {
         const engineRoot = deps.engineRoot();
         const versions = engineVersions(engineRoot);
-        const tested = (manifest(deps.root).omoExtension?.testedWith ?? []).includes(versions.senpi);
+        const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
         const reviewed = RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
         const repair = deps.repair(engineRoot);
         omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairDetail: repair.detail };
@@ -65,14 +65,14 @@ export function renderStatus(report) {
     const ok = (text) => `  ✓ ${text}`;
     const warn = (text) => `  ! ${text}`;
     const { extension, latest, omo } = report;
-    const lines = [`omo-extension ${extension.version}  (${extension.root})`];
-    lines.push(extension.registered ? ok("registered with OmO") : warn("not registered with OmO; run: omo-extension setup"));
+    const lines = [`omo-mods ${extension.version}  (${extension.root})`];
+    lines.push(extension.registered ? ok("registered with OmO") : warn("not registered with OmO; run: omo-mods setup"));
     for (const other of extension.otherCopies)
         lines.push(warn(`another copy is registered and would load twice: ${other} (omo remove ${other})`));
     if (latest && "error" in latest)
         lines.push(warn(`could not check for updates: ${latest.error}`));
     else if (latest?.newer)
-        lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: npm i -g omo-extension@${latest.version} && omo-extension setup`));
+        lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or install.sh again`));
     else if (latest)
         lines.push(ok(`up to date (latest on ${latest.registry} is ${latest.version})`));
     if (!omo || "error" in omo) {
@@ -84,24 +84,25 @@ export function renderStatus(report) {
     if (omo.repair === "patched" || omo.repair === "fixed")
         lines.push(ok(`runtime repairs ${omo.repair}`));
     else if (!omo.reviewed)
-        lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-extension upgrade`));
+        lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-mods upgrade`));
     else if (omo.repair === "pristine" || omo.repair === "outdated")
-        lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-extension repair apply`));
+        lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
     else
         lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
     return lines;
 }
-async function npmLatest() {
-    const options = { timeout: 15_000 };
-    const [{ stdout: version }, { stdout: registry }] = await Promise.all([
-        run("npm", ["view", "omo-extension", "version"], options),
-        run("npm", ["config", "get", "registry"], options),
-    ]);
-    if (!version.trim())
-        throw new Error("the registry has no omo-extension");
-    return { version: version.trim(), registry: registry.trim() };
+/** Fetches the checkout's upstream and reads package.json there; install.sh installs omo-mods as a git checkout. */
+async function gitLatest(root) {
+    const options = { timeout: 30_000 };
+    await run("git", ["-C", root, "fetch", "--quiet"], options);
+    const { stdout: upstream } = await run("git", ["-C", root, "rev-parse", "--abbrev-ref", "@{upstream}"], options);
+    const { stdout: text } = await run("git", ["-C", root, "show", `${upstream.trim()}:package.json`], options);
+    const version = JSON.parse(text).version;
+    if (!version)
+        throw new Error(`${upstream.trim()} has no package version`);
+    return { version, registry: upstream.trim() };
 }
-const USAGE = "omo-extension status [--json] [--offline]";
+const USAGE = "omo-mods status [--json] [--offline]";
 /** Exit 0 when everything is in order (an available update included), 1 when something needs attention, 2 on bad arguments. */
 export async function statusCommand(argv, overrides = {}) {
     const unknown = argv.filter((arg) => arg !== "--json" && arg !== "--offline");
@@ -112,7 +113,7 @@ export async function statusCommand(argv, overrides = {}) {
     const report = await collectStatus({
         root: extensionPackageRoot(),
         agentDir: resolveAgentDir(),
-        ...(argv.includes("--offline") ? {} : { latest: npmLatest }),
+        ...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
         engineRoot: () => locateRepairEngine(),
         repair: (engineRoot) => repairStatus({ engineRoot, recipes: RECIPES }),
         ...overrides,

@@ -5,9 +5,9 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { dashboardDir } from "./config.ts";
 
 /** Statuses that need eyes in the input area stay in OmO's footer; everything else moves to the Todo pane. */
-export const FOOTER_STATUS_KEYS = new Set(["omo-extension.control", "aside"]);
+export const FOOTER_STATUS_KEYS = new Set(["omo-mods.control", "aside"]);
 /** Shown in their own pane sections, so the pane's status line skips them. */
-export const SECTION_STATUS_KEYS = new Set(["memory", "omo-extension.usage"]);
+export const SECTION_STATUS_KEYS = new Set(["memory", "omo-mods.usage"]);
 
 /** OmO's own HUD figures, taken from inside OmO so the pane shows exactly what the footer would. */
 export interface HudSnapshot {
@@ -19,6 +19,7 @@ export interface HudSnapshot {
 	fastMode?: boolean;
 	sessionName?: string;
 	branch?: string;
+	now?: string;
 	updatedAt: number;
 }
 

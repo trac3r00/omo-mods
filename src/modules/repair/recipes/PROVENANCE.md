@@ -213,3 +213,23 @@ request-owned leases through the new seam, retain model-aware account selection,
 and adapt the plugin's changed minified bindings. The dropped
 `agent-session.js` source-map newline is upstream-normalized whitespace with no
 runtime behavior.
+
+## Revision 14 (2026-10-06): interim recipe comment rebrand (superseded)
+
+The 2026.10.2 and 2026.10.7 recipes append four exact comment/message edits
+from pristine `omo-ai@5.1.12` and `omo-ai@5.1.16` trees. The `recipe-amend.ts`
+tool generated the postimage hashes and `superseded` entries, retaining each
+released postimage as an in-place upgrade source. The two repair case fixtures
+also use the current `omo-mods` name. That interim form kept the earlier
+postimage text as upgrade anchors and was replaced by the flattened recipes
+below.
+
+## Revision 15 (2026-10-06): flattened recipe data
+
+Rebuilt the 2026.10.2 and 2026.10.7 recipes with `recipe-amend.ts --new`
+from their pristine 5.1.12 and 5.1.16 package trees. The flattened edit lists
+retain every pristine preimage and the same final postimage hashes while
+removing all superseded entries and old-name text from the recipe source.
+In-place upgrades from postimages produced before the rename are no longer
+supported; the recipes recognize only pristine preimages and the current
+postimages.

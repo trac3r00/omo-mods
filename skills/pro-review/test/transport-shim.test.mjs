@@ -5,10 +5,10 @@ import os from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
-import { modelEvidence, resolveOracleCli } from "../scripts/pro-engine.mjs";
+import { modelEvidence, resolveTransportCli } from "../scripts/pro-engine.mjs";
 import { adaptConversationTurns, buildProSelectionExpression, matchesRecordedPrompt, requireProBeforeSubmission } from "../scripts/transport-shim.mjs";
 
-const browserRoot = new URL("../src/browser/", new URL("file://" + resolveOracleCli()));
+const browserRoot = new URL("../src/browser/", new URL("file://" + resolveTransportCli()));
 
 test("missing fingerprint recovery requires the same full prompt and latest-user pairing", () => {
   const expected = "Review this bounded protocol and return its unique nonce.";
@@ -87,7 +87,7 @@ test("adapter identifies current user and assistant turns when old selectors ret
   };
   const { buildConversationTurnListExpression } = await import(new URL("conversationTurns.js", browserRoot));
 
-  // When: Oracle counts the conversation turns before reading their roles.
+  // When: the transport counts the conversation turns before reading their roles.
   const result = vm.runInNewContext(buildConversationTurnListExpression(), { document });
 
   // Then: both roles and message identities are available to the old readers.
@@ -131,7 +131,7 @@ test("prompt identity reader normalizes current turns before querying user ids",
     evaluate: async ({ expression }) => ({ result: { value: vm.runInNewContext(expression, { document }) } }),
   };
 
-  // When: Oracle captures the pre-submit message identities.
+  // When: the transport captures the pre-submit message identities.
   const ids = await readUserMessageIds(runtime);
 
   // Then: the current turn is visible through the old role selector.

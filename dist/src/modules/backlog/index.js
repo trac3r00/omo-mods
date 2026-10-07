@@ -75,7 +75,7 @@ export default function backlogModule(pi, _hub) {
         ticker = undefined;
     });
     pi.registerCommand("backlog", {
-        description: "Queue tasks that run by themselves as /parallel agents when a subscription window would reset mostly unused (omo-extension)",
+        description: "Queue tasks that run by themselves as /parallel agents when a subscription window would reset mostly unused (omo-mods)",
         argumentHint: "[add [--model p/m] <task> | remove <n> | run <n> | auto on|off [min%]]",
         getArgumentCompletions: (prefix) => ["add", "remove", "run", "auto on", "auto off"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
         handler: async (args, ctx) => {

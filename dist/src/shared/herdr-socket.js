@@ -7,7 +7,7 @@ let requestCounter = 0;
  */
 export function socketSend(socketPath, timeoutMs = 1_500) {
     return (method, params) => new Promise((resolve) => {
-        const id = `omo-extension:${process.pid}:${++requestCounter}`;
+        const id = `omo-mods:${process.pid}:${++requestCounter}`;
         let buffer = "";
         let settled = false;
         const socket = createConnection(socketPath);

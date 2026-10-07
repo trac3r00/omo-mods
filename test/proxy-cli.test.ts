@@ -7,7 +7,7 @@ import { proxyCommand, type ProxyCliOverrides } from "../src/modules/proxy/cli.t
 import { clearProxyState, proxyAlive, readProxyState, writeProxyState } from "../src/modules/proxy/state.ts";
 
 function tempDir(): string {
-	return mkdtempSync(join(tmpdir(), "omo-ext-proxy-cli-"));
+	return mkdtempSync(join(tmpdir(), "omo-mods-proxy-cli-"));
 }
 
 async function capture(fn: () => Promise<number>): Promise<{ code: number; out: string; err: string }> {
@@ -193,7 +193,7 @@ test("an unknown subcommand prints usage on stderr and exits 2", async () => {
 		const result = await capture(() => proxyCommand(["frobnicate"], { stateDir: dir }));
 		expect(result.code).toBe(2);
 		expect(result.err).toContain("unknown subcommand");
-		expect(result.err).toContain("usage: omo-extension proxy");
+		expect(result.err).toContain("usage: omo-mods proxy");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

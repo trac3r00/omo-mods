@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord } from "../usage/util.js";
-export const REPORTER_SOURCE = "omo-extension";
+export const REPORTER_SOURCE = "omo-mods";
 export const REPORTER_AGENT = "pi";
 /** Wake sources already reported through their own field or the blocked state, as in OmO's built-in reporter. */
 const REPRESENTED_WAKE_SOURCES = new Set(["terminal-monitors", "senpi-task", "ask-user"]);

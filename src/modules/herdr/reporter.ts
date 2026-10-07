@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { HerdrSend } from "../../shared/herdr-socket.ts";
 import { isRecord } from "../usage/util.ts";
 
-export const REPORTER_SOURCE = "omo-extension";
+export const REPORTER_SOURCE = "omo-mods";
 export const REPORTER_AGENT = "pi";
 
 export type ReportedState = "working" | "blocked" | "idle";

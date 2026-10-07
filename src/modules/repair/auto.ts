@@ -6,7 +6,7 @@ import type { RepairStatus } from "./engine.ts";
 /**
  * Automatic re-apply of the runtime repairs. An OmO update (or `omo update` at the same version) puts the
  * stock account code back; the repair can only be applied while OmO is closed, so a session that finds
- * its engine unrepaired arms one background `omo-extension upgrade installed --when-idle` job. The job
+ * its engine unrepaired arms one background `omo-mods upgrade installed --when-idle` job. The job
  * waits until the user has closed every OmO window (it never closes one), stops OmO's background
  * services, applies the reviewed recipe, and the next session reports the result.
  */
@@ -27,7 +27,7 @@ export type AutoRepairAction =
 const REPAIRABLE = new Set<RepairStatus["state"]>(["pristine", "outdated"]);
 
 export function autoRepairEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-	return env.OMO_EXTENSION_AUTO_REPAIR !== "0";
+	return env.OMO_MODS_AUTO_REPAIR !== "0";
 }
 
 export function autoRepairAction(repair: RepairStatus, record: AutoRepairRecord | undefined, alive: (pid: number) => boolean, enabled: boolean): AutoRepairAction {
@@ -70,7 +70,7 @@ export function armAutoRepair(options: { dataDir: string; engineRoot: string; co
 		const child = spawn(options.command, [...options.args], {
 			detached: true,
 			stdio: ["ignore", out, out],
-			env: { ...process.env, OMO_EXTENSION_ENGINE_ROOT: options.engineRoot },
+			env: { ...process.env, OMO_MODS_ENGINE_ROOT: options.engineRoot },
 		});
 		child.unref();
 		if (!child.pid) throw new Error("the repair job did not start");

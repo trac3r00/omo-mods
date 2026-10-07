@@ -3,7 +3,7 @@
 //   bun scripts/compat.ts [latest|installed|<omo-ai version>]
 // Installs the candidate into a throwaway folder (never the real install), points
 // .host/senpi at it, runs typecheck + tests + seam probes + API diff, then restores
-// the link. A pass records the engine build in package.json (omoExtension.testedWith).
+// the link. A pass records the engine build in package.json (omoMods.testedWith).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,7 +82,7 @@ function runChecks(engineDir: string, unrepaired: boolean): { checks: Check[]; m
 
 	const tsc = sh(join(root, "node_modules", ".bin", "tsc"), ["--noEmit", "-p", "tsconfig.json"]);
 	checks.push({ name: "typecheck", ok: tsc.ok, detail: tsc.ok ? "clean" : tsc.out.trim().split("\n").slice(0, 8).join("\n") });
-	const tests = sh(process.execPath, ["test"], root, unrepaired ? { ...process.env, OMO_EXTENSION_ENGINE_UNREPAIRED: "1" } : process.env);
+	const tests = sh(process.execPath, ["test"], root, unrepaired ? { ...process.env, OMO_MODS_ENGINE_UNREPAIRED: "1" } : process.env);
 	const summary = /(\d+) pass[\s\S]*?(\d+) fail/.exec(tests.out);
 	checks.push({ name: "tests", ok: tests.ok, detail: tests.ok && summary ? `${summary[1]} pass, ${summary[2]} fail` : tests.out });
 	return { checks, members };
@@ -90,9 +90,9 @@ function runChecks(engineDir: string, unrepaired: boolean): { checks: Check[]; m
 
 function recordPass(senpi: string, members: string[]): void {
 	const pkgPath = join(root, "package.json");
-	const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { omoExtension?: { testedWith?: string[] } };
-	const tested = [...new Set([...(pkg.omoExtension?.testedWith ?? []), senpi])].slice(-10);
-	pkg.omoExtension = { ...pkg.omoExtension, testedWith: tested };
+	const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { omoMods?: { testedWith?: string[] } };
+	const tested = [...new Set([...(pkg.omoMods?.testedWith ?? []), senpi])].slice(-10);
+	pkg.omoMods = { ...pkg.omoMods, testedWith: tested };
 	writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 	writeFileSync(join(compatDir, "baseline.json"), `${JSON.stringify({ members }, null, 2)}\n`);
 }

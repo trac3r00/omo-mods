@@ -9,6 +9,13 @@ import { importSkills, inspectSkillSource, installBundledSkills, type ImportOpti
 export { parseFrontmatter };
 export type SkillOrigin = "default" | "conditional" | "custom" | "user" | "project";
 
+/** `hash` is the tree hash of what a bundled install or update put on disk; it proves the copy is unedited. */
+export interface ProvenanceEntry {
+	source: string;
+	importedAt: number;
+	hash?: string;
+}
+
 export interface SkillRoot {
 	origin: SkillOrigin;
 	label: string;
@@ -28,7 +35,7 @@ export interface SkillEntry {
 	hasScripts: boolean;
 	hasMcp: boolean;
 	linked: boolean;
-	imported?: { source: string; importedAt: number };
+	imported?: ProvenanceEntry;
 	shadowedBy?: string;
 	sizeBytes: number;
 }
@@ -72,16 +79,16 @@ export class SkillManager {
 		return join(this.dataDir, "imports.json");
 	}
 
-	provenance(): Record<string, { source: string; importedAt: number }> {
+	provenance(): Record<string, ProvenanceEntry> {
 		return readJson(this.importsPath(), {});
 	}
 
-	recordProvenance(entries: Record<string, { source: string; importedAt: number }>): void {
+	recordProvenance(entries: Record<string, ProvenanceEntry>): void {
 		writeJsonAtomic(this.importsPath(), entries);
 	}
 
 	installBundled(): string[] {
-		return installBundledSkills(this);
+		return installBundledSkills(this).installed;
 	}
 
 	inspect(source: string): Promise<SkillCandidate[]> {

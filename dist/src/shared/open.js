@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 export function openInBrowser(url) {
-    if (process.env.OMO_EXTENSION_NO_OPEN === "1")
+    if (process.env.OMO_MODS_NO_OPEN === "1")
         return;
     const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
     const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];

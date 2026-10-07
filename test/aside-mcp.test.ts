@@ -10,7 +10,7 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const tempDir = (): string => {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "omo-ext-aside-mcp-")));
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "omo-mods-aside-mcp-")));
 	dirs.push(dir);
 	return dir;
 };
@@ -29,7 +29,7 @@ function fixture(): { deps: McpDeps; shared: string; secretId: string; sharedId:
 	const root = tempDir();
 	const agentDir = join(root, "agent");
 	const sessionsRoot = join(agentDir, "sessions");
-	const dataDir = join(agentDir, "omo-extension");
+	const dataDir = join(agentDir, "omo-mods");
 	const shared = join(root, "work", "app");
 	const sibling = join(root, "work", "app-secrets");
 	mkdirSync(shared, { recursive: true });
@@ -120,7 +120,7 @@ describe("Aside MCP server (read-only)", () => {
 	test("the CLI serves it over stdio", async () => {
 		const { shared, sharedId, agentDir, deps } = fixture();
 		writeMcpConfig(deps.dataDir, { folders: [shared] });
-		const child = spawn(process.execPath, [join(import.meta.dir, "..", "bin", "omo-extension.ts"), "aside-mcp"], { env: { ...process.env, OMO_CODING_AGENT_DIR: agentDir }, stdio: ["pipe", "pipe", "inherit"] });
+		const child = spawn(process.execPath, [join(import.meta.dir, "..", "bin", "omo-mods.ts"), "aside-mcp"], { env: { ...process.env, OMO_CODING_AGENT_DIR: agentDir }, stdio: ["pipe", "pipe", "inherit"] });
 		const responses: Array<{ id: number; result: { content?: Array<{ text: string }> } }> = [];
 		const done = new Promise<void>((resolve, reject) => {
 			let buffer = "";

@@ -56,7 +56,7 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	});
 
 	pi.registerCommand("herdr", {
-		description: "Herdr window health: freeze watchdog and diagnosis (omo-extension)",
+		description: "Herdr window health: freeze watchdog and diagnosis (omo-mods)",
 		argumentHint: "[doctor|freeze recover|freeze notify|freeze off]",
 		getArgumentCompletions: (prefix) => ["doctor", "freeze recover", "freeze notify", "freeze off"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
@@ -70,7 +70,7 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 				if (words[0] === "doctor") return ctx.ui.notify(await doctorReport(), "info");
 				const policy = readHerdrConfig(dataDir).freeze;
 				ctx.ui.notify(
-					[`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-extension reporter", "/herdr doctor checks the window now"].join("\n"),
+					[`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"].join("\n"),
 					"info",
 				);
 			} catch (error) {

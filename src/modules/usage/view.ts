@@ -248,3 +248,4 @@ export function statusLine(state: DashboardState): string | undefined {
 	const text = parts.filter(Boolean).join(" · ");
 	return text ? `⛁ ${text}` : undefined;
 }
+

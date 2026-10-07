@@ -1,5 +1,6 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { KEY_PRUNE_AGE_MS } from "./ledger.js";
 import { isRecord, num, readJson, writeJsonAtomic } from "./util.js";
 export function emptyPerf() {
     return { requests: 0, errors: 0, aborted: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, inputCost: 0, cacheReadCost: 0, timedRequests: 0, timedMs: 0, timedOutput: 0 };
@@ -138,8 +139,9 @@ export class Analytics {
             }
             const rel = relative(this.sessionsDir, path);
             let size;
+            let mtimeMs;
             try {
-                size = statSync(path).size;
+                ({ size, mtimeMs } = statSync(path));
             }
             catch {
                 continue;
@@ -151,6 +153,13 @@ export class Analytics {
             if (size === base.offset) {
                 if (!previous) {
                     this.doc.files[rel] = { ...base, size };
+                    changed = true;
+                }
+                else if (base.keys.length > 0 && now - mtimeMs > KEY_PRUNE_AGE_MS) {
+                    // A cold file does not grow; its dedup keys are dead weight (aggregates stay).
+                    for (const key of base.keys)
+                        seen.delete(key);
+                    base.keys = [];
                     changed = true;
                 }
                 continue;

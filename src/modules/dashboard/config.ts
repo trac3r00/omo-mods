@@ -27,13 +27,15 @@ export interface DashboardConfig {
 	 * reporting makes Herdr hand wheel and drag to the pane app, so native scrolling and selection stop there.
 	 */
 	mouse: boolean;
+	/** `one`: Todo, Session and Quota drawn side by side in one pane (one process); `three`: one pane each. */
+	bottomRow: "one" | "three";
 }
 
 export type QuotaMode = "used" | "left";
 
 export type PaneSize = number | "auto";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] } as const;
-const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false };
+const DEFAULTS: DashboardConfig = { todoPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 export const MAX_AGENT_PANES = 8;
 
 function clampSize(key: keyof typeof SIZE_LIMITS, value: unknown): PaneSize {
@@ -88,6 +90,7 @@ export function readDashboardConfig(dataDir: string): DashboardConfig {
 		quotaMode: raw.quotaMode === "left" ? "left" : DEFAULTS.quotaMode,
 		hud: raw.hud === "omo" ? "omo" : DEFAULTS.hud,
 		mouse: typeof raw.mouse === "boolean" ? raw.mouse : DEFAULTS.mouse,
+		bottomRow: raw.bottomRow === "three" ? "three" : DEFAULTS.bottomRow,
 	};
 }
 
@@ -124,7 +127,7 @@ export function readOwner(dataDir: string, ownerPane: string): OwnerPointer | un
 	};
 }
 
-function slotsPath(dataDir: string, ownerPane: string): string {
+export function slotsPath(dataDir: string, ownerPane: string): string {
 	return join(dashboardDir(dataDir), "agents", `${safe(ownerPane)}.json`);
 }
 
@@ -173,7 +176,7 @@ export async function withSlotsLock<T>(dataDir: string, ownerPane: string, work:
 	}
 }
 
-/** The one-pane strip of earlier versions; the dashboard closes it when it opens the three HUD panes. */
+/** The one-pane bottom row (`bottomRow: one`): Todo, Session and Quota in a single pane. */
 export function todoPaneStatePath(dataDir: string): string {
 	return join(dashboardDir(dataDir), "todo-pane.json");
 }
@@ -192,8 +195,9 @@ export function clockPaneStatePath(dataDir: string): string {
 	return join(dashboardDir(dataDir), "clock-pane.json");
 }
 
+
 function paneCommand(view: "session" | HudPart | "clock" | "roster" | "agent", ownerPane: string): string[] {
-	return [process.execPath, join(extensionPackageRoot(), "bin", "omo-extension.ts"), "dashboard", view, "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
+	return [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", view, "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
 }
 
 /** Starting widths of the Session and Quota HUDs (borders included); each pane then sizes itself to its content. */
@@ -207,13 +211,18 @@ export function todoPaneSpec(ownerPane: string, rows: number): PaneSpec {
 	return { title: "OmO Todo", command: paneCommand("todo", ownerPane), size: "panel", direction: "down", cells: rows };
 }
 
+/** The whole bottom row as one pane, split below the session like the Todo pane. */
+export function stripPaneSpec(ownerPane: string, rows: number): PaneSpec {
+	return { title: "OmO HUD", command: paneCommand("session", ownerPane), size: "panel", direction: "down", cells: rows };
+}
+
 /** The Session or Quota HUD, split to the right of `from` (the Todo pane, then the Session pane). */
 export function hudPaneSpec(part: "stats" | "quota", ownerPane: string, from: string, columns: number): PaneSpec {
 	return { title: part === "stats" ? "OmO Session" : "OmO Quota", command: paneCommand(part, ownerPane), size: "side", direction: "right", from, cells: columns };
 }
 
-/** Rows the clock pane keeps on top of the agent column: three content rows and its two borders. */
-export const CLOCK_ROWS = 5;
+/** Rows the clock pane keeps on top of the agent column: four content rows (time, date, model, last run) and its two borders. */
+export const CLOCK_ROWS = 6;
 
 /**
  * The agent column's top pane, opened first so the column starts with it: time, date, zone and the

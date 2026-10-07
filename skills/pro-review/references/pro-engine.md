@@ -9,13 +9,15 @@ contract. It is the only engine that can honestly claim a Pro review.
 | piece | role |
 | --- | --- |
 | `scripts/pro-engine.mjs` | builds (`plan`) or runs (`run`) one guarded invocation for a brief and a report path |
-| `scripts/oracle-guard.mjs` | refuses unsafe authentication sources, validates the pinned transport and keeps the saved composer choice (`current`) |
+| `scripts/transport-guard.mjs` | refuses unsafe authentication sources, validates the pinned transport and keeps the saved composer choice (`current`) |
 | `scripts/transport-shim.mjs` | adapts the pinned turn DOM, checks GPT-6 Pro before submission and supports recording Pro evidence |
-| pinned transport | `@steipete/oracle@0.21.1`, resolved from `PRO_REVIEW_ORACLE_CLI`, then the npx cache, then the global npm root; the skill never installs it |
+| pinned transport | `@steipete/oracle@0.21.1`, resolved from `PRO_REVIEW_TRANSPORT_CLI` (deprecated alias: `PRO_REVIEW_ORACLE_CLI`), then the npx cache, then the global npm root; the skill never installs it |
 
 Install it once with `npx -y @steipete/oracle@0.21.1 --version` (that populates the
-npx cache), or point `PRO_REVIEW_ORACLE_CLI` at an absolute
-`.../@steipete/oracle/dist/bin/oracle-cli.js`. Node.js 24 or newer is required.
+npx cache), or point `PRO_REVIEW_TRANSPORT_CLI` at an absolute
+`.../@steipete/oracle/dist/bin/oracle-cli.js` (the Pro transport is the third-party
+`@steipete/oracle` package, so its package name, bin path, `ORACLE_*` variables and
+home keep that name). Node.js 24 or newer is required.
 
 The transport is pinned and version-checked: if the installed package is not
 `0.21.1` at the expected path, the guard refuses before anything runs. Our own
@@ -102,18 +104,36 @@ A run that fails with "Unable to locate the ChatGPT model selector button" has
 one of two causes: the profile is signed out (the transport's login check
 passes on a stale cookie and the anonymous page has no composer), or ChatGPT's
 composer changed and the pinned transport's selector no longer matches it (the
-shim covers the 2026-09 rename; check this section's status first). Never open `~/.oracle/browser-profile` with a plain
+shim covers the 2026-09 rename; check this section's status first). Never open `~/.pro-review/browser-profile` with a plain
 Chrome launch: the transport runs Chrome with `--use-mock-keychain`, so a
 normal launch cannot decrypt the profile's cookies and Chrome discards them
 (that logs the profile out).
 
 ## First login
 
-The dedicated profile is `~/.oracle/browser-profile`. Add `--keep-browser`
+The dedicated profile is `~/.pro-review/browser-profile` (the guard points the transport's home there). An older `~/.oracle` home moves there by itself at the next `run`, `recover` or `status` while no Chrome holds its profile, leaving a symlink at `~/.oracle`; until then it keeps being used. Add `--keep-browser`
 (the engine flag; the guard forwards it as `--browser-keep-browser`) on the first live run so the window stays open for sign-in, then drop the flag.
 A `needs_login` failure happens before submission, so retrying after sign-in is
 correct; a failure after possible submission means recovering the saved session,
 not resubmitting.
+
+A run without `--keep-browser` hides its window off-screen, so on a signed-out
+profile it waits for a login nobody can see and fails with "Manual login mode
+timed out" (nothing submitted). When the sign-in state is unknown, or after any
+login failure, run with `--keep-browser` and tell the person a ChatGPT window
+will appear for them. The sign-in then persists in the profile; later runs need
+no login.
+
+A Chrome holding the profile (`~/.pro-review/browser-profile`, or `~/.oracle/...` before the move) may be a person mid sign-in.
+Never kill or close it, even after "DevTools client disconnected": ask the
+person to finish and quit it themselves. `run` refuses to start while a live
+Chrome holds the profile's `SingletonLock` on this host (exit 2, nothing sent),
+which also covers a window kept open by an earlier `--keep-browser` run.
+
+Why Chrome and not the default browser: ChatGPT Pro has no API, the pinned
+transport drives Chrome through the DevTools protocol, and the guard refuses
+attaching to a running everyday browser or copying its cookies. The dedicated
+profile keeps the automation away from the person's normal sessions.
 
 ## Commands
 
@@ -133,10 +153,11 @@ node "$PRO_REVIEW_DIR"/scripts/pro-engine.mjs recover \
   --session "<id from the 'Reattach via:' line>" \
   --manifest "<manifest dir>/manifest.json" [--pass N] [--harvest]
 
-# Recent sessions, through the same guard (oracleCli is the path `plan` prints):
-node "$PRO_REVIEW_DIR"/scripts/oracle-guard.mjs \
-  --oracle-cli "<oracleCli from plan>" \
-  --oracle-home "$HOME/.oracle" --profile-dir "$HOME/.oracle/browser-profile" \
+# Recent sessions, through the same guard (transportCli is the path `plan` prints;
+# the older --oracle-cli/--oracle-home flags and scripts/oracle-guard.mjs still work):
+node "$PRO_REVIEW_DIR"/scripts/transport-guard.mjs \
+  --transport-cli "<transportCli from plan>" \
+  --transport-home "$HOME/.pro-review" --profile-dir "$HOME/.pro-review/browser-profile" \
   status --hours 72
 ```
 

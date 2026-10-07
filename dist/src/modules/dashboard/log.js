@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { isRecord, num } from "../usage/util.js";
 import { jobKey } from "./jobs.js";
 const TODO_STATE_ENTRY = "senpi.todo-state";
@@ -6,7 +7,7 @@ const MONITOR_NOTICE = "senpi-monitor:notification";
 const TERMINAL_NOTICE = "senpi-terminal:notification";
 const JOB_EVENT_LIMIT = 200;
 const FINAL_OUTPUT_LINES = 40;
-export const JOB_OUTPUT_ENTRY = "omo-extension.job-output";
+export const JOB_OUTPUT_ENTRY = "omo-mods.job-output";
 /** Native tool results can arrive before the terminal completion notice. */
 export function backgroundOutput(event) {
     if (event.toolName !== "bash" && event.toolName !== "bash_output")
@@ -21,6 +22,7 @@ export function backgroundOutput(event) {
     return lines.some((line) => line.trim()) ? { id, lines } : undefined;
 }
 const RECENT_HITS = 24;
+export const LOG_CHUNK_BYTES = 4 * 1024 * 1024;
 const FEED_LIMIT = 400;
 const PREVIEW_KEYS = ["command", "cmd", "program", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "task_summary", "description", "op", "code"];
 function oneLine(text, max = 240) {
@@ -243,8 +245,13 @@ export class SessionLogFollower {
     offset = 0;
     rest = "";
     view = emptyView();
-    constructor(path) {
+    /** Holds a multi-byte character that a chunk boundary split, so chunking never changes the text. */
+    decoder = new StringDecoder("utf8");
+    chunkBytes;
+    /** A log is read `chunkBytes` at a time (4 MB), so even a first read of a huge log holds only one chunk. */
+    constructor(path, chunkBytes = LOG_CHUNK_BYTES) {
         this.path = path;
+        this.chunkBytes = Math.max(1, chunkBytes);
     }
     refresh() {
         let fd;
@@ -260,28 +267,35 @@ export class SessionLogFollower {
                 this.offset = 0;
                 this.rest = "";
                 this.view = emptyView();
+                this.decoder = new StringDecoder("utf8");
             }
             if (size === this.offset)
                 return this.view;
-            const buffer = Buffer.alloc(size - this.offset);
-            readSync(fd, buffer, 0, buffer.length, this.offset);
-            this.offset = size;
-            const lines = (this.rest + buffer.toString("utf8")).split("\n");
-            this.rest = lines.pop() ?? "";
-            for (const line of lines) {
-                if (!line.trim())
-                    continue;
-                try {
-                    applyEntry(this.view, JSON.parse(line));
-                }
-                catch {
-                    // A torn line from a crashed writer is skipped; the next entry is still valid.
-                }
+            const buffer = Buffer.allocUnsafe(Math.min(size - this.offset, this.chunkBytes));
+            while (this.offset < size) {
+                const read = readSync(fd, buffer, 0, Math.min(buffer.length, size - this.offset), this.offset);
+                if (read <= 0)
+                    break;
+                this.offset += read;
+                const lines = (this.rest + this.decoder.write(buffer.subarray(0, read))).split("\n");
+                this.rest = lines.pop() ?? "";
+                for (const line of lines)
+                    this.fold(line);
             }
             return this.view;
         }
         finally {
             closeSync(fd);
+        }
+    }
+    fold(line) {
+        if (!line.trim())
+            return;
+        try {
+            applyEntry(this.view, JSON.parse(line));
+        }
+        catch {
+            // A torn line from a crashed writer is skipped; the next entry is still valid.
         }
     }
 }

@@ -25,7 +25,7 @@ function renderSkills(s) {
     if (q && !(k.name + " " + k.description).toLowerCase().includes(q)) return false;
     switch (ui.skillFilter) { case "all": return k.enabled; case "default": return k.origin === "default" || k.origin === "conditional"; case "custom": return k.origin === "custom" || k.origin === "user"; case "imported": return !!k.imported; case "disabled": return !k.enabled; case "conflicts": return !!k.shadowedBy; default: return k.origin === ui.skillFilter; }
   });
-  const top = '<div class="skills-top"><div class="line"><div class="field-icon">' + icon("search", 18) + '<input id="skill-q" class="field" type="search" placeholder="Search skills" aria-label="Search skills" value="' + esc(ui.skillQuery) + '"></div>' + iconBtn("plus", "New skill", "data-skill-new") + btn(isPhone() ? "" : "Import", 'data-skill-import-open aria-label="Import skills"', "primary" + (isPhone() ? " icon" : ""), "download") + "</div>"
+  const top = '<div class="skills-top"><div class="line"><div class="field-icon">' + icon("search", 18) + '<input id="skill-q" class="field" type="search" placeholder="Search skills" aria-label="Search skills" value="' + esc(ui.skillQuery) + '"></div>' + iconBtn("plus", "New skill", "data-skill-new") + btn(isPhone() ? "" : "Export", 'data-skill-export aria-label="Export skills"', isPhone() ? "icon" : "", "download") + btn(isPhone() ? "" : "Import archive", 'data-skill-archive aria-label="Import archive"', isPhone() ? "icon" : "", "download") + '<input id="skill-archive-file" type="file" accept=".tar.gz,.tgz" hidden>' + btn(isPhone() ? "" : "Import", 'data-skill-import-open aria-label="Import skills"', "primary" + (isPhone() ? " icon" : ""), "download") + "</div>"
     + '<div class="seg" role="group" aria-label="Filter skills">' + filters.map(([id, l]) => '<button type="button" data-sfilter="' + id + '" aria-pressed="' + (ui.skillFilter === id) + '">' + l + "</button>").join("") + "</div></div>";
   let importCard = "";
   if (ui.importOpen) {
@@ -53,6 +53,8 @@ HANDLERS.push(async (d, b) => {
   if (d.skillImportClose !== undefined) { ui.importOpen = false; ui.importCandidates = null; return render(); }
   if (d.skillInspect !== undefined) { const src = document.getElementById("imp-src").value.trim(); if (!src) return; ui.importSource = src; b.setAttribute("aria-busy", "true"); b.innerHTML = '<span class="spinner"></span><span>Looking</span>'; try { const r = await api("/api/action/skills/inspect", { source: src }); ui.importCandidates = r.candidates; render(); } catch (e) { toast(e.message, { bad: true }); render(); } return; }
   if (d.skillImport !== undefined) { const names = [...document.querySelectorAll("[data-cand]")].filter((x) => x.checked).map((x) => ui.importCandidates[Number(x.dataset.cand)].name); if (!names.length) return toast("Pick at least one skill", { bad: true }); const r = await act("skills", "import", { source: ui.importSource, names, overwrite: document.getElementById("imp-over").checked }); ui.importOpen = false; ui.importCandidates = null; render(); return toast("Imported " + (r.imported || names).join(", ")); }
+  if (d.skillExport !== undefined) { const names = [...new Set(list_shown().map((k) => k.name))]; if (!names.length) return toast("No writable skills shown", { bad: true }); const r = await act("skills", "export", { names }); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))], { type: "application/gzip" })); a.download = r.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); return toast("Exported " + r.names.length + " skills"); }
+  if (d.skillArchive !== undefined) return document.getElementById("skill-archive-file").click();
   if (d.skillNew !== undefined) { modal('<h3>New skill</h3><input class="field" id="ns-name" placeholder="Name, lowercase (release-notes)" autocapitalize="off" autocorrect="off"><input class="field" id="ns-desc" placeholder="When should the agent use it? One sentence."><div class="actions">' + btn("Cancel", 'id="ns-cancel"', "ghost") + btn("Create and edit", 'id="ns-create"', "primary") + "</div>"); document.getElementById("ns-cancel").onclick = closeModal;
     document.getElementById("ns-create").onclick = async () => { try { const r = await act("skills", "create", { name: document.getElementById("ns-name").value.trim(), description: document.getElementById("ns-desc").value.trim() }); closeModal(); openSkill(r.path); } catch (e) {} }; return; }
   if (d.skillOpen) return openSkill(d.skillOpen);
@@ -60,6 +62,13 @@ HANDLERS.push(async (d, b) => {
   if (d.skillToggle) return act("skills", "toggle", { path: d.skillToggle, enabled: d.on === "1" }, d.on === "1" ? "Enabled" : "Disabled");
   if (d.skillUpdate) return act("skills", "update", { path: d.skillUpdate }, "Updated from source");
   if (d.skillDelete) { const r = await act("skills", "delete", { path: d.skillDelete }); return toast(d.name + " moved to trash", { undo: () => act("skills", "restore", { trashId: r.trashId }, "Restored") }); }
+});
+function list_shown() { const q = ui.skillQuery.toLowerCase(); return (state.skills?.skills || []).filter((k) => k.writable && k.enabled && (!q || (k.name + " " + k.description).toLowerCase().includes(q))); }
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "skill-archive-file" || !e.target.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = async () => { try { const r = await act("skills", "import-archive", { base64: String(reader.result).split(",")[1] || "" }); toast("Imported " + (r.imported || []).join(", ")); } catch (err) {} };
+  reader.readAsDataURL(e.target.files[0]); e.target.value = "";
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "skill-q") { ui.skillQuery = e.target.value; render(); }

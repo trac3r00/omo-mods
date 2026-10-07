@@ -6,6 +6,8 @@ import { socketSend } from "./shared/herdr-socket.ts";
 import { safeInterval } from "./shared/timers.ts";
 
 const POLL_MS = 4_000;
+/** Herdr is asked whether the pane still shows our agent every Nth tick (20 s): publishing is deduped, this read is not. */
+export const VERIFY_EVERY_TICKS = 5;
 
 function sessionRefOf(ctx: ExtensionContext): SessionRef {
 	const file = ctx.sessionManager.getSessionFile?.();
@@ -29,6 +31,7 @@ export default function herdrOmoReporter(pi: ExtensionAPI): void {
 
 	let reporter: HerdrReporter | undefined;
 	let poll: ReturnType<typeof setInterval> | undefined;
+	let ticks = 0;
 	const unsubscribe: Array<() => void> = [];
 
 	const refreshChildren = (ctx: ExtensionContext): void => {
@@ -72,7 +75,7 @@ export default function herdrOmoReporter(pi: ExtensionAPI): void {
 			const title = ctx.sessionManager.getSessionName?.();
 			if (title) await active.title(title);
 			await active.publish();
-			await active.verify();
+			if (++ticks % VERIFY_EVERY_TICKS === 0) await active.verify();
 		}, POLL_MS);
 	});
 

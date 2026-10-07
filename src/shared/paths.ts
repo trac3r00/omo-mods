@@ -14,8 +14,16 @@ export function isSessionHost(argv: readonly string[] = process.argv): boolean {
 	return argv.includes("--multi-session") || (mode !== -1 && argv[mode + 1] === "rpc");
 }
 
+/** This package's name. */
+export const PACKAGE_NAME = "omo-mods";
+
 export function extensionDataDir(agentDir: string): string {
-	return join(agentDir, "omo-extension");
+	return join(agentDir, PACKAGE_NAME);
+}
+
+/** `~/.local/state/omo-mods` (browser profiles, repair backups). */
+export function extensionStateDir(): string {
+	return join(homedir(), ".local", "state", PACKAGE_NAME);
 }
 
 function packageRootNamed(start: string, name: string): string | undefined {
@@ -98,7 +106,7 @@ export function engineRootsFor(omoRoot: string): string[] {
 
 export function extensionPackageRoot(): string {
 	const dir = dirname(fileURLToPath(import.meta.url));
-	return packageRootNamed(dir, "omo-extension") ?? join(dir, "..", "..");
+	return packageRootNamed(dir, PACKAGE_NAME) ?? join(dir, "..", "..");
 }
 
 export function omoCommand(): { command: string; args: string[] } {

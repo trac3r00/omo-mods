@@ -1,7 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { resolveAgentDir } from "../../shared/paths.ts";
+import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { EMPTY_BURN, type BurnState } from "./burn.ts";
 import { DEFAULT_CONFIG, type AccountUsage, type ModelInfo, type OwnedBlock, type Snapshot, type UsageConfig } from "./types.ts";
 import { readJson, writeJsonAtomic } from "./util.ts";
@@ -37,7 +37,7 @@ export class UsageStore {
 
 	constructor(agentDir: string = resolveAgentDir()) {
 		this.agentDir = agentDir;
-		this.dir = join(agentDir, "omo-extension", "usage");
+		this.dir = join(extensionDataDir(agentDir), "usage");
 		mkdirSync(this.dir, { recursive: true, mode: 0o700 });
 	}
 
@@ -64,10 +64,11 @@ export class UsageStore {
 		writeJsonAtomic(this.path("snapshot.json"), snapshot);
 	}
 
-	mergeAccounts(accounts: readonly AccountUsage[], now: number): Snapshot {
+	/** `replace`: providers this reading covered in full; their old accounts go (a logout or removed account), others stay. */
+	mergeAccounts(accounts: readonly AccountUsage[], now: number, replace: ReadonlySet<string> = new Set()): Snapshot {
 		const current = this.snapshot();
 		const key = (a: AccountUsage): string => `${a.provider}\u0000${a.account}`;
-		const merged = new Map(current.accounts.map((a) => [key(a), a]));
+		const merged = new Map(current.accounts.filter((a) => !replace.has(a.provider)).map((a) => [key(a), a]));
 		for (const account of accounts) merged.set(key(account), account);
 		const next: Snapshot = { ...current, updatedAt: now, accounts: [...merged.values()] };
 		this.saveSnapshot(next);
@@ -142,8 +143,35 @@ export class UsageStore {
 
 	private tail<T>(name: string, limit: number): T[] {
 		const file = this.path(name);
-		if (!existsSync(file)) return [];
-		const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+		if (limit <= 0 || !existsSync(file)) return [];
+		const fd = openSync(file, "r");
+		let position = fstatSync(fd).size;
+		const chunks: Buffer[] = [];
+		let newlineCount = 0;
+		let startsAtBoundary = false;
+		try {
+			while (position > 0 && newlineCount < limit) {
+				const length = Math.min(64 * 1024, position);
+				const chunk = Buffer.allocUnsafe(length);
+				readSync(fd, chunk, 0, length, position - length);
+				chunks.unshift(chunk);
+				position -= length;
+				for (const byte of chunk) if (byte === 10) newlineCount++;
+			}
+			if (position > 0) {
+				const previousByte = Buffer.alloc(1);
+				readSync(fd, previousByte, 0, 1, position - 1);
+				startsAtBoundary = previousByte[0] === 10;
+			}
+		} finally {
+			closeSync(fd);
+		}
+		let text = Buffer.concat(chunks).toString("utf8");
+		if (position > 0 && !startsAtBoundary) {
+			const firstLine = text.indexOf("\n");
+			text = firstLine === -1 ? "" : text.slice(firstLine + 1);
+		}
+		const lines = text.split("\n").filter(Boolean);
 		return lines.slice(-limit).flatMap((line) => {
 			try {
 				return [JSON.parse(line) as T];
