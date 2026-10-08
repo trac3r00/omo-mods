@@ -66,21 +66,19 @@ upstream-fixed. Already repaired files are left alone.
 
 ## Reviewed releases
 
+- `omo-ai@5.1.24` with `@code-yeongyu/senpi@2026.10.10-6`,
+  `@code-yeongyu/senpi-ai@2026.10.10-6` and
+  `@code-yeongyu/senpi-tui@2026.10.10-6`. The same repairs as 5.1.21, ported
+  onto the new build.
 - `omo-ai@5.1.21` with `@code-yeongyu/senpi@2026.10.10-3`,
   `@code-yeongyu/senpi-ai@2026.10.10-3` and
   `@code-yeongyu/senpi-tui@2026.10.10-3`. The same repairs as 5.1.16, ported
   onto the new build.
-- `omo-ai@5.1.16` with `@code-yeongyu/senpi@2026.10.7`,
-  `@code-yeongyu/senpi-ai@2026.10.7` and
-  `@code-yeongyu/senpi-tui@2026.10.7`. Upstream now provides the usage-limit
-  text/reset parsing and a `maxSkillExpansionsPerPrompt` setting, so this recipe
-  no longer carries those edits; set `"maxSkillExpansionsPerPrompt": 10` in OmO's
-  settings to keep the higher skill cap.
 
 The catalog retains the newest two reviewed OmO releases. An install repaired
 with an older recipe that has since been removed is reported as unsupported;
 restore it by reinstalling OmO with a reviewed version, for example
-`omo-mods upgrade 5.1.21`.
+`omo-mods upgrade 5.1.24`.
 
 ## Maintenance workflow
 

@@ -1,5 +1,55 @@
 # Portable repair qualification
 
+## Revision 15 (2026-10-07): OmO 5.1.24 / Senpi 2026.10.10-6
+
+Installed official `omo-ai@5.1.24` and the 5.1.21 port base with npm lifecycle
+scripts disabled under ignored `.qa/`. The engine, senpi-ai and senpi-tui
+manifests all say `2026.10.10-6`. The strict
+`--new --from-recipe 2026.10.10-3` port stopped at the three anchors the
+upstream conformance check reported; every other edit of the 5.1.21 recipe
+matched exactly once in order. The generated recipe keeps all 39 files and 295
+edits; all hashes come from `recipe-amend.ts --new`, none were hand-edited.
+
+OmO 5.1.22 (Senpi 2026.10.10-5) and 5.1.23 (2026.10.10-6) get no recipe:
+5.1.23 shares the engine with 5.1.24 but its `omo-task.js` differs, and the
+catalog keeps only the newest two reviewed releases.
+
+Port decisions:
+
+- No edit was dropped. The upstream changes to repaired files between
+  2026.10.10-3 and 2026.10.10-6 are a scrollback-replay hold in pi-tui and
+  interactive mode, external-editor terminal handover, the Claude Code lane's
+  compaction owner (lane env now merges over the host env), and reload flag
+  values read at the runner swap. None overlaps an account, rotation or
+  compaction-routing repair, and no edit's added text refers to an identifier
+  that 2026.10.10-6 renamed.
+- Rebased three anchors, all pure renames: the main chunk's
+  `loadCredentialPool` now imports `rotation-stream-E3XKSST7.js`; the TUI swap
+  passes `terminal:terminal2` instead of the `terminal` shorthand; and
+  `omo-task.js` renamed its minified bindings `Lb`->`Wb`, `eL`->`oL`,
+  `nL`->`aL` and `tL`->`sL`. Each rename was applied to the before and after
+  text alike.
+- Relocated five hash-named bundle chunks:
+  `chunk-MT2C4I5R.js` -> `chunk-C7LEZMWS.js`;
+  `chunk-4TK7VCZZ.js` -> `chunk-WKMUAG23.js`;
+  `rotation-stream-C5BM7TMM.js` -> `rotation-stream-E3XKSST7.js`;
+  `chunk-H4UIUFU5.js` -> `chunk-VGYIPYOK.js`;
+  `chunk-J5MUMVWB.js` -> `chunk-64ZVBCTL.js`.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | Independent `fresh-pristine` copy: 39/39 exact before hashes; 114 audit cases: 32 pass, 80 fail, 2 skips (red baseline) |
+| Repaired npm | Independent `fresh-repaired` copy: `repair("apply")` patched; 39/39 exact after hashes; 187 audit cases: 185 pass, 0 fail, 2 skill-cap skips |
+| Native npm | Independent `fresh-native` copy: apply patched; 39/39 exact after hashes; `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | Independent `fresh-revert` copy: 39/39 before hashes; apply patched; 39/39 after hashes; revert pristine; 39/39 exact official before hashes |
+| Compatibility | `bun scripts/compat.ts 5.1.24`: repair recipe `patched`, 12/12 seams, 168 API members (+0, -0), typecheck clean, 857/857 Bun tests pass against the repaired sandbox |
+
+Apply and revert called the real `repair()` API with the catalog's recipes, a
+scratch `stateRoot` and `consumers: async () => []`. Hash checks used
+`node scripts/repair-qa-verify.ts "$ENGINE" before|after`; the cases and
+native harness ran as in Revision 13, with the supervisor shipped in the
+5.1.24 package.
+
 ## Revision 14 (2026-10-06): OmO 5.1.21 / Senpi 2026.10.10-3
 
 Installed official `omo-ai@5.1.21` and the 5.1.16 port base with npm lifecycle

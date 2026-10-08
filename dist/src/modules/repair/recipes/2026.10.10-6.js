@@ -1,6 +1,6 @@
 export const recipe = {
-    "engineVersion": "2026.10.7",
-    "aiVersion": "2026.10.7",
+    "engineVersion": "2026.10.10-6",
+    "aiVersion": "2026.10.10-6",
     "files": [
         {
             "path": "dist/core/credential-pool/codex-quota.js",
@@ -19,7 +19,7 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/rotation-stream.js",
             "beforeSha256": "1ea1a60145a51ba5299ea0514b034d798aa62500efb2343e17adeb0da1b19c07",
-            "afterSha256": "fbdf06aec198353528ca69c62c00522c20cb467612f435757531be300570a609",
+            "afterSha256": "72d6da0120c7e8834c0593cce0bc645806603d31f9904e3322a3e29c4c915d73",
             "edits": [
                 {
                     "before": "ort { createHash, randomUUID } from \"node:crypto\";\nimport { rendezvousOrder } from \"@earendil-works/pi-ai/auth/pool/select\";\n",
@@ -47,11 +47,11 @@ export const recipe = {
                 },
                 {
                     "before": "            const winner = pinned ?? ordered[0];\n",
-                    "after": "            // An automatic pin (omo-mods records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
+                    "after": "            // An automatic pin (omo-extension records it as autoPin) moves new work only: a session\n            // keeps the account it last used, and that account's prompt cache, while it stays usable.\n            const automaticPin = sources.credential?.autoPin !== undefined && sources.credential?.autoPin === sources.credential?.pinned;\n            const sticky = automaticPin ? candidates.find((candidate) => candidate.name === sources.selectionState?.get(selectionKey)) : undefined;\n            const winner = sticky ?? pinned ?? ordered[0];\n"
                 },
                 {
                     "before": "            const winner = sticky ?? pinned ?? ordered[0];\n",
-                    "after": "            // After the pin, the user's order (omo-mods writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
+                    "after": "            // After the pin, the user's order (omo-extension writes accountPriority); session affinity only ranks unlisted accounts.\n            const priority = Array.isArray(sources.credential?.accountPriority) ? sources.credential.accountPriority : [];\n            const rank = (candidate) => { const index = priority.indexOf(candidate.name); return index === -1 ? priority.length : index; };\n            const ranked = [...ordered].sort((left, right) => rank(left) - rank(right));\n            const winner = sticky ?? pinned ?? ranked[0];\n"
                 },
                 {
                     "before": "        persistBlock: async (slot, block) => {\n",
@@ -202,8 +202,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/agent-session.js",
-            "beforeSha256": "377ec21ddd8fb6f3df35053c7a85a80ea1f298255a60fa921c11a388f1d04279",
-            "afterSha256": "b5b19396f27a13ed83ec6947a0b0e0a82efe3c5f247334b19eb8233ae7018b08",
+            "beforeSha256": "f2e2fec4e720d5cf502faafe3c6bc8d9883bec34417701c1e65d16b95c7080f2",
+            "afterSha256": "8ebff0f4c76e5e24203720cf8b2351a903429ed54ebb97b9ff989de3c46a2033",
             "edits": [
                 {
                     "before": "import { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./cursor-history-admission.js\";",
@@ -395,7 +395,7 @@ export const recipe = {
         {
             "path": "dist/core/extensions/builtin/compaction/openai-remote.js",
             "beforeSha256": "889de1c53e7fc891a099136866c831bd5dfe8ecc15b2dda8d354657e0ec1377b",
-            "afterSha256": "9cc7cafe655ed0e9aa6221d0bac718e32a079e7e26d59449369684c74e27fccb",
+            "afterSha256": "dbeee835c857053e799958d80dcd0651214ca81754c2cc1fb3ad95c8da0dcb22",
             "edits": [
                 {
                     "before": "ses\",\n        });\n        return undefined;\n    }\n    const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);\n    if (!",
@@ -431,7 +431,7 @@ export const recipe = {
                 },
                 {
                     "before": "}\nfunction latestRemoteCompaction(entries) {\n",
-                    "after": "}\n/**\n * omo-mods repair: since senpi#2378 the ChatGPT subscription lane compacts only through responses v2.\n * A pooled lane sends that one request inside the Codex account rotation: the selected account's token and\n * headers drive it and derive its replay origin, and a credential rejection (401/402/403/429) rotates.\n */\nasync function runPooledResponsesV2Compaction(options) {\n    const { ctx, event, emit, dependencies, runtime, model, request, providerRequest, timeoutMs } = options;\n    const stream = resolveRemoteStreamRunner(ctx, dependencies);\n    try {\n        return await runtime.requestWithCredentialRotation(model, {\n            signal: event.signal,\n            sessionId: ctx.sessionManager.getSessionId(),\n            purpose: \"remote compaction\",\n            transformHeaders: providerRequest\n                ? (headers) => providerRequest.transformHeaders(headers)\n                : undefined,\n        }, async (prepared) => {\n            const selectedModel = prepared?.model ?? model;\n            const headers = createOpenAiRemoteCompactionHeaders(selectedModel, { apiKey: prepared.options.apiKey, headers: prepared.options.headers }, request.body.prompt_cache_key);\n            const origin = headers ? openAiRemoteCompactionOrigin(selectedModel, headers) : undefined;\n            if (!headers || !origin) {\n                emit?.({\n                    version: 1,\n                    action: \"remote_fallback\",\n                    route: \"builtin.compaction.openai_remote\",\n                    requestId: event.requestId,\n                    modelId: selectedModel.id,\n                    reason: headers ? MISSING_REMOTE_REPLAY_ORIGIN_REASON : \"missing-openai-auth\",\n                    transport: \"responses-v2\",\n                });\n                return undefined;\n            }\n            let rejection;\n            const result = await attemptOpenAiResponsesV2Compaction({\n                auth: { apiKey: prepared.options.apiKey, extraBody: prepared.options.extraBody },\n                emit,\n                event,\n                headers: selectedModel.api === \"openai-codex-responses\"\n                    ? { ...prepared.options.headers }\n                    : Object.fromEntries(headers.entries()),\n                model: selectedModel,\n                origin,\n                providerRequest,\n                request,\n                requestId: event.requestId,\n                sessionId: ctx.sessionManager.getSessionId(),\n                stream: (streamModel, context, streamOptions) => {\n                    let response;\n                    const output = stream(streamModel, context, {\n                        ...streamOptions,\n                        onResponse: async (info, responseModel) => {\n                            response = info;\n                            await streamOptions.onResponse?.(info, responseModel);\n                        },\n                    });\n                    output.result().then((message) => {\n                        if (message.stopReason !== \"error\" || ![401, 402, 403, 429].includes(response?.status))\n                            return;\n                        const hint = response.headers?.[\"retry-after\"];\n                        rejection = Object.assign(new Error(`${response.status}: ${message.errorMessage ?? \"remote compaction rejected\"}${hint ? ` (retry-after: ${hint})` : \"\"}`), { status: response.status });\n                    }, () => undefined);\n                    return output;\n                },\n                systemPrompt: ctx.getSystemPrompt(),\n                timeoutMs,\n            });\n            if (!result && rejection)\n                throw rejection;\n            return result;\n        });\n    }\n    catch (error) {\n        if (event.signal.aborted)\n            throw error;\n        emit?.({\n            version: 1,\n            action: \"remote_fallback\",\n            route: \"builtin.compaction.openai_remote\",\n            requestId: event.requestId,\n            modelId: model.id,\n            reason: \"Codex account pool unavailable\",\n            transport: \"responses-v2\",\n        });\n        return undefined;\n    }\n}\nfunction latestRemoteCompaction(entries) {\n"
+                    "after": "}\n/**\n * omo-extension repair: since senpi#2378 the ChatGPT subscription lane compacts only through responses v2.\n * A pooled lane sends that one request inside the Codex account rotation: the selected account's token and\n * headers drive it and derive its replay origin, and a credential rejection (401/402/403/429) rotates.\n */\nasync function runPooledResponsesV2Compaction(options) {\n    const { ctx, event, emit, dependencies, runtime, model, request, providerRequest, timeoutMs } = options;\n    const stream = resolveRemoteStreamRunner(ctx, dependencies);\n    try {\n        return await runtime.requestWithCredentialRotation(model, {\n            signal: event.signal,\n            sessionId: ctx.sessionManager.getSessionId(),\n            purpose: \"remote compaction\",\n            transformHeaders: providerRequest\n                ? (headers) => providerRequest.transformHeaders(headers)\n                : undefined,\n        }, async (prepared) => {\n            const selectedModel = prepared?.model ?? model;\n            const headers = createOpenAiRemoteCompactionHeaders(selectedModel, { apiKey: prepared.options.apiKey, headers: prepared.options.headers }, request.body.prompt_cache_key);\n            const origin = headers ? openAiRemoteCompactionOrigin(selectedModel, headers) : undefined;\n            if (!headers || !origin) {\n                emit?.({\n                    version: 1,\n                    action: \"remote_fallback\",\n                    route: \"builtin.compaction.openai_remote\",\n                    requestId: event.requestId,\n                    modelId: selectedModel.id,\n                    reason: headers ? MISSING_REMOTE_REPLAY_ORIGIN_REASON : \"missing-openai-auth\",\n                    transport: \"responses-v2\",\n                });\n                return undefined;\n            }\n            let rejection;\n            const result = await attemptOpenAiResponsesV2Compaction({\n                auth: { apiKey: prepared.options.apiKey, extraBody: prepared.options.extraBody },\n                emit,\n                event,\n                headers: selectedModel.api === \"openai-codex-responses\"\n                    ? { ...prepared.options.headers }\n                    : Object.fromEntries(headers.entries()),\n                model: selectedModel,\n                origin,\n                providerRequest,\n                request,\n                requestId: event.requestId,\n                sessionId: ctx.sessionManager.getSessionId(),\n                stream: (streamModel, context, streamOptions) => {\n                    let response;\n                    const output = stream(streamModel, context, {\n                        ...streamOptions,\n                        onResponse: async (info, responseModel) => {\n                            response = info;\n                            await streamOptions.onResponse?.(info, responseModel);\n                        },\n                    });\n                    output.result().then((message) => {\n                        if (message.stopReason !== \"error\" || ![401, 402, 403, 429].includes(response?.status))\n                            return;\n                        const hint = response.headers?.[\"retry-after\"];\n                        rejection = Object.assign(new Error(`${response.status}: ${message.errorMessage ?? \"remote compaction rejected\"}${hint ? ` (retry-after: ${hint})` : \"\"}`), { status: response.status });\n                    }, () => undefined);\n                    return output;\n                },\n                systemPrompt: ctx.getSystemPrompt(),\n                timeoutMs,\n            });\n            if (!result && rejection)\n                throw rejection;\n            return result;\n        });\n    }\n    catch (error) {\n        if (event.signal.aborted)\n            throw error;\n        emit?.({\n            version: 1,\n            action: \"remote_fallback\",\n            route: \"builtin.compaction.openai_remote\",\n            requestId: event.requestId,\n            modelId: model.id,\n            reason: \"Codex account pool unavailable\",\n            transport: \"responses-v2\",\n        });\n        return undefined;\n    }\n}\nfunction latestRemoteCompaction(entries) {\n"
                 },
                 {
                     "before": " } from \"./openai-remote-timeout.js\";\n",
@@ -472,8 +472,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/extensions/builtin/compaction/index.js",
-            "beforeSha256": "0f65d5360e1fa6b2a3c5df1722eb7bba6ce2456570f26cca689da91d75b4e69e",
-            "afterSha256": "ae31625715e338253f96ff04b7799bae49d79e21dda0ad39034a6312ca54da64",
+            "beforeSha256": "118c32f6ab544c122a5cf774ce9267de07cb7ac850d1685313bbaae0d69e2ef4",
+            "afterSha256": "d3cda9365775adc5e296a2569bc9035adc7d64b18b76c0d6d6ca452756e0f007",
             "edits": [
                 {
                     "before": "urePendingMetadata(event.requestId, ctx);\n            const model = ctx.model;\n            if (!model) {\n                return undefined",
@@ -514,8 +514,8 @@ export const recipe = {
         },
         {
             "path": "dist/modes/interactive/interactive-mode.js",
-            "beforeSha256": "2d5540c419fa7fce86d32d88fc7fad8cc16c29a9113d2f19714999149fdffc12",
-            "afterSha256": "4f5a328199d8939982027269c8cf7223153cc68a0479f5924e9a0049083a5f44",
+            "beforeSha256": "2836e607d4823bf8ff778de50890c57e2c65f2dad0d414d7ab22f98bec016baf",
+            "afterSha256": "56faf55e4a67c9a571856b2e7318dc790c069f446de5f5e7ddc0feee9ac2f42d",
             "edits": [
                 {
                     "before": "ion/branch-summarization.js\";\nimport { findExtensionStackMatches } from \"../../c",
@@ -544,9 +544,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-EUU6W5B3.js",
-            "beforeSha256": "19b936387560a275649819424b6b5007e89406f0e3029bc7607210afbf090519",
-            "afterSha256": "1c55ce0a2706a9fb944e16e1f1fe1c05f2040791b03bbe3a2fe972240a64b4b2",
+            "path": "dist/bundle/chunks/chunk-C7LEZMWS.js",
+            "beforeSha256": "7c943b2425ffa6f8b01e352db3752bbe86f1cc89c90b2a518f6b3c0a0ff85a8e",
+            "afterSha256": "21ffdd8cd85aa0a9a8f1376d7eb18461d53c95b5f951926c726eeb7292f0464b",
             "edits": [
                 {
                     "before": "markAsUncloneable = () => {}; } }\nimport{ANTHROPIC_SUBSCRIPTION_PROVIDER_ID,Assi",
@@ -561,7 +561,7 @@ export const recipe = {
                     "after": "eq=new Map,this.credentialOperations=new Map,this.credentialSelectionState=new Map,this.credentials=credentials,this.poolStatePath=poolStatePath,this.config=co"
                 },
                 {
-                    "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-7E37KOCX.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
+                    "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-E3XKSST7.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
                     "after": "loadCredentialPool() {\n        this.credentialPoolModules ??= (async () => {\n            const [rotation, stateStore, quota] = await Promise.all([\n                import(\"../../core/credential-pool/rotation-stream.js\"),\n                import(\"../../core/credential-pool/state-store.js\"),\n                import(\"../../core/credential-pool/codex-quota.js\"),\n            ]);\n            return {\n                rotation,\n                quota,\n                repository: new stateStore.CredentialSlotRepository(this.poolStatePath),\n            };\n        })();\n        return this.credentialPoolModules;\n    }"
                 },
                 {
@@ -761,8 +761,8 @@ export const recipe = {
                     "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
                 },
                 {
-                    "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"})",
-                    "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
+                    "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal:terminal2,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"})",
+                    "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal:terminal2,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
                 },
                 {
                     "before": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}",
@@ -772,8 +772,8 @@ export const recipe = {
         },
         {
             "path": "dist/bundle/chunks/session-worker.js",
-            "beforeSha256": "ff5e35198063e1dba69570a29939ce6924a5f13e8f27d7cf9b2eb5b0826d6ba9",
-            "afterSha256": "8e0c12f7858ac7e002c7669878c7a8b3bfe4719c4d440176e3e82a2c885d38c7",
+            "beforeSha256": "58b732e1e2b0d896def1e026abe468d58bd29c7a47b70acca030db1212a99940",
+            "afterSha256": "b3c72ae49ba53cd66dcedb084971d8bd5bf3ae05e83675bd85a9227955d5db1d",
             "edits": [
                 {
                     "before": "ion\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\nvar __create=Object.create;var __defProp=Object.defineProper",
@@ -1050,9 +1050,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-7A3WRAKP.js",
-            "beforeSha256": "8f6d5b9bf2aeaeaf830118bea5e16f97ff3d2bd29ee72095b3e5fefd45821517",
-            "afterSha256": "6f70461d3d1e283473d60e78a174fbabfc5c23a1348e2a371d7075c2794623a7",
+            "path": "dist/bundle/chunks/chunk-WKMUAG23.js",
+            "beforeSha256": "529428d24d2847c2662aac95a0aa4ef33b7a23ec0b889a6a5fc5e321b88c0df4",
+            "afterSha256": "078f5148e3f810eefdfff2f9a94b01352dc9639a513026e1f9b23e3bc1cd09b1",
             "edits": [
                 {
                     "before": "T_TEXT=/rate[ _-]?limit|too many requests|resource_exhausted/i,BILLING_TEXT=/billing|credits?[ _-]?(?:required|exhausted",
@@ -1081,9 +1081,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/rotation-stream-7E37KOCX.js",
-            "beforeSha256": "98961ad823d093e9bd14207f797c04dcf93dcbd1ac603e26f6e1d5e622e4e128",
-            "afterSha256": "a75ed03efafe9e1de7517619707f142ae51c520aa18239f962aafb1075362169",
+            "path": "dist/bundle/chunks/rotation-stream-E3XKSST7.js",
+            "beforeSha256": "62e1d4c3f4c2c990b7e6da253ba5361a852fbf9f74f8edf92a8acf25523cdca3",
+            "afterSha256": "ac2c3f20710b98bd3170a3610f45a9380cb2e30fa999c4fecdeaa9501a48981e",
             "edits": [
                 {
                     "before": "))},now})}export{listRotationSlots,sha256SlotHasher,streamWithCredentialRotation};\n",
@@ -1200,8 +1200,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/extensions/builtin/anthropic-subscription/auth-lane.js",
-            "beforeSha256": "836d6eb9860ec45a559b986d0358e696709b09f389975994167fc7f0d4bcc479",
-            "afterSha256": "11681f2d3f1419af933b465e85d42611e59659c5966b1ef78e7177dfaf3f9727",
+            "beforeSha256": "2e38d928ac6d2b664b67da0d69ff2008f6d8378a1ad5843440fd516db347f46a",
+            "afterSha256": "2989185567d3cf7be0f6bbe888784dfaf548855c975b31657be5b80c32767b8b",
             "edits": [
                 {
                     "before": "    return { accounts, environment, lane, pinnedAccount: settings.pinnedAccount ?? stored?.pinned, store };",
@@ -1246,8 +1246,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/extensions/builtin/anthropic-subscription/session-sync.js",
-            "beforeSha256": "b799f456698fd4fae85af2f563ec63af56af6181cd995bbbf1590f8cb45d558e",
-            "afterSha256": "951cda420899ae134e963a2fe93f597093d242a3d5f230a52ed752a8f76361c9",
+            "beforeSha256": "75b552c5c7dff85da95e6b1302f17c78113d1880357236bd624127295400c1e8",
+            "afterSha256": "bd111b022393b1a38d805bbe6b58a2d8bbe090ad3e1f0afe1db434eb0cc81590",
             "edits": [
                 {
                     "before": "export function configFingerprint(options, context, authLane, accountName) {\n    return {\n        systemPromptHash: digest(options.systemPrompt ?? null),",
@@ -1261,8 +1261,8 @@ export const recipe = {
         },
         {
             "path": "dist/core/extensions/builtin/anthropic-subscription/stream.js",
-            "beforeSha256": "978cbd31fcec2230f0f9937ea27b35ecf085439a95dcea409312d857ee026d16",
-            "afterSha256": "e00d8e8146f3b4452af5c7795e6dfc416f29b6528490f7207c89d47d0f7a3365",
+            "beforeSha256": "c4504b69a57e2519cb2963b6b80a07a5bb35ac4af22ec631e05c1b9f232665d2",
+            "afterSha256": "e16ba38b2f1627a356329283c52d565ff76945ab2d8fc10dd8181c17acfbd3da",
             "edits": [
                 {
                     "before": "pinnedAccount: getSessionClaudeAccountPin(options.sessionId),",
@@ -1319,9 +1319,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-ESSQUSRC.js",
-            "beforeSha256": "a450fecb22d1ac22756ab943b31544520139da627c15df7d252fdc579abf73df",
-            "afterSha256": "f4748e882cd9ea13eb24a6f10b38adc6baf2d7909d0c3668a72be6ba08d1d7ce",
+            "path": "dist/bundle/chunks/chunk-VGYIPYOK.js",
+            "beforeSha256": "26766191a1b256a764b286d60046c5900e51253a683a98af530a6757265b7e2b",
+            "afterSha256": "c3bad94c013bbbfd3c599d1aface4e91f7cafb8e64bf2c78acefbe42bb4411a3",
             "edits": [
                 {
                     "before": "getRetryFallbackSettings(){",
@@ -1339,12 +1339,12 @@ export const recipe = {
         },
         {
             "path": "plugin/extensions/omo-task.js",
-            "beforeSha256": "bfd5e32b632bc2c06d4825dc11ef18b621bce79d9f4f60ef42a6c3d74f0e7757",
-            "afterSha256": "63d302521079ed3ed9dbe048dbb71b5fe946276e77e32599d470abce51d6f564",
+            "beforeSha256": "fdee8de6dc92b642b3ddf42228f42852fa46ee07a0ca80d5f3197c0f24b76fa5",
+            "afterSha256": "e015a78d59f3ccbe20fbcfb302fdbe55c549214fc7864d506cae89ce0e718921",
             "edits": [
                 {
-                    "before": "u=function(e,t,n,r){let{SettingsManager:i}=Fb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=QF(o.getGlobalSettings(),s),l=QF(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(eL)}}:{}}};return i.fromStorage(new XF(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Fb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
-                    "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Fb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(eL)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(eL)}let d=QF(o.getGlobalSettings(),s),l=QF(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new XF(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Fb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
+                    "before": "u=function(e,t,n,r){let{SettingsManager:i}=Wb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=oL(o.getGlobalSettings(),s),l=oL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(aL)}}:{}}};return i.fromStorage(new sL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Wb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
+                    "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Wb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(aL)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(aL)}let d=oL(o.getGlobalSettings(),s),l=oL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new sL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Wb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
                 },
                 {
                     "before": "if(this.workpools.ownsTask(e.taskId))return!1;if(\"error\"!==e.outcome.status",
@@ -1354,12 +1354,12 @@ export const recipe = {
         },
         {
             "path": "dist/bundle/cli.js",
-            "beforeSha256": "0685d7ea51b9106458a0702ce26dbe048c8080356da5005c138d44dac2e801bb",
-            "afterSha256": "10440368bc9dab58baf079aaa38c13edce2cdaef673ac58b7c04447989af84a6",
+            "beforeSha256": "774bdaaf45c2c24107c548dfe82768039f36195ed845860be98250e9ecdf18d5",
+            "afterSha256": "1f19cba9c88f9bf0e43d861721762b92ff12f5c7d097934b1dd790abc9bbbb93",
             "edits": [
                 {
                     "before": "snapshot=isBundledNode?await prepareRuntimeSnapshot(entryPath,findNodePackageDir(dirname3(entryPath)),getAgentDir()):void 0;",
-                    "after": "snapshot=void 0;/* omo-mods repair: run the repaired install in place; a runtime snapshot of this build taken before the repair would keep running the stock bundle */"
+                    "after": "snapshot=void 0;/* omo-extension repair: run the repaired install in place; a runtime snapshot of this build taken before the repair would keep running the stock bundle */"
                 }
             ]
         },
@@ -1380,8 +1380,8 @@ export const recipe = {
         },
         {
             "path": "node_modules/@earendil-works/pi-tui/dist/tui.js",
-            "beforeSha256": "297486c09a0e563f6efd25e59df6922aa44ed75cd0bad6194f758e2b18d3a429",
-            "afterSha256": "0355d511716e0bfe068083fcc5bf1b6a4c323d61b8184bf416e0bc74af476fe1",
+            "beforeSha256": "5a3d00d42faf18029b538a6e4a8b3ef693364997dff34582ed23b013014f4ae1",
+            "afterSha256": "f9acc94b93b610657799e7cac6425d87a617eba4a664764a336d9b4ef05eda82",
             "edits": [
                 {
                     "before": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, reason);\n        if (first) {\n            this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n                this.placementEpoch++;\n                this.mouseExternalWritePending = true;\n            });\n            this.applyMouseTracking(this.mouseCaptureEnabled);\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            if (!this.mouseLeases.delete(token))\n                return;\n            if (this.mouseLeases.size === 0)\n                this.applyMouseTracking(false);\n        };\n    }\n    resetMouseCaptureState()",
@@ -1394,9 +1394,9 @@ export const recipe = {
             ]
         },
         {
-            "path": "dist/bundle/chunks/chunk-K4AZKFRB.js",
-            "beforeSha256": "180537aae24100dddd78726a5d74a79ce88beb4317bfa72e28d9c3a92f192c8f",
-            "afterSha256": "0fe7d9e03d881829153ddb27bfff7531f01edd85fc935e9d761015b53f44aca7",
+            "path": "dist/bundle/chunks/chunk-64ZVBCTL.js",
+            "beforeSha256": "d0d7adc8d080f3d805656b78798e6b06eb7439af18e1eb121adb834e80592647",
+            "afterSha256": "00d7b1c1ff66da5ee6882979a57ec20a540d0fb9ead62e83c4c950391f4aecbd",
             "edits": [
                 {
                     "before": "function parseCursorPositionResponse(sequence){let match=/^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);return match?{row:Number(match[1]),column:Number(match[2]),...match[3]===void 0?{}:{page:Number(match[3])}}:void 0}",
@@ -1456,6 +1456,6 @@ export const recipe = {
             ]
         }
     ],
-    "omoVersion": "5.1.16",
-    "tuiVersion": "2026.10.7"
+    "omoVersion": "5.1.24",
+    "tuiVersion": "2026.10.10-6"
 };
