@@ -17,15 +17,15 @@ function fixture(): { root: string; agentDir: string; engine: string } {
 	dirs.push(base);
 	const root = join(base, "ext");
 	mkdirSync(root, { recursive: true });
-	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo-mods", version: "0.4.1", omoMods: { testedWith: ["2026.10.7"] } }));
+	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo-mods", version: "0.4.1", omoMods: { testedWith: ["2026.10.10-6"] } }));
 	const agentDir = join(base, "agent");
 	mkdirSync(agentDir, { recursive: true });
 	const modules = join(base, "global", "node_modules");
 	mkdirSync(join(modules, "omo-ai"), { recursive: true });
-	writeFileSync(join(modules, "omo-ai", "package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.16" }));
+	writeFileSync(join(modules, "omo-ai", "package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.24" }));
 	const engine = join(modules, "@code-yeongyu", "senpi");
 	mkdirSync(engine, { recursive: true });
-	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.10.7" }));
+	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.10.10-6" }));
 	return { root, agentDir, engine };
 }
 
@@ -44,11 +44,11 @@ test("status reports a registered, tested, repaired install as fine and names an
 	const report = await collectStatus({ root, agentDir, latest: async () => ({ version: "0.4.2", registry: "origin/main" }), engineRoot: () => engine, repair: repairState("patched") });
 	expect(report.problems).toBe(0);
 	expect(report.extension.registered).toBe(true);
-	expect(report.omo).toMatchObject({ version: "5.1.16", engine: "2026.10.7", tested: true, reviewed: true, repair: "patched" });
+	expect(report.omo).toMatchObject({ version: "5.1.24", engine: "2026.10.10-6", tested: true, reviewed: true, repair: "patched" });
 	const text = renderStatus(report).join("\n");
 	expect(text).toContain("omo-mods 0.4.1");
 	expect(text).toContain("update available: 0.4.1 -> 0.4.2 on origin/main; run: /mods update in OmO, or install.sh again");
-	expect(text).toContain("OmO 5.1.16  (engine senpi 2026.10.7)");
+	expect(text).toContain("OmO 5.1.24  (engine senpi 2026.10.10-6)");
 	expect(text).toContain("runtime repairs patched");
 });
 

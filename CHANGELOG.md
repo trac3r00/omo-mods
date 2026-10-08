@@ -35,7 +35,7 @@ private npm registry; the public npm package stopped at 0.3.0.
   files are kept). `/mods update` fast-forwards the checkout and reloads;
   `omo-mods status` checks the checkout's upstream instead of npm.
 
-- Removed runtime-repair recipes for OmO releases older than 5.1.16 (catalog
+- Removed runtime-repair recipes for OmO releases older than 5.1.21 (catalog
   keeps the newest two reviewed releases).
 - On OmO 5.1.16 the repair no longer raises the per-prompt skill cap or extends
   the usage-limit pattern: OmO provides both now. Set
@@ -93,8 +93,9 @@ private npm registry; the public npm package stopped at 0.3.0.
   OpenAI's Secure MCP Tunnel. The reviewer reads only the hash-verified scope,
   files the report through a contract-checked `submit_report`, and can store
   fixes as diffs that are never applied. The Pro engine stays the default.
-- OmO 5.1.21 and 5.1.16 support: exact runtime repairs for Senpi 2026.10.10-3
-  and 2026.10.7; `omo-mods upgrade 5.1.21` is allowed.
+- OmO 5.1.24 and 5.1.21 support: exact runtime repairs for Senpi 2026.10.10-6
+  and 2026.10.10-3; `omo-mods upgrade 5.1.24` is allowed. OmO 5.1.22 and 5.1.23
+  get no recipe; upgrade to 5.1.24.
 - `/usage` says when the running engine is not repaired, so priority order and
   session stickiness are not applied and only the pin is.
 - `bun scripts/port-check.ts [latest|<version>]` trials a mechanical recipe
