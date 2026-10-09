@@ -132,14 +132,15 @@ export function pluginFixture(source, SettingsManager) {
     assert.ok(original.includes("workpools.ownsTask"), "role handoff method");
     const argument = /^async#\w+\((\w+)\)/.exec(original)?.[1];
     assert.ok(argument);
+    // omo-ai 5.1.28 no longer spreads a settings helper into the replacement spec.
     const dependency = /fallbackModels:\w+,\.\.\.(\w+)\(/.exec(original)?.[1];
-    assert.ok(dependency);
     const method = original.replace(/^async#\w+\(/, "async handoff(").replaceAll("this.#", "this._");
     const methodName = /^async#(\w+)/.exec(original)?.[1];
     assert.ok(methodName);
-    const helpers = declarations.filter(({ name }) => name !== methodName && new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$")}\\(`).test(original));
-    const instance = new Function(dependency, ...helpers.map(({ name }) => name), `return ({${method}});`)(
-      entry => invoke(dependency, [entry]),
+    const helpers = declarations.filter(({ name }) => name !== methodName && name !== dependency && new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$")}\\(`).test(original));
+    const injected = dependency === undefined ? [] : [{ name: dependency, value: entry => invoke(dependency, [entry]) }];
+    const instance = new Function(...injected.map(({ name }) => name), ...helpers.map(({ name }) => name), `return ({${method}});`)(
+      ...injected.map(({ value }) => value),
       ...helpers.map(({ name }) => (...args) => invoke(name, args)),
     );
     const member = pattern => {

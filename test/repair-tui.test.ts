@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
 import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
-import { recipe as senpiRecipe } from "../src/modules/repair/recipes/2026.10.10-3.ts";
+import { recipe as senpiRecipe } from "../src/modules/repair/recipes/2026.10.10-6.ts";
 import { tree } from "./repair-fixture.ts";
 
 const roots: string[] = [];
-const ENGINE_VERSION = "2026.10.10-3";
-const AI_VERSION = "2026.10.10-3";
-const TUI_VERSION = "2026.10.10-3";
+const ENGINE_VERSION = "2026.10.10-6";
+const AI_VERSION = "2026.10.10-6";
+const TUI_VERSION = "2026.10.10-6";
 const TUI_FILE = "node_modules/@earendil-works/pi-tui/dist/terminal.js";
 const original = "export const cursorQuery = \"\\x1b[?6n\";\n";
 const repaired = "export const cursorQuery = \"\\x1b[6n\";\n";
@@ -53,7 +53,7 @@ function fixture(layout: "nested" | "hoisted"): RepairOptions & {
 		? join(engineRoot, "node_modules/@earendil-works/pi-tui")
 		: join(root, "node_modules/@earendil-works/pi-tui");
 	const tuiTarget = join(tuiRoot, "dist/terminal.js");
-	put(join(root, "node_modules/omo-ai/package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.21" }));
+	put(join(root, "node_modules/omo-ai/package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.24" }));
 	put(join(engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: ENGINE_VERSION }));
 	put(join(engineRoot, "node_modules/@earendil-works/pi-ai/package.json"), JSON.stringify({ name: "@code-yeongyu/senpi-ai", version: AI_VERSION }));
 	put(join(tuiRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi-tui", version: TUI_VERSION }));
@@ -183,7 +183,7 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 	expect(terminalFile).toBeDefined();
 	expect(tuiFile).toBeDefined();
 	if (!terminalFile || !tuiFile) throw new Error("The native recipe must include terminal and TUI files");
-	const inlineFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-J5MUMVWB.js");
+	const inlineFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-64ZVBCTL.js");
 	if (!inlineFile) throw new Error("The actual bundled terminal must be repaired");
 	const inlineCode = inlineFile.edits.map((edit) => edit.after).join("\n");
 	const captureMethods = inlineFile.edits.find((edit) => edit.before.startsWith("acquireMouseCapture(reason){"))?.after;
@@ -196,7 +196,7 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 	const sync = extractBlock(tuiEdits, "\n    syncMouseCaptureState() {");
 	const start = extractBlock(inlineCode, "start(){this.stopped");
 	const modeFile = nativeRecipe.files.find((file) => file.path === "dist/modes/interactive/interactive-mode.js");
-	const bundleFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-MT2C4I5R.js");
+	const bundleFile = nativeFiles.find((file) => file.path === "dist/bundle/chunks/chunk-C7LEZMWS.js");
 	const bundleHandoff = bundleFile?.edits.find((edit) => edit.after.includes("previousUi.transferMouseCaptureTo(nextUi)"));
 	expect(nativeRecipe.tuiVersion).toBe(TUI_VERSION);
 	expect(modeFile?.edits.some((edit) => edit.after.includes("previousUi.transferMouseCaptureTo(nextUi)"))).toBe(true);
@@ -262,7 +262,7 @@ test("the native recipe parses Herdr CPR and transfers a mounted widget lease", 
 			class TuiMainScreen {}
 			const isViewportTUI = () => false;
 			const getAgentDir = () => "/owned-qa";
-			const mode = "regular", showHardwareCursor = false, terminal = previousUi.terminal;
+			const mode = "regular", showHardwareCursor = false, terminal2 = previousUi.terminal;
 			const createInteractiveTui = () => { previousUi.events.push("create"); return new MouseProbe(); };
 			${bundleHandoff.after};
 			return nextUi;

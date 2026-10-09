@@ -1,5 +1,68 @@
 # Portable repair qualification
 
+## Revision 16 (2026-10-09): OmO 5.1.28 / Senpi 2026.10.10-10
+
+Installed official `omo-ai@5.1.28` with npm lifecycle scripts disabled under
+ignored `.qa/5.1.28/`; the engine, senpi-ai and senpi-tui manifests all say
+`2026.10.10-10`. `bun scripts/port-check.ts 5.1.28` reported anchors needing a
+manual rebase. The reviewed `.qa/port-5128/build.ts` replayed every 5.1.24 edit
+in order with exactly-one-match checks and wrote `PATCH.json`;
+`.qa/port-5128/fixes.ts` validated the two added repairs against that
+postimage and wrote `FIXES.json`; the recipe came from
+`node scripts/recipe-amend.ts 2026.10.10-10 "$ENGINE" --new PATCH.json FIXES.json`
+(41 files, 311 edits). No hash was hand-edited. A port of the same edits from
+the 5.1.21 recipe produced a byte-identical recipe file.
+
+Port decisions:
+
+- No edit was dropped. Rebased nine anchors: `print-mode.js` (upstream moved
+  an import between the anchored lines), `interactive-mode.js` (a new event
+  case precedes `retry_fallback_applied`), the main chunk's credential loader
+  (`rotation-stream-FQH63DMY.js`), `omo-task.js` (`Wb`->`Ps`, `oL`->`GL`,
+  `aL`->`JL`, `sL`->`KL`), and the Claude lane: `affinity.js` keeps upstream's
+  new `preferredAccount` after the pins and before `accountPriority`;
+  `auth-lane.js` passes it through and its import now also names
+  `isBlockedFor`; `failover.js` keeps the attempted-account filter around
+  upstream's new same-account transient retry (senpi#2891).
+- Behaviour change against 5.1.24: the 5.1.24 edit threw a provider-scoped
+  Claude failure before any retry. Upstream's same-account retry (two retries,
+  1 s and 2 s) now runs first; the failure still never blocks or rotates
+  accounts and still carries the no-turn-retry prefix afterwards. The D9 cases
+  now assert that every attempt stays on the pinned account and pass a no-op
+  `sleep`; the D11 plugin fixture no longer requires the settings helper that
+  5.1.28's handoff stopped spreading. Both pass unchanged on 5.1.24.
+- Relocated six hash-named bundle chunks:
+  `chunk-C7LEZMWS.js` -> `chunk-O6YOQUVX.js`;
+  `chunk-WKMUAG23.js` -> `chunk-ZCYTYHDN.js`;
+  `rotation-stream-E3XKSST7.js` -> `rotation-stream-FQH63DMY.js`;
+  `chunk-XL5KIYQF.js` -> `chunk-L4HVJWIF.js`;
+  `chunk-VGYIPYOK.js` -> `chunk-NTH33AXY.js`;
+  `chunk-64ZVBCTL.js` -> `chunk-KCVSSFOV.js`.
+- Added repairs (`codex-recovery-20261009.case.mjs`, skipped on engines whose
+  recipe lacks them): `classify.js` maps statusless revoked/invalidated OAuth
+  token prose to an `auth_error` failover; the fallback controller (core and
+  both bundled copies) records a recovery revision of the original provider
+  when it first switches away and, at each turn boundary, releases a billing
+  pin and the original's session suppressions once that revision changes. The
+  revision hashes the provider's stored credential and the names of its
+  currently blocked pool slots, so a re-login, an added account, a pin change,
+  an early unblock or an expired block all count; success bookkeeping does not.
+
+| Lane | Qualification |
+| --- | --- |
+| Pristine npm | Independent `fresh-pristine` copy: 41/41 exact before hashes; `repairStatus` `pristine`; 115 audit cases: 32 pass, 81 fail, 2 skips (red baseline; the new case file fails to load without its helper) |
+| Repaired npm | Independent `fresh-repaired` copy: `repair("apply")` patched 41; 41/41 exact after hashes; 194 audit cases: 192 pass, 0 fail, 2 skill-cap skips |
+| Native npm | Independent `fresh-native` copy: apply patched 41; 41/41 exact after hashes; `CLI_RESTORE_OK`, `MEMORY_RESTORE_OK`, `WORKER_RESTORE_OK`, `COMPACTION_RESTORE_OK` |
+| Revert npm | Independent `fresh-revert` copy: 41/41 before hashes; apply patched 41; 41/41 after hashes; revert pristine 41; 41/41 exact official before hashes; the added helper file is removed |
+| 5.1.24 | `fresh-5124` (official `omo-ai@5.1.24`): apply patched 39; 194 audit cases: 185 pass, 0 fail, 9 skips (the 7 new cases and the 2 skill-cap cases) |
+| Compatibility | `bun scripts/compat.ts 5.1.28`: repair recipe `patched`, 12/12 seams, 168 API members (+0, -0), typecheck clean, 859/859 Bun tests pass against the repaired sandbox |
+
+Apply and revert called the real `repair()` API with the catalog's recipes, a
+scratch `stateRoot` and `consumers: async () => []`
+(`node .qa/port-5128/repair.mjs ACTION LANE`); hash checks used
+`node scripts/repair-qa-verify.ts "$ENGINE" before|after`; the native harness
+used the lane's own `plugin/extensions/memory-run-supervisor.mjs`.
+
 ## Revision 15 (2026-10-07): OmO 5.1.24 / Senpi 2026.10.10-6
 
 Installed official `omo-ai@5.1.24` and the 5.1.21 port base with npm lifecycle
