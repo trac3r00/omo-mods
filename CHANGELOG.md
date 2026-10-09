@@ -37,7 +37,7 @@ private npm registry; the public npm package stopped at 0.3.0.
   files are kept). `/mods update` fast-forwards the checkout and reloads;
   `omo-mods status` checks the checkout's upstream instead of npm.
 
-- Removed runtime-repair recipes for OmO releases older than 5.1.21 (catalog
+- Removed runtime-repair recipes for OmO releases older than 5.1.24 (catalog
   keeps the newest two reviewed releases).
 - On OmO 5.1.16 the repair no longer raises the per-prompt skill cap or extends
   the usage-limit pattern: OmO provides both now. Set
@@ -95,9 +95,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   OpenAI's Secure MCP Tunnel. The reviewer reads only the hash-verified scope,
   files the report through a contract-checked `submit_report`, and can store
   fixes as diffs that are never applied. The Pro engine stays the default.
-- OmO 5.1.24 and 5.1.21 support: exact runtime repairs for Senpi 2026.10.10-6
-  and 2026.10.10-3; `omo-mods upgrade 5.1.24` is allowed. OmO 5.1.22 and 5.1.23
-  get no recipe; upgrade to 5.1.24.
+- OmO 5.1.28 and 5.1.24 support: exact runtime repairs for Senpi 2026.10.10-10
+  and 2026.10.10-6; `omo-mods upgrade 5.1.28` is allowed. OmO 5.1.22, 5.1.23
+  and 5.1.25-5.1.27 get no recipe; upgrade to 5.1.28. The 5.1.21 recipe is
+  removed (the catalog keeps the newest two reviewed releases).
 - `/usage` says when the running engine is not repaired, so priority order and
   session stickiness are not applied and only the pin is.
 - `bun scripts/port-check.ts [latest|<version>]` trials a mechanical recipe
@@ -111,6 +112,24 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **A revoked ChatGPT login no longer takes GPT down with it** (OmO 5.1.28
+  repair). Codex reports a server-invalidated OAuth token as statusless prose
+  ("Encountered invalidated oauth token for user, failing request"), which the
+  engine treated as a one-off request failure: the pinned account kept failing
+  and its sibling accounts were never tried. It now blocks that account until
+  it is signed in again and serves the request from the next account.
+- **Sessions return to their model after a re-login or a quota reset** (OmO
+  5.1.28 repair). A usage-limit or billing fallback pinned the session to the
+  fallback model until restart, and an account-wide limit kept the provider
+  suppressed until its reported reset. At each turn boundary the session now
+  checks whether the original provider changed (credentials, accounts, pin, or
+  which pool accounts are blocked) and, if so, releases the pin and goes back.
+  Refusal pins are unchanged.
+- **Priority routing resumes when a manual pin disappears.** A pin set with
+  `/gpt-account` paused omo-mods' routing for that provider; when the pin was
+  cleared, or a re-login replaced the pinned account under a new name, the
+  stale override kept routing paused for good. The override now follows the
+  native pin and is dropped when nothing is pinned.
 - The roster, Actions pane and activity views read OmO's native per-project
   task store (`~/.omo/agent/projects/<name>-<sha>/senpi-task`), so subagents
   show up again on current OmO builds; `OMO_TASK_DIR`, `task.state_dir` and a

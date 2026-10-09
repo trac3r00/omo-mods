@@ -149,12 +149,14 @@ for (const error of ["overloaded", "server_error", "ECONNRESET"]) {
         runAttempt: async function* (account) { attempts.push(account.name); throw new Error(error); },
         classify: classifySdkError, providerId: "anthropic-subscription",
         store: { modify: async (_provider, fn) => { credential = await fn(credential); } },
+        sleep: async () => {},
       })) { /* consume */ }
     } catch (e) { terminal = e.message; }
     t.diagnostic(JSON.stringify({ attempts, blocks: credential.accounts.map(a => ({
       name: a.name, blockReason: a.blockReason, blockedUntil: a.blockedUntil,
     })), terminal }));
-    assert.deepEqual(attempts, ["a"]);
+    // From senpi 2026.10.10-10 (#2891) a transient failure is first retried on the same account.
+    assert.ok(attempts.length > 0 && attempts.every(name => name === "a"), JSON.stringify(attempts));
     assert.ok(credential.accounts.every(a => a.blockReason === undefined));
   });
 }

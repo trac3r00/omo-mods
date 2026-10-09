@@ -66,19 +66,24 @@ upstream-fixed. Already repaired files are left alone.
 
 ## Reviewed releases
 
+- `omo-ai@5.1.28` with `@code-yeongyu/senpi@2026.10.10-10`,
+  `@code-yeongyu/senpi-ai@2026.10.10-10` and
+  `@code-yeongyu/senpi-tui@2026.10.10-10`. The 5.1.24 repairs ported onto the
+  new build, plus two: a statusless revoked or invalidated OAuth token (Codex's
+  "Encountered invalidated oauth token for user") blocks that account and fails
+  over to its siblings instead of failing the request, and a session's
+  usage-limit or billing fallback is released when the original provider
+  changes (re-login, accounts, pin, or which pool accounts are blocked), so the
+  session returns to its model without a restart.
 - `omo-ai@5.1.24` with `@code-yeongyu/senpi@2026.10.10-6`,
   `@code-yeongyu/senpi-ai@2026.10.10-6` and
   `@code-yeongyu/senpi-tui@2026.10.10-6`. The same repairs as 5.1.21, ported
-  onto the new build.
-- `omo-ai@5.1.21` with `@code-yeongyu/senpi@2026.10.10-3`,
-  `@code-yeongyu/senpi-ai@2026.10.10-3` and
-  `@code-yeongyu/senpi-tui@2026.10.10-3`. The same repairs as 5.1.16, ported
   onto the new build.
 
 The catalog retains the newest two reviewed OmO releases. An install repaired
 with an older recipe that has since been removed is reported as unsupported;
 restore it by reinstalling OmO with a reviewed version, for example
-`omo-mods upgrade 5.1.24`.
+`omo-mods upgrade 5.1.28`.
 
 ## Maintenance workflow
 

@@ -6,8 +6,8 @@ runtime code. The upstream copyright and license are preserved in
 
 | OmO release | Engine package | AI dependency alias and package |
 | --- | --- | --- |
+| 5.1.28 | `@code-yeongyu/senpi@2026.10.10-10` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.10-10` (hoisted) |
 | 5.1.24 | `@code-yeongyu/senpi@2026.10.10-6` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.10-6` (hoisted) |
-| 5.1.21 | `@code-yeongyu/senpi@2026.10.10-3` | `@earendil-works/pi-ai` → `@code-yeongyu/senpi-ai@2026.10.10-3` (hoisted) |
 
 Pristine engines were installed from the official npm packages with lifecycle
 scripts disabled into separate evidence directories. Each recipe records
@@ -15,7 +15,7 @@ SHA-256 preimages and postimages. Paths in `files` are exact paths relative to
 the engine root; `node_modules/@earendil-works/pi-ai/` paths follow pi-ai to
 where the engine loads it (hoisted beside it in the reviewed release). The AI
 alias is deliberately retained, not replaced with an
-older sidecar. Only three previously absent core helper files contain complete
+older sidecar. Only four previously absent core helper files contain complete
 source. Existing modules and bundles contain unique, bounded string edits.
 
 
@@ -183,6 +183,27 @@ retry inheritance and per-candidate chains on top). Four bundled
 delegation to the repaired core modules, as in 5.1.8. Three added edits raise
 `MAX_SKILL_EXPANSIONS_PER_PROMPT` from 5 to 10 in the core module and both
 bundles.
+
+OmO 5.1.28 ports the 5.1.24 recipe onto pristine Senpi, senpi-ai and senpi-tui
+2026.10.10-10 and adds two repairs, giving 41 files and 311 edits. Nine anchors
+were rebased onto upstream drift (renamed bindings and a chunk hash, moved
+imports, upstream's `preferredAccount` and same-account transient retry in the
+Claude lane); details are in `test/repair-recipes/REPORT.md` (Revision 16).
+The added repairs are bounded edits to `credential-pool/classify.js` (a
+statusless revoked or invalidated OAuth token is an `auth_error` failover) and
+to the fallback controller and session wiring in `retry-fallback/controller.js`,
+`agent-session.js` and the two bundled copies, which delegate to one new core
+helper, `dist/core/retry-fallback/provider-recovery.js` (complete source, written
+for this repository). Official artifact identities (npm SHA-512 integrity):
+
+- `omo-ai@5.1.28`:
+  `sha512-2Yolc095PeZfIjGOiCnP57zImJE4SeWklcr+zV7o7T0LTCoYWAukyIDn3K2xS0prOZr/ZJPcHGAno54zDPEumg==`
+- `@code-yeongyu/senpi@2026.10.10-10`:
+  `sha512-N1WvtvVtXM3Qan0DvdEukjzklQ2mPAdKCWtIDex99AeENVD/eokR98q3KY3BvSvEx07JFmOjNtxmRigSs/AljA==`
+- `@code-yeongyu/senpi-ai@2026.10.10-10`:
+  `sha512-8k/N9jLeHfCOMY1x2+T47Se4tJG9REvP9JkCeUdtyeTOoavOt867WxIEHpRAGzh9eCRWZKJPZnrGYGxkzbNidg==`
+- `@code-yeongyu/senpi-tui@2026.10.10-10`:
+  `sha512-YZauen1vnfKiDwL4J0W0Htr9NrBc3/8V/n1Xxjrx4rqZIuqK3UrbpzX5RARTzNO/8MrmtbPPMHopF/LdgfLICA==`
 
 OmO 5.1.24 ports the 5.1.21 recipe onto pristine Senpi, senpi-ai and senpi-tui
 2026.10.10-6 with all 295 edits; its five chunk relocations and three renamed

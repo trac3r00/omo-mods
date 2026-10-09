@@ -2,8 +2,8 @@
 import type { RepairRecipe } from "../types.ts";
 
 export const recipe = {
-  "engineVersion": "2026.10.10-3",
-  "aiVersion": "2026.10.10-3",
+  "engineVersion": "2026.10.10-10",
+  "aiVersion": "2026.10.10-10",
   "files": [
     {
       "path": "dist/core/credential-pool/codex-quota.js",
@@ -92,8 +92,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/credential-pool/classify.js",
-      "beforeSha256": "25500b0aad4e156075f2806f6d2b42932ac38c6f8e6924936691cdf4dc17841c",
-      "afterSha256": "d6c77214af4a71b61949def700f60a98e212749ce3485ee5dacd055f9692459f",
+      "beforeSha256": "38982e71d2de9fe4fa3819eabf16e5723f53773238e2d891bf9a1e1bbfc91b51",
+      "afterSha256": "598e228120dbea5be12163fab93c0c2ce20ece3beb47ee64fde7d406d1cc554c",
       "edits": [
         {
           "before": "nd: \"fail_request\" };\n}\n//# sourceMappingURL=classify.js.map",
@@ -110,6 +110,14 @@ export const recipe = {
         {
           "before": "//# sourceMappingURL=classify.js.map",
           "after": "/** A pool may request a fresh same-model stream, never splice a visible stream. */\nexport function credentialPoolRecoveryCount(message) {\n    if (message.stopReason !== \"error\" || message.errorMessage?.startsWith(\"senpi:no-turn-retry:\") ||\n        message.content?.some((part) => part.type === \"toolCall\"))\n        return 0;\n    const count = message.diagnostics?.find((entry) => entry.type === \"credential_pool_remaining\")?.details?.count;\n    return Number.isSafeInteger(count) && count > 0 ? count : 0;\n}\n/** Shared classification for session and internal cache-preserving recovery. */\nexport function isServerSideFailure(failure) {\n    const text = typeof failure === \"string\" ? failure : failure?.errorMessage ?? failure?.message ?? \"\";\n    if (failure?.stopReason === \"aborted\" && failure?.abortSource !== \"provider\" &&\n        !/^Request timed out\\.?$/i.test(text))\n        return false;\n    const status = failure?.status ?? failure?.statusCode ??\n        Number(/^(?:HTTP\\s+)?([45]\\d\\d)(?=\\b|:)/i.exec(text)?.[1]);\n    if (status >= 500 && status < 600)\n        return true;\n    if (status >= 400 && status < 500 && status !== 408)\n        return false;\n    if (/websocket closed 100[89]\\b/i.test(text))\n        return false;\n    return status === 408 || /overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|server[_ -]?error|temporarily unavailable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|fetch failed|connection (reset|closed|refused)|idle timeout waiting for provider stream|provider stream (start timed out|stalled)|websocket (closed|error|connect timeout|liveness timeout)|request timed out/i.test(text);\n}\n//# sourceMappingURL=classify.js.map"
+        },
+        {
+          "before": "const ACCOUNT_SCOPED_403_TEXT = ",
+          "after": "// A revoked or server-invalidated OAuth token often arrives as prose with no status\n// (Codex: \"Encountered invalidated oauth token for user, failing request\"); only a\n// re-login or a refreshed token can change that answer, so it is an auth fault.\nconst REVOKED_TOKEN_TEXT = /invalidated (?:oauth )?token|token[ _-](?:invalidated|revoked)|(?:token|session) (?:has been|was) (?:invalidated|revoked)/i;\nconst ACCOUNT_SCOPED_403_TEXT = "
+        },
+        {
+          "before": "    if (status === 401 || INVALID_KEY_TEXT.test(text)) {\n",
+          "after": "    if (status === 401 || INVALID_KEY_TEXT.test(text) || REVOKED_TOKEN_TEXT.test(text)) {\n"
         }
       ]
     },
@@ -205,8 +213,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/agent-session.js",
-      "beforeSha256": "d4ac95fd6eaad826ad9dea1f6417d573de6dc1767cf5557da6c1bad7f62d5230",
-      "afterSha256": "a86eb3209ec9cb20bf0918400ba52b73dfc742f505739b36f84cfe1fee9a0926",
+      "beforeSha256": "8f8ac402273e30e7ac9101c8274c74ed79b043e03f85c2c3af8f8726640d41ff",
+      "afterSha256": "a78f8dc9a92c6d969a1129480d230c190ce78de60255d40652b232399c95f7f5",
       "edits": [
         {
           "before": "import { admitCursorHistory, cursorAdmissionBudgetBytes } from \"./cursor-history-admission.js\";",
@@ -307,6 +315,14 @@ export const recipe = {
         {
           "before": "            settings: this.settingsManager,",
           "after": "            authOrigin: \"snapshot\",\n            settings: this.settingsManager,"
+        },
+        {
+          "before": "import { keepsTextBlocksVerbatim, userTextContent } from \"./user-text-blocks.js\";\n",
+          "after": "import { providerRecoveryRevision } from \"./retry-fallback/provider-recovery.js\";\nimport { keepsTextBlocksVerbatim, userTextContent } from \"./user-text-blocks.js\";\n"
+        },
+        {
+          "before": "            isAuthAvailable: (provider) => this._modelRuntime.hasConfiguredAuth(provider),\n        });\n        this._probeBackScheduler = ",
+          "after": "            isAuthAvailable: (provider) => this._modelRuntime.hasConfiguredAuth(provider),\n            recoveryRevision: (provider) => providerRecoveryRevision(this._modelRuntime, provider),\n        });\n        this._probeBackScheduler = "
         }
       ]
     },
@@ -475,8 +491,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/compaction/index.js",
-      "beforeSha256": "118c32f6ab544c122a5cf774ce9267de07cb7ac850d1685313bbaae0d69e2ef4",
-      "afterSha256": "d3cda9365775adc5e296a2569bc9035adc7d64b18b76c0d6d6ca452756e0f007",
+      "beforeSha256": "076561dc3ff3e74bdc8d25bb8608e8ef15cefcd13c61e569d0d71d4bf2ed843b",
+      "afterSha256": "e7f52dab9040d738ddab8ec75fc27b3f2143212fa13a3eee8f83e0dad77d2c07",
       "edits": [
         {
           "before": "urePendingMetadata(event.requestId, ctx);\n            const model = ctx.model;\n            if (!model) {\n                return undefined",
@@ -498,12 +514,12 @@ export const recipe = {
     },
     {
       "path": "dist/modes/print-mode.js",
-      "beforeSha256": "c6ba9faae9defe6a93a3398bb312d52470901fdbaaaa5d15fe12c5af9d52aade",
-      "afterSha256": "6b1342ba55a8345a11b582ac01d64f357077c13686bda2a855c61b1260dd656c",
+      "beforeSha256": "e4d3d0131b35784265f493f21300e52fa66bbd4c466cb9d55a370fe80eb59aa7",
+      "afterSha256": "bc6d036a8340650fa974cd9f92a78ad83e3855e1353c28602302041aa777fdc1",
       "edits": [
         {
-          "before": "uppressionPrefix, } from \"@earendil-works/pi-ai\";\nimport { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } f",
-          "after": "uppressionPrefix, } from \"@earendil-works/pi-ai\";\nimport { formatAccountSwitchNotice } from \"../core/credential-pool/account-notices.js\";\nimport { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } f"
+          "before": "import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } f",
+          "after": "import { formatAccountSwitchNotice } from \"../core/credential-pool/account-notices.js\";\nimport { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } f"
         },
         {
           "before": ": ${event.from} -> ${event.to}${cause}`);\n            }\n            if (mode === \"json\") {\n                writeRawStdout(`${JSON.stringi",
@@ -517,16 +533,16 @@ export const recipe = {
     },
     {
       "path": "dist/modes/interactive/interactive-mode.js",
-      "beforeSha256": "b4b5bbc6e071022828198d56d642c181fe986ac80c471150a893aed5efd038e3",
-      "afterSha256": "66c1b61014e3077f6dae3ee881f1db16d6791f230a45f1ecb4a88b0450805587",
+      "beforeSha256": "a86a4becbfdb45194148c5bbc087bf4ef26db095f633a39c53c2f81994954869",
+      "afterSha256": "ddc7c067a16fd6b38a2ea382119c4b415d82d669a5630ac0e27205726a2c49ff",
       "edits": [
         {
           "before": "ion/branch-summarization.js\";\nimport { findExtensionStackMatches } from \"../../c",
           "after": "ion/branch-summarization.js\";\nimport { formatAccountSwitchNotice } from \"../../core/credential-pool/account-notices.js\";\nimport { findExtensionStackMatches } from \"../../c"
         },
         {
-          "before": "elegated?.(false);\n                break;\n            case \"retry_fallback_applied\": {\n                if (this.pendingZeroDelayRetryInd",
-          "after": "elegated?.(false);\n                break;\n            case \"account_failover\": {\n                const notice = formatAccountSwitchNotice(event);\n                this.showNoticeBox({\n                    title: notice.title,\n                    tone: \"warning\",\n                    why: notice.why,\n                });\n                break;\n            }\n            case \"internal_model_fallback\":\n                this.showNoticeBox({\n                    title: `⇆ Model fallback · ${event.source} · ${event.from} → ${event.to}`,\n                    tone: \"warning\",\n                    why: `Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`,\n                });\n                break;\n            case \"retry_fallback_applied\": {\n                if (this.pendingZeroDelayRetryInd"
+          "before": "            case \"retry_fallback_applied\": {\n                if (this.pendingZeroDelayRetryInd",
+          "after": "            case \"account_failover\": {\n                const notice = formatAccountSwitchNotice(event);\n                this.showNoticeBox({\n                    title: notice.title,\n                    tone: \"warning\",\n                    why: notice.why,\n                });\n                break;\n            }\n            case \"internal_model_fallback\":\n                this.showNoticeBox({\n                    title: `⇆ Model fallback · ${event.source} · ${event.from} → ${event.to}`,\n                    tone: \"warning\",\n                    why: `Internal ${event.source} request switched models (${event.reason}); the active session model is unchanged.`,\n                });\n                break;\n            case \"retry_fallback_applied\": {\n                if (this.pendingZeroDelayRetryInd"
         },
         {
           "before": "lers();\n    }\n}\n//# sourceMappingURL=interactive-mode.js.map",
@@ -547,9 +563,9 @@ export const recipe = {
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-MT2C4I5R.js",
-      "beforeSha256": "40a69b12cbe73b807aa9bb108d2d500a4421857b38088abc312486bcbf332205",
-      "afterSha256": "9723fa54e6c58c28929d4d207a0886f4524d614a40f7d2c132b8ccfa160a73d2",
+      "path": "dist/bundle/chunks/chunk-O6YOQUVX.js",
+      "beforeSha256": "8804624ac772d9bb9a20a2ab17af93976660bf3fa8b4146b5cd8c91294a8621e",
+      "afterSha256": "20c968ddbcca625da8512809301e05488d8dc71d6e327326fa04b7b02a47da94",
       "edits": [
         {
           "before": "markAsUncloneable = () => {}; } }\nimport{ANTHROPIC_SUBSCRIPTION_PROVIDER_ID,Assi",
@@ -564,7 +580,7 @@ export const recipe = {
           "after": "eq=new Map,this.credentialOperations=new Map,this.credentialSelectionState=new Map,this.credentials=credentials,this.poolStatePath=poolStatePath,this.config=co"
         },
         {
-          "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-C5BM7TMM.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
+          "before": "loadCredentialPool(){return this.credentialPoolModules??=(async()=>{let[rotation,stateStore]=await Promise.all([import(\"./rotation-stream-FQH63DMY.js\"),import(\"./state-store-SCMTDYE2.js\")]);return{rotation,repository:new stateStore.CredentialSlotRepository(this.poolStatePath)}})(),this.credentialPoolModules}",
           "after": "loadCredentialPool() {\n        this.credentialPoolModules ??= (async () => {\n            const [rotation, stateStore, quota] = await Promise.all([\n                import(\"../../core/credential-pool/rotation-stream.js\"),\n                import(\"../../core/credential-pool/state-store.js\"),\n                import(\"../../core/credential-pool/codex-quota.js\"),\n            ]);\n            return {\n                rotation,\n                quota,\n                repository: new stateStore.CredentialSlotRepository(this.poolStatePath),\n            };\n        })();\n        return this.credentialPoolModules;\n    }"
         },
         {
@@ -764,19 +780,35 @@ export const recipe = {
           "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
         },
         {
-          "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"})",
-          "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
+          "before": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState()),this.pauseQuestionMouseCapture(),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0);let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal:terminal2,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"})",
+          "after": "previousUi instanceof TuiMainScreen&&(this.mainScreenRenderState=previousUi.captureRenderState());let nextUi=createInteractiveTui({tuiMode:mode,showHardwareCursor,logDirectory:getAgentDir(),terminal:terminal2,onRightClickPaste:this.onRightClickPaste,fullscreenCopyOnSelect:this.runtimeHost?.session?.settingsManager?.getFullscreenCopyOnSelect?.()??!0,fullscreenWheelScrollLines:this.runtimeHost?.session?.settingsManager?.getFullscreenWheelScrollLines?.()??\"auto\",mouse:this.terminalMouseMode!==\"off\"});this.pauseQuestionMouseCapture(),previousUi.transferMouseCaptureTo(nextUi),previousUi.stop({preserveScreen:!0}),previousUi.setFocus(null),previousUi.detachAll(),isViewportTUI(previousUi)&&previousUi.setLayoutRoot(void 0)"
         },
         {
           "before": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.clear(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}",
           "after": "renderWidgetContainer(container,widgets,spacerWhenEmpty,leadingSpacer){if(container.detachAll(),widgets.size===0){spacerWhenEmpty&&container.addChild(new Spacer(1));return}leadingSpacer&&container.addChild(new Spacer(1));for(let component of widgets.values())container.addChild(component)}"
+        },
+        {
+          "before": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\n",
+          "after": "import { providerRecoveryRevision, releaseOnProviderRecovery } from \"../../core/retry-fallback/provider-recovery.js\";\nimport { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\n"
+        },
+        {
+          "before": "let state=this.state,current=this.deps.getCurrentSelector();if(!state||state.pinned||!current)return!1;",
+          "after": "let state=this.state,current=this.deps.getCurrentSelector();if(!state||!current||(await releaseOnProviderRecovery(this,state),state.pinned))return!1;"
+        },
+        {
+          "before": "let from=formatSelector(current.model),to=formatSelector(candidate.model),prior=this.state;this.state={chainKey:candidate.chainKey,",
+          "after": "let from=formatSelector(current.model),to=formatSelector(candidate.model),prior=this.state,originalRevision=prior?prior.originalRevision:await this.deps.recoveryRevision?.(current.model.provider);this.state={originalRevision,chainKey:candidate.chainKey,"
+        },
+        {
+          "before": "isAuthAvailable:provider=>this._modelRuntime.hasConfiguredAuth(provider)}),this._probeBackScheduler=",
+          "after": "isAuthAvailable:provider=>this._modelRuntime.hasConfiguredAuth(provider),recoveryRevision:provider=>providerRecoveryRevision(this._modelRuntime,provider)}),this._probeBackScheduler="
         }
       ]
     },
     {
       "path": "dist/bundle/chunks/session-worker.js",
-      "beforeSha256": "7b7292bb4f04436c98096461095930ef70332744264405da2a08879360b49bb6",
-      "afterSha256": "f412554a4d0b5cbcced178f3d53a5debbc495b68e4f12277b94c7141536a383d",
+      "beforeSha256": "89fecaa6eef6c37a8d45089368ef3c9abdd8344d449b647bdb2bd9f6239ab0e8",
+      "afterSha256": "dd51faa12c6fe3d1e339dd86df42f546d51905d1e3f64cca5c02ee1815754008",
       "edits": [
         {
           "before": "ion\") { __piWorkerThreads.markAsUncloneable = () => {}; } }\nvar __create=Object.create;var __defProp=Object.defineProper",
@@ -1049,13 +1081,29 @@ export const recipe = {
         {
           "before": "            providerId: model.provider,\n            modelId: model.id,\n",
           "after": "            providerId: model.provider,\n            modelId: model.id,\n            model,\n"
+        },
+        {
+          "before": "import { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\n",
+          "after": "import { providerRecoveryRevision, releaseOnProviderRecovery } from \"../../core/retry-fallback/provider-recovery.js\";\nimport { credentialPoolRecoveryCount, isServerSideFailure } from \"../../core/credential-pool/classify.js\";\n"
+        },
+        {
+          "before": "let state3=this.state,current=this.deps.getCurrentSelector();if(!state3||state3.pinned||!current)return!1;",
+          "after": "let state3=this.state,current=this.deps.getCurrentSelector();if(!state3||!current||(await releaseOnProviderRecovery(this,state3),state3.pinned))return!1;"
+        },
+        {
+          "before": "let from=formatSelector(current.model),to2=formatSelector(candidate.model),prior=this.state;this.state={chainKey:candidate.chainKey,",
+          "after": "let from=formatSelector(current.model),to2=formatSelector(candidate.model),prior=this.state,originalRevision=prior?prior.originalRevision:await this.deps.recoveryRevision?.(current.model.provider);this.state={originalRevision,chainKey:candidate.chainKey,"
+        },
+        {
+          "before": "isAuthAvailable:provider=>this._modelRuntime.hasConfiguredAuth(provider)}),this._probeBackScheduler=",
+          "after": "isAuthAvailable:provider=>this._modelRuntime.hasConfiguredAuth(provider),recoveryRevision:provider=>providerRecoveryRevision(this._modelRuntime,provider)}),this._probeBackScheduler="
         }
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-4TK7VCZZ.js",
-      "beforeSha256": "d9a275074f52eacbc3b081cb0ee84bf5b50003a1cee5e6015cfa5c6326ec2ea6",
-      "afterSha256": "141ded0fe0d0d22b71c72133db18a5a7a82d5d20706dac62edb5769ea44f2849",
+      "path": "dist/bundle/chunks/chunk-ZCYTYHDN.js",
+      "beforeSha256": "64dd59c534ec989263104377ba272d0ad199ce9f3c4a4b06452e41c2a332f4c6",
+      "afterSha256": "bdc5031c43232318d459ed9c19e9e78b3cd84ff23cb19d15f8d0f7c0fe23b2e6",
       "edits": [
         {
           "before": "T_TEXT=/rate[ _-]?limit|too many requests|resource_exhausted/i,BILLING_TEXT=/billing|credits?[ _-]?(?:required|exhausted",
@@ -1084,9 +1132,9 @@ export const recipe = {
       ]
     },
     {
-      "path": "dist/bundle/chunks/rotation-stream-C5BM7TMM.js",
-      "beforeSha256": "2cc0480523efe696a58443222839907cf590dab856b62b44ddbfecde5691f811",
-      "afterSha256": "374e759cf79fb919aba4e7da691031db987b772bde5bc7f066403d608e4fbc73",
+      "path": "dist/bundle/chunks/rotation-stream-FQH63DMY.js",
+      "beforeSha256": "09ec90c461206427d84d65f3e9544a2c99aef504ac60e1165a22b787fabba5ae",
+      "afterSha256": "daac267c9d2a951f1c9f24438d5f315ab9b82202a7b90f76ac3f96aa31cafa2c",
       "edits": [
         {
           "before": "))},now})}export{listRotationSlots,sha256SlotHasher,streamWithCredentialRotation};\n",
@@ -1126,9 +1174,9 @@ export const recipe = {
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-XL5KIYQF.js",
-      "beforeSha256": "b6b4f3d28ce54cb8b120c1776a2162314f6260452757fba78ace2dbda7e7c0ef",
-      "afterSha256": "b4b9763e3bd38f458d497fd341022eddbf116bcfd810bff8e9452fcd7086d737",
+      "path": "dist/bundle/chunks/chunk-L4HVJWIF.js",
+      "beforeSha256": "ce03b92512027d4a33f1b8dc9a669253d7b5bc3c989f77f0a7378e2658a1dee0",
+      "afterSha256": "0f6cc9abbf36df6ddd705f0d10bc9c268b733bc4e06eb4dc4548cb3b3d8002bf",
       "edits": [
         {
           "before": "return!candidate||!hasNewerMaterial(candidate,slot)?slot:",
@@ -1138,8 +1186,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/accounts.js",
-      "beforeSha256": "4b264062ebdbf8d0f52b9ef92952c65447b85a152ee6141abfc98569ce4cc8f2",
-      "afterSha256": "21f78ccb465a4f8c8e29af8afa4111b9a1bc87d40ab9d2a214bbb99d12986c27",
+      "beforeSha256": "a027d6284f31304aa805c816ce7f1263e009229c492c2e4b01ddb53aef4e34d1",
+      "afterSha256": "3054425ca25cc0385690b34a9f0bddb6bbe880422af29bddbcec4990c0632dc2",
       "edits": [
         {
           "before": "        source: slot.source,\n    };",
@@ -1149,27 +1197,27 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/affinity.js",
-      "beforeSha256": "e50d3bb2fd39647223523903167bf6918c579e8ba9fee56cb98240e2e24faea5",
-      "afterSha256": "dbf6d136b4ddb97179bb5f688c51f2a0ff7579621f872def967b014182ff2adb",
+      "beforeSha256": "700b8f6d572fa8a65d940e0ea6fb333d6dfddbb2a2880336d405bbeb58776575",
+      "afterSha256": "ecdaf9b6e8dcc0ba4501db57474a96acfc0c296fe289c55c81ccc097248d148c",
       "edits": [
         {
-          "before": "function selectUnblocked(accounts, options, now) {\n    const pinned = options.pinnedAccount === undefined\n        ? undefined\n        : accounts.find((account) => account.name === options.pinnedAccount);\n    if (pinned && !isBlockedFor(pinned, now, options.model))\n        return pinned;\n    return rendezvousOrder(getAffinityKey(options), accounts).find((account) => !isBlockedFor(account, now, options.model));\n}\n",
-          "after": "function selectUnblocked(accounts, options, now) {\n    for (const name of [options.cliPinnedAccount, options.stickyAccount, options.pinnedAccount]) {\n        const pinned = name === undefined ? undefined : accounts.find((account) => account.name === name);\n        if (pinned && !isBlockedFor(pinned, now, options.model))\n            return pinned;\n    }\n    const priority = options.accountPriority ?? [];\n    const listed = priority\n        .map((name) => accounts.find((account) => account.name === name))\n        .find((account) => account !== undefined && !isBlockedFor(account, now, options.model));\n    if (listed)\n        return listed;\n    const unlisted = accounts.filter((account) => !priority.includes(account.name));\n    return rendezvousOrder(getAffinityKey(options), unlisted).find((account) => !isBlockedFor(account, now, options.model));\n}\n"
+          "before": "function selectUnblocked(accounts, options, now) {\n    const pinned = options.pinnedAccount === undefined\n        ? undefined\n        : accounts.find((account) => account.name === options.pinnedAccount);\n    if (pinned && !isBlockedFor(pinned, now, options.model))\n        return pinned;\n    const preferred = options.preferredAccount === undefined\n        ? undefined\n        : accounts.find((account) => account.name === options.preferredAccount);\n    if (preferred && !isBlockedFor(preferred, now, options.model))\n        return preferred;\n    return rendezvousOrder(getAffinityKey(options), accounts).find((account) => !isBlockedFor(account, now, options.model));\n}\n",
+          "after": "function selectUnblocked(accounts, options, now) {\n    for (const name of [options.cliPinnedAccount, options.stickyAccount, options.pinnedAccount, options.preferredAccount]) {\n        const pinned = name === undefined ? undefined : accounts.find((account) => account.name === name);\n        if (pinned && !isBlockedFor(pinned, now, options.model))\n            return pinned;\n    }\n    const priority = options.accountPriority ?? [];\n    const listed = priority\n        .map((name) => accounts.find((account) => account.name === name))\n        .find((account) => account !== undefined && !isBlockedFor(account, now, options.model));\n    if (listed)\n        return listed;\n    const unlisted = accounts.filter((account) => !priority.includes(account.name));\n    return rendezvousOrder(getAffinityKey(options), unlisted).find((account) => !isBlockedFor(account, now, options.model));\n}\n"
         }
       ]
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/failover.js",
-      "beforeSha256": "8435c5a013225b850c5936b4981fb082abb25e19966276e9028d9bdbecf09927",
-      "afterSha256": "a2774f27d33c471377de9706e56d5d58ce18d220a18f2492ca94cbb79ef285d2",
+      "beforeSha256": "e24fa5ebfab2d72a5ff83cdd35f82ce0d2e8b7fb31807ec6f0ed5f2c270f9eff",
+      "afterSha256": "199cc5064b294b7b8f4b54217427f0a468d5d8f8eb90ae2be8287fc2e48e256b",
       "edits": [
         {
           "before": "        const accounts = (credential.accounts ?? []).map((existing) => existing.name === account.name\n            ? {",
           "after": "        const accounts = (credential.accounts ?? []).map((existing) => existing.name === account.name &&\n            existing.access === account.access && existing.refresh === account.refresh\n            ? {"
         },
         {
-          "before": "    const retriedOnStoredMaterial = new Set();\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        // Each attempt gets its own copy: prepareSlot refreshes the slot in place, and a concurrent\n        // attempt holding the same stored object must still report the token it actually sent.\n        const account = { ...options.selectFn(accounts) };\n",
-          "after": "    const retriedOnStoredMaterial = new Set();\n    const attempted = new Set();\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        options.signal?.throwIfAborted();\n        // Each attempt gets its own copy: prepareSlot refreshes the slot in place, and a concurrent\n        // attempt holding the same stored object must still report the token it actually sent.\n        const account = { ...options.selectFn(accounts.filter((candidate) => !attempted.has(candidate.name))) };\n        attempted.add(account.name);\n"
+          "before": "    const retriedOnStoredMaterial = new Set();\n    let transientRetriesUsed = 0;\n    let retryAccountName;\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        // Each attempt gets its own copy: prepareSlot refreshes the slot in place, and a concurrent\n        // attempt holding the same stored object must still report the token it actually sent.\n        const retrySlot = retryAccountName === undefined ? undefined : accounts.find((slot) => slot.name === retryAccountName);\n        retryAccountName = undefined;\n        const account = { ...(retrySlot ?? options.selectFn(accounts)) };\n",
+          "after": "    const retriedOnStoredMaterial = new Set();\n    const attempted = new Set();\n    let transientRetriesUsed = 0;\n    let retryAccountName;\n    for (let attempt = 0; attempt < accounts.length; attempt++) {\n        options.signal?.throwIfAborted();\n        // Each attempt gets its own copy: prepareSlot refreshes the slot in place, and a concurrent\n        // attempt holding the same stored object must still report the token it actually sent.\n        const retrySlot = retryAccountName === undefined ? undefined : accounts.find((slot) => slot.name === retryAccountName);\n        retryAccountName = undefined;\n        const account = { ...(retrySlot ?? options.selectFn(accounts.filter((candidate) => !attempted.has(candidate.name)))) };\n        attempted.add(account.name);\n"
         },
         {
           "before": "                retriedOnStoredMaterial.add(account.name);\n",
@@ -1181,7 +1229,11 @@ export const recipe = {
         },
         {
           "before": "        catch (error) {\n            const classification = options.classify(error);\n            const classified = new ClassifiedSdkError(classification, error, visibleDeltaEmitted);\n            lastError = classified;\n            if (!classification.retryable)\n                throw classified;",
-          "after": "        catch (error) {\n            options.signal?.throwIfAborted();\n            const classification = options.classify(error);\n            const accountScoped = classification.kind !== \"other\" && classification.kind !== \"overloaded\";\n            const suppressTurnRetry = visibleDeltaEmitted || (classification.retryable && !accountScoped);\n            const classified = new ClassifiedSdkError(classification, error, suppressTurnRetry);\n            lastError = classified;\n            if (!classification.retryable || !accountScoped)\n                throw classified;"
+          "after": "        catch (error) {\n            options.signal?.throwIfAborted();\n            const classification = options.classify(error);\n            const accountScoped = classification.kind !== \"other\" && classification.kind !== \"overloaded\";\n            const suppressTurnRetry = visibleDeltaEmitted || (classification.retryable && !accountScoped);\n            const classified = new ClassifiedSdkError(classification, error, suppressTurnRetry);\n            lastError = classified;\n            if (!classification.retryable)\n                throw classified;"
+        },
+        {
+          "before": "                retryAccountName = account.name;\n                attempt--;\n                continue;\n            }\n",
+          "after": "                retryAccountName = account.name;\n                attempt--;\n                continue;\n            }\n            if (!accountScoped)\n                throw classified;\n"
         },
         {
           "before": "event.nextAccount = options.selectFn(accounts);",
@@ -1203,8 +1255,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/auth-lane.js",
-      "beforeSha256": "836d6eb9860ec45a559b986d0358e696709b09f389975994167fc7f0d4bcc479",
-      "afterSha256": "11681f2d3f1419af933b465e85d42611e59659c5966b1ef78e7177dfaf3f9727",
+      "beforeSha256": "dd06aa93a65b4e48ef3165f98cd212b692d67f3b877bf57c1949de96e74d8901",
+      "afterSha256": "bd588c154dd7513c6d81f08254c16991cec874c7c98a825a7102668b36fa334b",
       "edits": [
         {
           "before": "    return { accounts, environment, lane, pinnedAccount: settings.pinnedAccount ?? stored?.pinned, store };",
@@ -1215,16 +1267,16 @@ export const recipe = {
           "after": "return { env: { ...childEnvironment, CLAUDE_CONFIG_DIR: directory, CLAUDE_CODE_OAUTH_TOKEN: access }, credentialDigest };"
         },
         {
-          "before": "    yield* runFailover({\n        accounts: pool.accounts,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            pinnedAccount: input.pinnedAccount ?? pool.pinnedAccount,\n            now: activeBoundary.now(),\n        ",
-          "after": "    const sticky = input.sessionId === undefined ? undefined : pool.sessionAccounts[input.sessionId];\n    const stickyAccount = pool.automaticPin && sticky && typeof sticky.name === \"string\" && typeof sticky.at === \"number\" &&\n        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n    yield* runFailover({\n        accounts: pool.accounts,\n        signal,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            cliPinnedAccount: input.pinnedAccount,\n            stickyAccount,\n            pinnedAccount: pool.pinnedAccount,\n            accountPriority: pool.accountPriority,\n            now: activeBoundary.now(),\n        "
+          "before": "    yield* runFailover({\n        accounts: pool.accounts,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            pinnedAccount: input.pinnedAccount ?? pool.pinnedAccount,\n            ...(input.preferredAccount === undefined ? {} : { preferredAccount: input.preferredAccount }),\n            now: activeBoundary.now(),\n        ",
+          "after": "    const sticky = input.sessionId === undefined ? undefined : pool.sessionAccounts[input.sessionId];\n    const stickyAccount = pool.automaticPin && sticky && typeof sticky.name === \"string\" && typeof sticky.at === \"number\" &&\n        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n    yield* runFailover({\n        accounts: pool.accounts,\n        signal,\n        selectFn: (accounts) => selectAccount(accounts, {\n            sessionId: input.sessionId,\n            cliPinnedAccount: input.pinnedAccount,\n            stickyAccount,\n            pinnedAccount: pool.pinnedAccount,\n            accountPriority: pool.accountPriority,\n            ...(input.preferredAccount === undefined ? {} : { preferredAccount: input.preferredAccount }),\n            now: activeBoundary.now(),\n        "
         },
         {
           "before": "        classify: classifySdkError,\n        store: pool.store,",
           "after": "        onSuccess: async (slot) => {\n            if (!pool.automaticPin || input.pinnedAccount !== undefined || input.sessionId === undefined)\n                return;\n            const at = activeBoundary.now();\n            const cutoff = at - 7 * 24 * 60 * 60_000;\n            await pool.store.modify(ANTHROPIC_SUBSCRIPTION_PROVIDER_ID, async (current) => {\n                if (current?.type !== \"oauth\")\n                    return current;\n                const retained = Object.entries(current.sessionAccounts ?? {})\n                    .filter(([sessionId, entry]) => sessionId !== input.sessionId && entry && typeof entry.name === \"string\" && typeof entry.at === \"number\" && entry.at >= cutoff)\n                    .sort((left, right) => right[1].at - left[1].at)\n                    .slice(0, 199);\n                return { ...current, sessionAccounts: Object.fromEntries([[input.sessionId, { name: slot.name, at }], ...retained]) };\n            });\n        },\n        classify: classifySdkError,\n        store: pool.store,"
         },
         {
-          "before": "import { selectAccount } from \"./affinity.js\";\n",
-          "after": "import { selectAccount } from \"./affinity.js\";\nimport { resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\nimport { CLAUDE_SDK_OAUTH_API_ID } from \"./api-id.js\";\n"
+          "before": "import { isBlockedFor, selectAccount } from \"./affinity.js\";\n",
+          "after": "import { isBlockedFor, selectAccount } from \"./affinity.js\";\nimport { resolvePromptCacheTtlSeconds } from \"@earendil-works/pi-ai\";\nimport { CLAUDE_SDK_OAUTH_API_ID } from \"./api-id.js\";\n"
         },
         {
           "before": "        sticky.at >= activeBoundary.now() - 7 * 24 * 60 * 60_000 ? sticky.name : undefined;\n",
@@ -1249,8 +1301,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/session-sync.js",
-      "beforeSha256": "b799f456698fd4fae85af2f563ec63af56af6181cd995bbbf1590f8cb45d558e",
-      "afterSha256": "951cda420899ae134e963a2fe93f597093d242a3d5f230a52ed752a8f76361c9",
+      "beforeSha256": "75b552c5c7dff85da95e6b1302f17c78113d1880357236bd624127295400c1e8",
+      "afterSha256": "bd111b022393b1a38d805bbe6b58a2d8bbe090ad3e1f0afe1db434eb0cc81590",
       "edits": [
         {
           "before": "export function configFingerprint(options, context, authLane, accountName) {\n    return {\n        systemPromptHash: digest(options.systemPrompt ?? null),",
@@ -1264,8 +1316,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/extensions/builtin/anthropic-subscription/stream.js",
-      "beforeSha256": "978cbd31fcec2230f0f9937ea27b35ecf085439a95dcea409312d857ee026d16",
-      "afterSha256": "e00d8e8146f3b4452af5c7795e6dfc416f29b6528490f7207c89d47d0f7a3365",
+      "beforeSha256": "477ec59462bd11ab89b5fcbe018e8f505b7a79a2550aa23f76d0b04e48026d22",
+      "afterSha256": "168c16fe2de1bbf9d83b5c4a0d0acec8614b129b78978f2084bb2e3dbfe5d43a",
       "edits": [
         {
           "before": "pinnedAccount: getSessionClaudeAccountPin(options.sessionId),",
@@ -1301,8 +1353,8 @@ export const recipe = {
     },
     {
       "path": "dist/core/settings-manager.js",
-      "beforeSha256": "a93d35728507dbb92682ce1ec99963d569aabd3db2af83f3bdd3b1e720e38417",
-      "afterSha256": "f5d21fcaea3394821ac692689cf15b3cddda65de50d0629bceb37e41b15fde01",
+      "beforeSha256": "200cb6aa6085edc94a2391677c65327469edefba833e343b2b3aa3a5d796bb9c",
+      "afterSha256": "fa6ee50034d1597c65eea8fbf01f6eeff66f1eb0ff3b6cd67a39f57d07d3c5a4",
       "edits": [
         {
           "before": "    getRetryFallbackSettings() {",
@@ -1322,9 +1374,9 @@ export const recipe = {
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-H4UIUFU5.js",
-      "beforeSha256": "3431c564031e5c9af848e0af7c3a7b7e33d453e4e4ce9a1aed1675022d693a5c",
-      "afterSha256": "42013ed1f179294af85aa3218f5680fdd9c263647fb69df156dcaabfabf0d924",
+      "path": "dist/bundle/chunks/chunk-NTH33AXY.js",
+      "beforeSha256": "c173d7b8045d59bdb243151b891e922a2834b580c49a4dc7328b219e084f0d85",
+      "afterSha256": "9d656c78b39517ba5fa1e40d1545420696ee828e2ebc066fb87e7dcc6b0106cc",
       "edits": [
         {
           "before": "getRetryFallbackSettings(){",
@@ -1342,12 +1394,12 @@ export const recipe = {
     },
     {
       "path": "plugin/extensions/omo-task.js",
-      "beforeSha256": "39e77393fb3b11a656609313e9882e1ec34d4e4b191943bb97854bd6474ae739",
-      "afterSha256": "eeeb2091631446a6c58fb8ec15679120923e6d32dfa205da0b93aa409ddd4ff6",
+      "beforeSha256": "19d132fd11ab51b41fb283358b596e5dc82620938f9e147d20dd1735b82b57e3",
+      "afterSha256": "98d361d5fb68a216fbd87fa9af48e3977ee520e93dddf625a1a435a618a98a2c",
       "edits": [
         {
-          "before": "u=function(e,t,n,r){let{SettingsManager:i}=Lb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=eL(o.getGlobalSettings(),s),l=eL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(nL)}}:{}}};return i.fromStorage(new tL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Lb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
-          "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Lb(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(nL)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(nL)}let d=eL(o.getGlobalSettings(),s),l=eL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new tL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Lb().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
+          "before": "u=function(e,t,n,r){let{SettingsManager:i}=Ps(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs}},a=void 0!==t&&void 0!==n&&n.length>0,d=GL(o.getGlobalSettings(),s),l=GL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,modelFallback:a,...s,...a?{fallbackChains:{[t]:n.map(JL)}}:{}}};return i.fromStorage(new KL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Ps().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry)",
+          "after": "u=function(e,t,n,r,parentRetry){let{SettingsManager:i}=Ps(),o=i.create(e.cwd,e.agentDir,{projectTrusted:e.projectTrusted}),s={...parentRetry,...void 0===r?.maxRetries?{}:{maxRetries:r.maxRetries},...void 0===r?.baseDelayMs?{}:{baseDelayMs:r.baseDelayMs},...void 0===parentRetry?.provider&&void 0===r?.provider?{}:{provider:{...parentRetry?.provider,...r?.provider}}},a=s.modelFallback!==!1&&void 0!==t&&void 0!==n&&n.length>0,chains=void 0===t?{}:{[t]:(n??[]).map(JL)};for(let index=0;index<(n??[]).length;index++){let candidate=n[index];chains[candidate.provider+\"/\"+candidate.model_id]=n.slice(index+1).map(JL)}let d=GL(o.getGlobalSettings(),s),l=GL(o.getProjectSettings(),s),c={...d,retry:{...d.retry,...s,modelFallback:a,fallbackChains:chains}};return i.fromStorage(new KL(c,l))}({cwd:t.cwd,agentDir:t.agentDir??Ps().getAgentDir(),projectTrusted:t.projectTrusted??!1},t.selectedModel,t.fallbackModels,t.retry,t.modelRuntime?.getSessionRetrySettings(t.parentSessionId))"
         },
         {
           "before": "if(this.workpools.ownsTask(e.taskId))return!1;if(\"error\"!==e.outcome.status",
@@ -1357,8 +1409,8 @@ export const recipe = {
     },
     {
       "path": "dist/bundle/cli.js",
-      "beforeSha256": "d93255c064dc8dd3190741634a60902fdb465c118830197eb117580554f98ba1",
-      "afterSha256": "4e3dcd7183f2d3e2090a071626063a069fee402f93ca432fc80ffd2f565c91f9",
+      "beforeSha256": "94656f5329073701d2877db5389870dc6720fdbe9674ab538dbf35fcc6ca1679",
+      "afterSha256": "e7b8e469f5ad5955cf2e221ba97ec9e8a0ce9c7c697f38b5161b69993a1126ab",
       "edits": [
         {
           "before": "snapshot=isBundledNode?await prepareRuntimeSnapshot(entryPath,findNodePackageDir(dirname3(entryPath)),getAgentDir()):void 0;",
@@ -1383,8 +1435,8 @@ export const recipe = {
     },
     {
       "path": "node_modules/@earendil-works/pi-tui/dist/tui.js",
-      "beforeSha256": "297486c09a0e563f6efd25e59df6922aa44ed75cd0bad6194f758e2b18d3a429",
-      "afterSha256": "0355d511716e0bfe068083fcc5bf1b6a4c323d61b8184bf416e0bc74af476fe1",
+      "beforeSha256": "9f445fc702adf9bdc3e0fbe33e0a55954c03e2cfa98dbf04d75a10b524cd2267",
+      "afterSha256": "d29769e53253f35459c915fc742eb0441bc6a4693faaa073e06ddcdc795273b7",
       "edits": [
         {
           "before": "    acquireMouseCapture(reason) {\n        const token = Symbol(reason);\n        const first = this.mouseLeases.size === 0;\n        this.mouseLeases.set(token, reason);\n        if (first) {\n            this.mouseWriteUnsubscribe ??= this.terminal.observeExternalWrites?.(() => {\n                this.placementEpoch++;\n                this.mouseExternalWritePending = true;\n            });\n            this.applyMouseTracking(this.mouseCaptureEnabled);\n            this.calibrateMouseAnchor();\n        }\n        return () => {\n            if (!this.mouseLeases.delete(token))\n                return;\n            if (this.mouseLeases.size === 0)\n                this.applyMouseTracking(false);\n        };\n    }\n    resetMouseCaptureState()",
@@ -1397,9 +1449,9 @@ export const recipe = {
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-J5MUMVWB.js",
-      "beforeSha256": "7a2745cb79f53a0d39cd87c9fe6e222c9acd656588def1205ad06c164e94c2e4",
-      "afterSha256": "97d729dff1dd90f1f4f24792e4d0421babc57eb5390915d51d4ffca412abf6a3",
+      "path": "dist/bundle/chunks/chunk-KCVSSFOV.js",
+      "beforeSha256": "624601c0c310cac1015b6a367dff4edb187fa6746ca55d4926794928d28b03f2",
+      "afterSha256": "46792d1db20bfc723d9d34cdafcc0548b323a57d69c4f7a4957716a189dd3a13",
       "edits": [
         {
           "before": "function parseCursorPositionResponse(sequence){let match=/^\\x1b\\[\\?(\\d+);(\\d+)(?:;(\\d+))?R$/.exec(sequence);return match?{row:Number(match[1]),column:Number(match[2]),...match[3]===void 0?{}:{page:Number(match[3])}}:void 0}",
@@ -1457,8 +1509,34 @@ export const recipe = {
           "after": "const lease = await acquireRotationLease(sources, \"env\", slot.name, ownedLeases);"
         }
       ]
+    },
+    {
+      "path": "dist/core/retry-fallback/provider-recovery.js",
+      "beforeSha256": null,
+      "afterSha256": "53c1b1e828dd42b86b35d90ad4da7f98a14d0b7581eee70ffd6fb7ed16b2fd7f",
+      "edits": [],
+      "content": "import { createHash } from \"node:crypto\";\n/**\n * Fingerprint of what can bring a provider back after it refused to serve: its stored\n * credentials (a re-login, an added account, a pin change) and which of its pool slots\n * are blocked right now (a block cleared early, or one that simply expired).\n */\nexport async function providerRecoveryRevision(runtime, provider) {\n    try {\n        const credential = await runtime?.credentials?.read?.(provider);\n        const pool = await runtime?.loadCredentialPool?.();\n        const slots = pool ? await pool.repository.listSlots(provider, \"stored\") : {};\n        const now = Date.now();\n        const blocked = Object.entries(slots ?? {})\n            .filter(([, slot]) => typeof slot?.blockedUntil === \"number\" && slot.blockedUntil > now)\n            .map(([name]) => name)\n            .sort();\n        return createHash(\"sha256\").update(JSON.stringify({ credential: credential ?? null, blocked })).digest(\"hex\");\n    }\n    catch {\n        return undefined;\n    }\n}\n/**\n * Session fallback state outlives the failure that created it: a billing pin never\n * releases and a usage-limit suppression lasts until the reported reset. When the\n * original provider has changed since the switch, release both so the turn boundary\n * can revert to it. A refusal pin concerns the conversation, not the provider.\n */\nexport async function releaseOnProviderRecovery(controller, state) {\n    if (state.pinnedByRefusal || state.originalRevision === undefined || !controller.deps.recoveryRevision)\n        return false;\n    const slash = state.originalSelector.indexOf(\"/\");\n    if (slash <= 0)\n        return false;\n    const provider = state.originalSelector.slice(0, slash);\n    const revision = await controller.deps.recoveryRevision(provider);\n    if (revision === undefined || revision === state.originalRevision)\n        return false;\n    state.originalRevision = revision;\n    state.pinnedByBilling = false;\n    state.pinned = false;\n    controller.deps.cooldowns.clear(state.originalSelector);\n    const model = controller.deps.registry.find(provider, state.originalSelector.slice(slash + 1));\n    if (model)\n        controller.unusable.clear(model);\n    controller.deps.circuits?.close(state.originalSelector);\n    controller.deps.logger.info(\"fallback_original_recovered\", { originalSelector: state.originalSelector, provider });\n    return true;\n}\n"
+    },
+    {
+      "path": "dist/core/retry-fallback/controller.js",
+      "beforeSha256": "42df51954274247ada18cb0d72539197ca590d32042ef4f1a8ffb47666fa5e09",
+      "afterSha256": "0042503660c9369846293d9d812e18198e3d3504a827516e99a09af6ea47b88f",
+      "edits": [
+        {
+          "before": "import { pinAfterSwitch } from \"./pin.js\";\n",
+          "after": "import { pinAfterSwitch } from \"./pin.js\";\nimport { releaseOnProviderRecovery } from \"./provider-recovery.js\";\n"
+        },
+        {
+          "before": "        if (!state || state.pinned || !current)\n            return false;\n        const selector = parseFallbackSelector(state.originalSelector, this.deps.registry);",
+          "after": "        if (!state || !current)\n            return false;\n        // A re-login or a quota reset makes a billing pin or usage-limit suppression stale.\n        await releaseOnProviderRecovery(this, state);\n        if (state.pinned)\n            return false;\n        const selector = parseFallbackSelector(state.originalSelector, this.deps.registry);"
+        },
+        {
+          "before": "        const prior = this.state;\n        this.state = {\n            chainKey: candidate.chainKey,\n",
+          "after": "        const prior = this.state;\n        const originalRevision = prior ? prior.originalRevision : await this.deps.recoveryRevision?.(current.model.provider);\n        this.state = {\n            originalRevision,\n            chainKey: candidate.chainKey,\n"
+        }
+      ]
     }
   ],
-  "omoVersion": "5.1.21",
-  "tuiVersion": "2026.10.10-3"
+  "omoVersion": "5.1.28",
+  "tuiVersion": "2026.10.10-10"
 } as const satisfies RepairRecipe;
