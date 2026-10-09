@@ -38,7 +38,20 @@ export async function routeProviders({ store, pool, now: clock, neededPercent },
             routing.manualOverride[provider] = { name: currentPin, since: now };
             store.appendEvent({ at: now, kind: "manual", provider, to: currentPin, reason: "pin changed outside omo-mods; respecting it" });
         }
-        const manual = routing.manualOverride[provider];
+        let manual = routing.manualOverride[provider];
+        // The override stands for the pin the user chose. OmO's account command can clear or replace
+        // that pin, and a re-login can replace the pinned account itself; then the override is stale.
+        if (manual && manual.name !== currentPin) {
+            if (currentPin === undefined) {
+                delete routing.manualOverride[provider];
+                store.appendEvent({ at: now, kind: "manual", provider, to: manual.name, reason: "manual pin no longer in place; priority routing resumed" });
+                manual = undefined;
+            }
+            else {
+                manual = routing.manualOverride[provider] = { name: currentPin, since: now };
+                store.appendEvent({ at: now, kind: "manual", provider, to: currentPin, reason: "pin changed outside omo-mods; respecting it" });
+            }
+        }
         const needPercent = neededPercent(provider, currentPin);
         const cooledEntries = Object.entries(routing.cooled[provider] ?? {}).filter(([, until]) => until > now);
         const priority = effectivePriority(config.accountPriority[provider] ?? [], [...accounts.values()], config.autopilot);
