@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSection, type ConsoleDeps } from "../src/modules/console/section.ts";
 import { parseJsonc, readSetupState, type SetupState } from "../src/modules/console/state.ts";
+import type { NativeAnthropic } from "../src/modules/anthropic/native.ts";
 
 const SECRETS = ["SECRET-ACCESS-1", "SECRET-REFRESH-2", "SECRET-KEY-3", "SECRET-APIKEY-4"];
 const INFO = [
@@ -20,6 +21,22 @@ let dataDir: string;
 function deps(extra: Partial<ConsoleDeps> = {}): ConsoleDeps {
 	return { agentDir, dataDir, home, moduleInfo: () => INFO, ...extra };
 }
+
+const native = {
+	catalog: [{
+		id: "claude-opus-5-5",
+		name: "Claude Opus 5.5",
+		api: "anthropic-messages",
+		provider: "anthropic",
+		baseUrl: "https://api.anthropic.com",
+		reasoning: true,
+		contextWindow: 200_000,
+		maxTokens: 32_000,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	} satisfies NativeAnthropic["catalog"][number]],
+	streamSimple: (() => undefined) as unknown as NativeAnthropic["streamSimple"],
+};
 
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "console-section-"));
@@ -93,8 +110,91 @@ describe("setup state", () => {
 		expect(state.providers).toEqual([]);
 	});
 
+	test("reports Anthropic policy read failures in setup errors", () => {
+		mkdirSync(join(dataDir, "anthropic"), { recursive: true });
+		writeFileSync(join(dataDir, "anthropic", "providers.json"), "{");
+		const state = readSetupState({ agentDir, home, dataDir, moduleInfo: INFO });
+		expect(state.errors.some((error) => error.startsWith("Anthropic setup:"))).toBe(true);
+		expect(state.anthropic).toEqual({ catalog: [], policies: [], watchdogs: {} });
+	});
+
+	test("reports a missing environment key without exposing a value", () => {
+		mkdirSync(join(dataDir, "anthropic"), { recursive: true });
+		writeFileSync(join(dataDir, "anthropic", "providers.json"), JSON.stringify({
+			version: 1,
+			providers: { "test-provider": {
+				id: "test-provider",
+				baseUrl: "https://api.anthropic.com",
+				keyEnv: "TEST_CONSOLE_MISSING_KEY",
+				models: ["claude-opus-5-5"],
+				cacheRetention: "short",
+				timeoutMs: 300_000,
+				maxRetries: 1,
+				maxRetryDelayMs: 10_000,
+				serviceTier: "standard_only",
+				fallbacks: [],
+			} },
+		}));
+		delete process.env.TEST_CONSOLE_MISSING_KEY;
+		const state = readSetupState({ agentDir, home, dataDir, moduleInfo: INFO });
+		expect(state.anthropic.policies[0]?.keyPresent).toBe(false);
+		expect(JSON.stringify(state)).not.toContain("undefined");
+	});
+
 	test("parseJsonc keeps comment markers inside strings", () => {
 		expect(parseJsonc('{"a": "x // y", /* c */ "b": [1,],}')).toEqual({ a: "x // y", b: [1] });
+	});
+
+	test("exposes Anthropic catalog and managed policy without key values", async () => {
+		process.env.TEST_ANTHROPIC_SECRET = "do-not-leak";
+		try {
+			const section = consoleSection(deps({ loadAnthropic: async () => native }));
+			const result = (await section.state?.()) as SetupState;
+			expect(result.anthropic.catalog).toEqual([{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }]);
+			expect(result.anthropic.policies).toEqual([]);
+			expect(JSON.stringify(result)).not.toContain("do-not-leak");
+		} finally {
+			delete process.env.TEST_ANTHROPIC_SECRET;
+		}
+	});
+
+	test("Anthropic save is loopback-only, validates input, and preserves unrelated settings", async () => {
+		const original = {
+			defaultProvider: "openai",
+			defaultModel: "gpt-example",
+			retry: { providers: { openai: { turn: { maxRetries: 4 } } } },
+			fallbackChains: { "openai/gpt-example": ["openai/gpt-safe"] },
+		};
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify(original));
+		const originalModels = readFileSync(join(agentDir, "models.json"), "utf8");
+		const section = consoleSection(deps({ loadAnthropic: async () => native }));
+		const input = { id: "team-anthropic", keyEnv: "TEST_ANTHROPIC_SECRET" };
+		for (const context of [undefined, { remote: true }]) {
+			await expect(section.action?.("anthropic-save", input, context)).rejects.toThrow();
+			expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).toEqual(original);
+			expect(readFileSync(join(agentDir, "models.json"), "utf8")).toBe(originalModels);
+			expect(() => readFileSync(join(dataDir, "anthropic", "providers.json"), "utf8")).toThrow();
+		}
+		await expect(section.action?.("anthropic-save", { ...input, timeoutMs: -1 }, { remote: false })).rejects.toThrow();
+		expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).toEqual(original);
+		process.env.TEST_ANTHROPIC_SECRET = "do-not-leak";
+		try {
+			const result = (await section.action?.("anthropic-save", input, { remote: false })) as { state: SetupState; selector: string; note: string };
+			expect(result.selector).toBe("team-anthropic/claude-opus-5-5");
+			expect(result.state.anthropic.policies[0]).toMatchObject({ id: "team-anthropic", keyEnv: "TEST_ANTHROPIC_SECRET", keyPresent: true });
+			const files = ["models.json", "settings.json", "omo-mods/anthropic/providers.json"]
+				.map((path) => readFileSync(join(agentDir, path), "utf8"))
+				.join("\n");
+			expect(files).not.toContain("do-not-leak");
+			expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).toMatchObject({
+				defaultProvider: "openai",
+				defaultModel: "gpt-example",
+				retry: { providers: { openai: { turn: { maxRetries: 4 } }, "team-anthropic": { turn: { maxRetries: 0 } } } },
+				fallbackChains: { "openai/gpt-example": ["openai/gpt-safe"], "team-anthropic/claude-opus-5-5": [] },
+			});
+		} finally {
+			delete process.env.TEST_ANTHROPIC_SECRET;
+		}
 	});
 });
 

@@ -1,0 +1,67 @@
+function isObject(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function modelRecord(model) {
+    return structuredClone(model);
+}
+export function anthropicModelCost(model, existing, firstParty) {
+    if (!isObject(existing) || !isObject(existing.cost))
+        return model.cost;
+    const cost = existing.cost;
+    if (typeof cost.input !== "number" || typeof cost.output !== "number" || typeof cost.cacheRead !== "number" || typeof cost.cacheWrite !== "number")
+        return model.cost;
+    const prior = existing.omoModsCatalogCost;
+    if (firstParty && isObject(prior) && ["input", "output", "cacheRead", "cacheWrite"].every((key) => cost[key] === prior[key]))
+        return model.cost;
+    return { input: cost.input, output: cost.output, cacheRead: cost.cacheRead, cacheWrite: cost.cacheWrite };
+}
+function buildAnthropicModelMetadata(model, policy, existing = {}) {
+    const record = modelRecord(model);
+    const compat = isObject(record.compat) ? record.compat : {};
+    const existingMetadata = isObject(existing) ? existing : {};
+    const existingCompat = isObject(existingMetadata.compat) ? existingMetadata.compat : {};
+    const firstParty = policy.baseUrl === "https://api.anthropic.com";
+    const cleanCompat = {
+        ...existingCompat,
+        ...compat,
+        allowedFallbackModels: [],
+        supportsToolReferences: firstParty && compat.supportsToolReferences === true,
+    };
+    if (!firstParty) {
+        for (const key of Object.keys(cleanCompat)) {
+            if (/beta|deferred|mid.?convo|server.?fallback/i.test(key))
+                delete cleanCompat[key];
+        }
+        Object.assign(cleanCompat, {
+            supportsAnthropicBetas: false,
+            supportsDeferredTools: false,
+            supportsMidConvoEffort: false,
+            supportsMidConvoSystemMessages: false,
+            supportsMidConvoToolChanges: false,
+        });
+    }
+    const extraBody = {
+        ...(isObject(record.extraBody) ? record.extraBody : {}),
+        ...(isObject(existingMetadata.extraBody) ? existingMetadata.extraBody : {}),
+        service_tier: policy.serviceTier,
+    };
+    const { provider: _provider, ...existingFields } = existingMetadata;
+    const { provider: _catalogProvider, ...catalogMetadata } = record;
+    return {
+        ...existingFields,
+        ...catalogMetadata,
+        id: model.id,
+        name: model.name,
+        api: "anthropic-messages",
+        baseUrl: policy.baseUrl,
+        apiKey: `$${policy.keyEnv}`,
+        cost: anthropicModelCost(model, existing, policy.baseUrl === "https://api.anthropic.com"),
+        omoModsCatalogCost: { ...model.cost },
+        cacheRetention: policy.cacheRetention,
+        extraBody,
+        compat: cleanCompat,
+    };
+}
+export function anthropicModelMetadata(model, policy, existing) {
+    return buildAnthropicModelMetadata(model, policy, existing);
+}

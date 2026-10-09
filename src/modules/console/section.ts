@@ -1,6 +1,8 @@
 import type { ActionContext, HubSection } from "../../hub/hub.ts";
 import { changeModules, readModulesConfig, writeModulesConfig } from "../../shared/modules-config.ts";
 import { readSetupState, type SetupState } from "./state.ts";
+import { saveAnthropicProvider } from "../anthropic/store.ts";
+import { loadNativeAnthropic } from "../anthropic/native.ts";
 
 export interface RemoteControl {
 	status(): Promise<string>;
@@ -16,6 +18,7 @@ export interface ConsoleDeps {
 	remote?: () => RemoteControl | undefined;
 	exportSetup?: (o: { withCredentials: boolean }) => Promise<{ filename: string; data: Buffer; files: string[] }>;
 	importSetup?: (data: Buffer, o: { dryRun: boolean; withCredentials: boolean }) => Promise<{ actions: string[]; applied: boolean }>;
+	loadAnthropic?: typeof loadNativeAnthropic;
 }
 
 function message(error: unknown): string {
@@ -33,7 +36,16 @@ export function consoleSection(deps: ConsoleDeps): HubSection {
 				remoteText = message(error);
 			}
 		}
-		return readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined });
+		let anthropicCatalog: Awaited<ReturnType<NonNullable<ConsoleDeps["loadAnthropic"]>>>["catalog"] | undefined;
+		let anthropicLoadError: string | undefined;
+		try {
+			anthropicCatalog = (await (deps.loadAnthropic ?? loadNativeAnthropic)()).catalog;
+		} catch (error) {
+			anthropicLoadError = `Anthropic catalog: ${message(error)}`;
+		}
+		const result = readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined, anthropicCatalog });
+		if (anthropicLoadError) result.errors.push(anthropicLoadError);
+		return result;
 	};
 
 	return {
@@ -44,6 +56,13 @@ export function consoleSection(deps: ConsoleDeps): HubSection {
 		async action(name: string, body: Record<string, unknown>, context?: ActionContext): Promise<unknown> {
 			const local = context?.remote === false;
 			switch (name) {
+				case "anthropic-save": {
+					if (!local) throw new Error("Anthropic setup is only allowed on this Mac (localhost)");
+					const native = await (deps.loadAnthropic ?? loadNativeAnthropic)();
+					const policy = saveAnthropicProvider(deps.agentDir, body, native.catalog);
+					const selector = `${policy.id}/${policy.models[0] ?? ""}`;
+					return { state: await state(), selector, note: "Reload OmO (/mods reload) to apply, then choose a configured model." };
+				}
 				case "modules": {
 					const words = Array.isArray(body.words) ? body.words.filter((w): w is string => typeof w === "string") : [];
 					const ids = deps.moduleInfo().map((m) => m.id);

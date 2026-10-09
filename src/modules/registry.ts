@@ -21,6 +21,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "review", description: "Interactive local document comments sent once to the originating session (/review)" },
 	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)" },
 	{ id: "console", description: "Setup tab in the /mods console: models and roles, providers and accounts, modules, setup export/import (/mods setup)" },
+	{ id: "anthropic", description: "Managed Anthropic API providers backed by the native Anthropic transport" },
 ];
 
 export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void }>>> = {
@@ -43,4 +44,5 @@ export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (p
 	review: () => import("./review/index.ts"),
 	worktrees: () => import("./worktrees/index.ts"),
 	console: () => import("./console/index.ts"),
+	anthropic: () => import("./anthropic/index.ts"),
 };

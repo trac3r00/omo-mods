@@ -353,6 +353,44 @@ The Setup tab of the `/mods` console shows what OmO runs with, read from OmO's o
 - **Tailnet:** turns the console on or off for your other devices through `tailscale serve` (tailnet only, never public; pair a phone with `/mods remote pair`).
 - **Export setup / Import setup:** one `.tar.gz` with your models and roles, settings, providers, MCP servers and custom skills, secrets replaced by `<redacted>`, plus `apply.sh` for the new machine. Credentials are added only when you tick *Include credentials*, and only on this Mac. Import shows a dry run first, backs up every file it changes to `~/.omo/backups/`, and never overwrites your skills or providers. Over the tailnet, importing, exporting credentials and the tailnet switch are refused.
 
+### Managed Anthropic API provider
+
+The Setup tab can create a managed API-key-backed Anthropic provider without
+changing your default model or subscription routing. The browser sends setup
+only to the localhost console. The provider configuration stores an environment
+variable reference such as `$ANTHROPIC_API_KEY`, never the key itself. You can
+set that variable in the environment OmO inherits or save a key through native
+`/login`; the dashboard never receives the key value.
+
+Use native `/login`, choose **Sign in with an API key**, then the managed
+Anthropic API provider. OmO owns the secret prompt and stores the API key in its
+native credential store; the provider policy contains no key value. The Setup
+tab remains available for cache, timeout, retry and fallback configuration.
+Defaults are ID `anthropic-api`,
+the direct Anthropic endpoint, `ANTHROPIC_API_KEY`, `claude-opus-5-5`, short
+cache retention, a 300000 ms provider timeout, one pre-response retry with a
+10000 ms maximum retry delay, `standard_only`, and no fallbacks. Long cache
+retention is supported only on the direct Anthropic endpoint. A retry delay of
+zero permits an unlimited server-directed wait.
+
+If the `anthropic` module is disabled, run `/mods modules on anthropic` followed
+by `/mods reload`. After login, select the provider model with
+`/model anthropic-api/claude-opus-5-5` (substitute your provider ID and model).
+Managed models use OmO's native Anthropic catalog and transport. Empty fallback
+chains are intentional; explicitly configured fallbacks must name both
+provider and model. This setup does not enable a paid fast tier or hidden
+server/client fallback. API usage is billed by Anthropic under your account;
+review its current model pricing before use. OmO's global stream-start and idle
+watchdogs can end a request before the provider-specific timeout, and setup
+reports their effective values.
+
+Setup export carries managed provider policy and validated `$KEY_ENV`
+references without exporting credentials. Import adds only missing managed
+providers, refuses unmanaged collisions or inconsistent managed definitions,
+and adds provider-specific retry/fallback settings. Import retains its existing
+behavior of applying exported defaults and settings. The destination still needs the referenced environment
+variable configured, or a key saved through native `/login`.
+
 ### Module profiles: lighter inside OmO
 
 Only enabled modules are loaded, so a module you switch off costs nothing at startup: no import, no hooks, no timers. `/mods modules lite` keeps account routing (usage), skills, the Herdr dashboard, the console and the safety modules (guard, control, todo, handoff, herdr) and skips chat, Aside, worktrees, backlog, remote, notify, companion, learning, review and activity. `/mods modules full` brings everything back, `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` still works on top. Changes apply after `/mods reload`.
