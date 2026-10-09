@@ -22,7 +22,7 @@ export interface IncidentWatch {
  * once the page reports it resolved.
  *
  * The freeze only pays for itself where a status page can lift it. Transient latency
- * (stream start/idle timeouts) and providers with no status page (opengateway) keep the
+ * (stream start/idle timeouts), pre-header connection failures, and providers with no status page (opengateway) keep the
  * engine's own retry and fallback chains instead of stopping the turn.
  */
 export function registerServerErrorPause(pi: ExtensionAPI, rt: UsageRuntime): IncidentWatch {
@@ -57,9 +57,12 @@ export function registerServerErrorPause(pi: ExtensionAPI, rt: UsageRuntime): In
 		const failure = classifyFailure(errorMessage, store.config().errorPatterns);
 		if (failure !== "server" && failure !== "timeout") return undefined;
 		const provider = typeof message.provider === "string" ? message.provider : undefined;
-		const page = failure === "server" ? statusPageFor(provider) : undefined;
+		// No response headers means the request never reached a healthy upstream;
+		// leave transient connection recovery to the engine rather than freezing the turn.
+		const preHeaderFailure = /upstream connect error or disconnect\/reset before headers/i.test(errorMessage);
+		const page = failure === "server" && !preHeaderFailure ? statusPageFor(provider) : undefined;
 		if (!page) {
-			const label = failure === "timeout" ? "stream timeout" : "server error without a status page";
+			const label = preHeaderFailure ? "pre-header connection failure" : failure === "timeout" ? "stream timeout" : "server error without a status page";
 			store.appendEvent({ at: Date.now(), kind: "error", ...(provider ? { provider } : {}), reason: `${label} - not pausing: ${errorMessage.replace(/\s+/g, " ").slice(0, 140)}` });
 			if (ctx.hasUI) ctx.ui.notify(`${failure === "timeout" ? "Provider stream timed out" : `Provider ${provider ?? "server"} error`}; not pausing, so the engine can retry or switch models.`, "info");
 			return undefined;

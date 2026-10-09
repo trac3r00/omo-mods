@@ -31,6 +31,13 @@ function harness() {
 const assistant = (errorMessage: string, provider = "chatgpt-subscription") => ({ role: "assistant", stopReason: "error", errorMessage, provider, content: [] });
 
 describe("server-error pause", () => {
+	test("a pre-header connection failure leaves native recovery open", async () => {
+		const { run } = harness();
+		const message = assistant("upstream connect error or disconnect/reset before headers. reset reason: remote connection failure, transport failure reason: delayed connect error: Connection refused");
+		expect(await run(message)).toBeUndefined();
+		expect(message.errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX)).toBe(false);
+	});
+
 	test("marks a server-side failure so the engine neither retries nor falls back", async () => {
 		const { run, notices } = harness();
 		const result = (await run(assistant("529 overloaded_error: Overloaded"))) as { message: { errorMessage: string } };
