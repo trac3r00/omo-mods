@@ -227,8 +227,8 @@ export function hudPaneSpec(part: "stats" | "quota", ownerPane: string, from: st
 	return { title: part === "stats" ? "OmO Session" : "OmO Quota", command: paneCommand(part, ownerPane), size: "side", direction: "right", from, cells: columns };
 }
 
-/** Rows the clock pane keeps on top of the agent column: four content rows (time, date, model, last run) and its two borders. */
-export const CLOCK_ROWS = 6;
+/** Rows the clock pane keeps on top of the agent column: five content rows (time, date, model, session, last run) and its two borders. */
+export const CLOCK_ROWS = 7;
 
 /**
  * The agent column's top pane, opened first so the column starts with it: time, date, zone and the

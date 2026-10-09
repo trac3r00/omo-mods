@@ -483,8 +483,8 @@ function jobMeta(job) {
     return job.kind === "monitor" ? `watch · ${job.fires ?? 0} event${job.fires === 1 ? "" : "s"}` : JOB_KINDS[job.kind];
 }
 /**
- * The small pane on top of the agent column, three lines: the time with seconds and its zone, the
- * full date, and the main model as a badge, in the person's locale and colours that stand out.
+ * The small pane on top of the agent column: the time with seconds and its zone, the full date, the
+ * main model as a badge, the session id and the last run, in the person's locale and colours that stand out.
  */
 export function renderClock(input, width, height) {
     const zone = input.timeZone ? { timeZone: input.timeZone } : {};
@@ -498,8 +498,9 @@ export function renderClock(input, width, height) {
     const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model}${input.fastMode ? " · fast" : ""} `) : c.faint(" model not reported yet ");
     const at = input.lastRunAt === undefined ? "" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", ...zone }).format(new Date(input.lastRunAt));
     const last = input.running ? c.ok(" ● running now") : input.lastRunAt === undefined ? c.faint(" no run yet") : ` ${c.dim("last run")} ${formatDuration(Math.max(0, input.now - input.lastRunAt))} ago ${c.dim(`(${at})`)}`;
-    const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width), truncateToWidth(last, width)];
-    // Herdr keeps a split at least a tenth of its column, so the pane is often taller than its three lines: centre them.
+    const session = input.sessionId ? ` ${c.dim("session")} ${input.sessionId}` : c.faint(" session not reported yet");
+    const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width), truncateToWidth(session, width), truncateToWidth(last, width)];
+    // Herdr keeps a split at least a tenth of its column, so the pane is often taller than its lines: centre them.
     const top = Math.max(0, Math.floor((height - lines.length) / 2));
     return fit([...Array(top).fill(""), ...lines], width, height);
 }

@@ -37,8 +37,8 @@ test("providers signed in through the environment are listed with the accounts",
 
 test("the clock shows when the session last ran, or that a turn is running", () => {
 	const now = Date.UTC(2026, 9, 6, 15, 0, 0);
-	const last = strip(renderClock({ now, lastRunAt: now - 3 * 60_000, timeZone: "UTC" }, 60, 4).join("\n"));
+	const last = strip(renderClock({ now, lastRunAt: now - 3 * 60_000, timeZone: "UTC" }, 60, 5).join("\n"));
 	expect(last).toContain("last run 3m");
-	expect(strip(renderClock({ now, running: true, lastRunAt: now }, 60, 4).join("\n"))).toContain("running now");
-	expect(strip(renderClock({ now }, 60, 4).join("\n"))).toContain("no run yet");
+	expect(strip(renderClock({ now, running: true, lastRunAt: now }, 60, 5).join("\n"))).toContain("running now");
+	expect(strip(renderClock({ now }, 60, 5).join("\n"))).toContain("no run yet");
 });

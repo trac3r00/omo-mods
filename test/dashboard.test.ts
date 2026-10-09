@@ -788,13 +788,15 @@ describe("pane processes", () => {
 		expect(lines[1]).toContain(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(at));
 		expect(lines[2]).toContain("◉ claude-opus-5-5:high");
 		expect(lines.join("\n")).not.toMatch(/[█▀▄]/);
-		const tall = strip(renderClock({ model: "m", now: at, timeZone: "UTC" }, 70, 7)).split("\n");
+		const tall = strip(renderClock({ model: "m", sessionId: "019a2b3c-session", now: at, timeZone: "UTC" }, 70, 7)).split("\n");
 		expect(tall).toHaveLength(7);
-		// Four lines (time, date, model, last run) centred in seven rows: one blank row on top.
+		// Five lines (time, date, model, session, last run) centred in seven rows: one blank row on top.
 		expect(tall[0]!.trim()).toBe("");
 		expect(tall[1]).toContain(":42");
 		expect(tall[3]).toContain("◉ m");
-		expect(tall[4]).toContain("no run yet");
+		expect(tall[4]).toContain("session 019a2b3c-session");
+		expect(tall[5]).toContain("no run yet");
+		expect(strip(renderClock({ now: at }, 70, 5))).toContain("session not reported yet");
 		expect(strip(renderRoster({ tasks: [], paneByTask: {}, limit: 4, now: at }, 90, 6)).split("\n")[0]).toContain("Agents");
 	});
 

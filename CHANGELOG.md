@@ -12,6 +12,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Clock pane shows the session id** on its own line under the model badge,
+  so the session can be found or resumed without leaving the dashboard.
 - **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
   are drawn (a provider with nothing longer keeps its short window),
   percentages have one decimal, each account's plan tier sits on its row, and

@@ -371,9 +371,10 @@ export function clockPaneRenderer(options) {
     const size = sizerFor(options, "height", "end");
     const hud = throttle(1_000, clock, () => readHud(options.dataDir, options.ownerPane));
     const rosterBelow = paneAlive(options, rosterPaneStatePath(options.dataDir), clock);
+    const owner = throttle(1_000, clock, () => readOwner(options.dataDir, options.ownerPane));
     // OmO appends every message to the session log, so its mtime is when the last message ran.
     const lastRun = throttle(1_000, clock, () => {
-        const file = readOwner(options.dataDir, options.ownerPane)?.sessionFile;
+        const file = owner()?.sessionFile;
         if (!file)
             return undefined;
         try {
@@ -391,10 +392,11 @@ export function clockPaneRenderer(options) {
             const running = snapshot?.now !== undefined && !/^idle|^waiting|^paused/.test(snapshot.now);
             // The session log is only followed when the HUD snapshot names no model.
             const model = snapshot?.model ?? session().view?.usage.model;
+            const sessionId = owner()?.sessionId;
             title("OmO Clock");
             if (rosterBelow())
                 size?.(now, () => CLOCK_ROWS, "auto");
-            return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+            return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(sessionId ? { sessionId } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
         },
         intervalMs: () => PANE_IDLE_MS,
         onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),
