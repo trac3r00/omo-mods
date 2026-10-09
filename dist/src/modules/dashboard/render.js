@@ -495,7 +495,9 @@ export function renderClock(input, width, height) {
     const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", ...zone }).format(date);
     const head = ` ${paint("1;38;5;79", time)}  ${c.bold(c.warn(abbreviation))}`;
     const clockLine = visibleWidth(head) + visibleWidth(iana) + 1 <= width ? `${head} ${c.dim(iana)}` : head;
-    const badge = input.model ? paint("1;38;5;232;48;5;141", ` ◉ ${input.model}${input.fastMode ? " · fast" : ""} `) : c.faint(" model not reported yet ");
+    const fastAlias = /-fast(?=:|$)/.test(input.model ?? "");
+    const model = input.model?.replace(/-fast(?=:|$)/, "");
+    const badge = model ? paint("1;38;5;232;48;5;141", ` ◉ ${model}${input.fastMode || fastAlias ? " · fast" : ""} `) : c.faint(" model not reported yet ");
     const at = input.lastRunAt === undefined ? "" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", ...zone }).format(new Date(input.lastRunAt));
     const last = input.running ? c.ok(" ● running now") : input.lastRunAt === undefined ? c.faint(" no run yet") : ` ${c.dim("last run")} ${formatDuration(Math.max(0, input.now - input.lastRunAt))} ago ${c.dim(`(${at})`)}`;
     const session = input.sessionId ? ` ${c.dim("session")} ${input.sessionId}` : c.faint(" session not reported yet");

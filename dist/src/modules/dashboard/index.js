@@ -139,7 +139,9 @@ export default function dashboardModule(pi, _hub) {
         const manager = ctx.sessionManager;
         const raw = typeof manager.getUsageTotals === "function" ? manager.getUsageTotals() : undefined;
         const num = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-        const thinking = ctx.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
+        // Footer and interval callbacks retain the context from session_start.
+        const modelContext = ctxRef ?? ctx;
+        const thinking = modelContext.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
         const sessionName = ctx.sessionManager.getSessionName();
         const now = Date.now();
         const nowText = currentNow(ctx, now);
@@ -154,7 +156,7 @@ export default function dashboardModule(pi, _hub) {
                     },
                 }
                 : {}),
-            ...(ctx.model ? { model: `${ctx.model.id}${thinking}`, fastMode: (ctx.effectiveServiceTier ?? ctx.serviceTier) === "priority" } : {}),
+            ...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
             ...(sessionName ? { sessionName } : {}),
             ...(lastBranch ? { branch: lastBranch } : {}),
             now: nowText,
@@ -397,6 +399,7 @@ export default function dashboardModule(pi, _hub) {
     });
     pi.on("session_tree", async (_event, ctx) => hideTodoWidget(ctx));
     pi.on("model_select", async (_event, ctx) => {
+        ctxRef = ctx;
         publish(ctx);
         snapshotHud(ctx);
     });

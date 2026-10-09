@@ -6,6 +6,7 @@ import { Hub } from "../src/hub/hub.ts";
 import dashboardModule from "../src/modules/dashboard/index.ts";
 import { readHud } from "../src/modules/dashboard/hud.ts";
 import { clockPaneRenderer } from "../src/modules/dashboard/watch.ts";
+import { renderClock } from "../src/modules/dashboard/render.ts";
 
 const dirs = [];
 const owner = process.env.HERDR_PANE_ID;
@@ -76,5 +77,35 @@ test.each([
 	ctx.serviceTier = "priority";
 	await hooks.get("session_start")({}, ctx);
 	expect(readHud(dataDir, "clock-owner")?.fastMode).toBe(fastMode);
+	await hooks.get("session_shutdown")({ reason: "reload" });
+});
+
+test("a fast model alias shows one fast indicator", () => {
+	const text = renderClock({ model: "gpt-6.1-sol-fast:medium", fastMode: true, now: 0 }, 80, 5).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+	expect(text).toContain("gpt-6.1-sol:medium");
+	expect(text.match(/fast/g)).toHaveLength(1);
+});
+
+test.each(["Asia/Seoul", "Europe/London"])("the Clock follows the local timezone %s", (zone) => {
+	const previous = process.env.TZ;
+	try {
+		process.env.TZ = zone;
+		const text = renderClock({ now: 0 }, 100, 5).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+		expect(text).toContain(zone);
+		expect(text).toContain(new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(0)));
+	} finally {
+		if (previous === undefined) delete process.env.TZ;
+		else process.env.TZ = previous;
+	}
+});
+
+test("a callback holding the start context cannot restore the old model", async () => {
+	const { ctx, hooks, dataDir } = fixture("priority");
+	await hooks.get("session_start")({}, ctx);
+	const selected = { ...ctx, model: { ...ctx.model, id: "gpt-6-luna" }, effectiveServiceTier: "auto" };
+	await hooks.get("model_select")({}, selected);
+	// The old start context is still held by background callbacks.
+	await hooks.get("agent_start")({}, ctx);
+	expect(readHud(dataDir, "clock-owner")?.model).toBe("gpt-6-luna:high");
 	await hooks.get("session_shutdown")({ reason: "reload" });
 });
