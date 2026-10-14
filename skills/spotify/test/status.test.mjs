@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 const run = promisify(execFile);
 const helper = process.env.SPOTIFY_HELPER ?? fileURLToPath(new URL("../scripts/spotify.py", import.meta.url));
+const dictionaryFixture = fileURLToPath(new URL("./fixtures/SpotifyCompileFixture.app", import.meta.url));
 
 // Drives the real CLI and status parser; only the AppleScript boundary returns a controlled payload.
 const probe = String.raw`
@@ -210,7 +211,7 @@ test("a track change during a status read is retried once, never mixed into one 
 
 test("the full status script, including the track-change guard, compiles", { skip: process.platform !== "darwin" }, async () => {
   const { stdout } = await run("python3", ["-B", "-c", String.raw`
-import importlib.util, os, subprocess, sys, tempfile
+import importlib.util, json, os, subprocess, sys, tempfile
 from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("spotify_probe", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
@@ -224,12 +225,24 @@ def capture(argv, **kwargs):
 with patch.object(module.subprocess, "run", side_effect=capture):
     module.run_script(module.STATUS_BODY)
 target = os.path.join(tempfile.mkdtemp(), "status.scpt")
-result = real(["osacompile", "-o", target, "-e", seen[0]], capture_output=True, text=True)
+# Redirect only app lookup; compile the complete shipped script against the fixture's terminology.
+script = seen[0].replace('application "Spotify"', "application " + json.dumps(sys.argv[2]))
+result = real(["osacompile", "-o", target, "-e", script], capture_output=True, text=True)
 print(result.returncode, "9901" in seen[0], result.stderr.strip())
-`, helper], { timeout: 20_000 });
+`, helper, dictionaryFixture], { timeout: 20_000 });
   const [code, guarded] = stdout.trim().split(" ");
   assert.equal(code, "0", stdout);
   assert.equal(guarded, "True");
+});
+
+test("the dictionary fixture does not hide invalid status syntax", { skip: process.platform !== "darwin" }, async () => {
+  const { stdout } = await run("python3", ["-B", "-c", String.raw`
+import json, os, subprocess, sys, tempfile
+script = "tell application " + json.dumps(sys.argv[1]) + '\nset stateValue to player state as text\nset broken to (\nend tell'
+result = subprocess.run(["osacompile", "-o", os.path.join(tempfile.mkdtemp(), "invalid.scpt"), "-e", script], capture_output=True, text=True)
+print(result.returncode)
+`, dictionaryFixture], { timeout: 20_000 });
+  assert.notEqual(stdout.trim(), "0");
 });
 
 // Runs the real rendered status script natively with Spotify's properties replaced by controlled getters, so
