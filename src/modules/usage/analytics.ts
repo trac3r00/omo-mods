@@ -294,6 +294,11 @@ export class Analytics {
 	data(): Omit<AnalyticsDoc, "files" | "version"> {
 		return { hourly: this.doc.hourly, projects: this.doc.projects, models: this.doc.models, sessions: this.doc.sessions };
 	}
+
+	/** Exact message keys already included in the aggregate, for spend reconciliation. */
+	recordedMessageKeys(): readonly string[] {
+		return [...new Set(Object.values(this.doc.files).flatMap((file) => file.keys))];
+	}
 }
 
 export type Provenance = "official" | "estimate" | "unavailable";

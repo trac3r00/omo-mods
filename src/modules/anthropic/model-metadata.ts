@@ -17,7 +17,44 @@ export function anthropicModelCost(model: CatalogModel, existing: unknown, first
 	const cost = existing.cost;
 	if (typeof cost.input !== "number" || typeof cost.output !== "number" || typeof cost.cacheRead !== "number" || typeof cost.cacheWrite !== "number") return model.cost;
 	const prior = existing.omoModsCatalogCost;
-	if (firstParty && isObject(prior) && ["input", "output", "cacheRead", "cacheWrite"].every((key) => cost[key] === prior[key])) return model.cost;
+	const tiersEqual = (left: unknown, right: unknown): boolean => {
+		if (left === undefined && right === undefined) return true;
+		if (!Array.isArray(left) && !Array.isArray(right)) return left === undefined && right === undefined;
+		if (!Array.isArray(left) || !Array.isArray(right)) return false;
+		return left.length === right.length && left.every((tier, index) => {
+			const other = right[index];
+			if (!isObject(tier) || !isObject(other)) return false;
+			return ["inputTokensAbove", "input", "output", "cacheRead", "cacheWrite"].every((key) => tier[key] === other[key]);
+		});
+	};
+	if (firstParty && isObject(prior) &&
+		["input", "output", "cacheRead", "cacheWrite"].every((key) => cost[key] === prior[key]) &&
+		tiersEqual(cost.tiers, prior.tiers)) return model.cost;
+	if (cost.tiers !== undefined) {
+		if (!Array.isArray(cost.tiers) || !cost.tiers.every((tier) =>
+			isObject(tier) && typeof tier.inputTokensAbove === "number" &&
+			["input", "output", "cacheRead", "cacheWrite"].every((key) => typeof tier[key] === "number"),
+		)) return model.cost;
+		const tiers = cost.tiers.flatMap((tier) => {
+			if (!isObject(tier)) return [];
+			const inputTokensAbove = tier.inputTokensAbove;
+			const input = tier.input;
+			const output = tier.output;
+			const cacheRead = tier.cacheRead;
+			const cacheWrite = tier.cacheWrite;
+			if (typeof inputTokensAbove !== "number" || typeof input !== "number" ||
+				typeof output !== "number" || typeof cacheRead !== "number" || typeof cacheWrite !== "number") return [];
+			return [{ inputTokensAbove, input, output, cacheRead, cacheWrite }];
+		});
+		if (tiers.length !== cost.tiers.length) return model.cost;
+		return {
+			input: cost.input,
+			output: cost.output,
+			cacheRead: cost.cacheRead,
+			cacheWrite: cost.cacheWrite,
+			tiers,
+		};
+	}
 	return { input: cost.input, output: cost.output, cacheRead: cost.cacheRead, cacheWrite: cost.cacheWrite };
 }
 
@@ -65,7 +102,7 @@ function buildAnthropicModelMetadata(
 		baseUrl: policy.baseUrl,
 		apiKey: `$${policy.keyEnv}`,
 		cost: anthropicModelCost(model, existing, policy.baseUrl === "https://api.anthropic.com"),
-		omoModsCatalogCost: { ...model.cost },
+		omoModsCatalogCost: structuredClone(model.cost),
 		cacheRetention: policy.cacheRetention,
 		extraBody,
 		compat: cleanCompat,

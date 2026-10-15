@@ -10,6 +10,9 @@ import { dropForeignThinking } from "../proxy/foreign-thinking.js";
 import { createUsageActions } from "./actions.js";
 import { registerUsageCommand } from "./command.js";
 import { updateModelCatalog } from "./model-catalog.js";
+import { installApiFallback } from "./api-fallback.js";
+import { loadNativeEventStreamFactory } from "../anthropic/native.js";
+import { isRecord } from "./util.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
 import { UsageRuntime } from "./runtime.js";
 import { StatusCache } from "./providers/status.js";
@@ -47,6 +50,7 @@ export default function usageModule(pi, hub) {
     // One instance serves every session in the multi-session host; polling stops with the last one.
     let liveSessions = 0;
     const readingTimers = new Map();
+    const fallbackCleanup = [];
     async function tick(force = false) {
         if (!rt.parts)
             return;
@@ -116,6 +120,25 @@ export default function usageModule(pi, hub) {
     pi.on("session_start", async (_event, ctx) => {
         liveSessions++;
         const { parts, created } = rt.init(ctx);
+        const modelRuntime = ctx.modelRegistry.modelRuntime;
+        if (modelRuntime) {
+            const createStream = await loadNativeEventStreamFactory();
+            fallbackCleanup.push(installApiFallback(modelRuntime, () => parts.store.config(), (modelId) => {
+                parts.store.appendEvent({ at: Date.now(), kind: "error", provider: "anthropic-api", reason: `Subscription quota exhausted; using managed API for ${modelId}` });
+                if (ctx.hasUI)
+                    ctx.ui.notify(`Subscription quota exhausted: ${modelId} → Anthropic API (spend cap applies)`, "warning");
+            }, createStream, async () => {
+                const credential = await ctx.modelRegistry.authStorage.read("anthropic-subscription");
+                if (!credential || credential.type !== "oauth")
+                    return false;
+                const state = credential;
+                if (!isRecord(state))
+                    return false;
+                const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+                const slots = isRecord(state.slotState) ? Object.values(state.slotState) : [];
+                return [...accounts, ...slots].every((slot) => isRecord(slot) && slot.blockReason !== "auth_error" && slot.blockReason !== "overloaded" && slot.blockReason !== "account_disabled");
+            }));
+        }
         if (created)
             hub.register({ id: "usage", title: "Usage", state: async () => {
                     await rt.refreshIdentity();
@@ -262,6 +285,8 @@ export default function usageModule(pi, hub) {
         liveSessions = Math.max(0, liveSessions - 1);
         if (liveSessions > 0)
             return;
+        for (const cleanup of fallbackCleanup.splice(0))
+            cleanup();
         stopAuthWatch?.();
         stopAuthWatch = undefined;
         if (pollTimer)

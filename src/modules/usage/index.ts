@@ -12,6 +12,9 @@ import { dropForeignThinking } from "../proxy/foreign-thinking.ts";
 import { createUsageActions } from "./actions.ts";
 import { registerUsageCommand } from "./command.ts";
 import { updateModelCatalog } from "./model-catalog.ts";
+import { installApiFallback } from "./api-fallback.ts";
+import { loadNativeEventStreamFactory } from "../anthropic/native.ts";
+import { isRecord } from "./util.ts";
 import { ROUTED_PROVIDERS } from "./pool.ts";
 import { UsageRuntime } from "./runtime.ts";
 import { StatusCache } from "./providers/status.ts";
@@ -51,6 +54,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	// One instance serves every session in the multi-session host; polling stops with the last one.
 	let liveSessions = 0;
 	const readingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	const fallbackCleanup: Array<() => void> = [];
 
 	async function tick(force = false): Promise<void> {
 		if (!rt.parts) return;
@@ -115,6 +119,23 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		liveSessions++;
 		const { parts, created } = rt.init(ctx);
+		const modelRuntime = ctx.modelRegistry.modelRuntime;
+		if (modelRuntime) {
+		const createStream = await loadNativeEventStreamFactory();
+		fallbackCleanup.push(installApiFallback(modelRuntime, () => parts.store.config(), (modelId) => {
+			parts.store.appendEvent({ at: Date.now(), kind: "error", provider: "anthropic-api", reason: `Subscription quota exhausted; using managed API for ${modelId}` });
+			if (ctx.hasUI) ctx.ui.notify(`Subscription quota exhausted: ${modelId} → Anthropic API (spend cap applies)`, "warning");
+		}, createStream, async () => {
+			const credential = await ctx.modelRegistry.authStorage.read("anthropic-subscription");
+			if (!credential || credential.type !== "oauth") return false;
+			const state: unknown = credential;
+			if (!isRecord(state)) return false;
+			const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+			const slots = isRecord(state.slotState) ? Object.values(state.slotState) : [];
+			return [...accounts, ...slots].every((slot: unknown) =>
+				isRecord(slot) && slot.blockReason !== "auth_error" && slot.blockReason !== "overloaded" && slot.blockReason !== "account_disabled");
+		}));
+		}
 		if (created) hub.register({ id: "usage", title: "Usage", state: async () => {
 			await rt.refreshIdentity();
 			return rt.dashboard();
@@ -245,6 +266,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	pi.on("session_shutdown", async () => {
 		liveSessions = Math.max(0, liveSessions - 1);
 		if (liveSessions > 0) return;
+		for (const cleanup of fallbackCleanup.splice(0)) cleanup();
 		stopAuthWatch?.();
 		stopAuthWatch = undefined;
 		if (pollTimer) clearInterval(pollTimer);

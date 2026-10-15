@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Model, StreamFunction } from "@earendil-works/pi-ai";
 import { engineEntryCandidates } from "../../shared/engine.ts";
+import { enrichAnthropicCatalog } from "./catalog.ts";
 
 type AnthropicProviderModule = {
 	anthropicProvider: () => { getModels: () => Model<"anthropic-messages">[] };
@@ -16,6 +17,18 @@ export type NativeAnthropic = {
 	stream?: StreamFunction<"anthropic-messages">;
 	streamSimple: StreamFunction<"anthropic-messages">;
 };
+
+export async function loadNativeEventStreamFactory(): Promise<typeof import("@earendil-works/pi-ai")["createAssistantMessageEventStream"]> {
+	const entry = activeEngineEntry() ?? engineEntryCandidates().find((candidate) => existsSync(candidate));
+	if (!entry) throw new Error("could not find the OmO engine");
+	const require = createRequire(join(dirname(dirname(entry)), "package.json"));
+	const root = (require.resolve.paths("@earendil-works/pi-ai") ?? [])
+		.map((base) => join(base, "@earendil-works", "pi-ai"))
+		.find((candidate) => existsSync(join(candidate, "dist", "utils", "event-stream.js")));
+	if (!root) throw new Error("could not find native event stream");
+	const module: Pick<typeof import("@earendil-works/pi-ai"), "createAssistantMessageEventStream"> = await import(pathToFileURL(join(root, "dist", "utils", "event-stream.js")).href);
+	return module.createAssistantMessageEventStream;
+}
 
 export type NativeAnthropicLoader = () => Promise<AnthropicProviderModule>;
 
@@ -80,7 +93,7 @@ export function createNativeAnthropicLoader(engineEntry?: string): NativeAnthrop
 async function loadWith(loader: NativeAnthropicLoader): Promise<NativeAnthropic> {
 	const module = await loader();
 	return {
-		catalog: module.anthropicProvider().getModels(),
+		catalog: enrichAnthropicCatalog(module.anthropicProvider().getModels()),
 		...(module.streamAnthropic ? { stream: module.streamAnthropic } : {}),
 		streamSimple: module.streamSimpleAnthropic,
 	};

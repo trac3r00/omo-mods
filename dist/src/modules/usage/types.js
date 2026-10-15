@@ -1,4 +1,5 @@
 export const DEFAULT_CONFIG = {
+    anthropicApiFallback: false,
     paidPolicy: "last-resort",
     steering: true,
     routing: "priority",

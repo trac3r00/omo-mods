@@ -173,6 +173,13 @@ export function renderDashboard(state, width, theme, options = { keyHints: true,
     if (state.api.length > 0) {
         lines.push(` ${theme.bold("API credits")}`);
         for (const api of state.api) {
+            if (api.localSpend) {
+                const spend = api.localSpend;
+                lines.push(`   ${pad(api.label, 20)} today ${formatMoney(spend.today)} · 30d ${formatMoney(spend.month)}`);
+                lines.push(theme.fg("dim", `      Shared cap: daily ${spend.dailyCap === undefined ? "none" : formatMoney(spend.dailyCap)} · 30d ${spend.monthlyCap === undefined ? "none" : formatMoney(spend.monthlyCap)}`));
+                lines.push(theme.fg("dim", "      Console credit balance unavailable"));
+                continue;
+            }
             const c = api.credits;
             const balance = c?.balance !== undefined ? `${formatMoney(c.balance, c.currency)} left` : "";
             const month = api.spend?.monthly !== undefined ? ` · 30d ${formatMoney(api.spend.monthly)}` : "";
