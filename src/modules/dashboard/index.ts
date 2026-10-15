@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
-import { extensionDataDir } from "../../shared/paths.ts";
+import { extensionDataDir, omoVersion } from "../../shared/paths.ts";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.ts";
 import { isRecord } from "../usage/util.ts";
@@ -147,6 +147,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const modelContext = ctxRef ?? ctx;
 		const thinking = modelContext.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
 		const sessionName = ctx.sessionManager.getSessionName();
+		const hostVersion = omoVersion();
 		const now = Date.now();
 		const nowText = currentNow(ctx, now);
 		const hud: HudSnapshot = {
@@ -161,6 +162,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 					}
 				: {}),
 			...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
+			...(hostVersion ? { omoVersion: hostVersion } : {}),
 			...(sessionName ? { sessionName } : {}),
 			...(lastBranch ? { branch: lastBranch } : {}),
 			now: nowText,

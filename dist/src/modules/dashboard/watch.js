@@ -396,7 +396,7 @@ export function clockPaneRenderer(options) {
             title("OmO Clock");
             if (rosterBelow())
                 size?.(now, () => CLOCK_ROWS, "auto");
-            return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(sessionId ? { sessionId } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+            return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(sessionId ? { sessionId } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }), ...(snapshot?.omoVersion ? { omoVersion: snapshot.omoVersion } : {}) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
         },
         intervalMs: () => PANE_IDLE_MS,
         onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),

@@ -228,7 +228,7 @@ export function hudPaneSpec(part: "stats" | "quota", ownerPane: string, from: st
 }
 
 /** Rows the clock pane keeps on top of the agent column: five content rows (time, date, model, session, last run) and its two borders. */
-export const CLOCK_ROWS = 7;
+export const CLOCK_ROWS = 8;
 
 /**
  * The agent column's top pane, opened first so the column starts with it: time, date, zone and the

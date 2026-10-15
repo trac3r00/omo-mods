@@ -15,6 +15,8 @@ export interface HudSnapshot {
 	context?: { tokens: number | null; window: number; percent: number | null };
 	totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; latestCacheHitRate?: number };
 	model?: string;
+	/** The host's OmO version, shown on the Clock pane. */
+	omoVersion?: string;
 	/** Native effective request tier, including a remembered /fast preference. */
 	fastMode?: boolean;
 	sessionName?: string;

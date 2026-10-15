@@ -1,6 +1,6 @@
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
-import { extensionDataDir } from "../../shared/paths.js";
+import { extensionDataDir, omoVersion } from "../../shared/paths.js";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.js";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.js";
 import { isRecord } from "../usage/util.js";
@@ -143,6 +143,7 @@ export default function dashboardModule(pi, _hub) {
         const modelContext = ctxRef ?? ctx;
         const thinking = modelContext.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
         const sessionName = ctx.sessionManager.getSessionName();
+        const hostVersion = omoVersion();
         const now = Date.now();
         const nowText = currentNow(ctx, now);
         const hud = {
@@ -157,6 +158,7 @@ export default function dashboardModule(pi, _hub) {
                 }
                 : {}),
             ...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
+            ...(hostVersion ? { omoVersion: hostVersion } : {}),
             ...(sessionName ? { sessionName } : {}),
             ...(lastBranch ? { branch: lastBranch } : {}),
             now: nowText,

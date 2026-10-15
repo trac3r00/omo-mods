@@ -78,6 +78,35 @@ export function globalOmoAiCandidates() {
     }
     return candidates;
 }
+let cachedOmoVersion;
+/** The OmO version the dashboard reports: the host's own display version, else the installed omo-ai package. */
+export function omoVersion() {
+    const brand = process.env.SENPI_BRAND;
+    if (brand) {
+        try {
+            const display = JSON.parse(brand).displayVersion;
+            if (typeof display === "string" && display.trim())
+                return display.trim();
+        }
+        catch {
+            // A malformed brand is not a version source; the installed package below still is.
+        }
+    }
+    if (cachedOmoVersion !== undefined)
+        return cachedOmoVersion || undefined;
+    const root = omoAiRoot();
+    if (root) {
+        try {
+            const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+            if (typeof version === "string" && version.trim())
+                return (cachedOmoVersion = version.trim());
+        }
+        catch {
+            // An unreadable manifest means unknown, not a guess.
+        }
+    }
+    return (cachedOmoVersion = "");
+}
 export function omoAiRoot() {
     if (process.env.OMO_AI_ROOT)
         return process.env.OMO_AI_ROOT;
