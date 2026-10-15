@@ -78,6 +78,7 @@ describe("SkillManager", () => {
 			"apple-suite",
 			"apple-tv",
 			"appshot",
+			"astra-init",
 			"browser",
 			"browser-aside",
 			"create-skills",

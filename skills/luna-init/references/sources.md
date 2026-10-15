@@ -22,11 +22,13 @@ No performance experiment or live target-model call was run.
 
 ## Gaps and fallback status
 
-The retrieved GPT-6 Luna page lists no `-fast` alias. No current provider
-mapping for `gpt-6-luna-fast` or Luna-specific prompt experiment was supplied.
-Fast service tier alone does not establish an alias. Other IDs require an
-exact current mapping, not prefix matching. Astra's observed behaviors do
-not become measured Luna behaviors through family guidance.
+The retrieved GPT-6 Luna page lists no `-fast` alias of its own. The installed
+omo-ai changelog (inspected with this host) canonicalizes `gpt-6-luna-fast` to
+`gpt-6-luna`; that is the cited mapping the gate accepts, and the host catalog
+also lists `chatgpt-subscription/gpt-6-luna-fast`. Fast service tier alone still
+does not establish an alias for other IDs. Other IDs require an exact current
+mapping, not prefix matching. Astra's observed behaviors do not become measured
+Luna behaviors through family guidance.
 
 ## Local host evidence
 

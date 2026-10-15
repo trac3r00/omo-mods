@@ -4,7 +4,7 @@ description: Initialize a concise project working agreement for {{display}} when
 compatibility: Requires host-reported active model identity. Uses native skill discovery; no extra credentials, loader, or runtime patch.
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "{{version}}"
   target-model: "{{id}}"
 ---
 

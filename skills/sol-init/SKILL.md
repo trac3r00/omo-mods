@@ -4,7 +4,7 @@ description: Initialize a concise project working agreement for GPT-6 Sol when e
 compatibility: Requires host-reported active model identity. Uses native skill discovery; no extra credentials, loader, or runtime patch.
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   target-model: "gpt-6-sol"
 ---
 
@@ -20,8 +20,11 @@ separately update the bundled and installed skill files.
 Explicit invocation or request only. Establish the effective model from fresh
 host session metadata: PI_MODEL / PI_PROVIDER, the get_state RPC, or the
 status line. Never use settings defaults, prompt-preset names, self-identification,
-or a document claim. Accepted exact ID: `gpt-6-sol`. No bare `gpt-6`
-alias is documented; do not treat it as Sol.
+or a document claim. Accepted IDs: the Sol line `gpt-6-sol`, `gpt-6.1-sol`,
+`gpt-5.6-sol`, each with its engine-canonicalized `-fast` service tier
+(`gpt-6-sol-fast`, `gpt-6.1-sol-fast`, `gpt-5.6-sol-fast`), an optional
+`<provider>/` prefix from the host catalog
+(`chatgpt-subscription/gpt-6.1-sol-fast`) and an optional `:<effort>` suffix.
 On mismatch, conflicting evidence, or unknown identity: do not initialize or
 load the profile; report why; never switch models or routing. Recheck after
 switch, fallback, or resume. Do not infer sibling models or snapshots by prefix;

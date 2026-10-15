@@ -18,7 +18,11 @@ upstream router decision; unresolved routing or contradictory evidence fails clo
 
 ### Model-specific
 
-Exact gate: `claude-fable-5-1`.
+Gate: `claude-fable-5-1` with an optional `:<effort>` suffix, an optional
+`<provider>/` prefix the host catalog documents (`anthropic-subscription/claude-fable-5-1`
+is the same model), and the catalog's own effort variant entries of that ID
+(`-high`, `-max`, `-thinking-*`). Citations: the host catalog
+(`~/.omo/agent/models-store.json`) and OmO's recorded session model strings.
 Other provider wrappers, snapshots, and sibling models are not automatically
 accepted. Verify the provider mapping and record an exact ID before extending
 the gate; broad host preset matchers are not this skill's identity policy.

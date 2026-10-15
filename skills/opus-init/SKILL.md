@@ -4,7 +4,7 @@ description: Initialize a concise project working agreement for Claude Opus 5.5 
 compatibility: Requires host-reported active model identity. Uses native skill discovery; no extra credentials, loader, or runtime patch.
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   target-model: "claude-opus-5-5"
 ---
 
@@ -18,7 +18,9 @@ Instruction-only: not a benchmark runner or completion gate.
 Explicit invocation or request only. Establish the effective model from fresh
 host session metadata: PI_MODEL / PI_PROVIDER, the get_state RPC, or the
 status line. Never use settings defaults, prompt-preset names, self-identification,
-or a document claim. Accepted exact IDs: `claude-opus-5-5`.
+or a document claim. Accepted exact ID: `claude-opus-5-5`, with an optional
+`<provider>/` prefix the host catalog documents and an optional `:<effort>`
+suffix (this host reports session models as `id:effort`).
 On mismatch, conflicting evidence, or unknown identity: do not initialize or
 load the profile; report why; never switch models or routing. Recheck after
 switch, fallback, or resume. Do not infer sibling models or snapshots by prefix;

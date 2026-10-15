@@ -20,9 +20,17 @@ upstream router decision; unresolved routing or contradictory evidence fails clo
 
 ### Model-specific
 
-Exact gate: `gpt-6-sol`. The official Sol model page lists no bare `gpt-6`
-alias. A family preset match or model display name is not an identity gate;
-other IDs need a separately verified provider mapping.
+Gate: the Sol line `gpt-6-sol`, `gpt-6.1-sol`, `gpt-5.6-sol`, each with its
+engine-canonicalized `-fast` service tier (`gpt-6-sol-fast`,
+`gpt-6.1-sol-fast`, `gpt-5.6-sol-fast`), an optional `<provider>/` prefix the
+host catalog documents (`chatgpt-subscription/gpt-6.1-sol-fast`) and an optional
+`:<effort>` suffix. Citations: the host catalog
+(`~/.omo/agent/models-store.json`), OmO's recorded session model strings, and
+the installed omo-ai changelog (the `-fast` ids canonicalize to their base
+models; deep-low and quick routing name the `gpt-6.1-sol` and `gpt-5.6-sol`
+rungs). The official Sol model page lists no bare `gpt-6` alias. A family
+preset match or model display name is not an identity gate; other IDs need a
+separately verified provider mapping.
 
 ## Codex
 

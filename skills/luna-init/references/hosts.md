@@ -20,10 +20,14 @@ upstream router decision; unresolved routing or contradictory evidence fails clo
 
 ### Model-specific
 
-Exact gate: `gpt-6-luna`. OpenAI documents no `gpt-6-luna-fast` model ID.
-Require current provider catalog or resolved request evidence mapping any
-other ID to canonical Luna before acceptance. The local family preset matcher
-and a fast/priority service tier are not identity evidence. No mapping: no init.
+Gate: `gpt-6-luna` and `gpt-5.6-luna`, each with its engine-canonicalized
+`-fast` service tier (`gpt-6-luna-fast`, `gpt-5.6-luna-fast`), an optional
+`<provider>/` prefix the host catalog documents
+(`chatgpt-subscription/gpt-6-luna-fast`) and an optional `:<effort>` suffix.
+Citations: the host catalog (`~/.omo/agent/models-store.json`) and the installed
+omo-ai changelog, which canonicalizes the fast ids to their base models. OpenAI
+documents no `gpt-6-luna-fast` model ID of its own, and a fast/priority service
+tier alone is not identity evidence for any other ID. No mapping: no init.
 
 ## Codex
 
