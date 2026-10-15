@@ -253,6 +253,37 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 		expect(await adapter.token("chatgpt-subscription", "login-2")).toBe("access-login-2");
 	});
 
+	test("Claude quota polling refreshes an expired account without changing the selected account", async () => {
+		const { adapter, credential, setCredential } = harness();
+		const expired = fakeCredential();
+		const target = accountNamed(expired, "login-2");
+		if (!target) throw new Error("missing fixture account");
+		target.expires = 0;
+		target.displayName = "Claude Max";
+		expired.pinned = "default";
+		setCredential(expired);
+		const originalFetch = globalThis.fetch;
+		const requests: unknown[] = [];
+		globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+			expect(String(input)).toBe("https://platform.claude.com/v1/oauth/token");
+			requests.push(JSON.parse(String(init?.body)));
+			return Response.json({ access_token: "fresh-access", refresh_token: "fresh-refresh", expires_in: 3600 });
+		}, { preconnect: originalFetch.preconnect });
+		try {
+			const token = await adapter.token("anthropic-subscription", "login-2");
+			expect(token).toBe("fresh-access");
+			expect(requests).toHaveLength(1);
+			expect(requests[0]).toMatchObject({ grant_type: "refresh_token", refresh_token: "refresh-login-2" });
+			expect(accountNamed(credential(), "login-2")).toMatchObject({ access: token, refresh: "fresh-refresh", displayName: "Claude Max" });
+			expect(accountNamed(credential(), "default")?.access).toBe("access-default");
+			expect(credential().pinned).toBe("default");
+			expect(await adapter.token("anthropic-subscription", "login-2")).toBe(token);
+			expect(requests).toHaveLength(1);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
 	test("lists Claude env tokens when the stored account list is empty", async () => {
 		const { adapter, setCredential } = harness();
 		setCredential({ type: "oauth", accounts: [] });
