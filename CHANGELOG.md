@@ -10,6 +10,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- **runner module** (`/runner`, `omo-mods runner`): heavy work on a pool of remote omo-runner
+  hosts described by `config-omo-runner.json`. `status` shows each runner's load, memory, omo
+  version and live sessions with their workflow and last reply; `run`/`resume` sync a repo
+  (unpushed commits, diff, untracked files, `.omo/`) and open a Herdr space running omo there;
+  `pull` brings `.omo/` back and stages changes for review; `switch` is a Herdr pane over every
+  runner session that jumps to its space or re-opens it. Bundled `omo-runner` skill walks the agent
+  through asking whether Proxmox VE or separate SSH servers are available and setting them up.
+
 ### Changed
 
 - **Clock pane shows the session id** on its own line under the model badge,

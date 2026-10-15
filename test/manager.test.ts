@@ -92,6 +92,7 @@ describe("SkillManager", () => {
 			"moffice",
 			"notion",
 			"obsidian-vault",
+			"omo-runner",
 			"optimize-omo-config",
 			"opus-init",
 			"phone-facetime",
