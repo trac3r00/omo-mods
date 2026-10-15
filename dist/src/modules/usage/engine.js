@@ -7,6 +7,8 @@ import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
 import { routeProviders } from "./routing.js";
 import { errorText, readJson, writeJsonAtomic } from "./util.js";
 const FETCH_TIMEOUT_MS = 8_000;
+/** A refresh still running past this is treated as hung; the next poll abandons it and reads again. */
+const REFRESH_DEADLINE_MS = 120_000;
 function processAlive(pid) {
     try {
         process.kill(pid, 0);
@@ -21,6 +23,8 @@ export function compareVersions(a, b) {
 }
 export class UsageEngine {
     inflight;
+    /** When the in-flight refresh stops counting; past it a poll starts a fresh read instead of joining a hung one. */
+    inflightUntil = 0;
     lastProviderRefresh = new Map();
     lastFull = 0;
     store;
@@ -55,11 +59,23 @@ export class UsageEngine {
         writeJsonAtomic(path, { pid: process.pid, until: now + ttlMs, mode: me.mode, version: me.version, ...(me.root ? { root: me.root } : {}), ...(me.build !== undefined ? { build: me.build } : {}) });
         return readJson(path, {}).pid === process.pid;
     }
+    /**
+     * Single-flight, but only until the deadline: one reader that never settles (a browser wedged past its
+     * own deadline, a stuck fetch) would otherwise make every later refresh return the same promise and
+     * freeze the quota HUD until the process restarts. An abandoned promise keeps running; its settle only
+     * clears the in-flight slot when it is still the one on record.
+     */
     refresh(options = {}) {
-        this.inflight ??= this.doRefresh(options).finally(() => {
-            this.inflight = undefined;
+        if (this.inflight && this.now() < this.inflightUntil)
+            return this.inflight;
+        let started;
+        started = this.doRefresh(options).finally(() => {
+            if (this.inflight === started)
+                this.inflight = undefined;
         });
-        return this.inflight;
+        this.inflight = started;
+        this.inflightUntil = this.now() + REFRESH_DEADLINE_MS;
+        return started;
     }
     async doRefresh(options) {
         const pool = this.pool;

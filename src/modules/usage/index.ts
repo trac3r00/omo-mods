@@ -66,21 +66,31 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		} catch (error) {
 			store.appendEvent({ at: Date.now(), kind: "error", reason: `analytics scan failed: ${error instanceof Error ? error.message : String(error)}` });
 		}
-		await incidents.check();
-		await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+		// Every step before the poll is advisory: a failure there must never skip the quota refresh itself,
+		// or the HUD quietly keeps showing an old reading until something else restarts polling.
+		try {
+			await incidents.check();
+		} catch (error) {
+			store.appendEvent({ at: Date.now(), kind: "error", reason: `incident check failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
+		try {
+			await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+		} catch (error) {
+			store.appendEvent({ at: Date.now(), kind: "error", reason: `provider status refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
 		if (Object.values(store.models()).some((model) => model.provider === "opengateway")) {
-			if (rt.lastCtx?.mode !== "json") {
-				// A proxy that died mid-session would fail every OpenGateway turn; bring it back.
-				const proxy = await ensureProxy({ agentDir: store.agentDir });
-				if (proxy.status === "running" && proxy.started) rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
-			}
 			try {
+				if (rt.lastCtx?.mode !== "json") {
+					// A proxy that died mid-session would fail every OpenGateway turn; bring it back.
+					const proxy = await ensureProxy({ agentDir: store.agentDir });
+					if (proxy.status === "running" && proxy.started) rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
+				}
 				for (const transition of await checkOpenGatewayWindows()) {
 					rt.lastCtx?.ui.notify(`OpenGateway: ${transition.message}`, "info");
 					emitAlert({ kind: "window", title: "OpenGateway discount change", body: transition.message });
 				}
 			} catch {
-				// The window monitor is advisory; polling must keep going.
+				// The proxy and window monitor are advisory; polling must keep going.
 			}
 		}
 		if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION, root: extensionPackageRoot(), ...(EXTENSION_BUILD !== undefined ? { build: EXTENSION_BUILD } : {}) })) {
@@ -89,8 +99,13 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			return;
 		}
 		if (force || engine.fullRefreshDue(config.pollSeconds * 1_000)) {
-			await engine.refresh();
-			rt.announce(await engine.route({ allowPinChange: false }));
+			try {
+				await engine.refresh();
+				rt.announce(await engine.route({ allowPinChange: false }));
+			} catch (error) {
+				// A thrown refresh keeps the last reading; the next tick tries again and the status line still updates.
+				store.appendEvent({ at: Date.now(), kind: "error", reason: `quota refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+			}
 		}
 		try {
 			ledger.scan();

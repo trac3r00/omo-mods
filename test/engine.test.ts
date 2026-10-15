@@ -115,3 +115,37 @@ describe("refresh failures", () => {
 		expect(snapshot.accounts[0]).toMatchObject({ tier: "unknown", error: "usage endpoint returned HTTP 500" });
 	});
 });
+
+describe("hung refresh recovery", () => {
+	test("a refresh stuck past the deadline is abandoned so the next poll reads again", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-engine-stuck-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		let clock = 1_000;
+		let reads = 0;
+		let release: (() => void) | undefined;
+		const pool = {
+			slots: async () => {
+				reads++;
+				if (reads === 1) await new Promise<void>((resolve) => { release = resolve; });
+				return [{ provider: "chatgpt-subscription", lane: "stored", name: "login-3" }];
+			},
+			token: async () => "token",
+		} as unknown as PoolAdapter;
+		globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as unknown as typeof fetch;
+		const engine = new UsageEngine(store, pool, () => clock);
+		const stuck = engine.refresh({ providers: ["chatgpt-subscription"], includeApi: false });
+		expect(reads).toBe(1);
+		// Inside the deadline a second poll joins the in-flight read instead of starting one.
+		expect(engine.refresh({ providers: ["chatgpt-subscription"], includeApi: false })).toBe(stuck);
+		clock += 120_001;
+		const snapshot = await engine.refresh({ providers: ["chatgpt-subscription"], includeApi: false });
+		expect(reads).toBe(2);
+		expect(snapshot.accounts.find((a) => a.account === "login-3")).toMatchObject({ tier: "unknown", error: "usage endpoint returned HTTP 429" });
+		// The abandoned read finishing late must not clear the settled refresh.
+		release?.();
+		await stuck.catch(() => undefined);
+		expect(engine.refresh({ providers: ["chatgpt-subscription"], includeApi: false })).not.toBe(stuck);
+		expect(reads).toBe(3);
+	});
+});
