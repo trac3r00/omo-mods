@@ -33,13 +33,13 @@ describe("actions pane wiring", () => {
 		expect(actionsPaneStatePath(dataDir)).toBe(join(dashboardDir(dataDir), "actions-pane.json"));
 	});
 
-	test("#given no config #when reading and writing actionsPane #then it defaults on and round trips", () => {
+	test("#given no config #when reading and writing actionsPane #then it defaults off and round trips", () => {
 		const dataDir = box();
-		expect(readDashboardConfig(dataDir).actionsPane).toBe(true);
-		expect(writeDashboardConfig(dataDir, { actionsPane: false }).actionsPane).toBe(false);
 		expect(readDashboardConfig(dataDir).actionsPane).toBe(false);
 		expect(writeDashboardConfig(dataDir, { actionsPane: true }).actionsPane).toBe(true);
 		expect(readDashboardConfig(dataDir).actionsPane).toBe(true);
+		expect(writeDashboardConfig(dataDir, { actionsPane: false }).actionsPane).toBe(false);
+		expect(readDashboardConfig(dataDir).actionsPane).toBe(false);
 	});
 
 	test("#given an open actions pane #when closing the session panes #then it is closed with the others left alone", async () => {
