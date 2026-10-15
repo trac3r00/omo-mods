@@ -183,13 +183,23 @@ async function watch(
 	if (process.stdin.isTTY) {
 		process.stdin.setRawMode(true);
 		process.stdin.on("data", (data) => {
-			if (onKey(data.toString()) === "quit") stop();
+			try {
+				if (onKey(data.toString()) === "quit") stop();
+			} catch {
+				// A key handler failure must not take the pane down with it.
+			}
 			wake?.();
 		});
 		process.stdin.on("end", stop);
 	}
 	for (;;) {
-		if (await shouldExit()) stop();
+		// An exit probe that throws (an fs or Herdr race) must not kill the pane: Herdr keeps a dead pane's
+		// last frame, which would freeze the Todo list at its old contents until the dashboard is reopened.
+		try {
+			if (await shouldExit()) stop();
+		} catch {
+			// Keep drawing; the next tick probes again.
+		}
 		if (frame % 4 === 0) syncMouse();
 		const width = Math.max(1, (out.columns || 80) - 1);
 		try {

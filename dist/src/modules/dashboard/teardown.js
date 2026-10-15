@@ -47,8 +47,16 @@ export function leaveWhenOwnerGone(watch) {
         if (at - checkedAt < 1_000)
             return false;
         checkedAt = at;
-        const owner = readOwner(watch.dataDir, watch.ownerPane);
-        if (owner && alive(owner.pid)) {
+        // A probe failure is not evidence the session ended: a pane that exits keeps its last frame in
+        // Herdr, so one unlucky read must never answer "gone".
+        try {
+            const owner = readOwner(watch.dataDir, watch.ownerPane);
+            if (owner && alive(owner.pid)) {
+                deadSince = undefined;
+                return false;
+            }
+        }
+        catch {
             deadSince = undefined;
             return false;
         }
