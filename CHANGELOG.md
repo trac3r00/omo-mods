@@ -10,8 +10,32 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude quota polling refreshes expired account tokens instead of leaving the
+  usage bar stuck on an old reading until that account makes another request.
+- **Quota polling survives advisory failures and a hung refresh.** A throw from
+  the incident check, the provider status pages or the OpenGateway proxy/window
+  monitor no longer skips that tick's poll, and a refresh still running past two
+  minutes is abandoned so the next poll reads again instead of returning the
+  same stuck promise until OmO restarts.
+- **Dashboard panes keep running through a transient probe failure.** A pane's
+  owner check and key handlers can no longer kill the pane process; a pane that
+  exits keeps its frozen last frame in Herdr, which showed the Todo list at old
+  contents with no error anywhere.
+- **`*-init` skills pass their identity gate in the sessions this setup runs.**
+  Each gate accepts the model line's documented variants: the engine-canonicalized
+  `-fast` service tier, a `<provider>/` prefix the host catalog lists, an
+  `:<effort>` suffix, and the earlier `gpt-6.1-sol` and `gpt-5.6-sol`/`gpt-5.6-luna`
+  releases routing still names. `astra-init` joins the generated family (the
+  installed copy had drifted by hand).
+
 ### Changed
 
+- **OmO Actions is opt-in** (`/dashboard actions on` to open it). The pane and
+  its drafts stay available; it no longer takes a pane slot by default.
+- **Clock pane shows the host's OmO version** next to the model and session, so
+  the running OmO build is visible without leaving the dashboard.
 - **Clock pane shows the session id** on its own line under the model badge,
   so the session can be found or resumed without leaving the dashboard.
 - **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
@@ -51,6 +75,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **Model blacklist**: ordered provider/model globs and `!` exceptions remove
+  expensive models from category, agent and retry/fallback catalogs without
+  provider logout or routing overrides. `/model-blacklist` saves rules and lists
+  blocked models. A fresh process is required; catalog removal also limits manual
+  selection. See `docs/model-blacklist.md`.
+  Engines with the native blacklist picker adapter also support Ctrl+Alt+B on the
+  highlighted model, with saved/active state and restart-required feedback.
+  Runtime policy state now survives session callbacks and extension reloads
+  without losing blocked picker rows. Dispatch rejects stale blocked model
+  objects as well as filtering model lookup and fallback catalogs.
 - **OmO Actions pane** below the OmO Agents roster (on by default,
   `/dashboard actions on|off`): unanswered native questions, blockers (failed,
   interrupted or stale tasks, failed or paused jobs, a blocked goal) and
