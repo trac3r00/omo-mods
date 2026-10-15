@@ -4,6 +4,7 @@ import type { Hub } from "../hub/hub.ts";
 export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "guard", description: "Checks the engine seams on start and switches off only what an OmO update broke (/mods health)" },
 	{ id: "usage", description: "Quota-aware account routing, usage tracker, and dashboard (/usage)" },
+	{ id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
 	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
 	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
 	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)" },
@@ -27,6 +28,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void }>>> = {
 	guard: () => import("./guard/index.ts"),
 	usage: () => import("./usage/index.ts"),
+	"model-blacklist": () => import("./model-blacklist/index.ts"),
 	manager: () => import("./manager/index.ts"),
 	activity: () => import("./activity/index.ts"),
 	control: () => import("./control/index.ts"),

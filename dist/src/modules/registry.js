@@ -1,6 +1,7 @@
 export const MODULE_INFO = [
     { id: "guard", description: "Checks the engine seams on start and switches off only what an OmO update broke (/mods health)" },
     { id: "usage", description: "Quota-aware account routing, usage tracker, and dashboard (/usage)" },
+    { id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
     { id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
     { id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
     { id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)" },
@@ -23,6 +24,7 @@ export const MODULE_INFO = [
 export const MODULE_LOADERS = {
     guard: () => import("./guard/index.js"),
     usage: () => import("./usage/index.js"),
+    "model-blacklist": () => import("./model-blacklist/index.js"),
     manager: () => import("./manager/index.js"),
     activity: () => import("./activity/index.js"),
     control: () => import("./control/index.js"),
