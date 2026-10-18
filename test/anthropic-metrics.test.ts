@@ -41,7 +41,7 @@ describe("Anthropic API request metrics", () => {
 		const persisted = readFileSync(join(dir, "omo-mods", "anthropic", "usage.sqlite"));
 		expect(persisted.toString("utf8")).not.toContain(sentinel);
 		expect(statSync(join(dir, "omo-mods", "anthropic", "usage.sqlite")).mode & 0o777).toBe(0o600);
-	});
+	}, 30_000); // 2,005 synchronous durable writes: about 6 s on this disk, over the 5 s default.
 
 	test("summarizes mixed cache writes, attempts, outcomes, and unknown first output", () => {
 		const dir = agentDir();

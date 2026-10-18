@@ -10,8 +10,13 @@ import { Ledger } from "../src/modules/usage/ledger.ts";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { UsageRuntime } from "../src/modules/usage/runtime.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
+import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { repairStatus } from "../src/modules/repair/engine.ts";
 
-const HOST = join(import.meta.dir, "..", ".host", "senpi", "dist", "core", "credential-pool");
+const ENGINE = join(import.meta.dir, "..", ".host", "senpi");
+const HOST = join(ENGINE, "dist", "core", "credential-pool");
+// The manual-pin behavior comes from the reviewed repair; an engine without it runs stock account code.
+const engineUnrepaired = !["patched", "fixed"].includes(repairStatus({ engineRoot: ENGINE, recipes: RECIPES }).state);
 if (!existsSync(HOST)) throw new Error("run `npm run link-host` first: the pool integration test drives the installed OmO engine");
 
 const { CredentialSlotRepository } = await import(join(HOST, "state-store.js"));
@@ -130,7 +135,7 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 	});
 
 	// Session stickiness exists only in a repaired engine; compat reports a missing recipe as its own failing check.
-	test.skipIf(process.env.OMO_MODS_ENGINE_UNREPAIRED === "1")("native request selects a manual pin over an established session account", async () => {
+	test.skipIf(engineUnrepaired)("native request selects a manual pin over an established session account", async () => {
 		const { adapter, credential, repository } = harness();
 		const selectionState = new Map<string, string | number>([["chatgpt-subscription\0session-a", "default"]]);
 		await adapter.setPin("chatgpt-subscription", "default");

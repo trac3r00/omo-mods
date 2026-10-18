@@ -155,7 +155,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			await rt.refreshIdentity();
 			return rt.dashboard();
 		}, action: run });
-		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || ctx.mode === "app-server";
+		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || (ctx.mode as string) === "app-server";
 		if (ctx.mode !== "json") {
 			guarded("proxy auto-start", async () => {
 				const result = await ensureProxy({ agentDir: parts.store.agentDir });
