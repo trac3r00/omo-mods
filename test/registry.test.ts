@@ -7,17 +7,18 @@ import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import omoMods from "../src/index.ts";
 import { enabledModules, LITE_MODULES } from "../src/shared/modules-config.ts";
 
-function fakePi(commands: Set<string>): ExtensionAPI {
+function fakePi(commands: Set<string>, tools: Set<string>): ExtensionAPI {
 	return new Proxy({}, {
 		get: (_target, key) => {
 			if (key === "events") return { on: () => () => {}, emit: () => {} };
 			if (key === "registerCommand") return (name: string) => commands.add(name);
+			if (key === "registerTool") return (tool: { name: string }) => tools.add(tool.name);
 			return () => {};
 		},
 	}) as ExtensionAPI;
 }
 
-async function registerWithProfile(profile: "full" | "lite", disabled = ""): Promise<Set<string>> {
+async function registerWithProfile(profile: "full" | "lite", disabled = "", tools = new Set<string>()): Promise<Set<string>> {
 	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-test-"));
 	const dataDir = join(agentDir, "omo-mods");
 	mkdirSync(dataDir, { recursive: true });
@@ -28,7 +29,7 @@ async function registerWithProfile(profile: "full" | "lite", disabled = ""): Pro
 	process.env.OMO_MODS_DISABLE = disabled;
 	const commands = new Set<string>();
 	try {
-		await omoMods(fakePi(commands));
+		await omoMods(fakePi(commands, tools));
 		return commands;
 	} finally {
 		if (previousAgentDir === undefined) delete process.env.OMO_CODING_AGENT_DIR;
@@ -52,6 +53,7 @@ test("lite profile keeps core modules without chat, aside, or worktrees", () => 
 	expect(enabled.has("usage")).toBe(true);
 	expect(enabled.has("dashboard")).toBe(true);
 	expect(enabled.has("console")).toBe(true);
+	expect(enabled.has("artifacts")).toBe(true);
 });
 
 test("lite entrypoint registers only the selected modules", async () => {
@@ -63,4 +65,20 @@ test("lite entrypoint registers only the selected modules", async () => {
 
 	const disabledUsage = await registerWithProfile("lite", "usage");
 	expect(disabledUsage.has("usage")).toBe(false);
+});
+
+test("installed entrypoint exposes media tools only when the module is enabled", async () => {
+	const full = new Set<string>();
+	const lite = new Set<string>();
+	const disabled = new Set<string>();
+	// Keep this integration scoped to media; unrelated modules need their own UI fixtures.
+	const unrelated = MODULE_INFO.filter(({ id }) => id !== "media").map(({ id }) => id).join(",");
+	await registerWithProfile("full", unrelated, full);
+	await registerWithProfile("lite", "", lite);
+	await registerWithProfile("full", `${unrelated},media`, disabled);
+	for (const name of ["media_ocr", "media_generate_image"]) {
+		expect(full.has(name)).toBe(true);
+		expect(lite.has(name)).toBe(false);
+		expect(disabled.has(name)).toBe(false);
+	}
 });
