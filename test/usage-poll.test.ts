@@ -1,10 +1,9 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
 
-mock.module("@earendil-works/pi-tui", () => ({ matchesKey: () => false }));
 const { default: usageModule } = await import("../src/modules/usage/index.ts");
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;

@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,8 +6,6 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import omoMods from "../src/index.ts";
 import { enabledModules, LITE_MODULES } from "../src/shared/modules-config.ts";
-
-mock.module("@earendil-works/pi-tui", () => ({ matchesKey: () => false }));
 
 function fakePi(commands: Set<string>): ExtensionAPI {
 	return new Proxy({}, {
