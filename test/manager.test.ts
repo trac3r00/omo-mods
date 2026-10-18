@@ -81,6 +81,7 @@ describe("SkillManager", () => {
 			"astra-init",
 			"browser",
 			"browser-aside",
+			"claude-design",
 			"create-skills",
 			"discord-messenger",
 			"fable-init",

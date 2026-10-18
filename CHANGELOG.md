@@ -10,8 +10,27 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `claude-design` skill for direct OmO browser workflows across Docs,
+  Slides/PowerPoint, Design and Dashboard: type-specific briefs, prompting,
+  document/deck/data validation, design-system/canvas/prototype features,
+  native todos and subagents, exports, and typed operation/evidence checkpoints
+  for resuming without blindly submitting a duplicate turn.
+
 ### Fixed
 
+- **OmO 5.1.34 (engine 2026.10.16) typechecks and passes the suite.** The
+  engine's `ExtensionMode` no longer lists `"app-server"`; the usage module
+  now compares the mode as a string, so one source builds against old and new
+  engines. `omo-mods` has no reviewed repair recipe for this build, so it runs
+  on extension-only steering (pins and blocks); the Usage pane shows the
+  repair state.
+- **`npm run compat` no longer fails a build only because it has no reviewed
+  repair recipe.** The missing recipe is a warning, the pool integration test
+  skips itself on an engine whose repair state is not `patched` or `fixed`
+  (instead of reading an environment flag), and the 2,005-write Anthropic
+  metrics test has a 30 s timeout instead of failing at 5 s on a slow disk.
 - Claude quota polling refreshes expired account tokens instead of leaving the
   usage bar stuck on an old reading until that account makes another request.
 - **Quota polling survives advisory failures and a hung refresh.** A throw from
