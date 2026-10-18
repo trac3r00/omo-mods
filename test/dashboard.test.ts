@@ -1058,7 +1058,11 @@ describe("HUD in the Todo pane", () => {
 	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
 		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
 		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-mods`, ended: false, now: 1_790_485_700_000 }, 240, 12));
-		expect(text).toContain("pwd ~/Developer/omo-mods main");
+		const rows = text.split("\n");
+		const directoryRow = rows.findIndex((row) => row.includes("pwd ~/Developer/omo-mods"));
+		expect(directoryRow).toBeGreaterThanOrEqual(0);
+		expect(rows[directoryRow]).not.toContain("main");
+		expect(rows[directoryRow + 1]).toContain("git main");
 		expect(text).not.toContain("Status");
 		expect(text).toContain("CH 99.5% last · 96.1% session");
 		expect(text).not.toMatch(/session\s*[█░]/);

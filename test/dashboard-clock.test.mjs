@@ -36,7 +36,7 @@ function fixture(tier, rows = 3) {
 	}, new Hub());
 	const ctx = {
 		agentDir: dir, cwd: dir, mode: "rpc", hasUI: false,
-		model: { id: "gpt-6.1-sol", reasoning: true, contextWindow: 400_000 },
+		model: { id: "gpt-6.1-sol", provider: "chatgpt-subscription", reasoning: true, contextWindow: 400_000 },
 		serviceTier: undefined, effectiveServiceTier: tier,
 		sessionManager: {
 			getSessionId: () => "new-session", getSessionDir: () => join(dir, "sessions"),
@@ -58,6 +58,8 @@ test("a new priority session reports its model and fast mode before any footer r
 	expect(readHud(dataDir, "clock-owner")).toMatchObject({ model: "gpt-6.1-sol:high", fastMode: true });
 	expect(render()).toContain("gpt-6.1-sol:high");
 	expect(render()).toContain("fast");
+	expect(render()).toContain("fast (codex)");
+	expect(readHud(dataDir, "clock-owner")?.provider).toBe("chatgpt-subscription");
 	await hooks.get("session_shutdown")({ reason: "reload" });
 });
 
@@ -97,10 +99,31 @@ test("renderClock draws no version line when the host reports none", () => {
 	expect(text).not.toMatch(/OmO \d/);
 });
 
+test("the Clock keeps the detected update beside the installed version", () => {
+	const text = renderClock({ now: 0, omoVersion: "5.1.35", omoUpdateVersion: "5.1.36" }, 80, 8)
+		.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
+	expect(text.find((line) => line.includes("5.1.35"))).toContain("OmO 5.1.35 (update available: 5.1.36)");
+});
+
 test("a fast model alias shows one fast indicator", () => {
 	const text = renderClock({ model: "gpt-6.1-sol-fast:medium", fastMode: true, now: 0 }, 80, 5).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 	expect(text).toContain("gpt-6.1-sol:medium");
 	expect(text.match(/fast/g)).toHaveLength(1);
+});
+
+test("explicit fast off overrides a fast model alias", () => {
+	const text = renderClock({ model: "gpt-6.1-sol-fast:medium", provider: "chatgpt-subscription", fastMode: false, now: 0 }, 80, 5).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+	expect(text).toContain("gpt-6.1-sol:medium (codex)");
+	expect(text).not.toContain("fast");
+});
+
+test.each([
+	["anthropic-subscription", "claude"],
+	["openai", "openai"],
+	["custom-provider", "custom-provider"],
+])("the badge identifies provider %s", (provider, label) => {
+	const text = renderClock({ model: "model:medium", provider, now: 0 }, 80, 5).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+	expect(text).toContain(`model:medium (${label})`);
 });
 
 test.each(["Asia/Seoul", "Europe/London"])("the Clock follows the local timezone %s", (zone) => {

@@ -154,7 +154,10 @@ function memoryLines(memory: MemoryInfo | undefined, width: number, now: number,
 }
 
 function pwdLine(cwd: string | undefined, branch: string | undefined, width: number): string[] {
-	return cwd ? [truncateToWidth(`${c.bold("pwd")} ${c.accent(tildePath(cwd))}${branch ? ` ${c.warn(branch)}` : ""}`, width)] : [];
+	return cwd ? [
+		truncateToWidth(`${c.bold("pwd")} ${c.accent(tildePath(cwd))}`, width),
+		...(branch ? [truncateToWidth(`${c.dim("git")} ${c.warn(branch)}`, width)] : []),
+	] : [];
 }
 
 /** omo-ai's native badge reads "(😺 OmO Native by Q Kim)"; the strip names it plainly. */
@@ -550,9 +553,11 @@ export interface ClockInput {
 	/** The main session's model, e.g. "claude-opus-5-5:high". */
 	model?: string;
 	fastMode?: boolean;
+	provider?: string;
 	sessionId?: string;
 	/** The host's OmO version, e.g. "5.1.33". */
 	omoVersion?: string;
+	omoUpdateVersion?: string;
 	now: number;
 	timeZone?: string;
 	/** When the session last wrote a message (its log's mtime), and whether a turn is running now. */
@@ -575,11 +580,12 @@ export function renderClock(input: ClockInput, width: number, height: number): s
 	const clockLine = visibleWidth(head) + visibleWidth(iana) + 1 <= width ? `${head} ${c.dim(iana)}` : head;
 	const fastAlias = /-fast(?=:|$)/.test(input.model ?? "");
 	const model = input.model?.replace(/-fast(?=:|$)/, "");
-	const badge = model ? paint("1;38;5;232;48;5;141", ` ◉ ${model}${input.fastMode || fastAlias ? " · fast" : ""} `) : c.faint(" model not reported yet ");
+	const provider = input.provider === "chatgpt-subscription" ? "codex" : input.provider === "anthropic-subscription" ? "claude" : input.provider;
+	const badge = model ? paint("1;38;5;232;48;5;141", ` ◉ ${model}${(input.fastMode ?? fastAlias) ? " · fast" : ""}${provider ? ` (${provider})` : ""} `) : c.faint(" model not reported yet ");
 	const at = input.lastRunAt === undefined ? "" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", ...zone }).format(new Date(input.lastRunAt));
 	const last = input.running ? c.ok(" ● running now") : input.lastRunAt === undefined ? c.faint(" no run yet") : ` ${c.dim("last run")} ${formatDuration(Math.max(0, input.now - input.lastRunAt))} ago ${c.dim(`(${at})`)}`;
 	const session = input.sessionId ? ` ${c.dim("session")} ${input.sessionId}` : c.faint(" session not reported yet");
-	const omo = input.omoVersion ? ` ${c.dim("OmO")} ${c.bold(input.omoVersion)}` : undefined;
+	const omo = input.omoVersion ? ` ${c.dim("OmO")} ${c.bold(input.omoVersion)}${input.omoUpdateVersion ? ` ${c.warn(`(update available: ${input.omoUpdateVersion})`)}` : ""}` : undefined;
 	const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width), truncateToWidth(session, width), ...(omo ? [truncateToWidth(omo, width)] : []), truncateToWidth(last, width)];
 	// Herdr keeps a split at least a tenth of its column, so the pane is often taller than its lines: centre them.
 	const top = Math.max(0, Math.floor((height - lines.length) / 2));

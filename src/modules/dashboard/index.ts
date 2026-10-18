@@ -16,6 +16,7 @@ import { SessionLogFollower, todoProgress } from "./log.ts";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.ts";
 import { compactViewport } from "./autosize.ts";
 import { nowLine } from "./now.ts";
+import { availableOmoUpdate } from "./update.ts";
 
 const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "actions on", "actions off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
 const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|actions on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
@@ -30,6 +31,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	let redrawWindow = (): void => {};
 	let follower: SessionLogFollower | undefined;
 	let taskWidget: ReturnType<typeof routeTaskWidget> | undefined;
+	let updateVersion: string | undefined;
+	let updateChecked = false;
 
 	const selfPane = (): string | undefined => process.env.HERDR_PANE_ID;
 	const todoPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "todo"));
@@ -161,8 +164,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 						},
 					}
 				: {}),
-			...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
+			...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, provider: modelContext.model.provider, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
 			...(hostVersion ? { omoVersion: hostVersion } : {}),
+			...(updateVersion ? { omoUpdateVersion: updateVersion } : {}),
 			...(sessionName ? { sessionName } : {}),
 			...(lastBranch ? { branch: lastBranch } : {}),
 			now: nowText,
@@ -318,6 +322,14 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		snapshotHud(ctx);
 		jobsChanged();
 		if (ctx.mode !== "tui") return;
+		const currentVersion = omoVersion();
+		if (!updateChecked && currentVersion) {
+			updateChecked = true;
+			guarded("dashboard update check", async () => {
+				updateVersion = await availableOmoUpdate(currentVersion);
+				if (ctxRef) snapshotHud(ctxRef);
+			})();
+		}
 		hudActive = false;
 		const paneId = selfPane();
 		if (paneId && ctx.hasUI) {
