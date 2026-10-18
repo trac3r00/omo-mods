@@ -1,9 +1,10 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { inHerdr } from "../../shared/herdr.ts";
+import { socketSend } from "../../shared/herdr-socket.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.ts";
@@ -28,6 +29,7 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	let dataDir: string | undefined;
 	let ctxRef: ExtensionContext | undefined;
 	let watcher: ReturnType<typeof setInterval> | undefined;
+	let renameAttempted = false;
 	const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
 
 	async function tick(): Promise<void> {
@@ -43,9 +45,18 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 		}
 	}
 
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		ctxRef = ctx;
 		dataDir = extensionDataDir(ctx.agentDir);
+		if (ctx.mode === "tui" && inHerdr() && event.reason === "startup" && !renameAttempted) {
+			renameAttempted = true;
+			const workspaceId = process.env.HERDR_WORKSPACE_ID;
+			const socketPath = process.env.HERDR_SOCKET_PATH;
+			const label = basename(ctx.cwd).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
+			if (workspaceId && socketPath && label) {
+				await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label });
+			}
+		}
 		if (ctx.mode !== "tui" || !inHerdr() || process.platform !== "darwin" || watcher) return;
 		watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
 	});

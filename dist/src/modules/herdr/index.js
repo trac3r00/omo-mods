@@ -1,7 +1,8 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { emitAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
 import { inHerdr } from "../../shared/herdr.js";
+import { socketSend } from "../../shared/herdr-socket.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.js";
@@ -25,6 +26,7 @@ export default function herdrModule(pi, _hub) {
     let dataDir;
     let ctxRef;
     let watcher;
+    let renameAttempted = false;
     const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
     async function tick() {
         if (!dataDir || !health.enabled("herdr"))
@@ -41,9 +43,18 @@ export default function herdrModule(pi, _hub) {
             ctxRef?.ui.notify(`${freezeSummary(event)} ${handled.freed ? "Freed it by ending the stuck notification helper." : handled.reattached ? "Re-attached." : handled.ended ? "Ended the frozen window; run herdr to re-attach." : ""}`.trim(), "warning");
         }
     }
-    pi.on("session_start", async (_event, ctx) => {
+    pi.on("session_start", async (event, ctx) => {
         ctxRef = ctx;
         dataDir = extensionDataDir(ctx.agentDir);
+        if (ctx.mode === "tui" && inHerdr() && event.reason === "startup" && !renameAttempted) {
+            renameAttempted = true;
+            const workspaceId = process.env.HERDR_WORKSPACE_ID;
+            const socketPath = process.env.HERDR_SOCKET_PATH;
+            const label = basename(ctx.cwd).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
+            if (workspaceId && socketPath && label) {
+                await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label });
+            }
+        }
         if (ctx.mode !== "tui" || !inHerdr() || process.platform !== "darwin" || watcher)
             return;
         watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
