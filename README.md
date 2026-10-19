@@ -497,6 +497,7 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 
 ### Bundled skills
 
+- `eli5`: explain topics, code, concepts, and errors for a specific age, grade level, job role, or family member. Use `$eli5 <topic>` or ask "explain this to my manager"; defaults to age 5 when no audience is given. Bundled from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5) under the MIT license.
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
 - `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$prompt-builder preview <task>` only prints it. Explicit-only, instruction-only, and unbenchmarked.

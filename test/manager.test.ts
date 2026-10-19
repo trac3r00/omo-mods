@@ -82,6 +82,7 @@ describe("SkillManager", () => {
 			"browser-aside",
 			"create-skills",
 			"discord-messenger",
+			"eli5",
 			"fable-init",
 			"finder",
 			"handoff",

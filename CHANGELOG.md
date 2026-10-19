@@ -51,6 +51,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `eli5` bundled skill for explanations tailored to an age, grade level, job
+  role, or family member, with the upstream MIT license retained.
 - **OmO Actions pane** below the OmO Agents roster (on by default,
   `/dashboard actions on|off`): unanswered native questions, blockers (failed,
   interrupted or stale tasks, failed or paused jobs, a blocked goal) and
