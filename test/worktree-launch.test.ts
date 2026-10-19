@@ -56,6 +56,7 @@ for (const [client, args] of [
 	["omo", ["--version"]], ["omo", ["--mode", "rpc"]], ["pi", ["--print", "task"]],
 	["claude", ["-p", "task"]], ["claude", ["auth", "login"]], ["codex", ["exec", "task"]],
 	["codex", ["resume"]], ["opencode", ["auth", "login"]], ["omo", ["--continue"]], ["pi", ["--session", "saved.jsonl"]], ["claude", ["--resume"]],
+	["omo", ["--rebind", "saved.jsonl"]],
 ] as const) {
 	test(`${client} ${args.join(" ")} is not an interactive launch`, () => {
 		expect(interactiveLaunch(client, args)).toBe(false);

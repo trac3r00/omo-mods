@@ -9,7 +9,7 @@ export function interactiveLaunch(client, args) {
         return false;
     const name = basename(client);
     if (name === "omo" || name === "pi") {
-        if (flags.some((arg) => ["--print", "-p", "--multi-session", "--continue", "-c", "--resume", "-r", "--session", "--fork"].includes(arg)))
+        if (flags.some((arg) => ["--print", "-p", "--multi-session", "--continue", "-c", "--resume", "-r", "--session", "--fork", "--rebind"].includes(arg)))
             return false;
         const mode = flags.indexOf("--mode");
         if (mode >= 0 && flags[mode + 1] !== "tui")

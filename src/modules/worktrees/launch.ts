@@ -18,7 +18,7 @@ export function interactiveLaunch(client: string, args: readonly string[]): bool
 	if (flags.some((arg) => ["--help", "-h", "--version", "-v", "-V"].includes(arg))) return false;
 	const name = basename(client);
 	if (name === "omo" || name === "pi") {
-		if (flags.some((arg) => ["--print", "-p", "--multi-session", "--continue", "-c", "--resume", "-r", "--session", "--fork"].includes(arg))) return false;
+		if (flags.some((arg) => ["--print", "-p", "--multi-session", "--continue", "-c", "--resume", "-r", "--session", "--fork", "--rebind"].includes(arg))) return false;
 		const mode = flags.indexOf("--mode");
 		if (mode >= 0 && flags[mode + 1] !== "tui") return false;
 		if (flags.some((arg) => arg.startsWith("--mode=") && arg !== "--mode=tui")) return false;

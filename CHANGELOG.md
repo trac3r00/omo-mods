@@ -34,6 +34,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
+- Explicit OmO `--rebind` migrations stay in their selected checkout instead of
+  opening a fresh worktree.
 - **OmO 5.1.34 (engine 2026.10.16) typechecks and passes the suite.** The
   engine's `ExtensionMode` no longer lists `"app-server"`; the usage module
   now compares the mode as a string, so one source builds against old and new
