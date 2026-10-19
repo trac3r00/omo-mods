@@ -102,6 +102,7 @@ describe("SkillManager", () => {
 			"pro-review",
 			"project-management",
 			"prompt-builder",
+			"readme-init",
 			"session-finder",
 			"slack-messenger",
 			"software-developer",
