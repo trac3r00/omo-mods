@@ -26,6 +26,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "worktrees", description: "Parallel agents in isolated git worktrees with diff review and merge (/parallel)" },
 	{ id: "console", description: "Setup tab in the /mods console: models and roles, providers and accounts, modules, setup export/import (/mods setup)" },
 	{ id: "anthropic", description: "Managed Anthropic API providers backed by the native Anthropic transport" },
+	{ id: "runner", description: "Heavy work on remote omo-runner hosts: status, run/resume in a Herdr space, pull results, session switcher pane (/runner)" },
 ];
 
 export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void }>>> = {
@@ -53,4 +54,5 @@ export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (p
 	worktrees: () => import("./worktrees/index.ts"),
 	console: () => import("./console/index.ts"),
 	anthropic: () => import("./anthropic/index.ts"),
+	runner: () => import("./runner/index.ts"),
 };

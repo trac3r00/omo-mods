@@ -34,6 +34,10 @@ else if (process.argv[2] === "slack" || process.argv[2] === "discord") {
     const { messagingCommand } = await import("../src/modules/messaging/index.js");
     process.exitCode = await messagingCommand(service, process.argv.slice(3));
 }
+else if (process.argv[2] === "runner" && process.argv[3] !== "switch") {
+    const { runnerCommand } = await import("../src/modules/runner/cli.js");
+    process.exitCode = await runnerCommand(process.argv.slice(3));
+}
 else if (process.argv[2] === "proxy") {
     const { proxyCommand } = await import("../src/modules/proxy/cli.js");
     process.exitCode = await proxyCommand(process.argv.slice(3));
@@ -98,6 +102,7 @@ async function dashboardMain() {
   omo-mods dashboard todo|stats|quota|clock|roster|actions|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, the actions list, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
   omo-mods timer [--watch]                              The running OmO timer
   omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
   omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
@@ -299,7 +304,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
     }
     async function main(argv) {
         const [command, arg] = argv;
-        const paneView = command === "dashboard" || command === "timer" || command === "activity";
+        const paneView = command === "dashboard" || command === "timer" || command === "activity" || command === "runner";
         const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
         const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
         const ownerFlag = paneView ? argv.indexOf("--owner") : -1;
@@ -312,6 +317,14 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
         let ledgerOnce;
         const ledger = () => (ledgerOnce ??= new Ledger(join(agentDir, "sessions"), store.path("ledger.json")));
         switch (command) {
+            case "runner": {
+                const { runnerCommand } = await import("../src/modules/runner/cli.js");
+                const { PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.js");
+                return runnerCommand(argv.slice(1), {
+                    dataDir: extensionDataDir(agentDir),
+                    watch: (pane) => watch(pane.render, leave(), pane.onKey, pane.mouse ?? false, () => pane.intervalMs?.() ?? PANE_IDLE_MS),
+                });
+            }
             case "usage": {
                 const state = usageState(store, ledger(), agentDir);
                 if (arg === "snapshot") {

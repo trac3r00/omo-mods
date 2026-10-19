@@ -1,0 +1,144 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { remoteHome, sshTarget } from "./config.js";
+const execFileAsync = promisify(execFile);
+export const defaultExec = async (argv, options = {}) => {
+    const [file, ...args] = argv;
+    if (!file)
+        return { code: 1, stdout: "", stderr: "empty command" };
+    try {
+        const result = await execFileAsync(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, ...(options.input !== undefined ? { input: options.input } : {}) });
+        return { code: 0, stdout: result.stdout, stderr: result.stderr };
+    }
+    catch (error) {
+        const e = error;
+        return { code: typeof e.code === "number" ? e.code : 1, stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? String(error) };
+    }
+};
+export function sshArgv(runner, remote, extra = []) {
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ...extra, sshTarget(runner), remote];
+}
+export async function ssh(runner, remote, exec = defaultExec, options = {}) {
+    return exec(sshArgv(runner, remote), options);
+}
+/**
+ * Runs on the runner under bun (which every runner has for omo) and prints one JSON document: host facts
+ * plus every omo process with its cwd, and the newest session transcript per cwd with its title, workflow and last reply.
+ * Kept as plain JS so the same text runs on Node-less hosts.
+ */
+export const PROBE_SCRIPT = String.raw `
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), cp = require("node:child_process");
+const home = os.homedir();
+const sessionsRoot = path.join(home, ".omo", "agent", "sessions");
+const sh = (c) => { try { return cp.execSync(c, { encoding: "utf8", timeout: 5000 }); } catch { return ""; } };
+const load1 = Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+const mem = fs.readFileSync("/proc/meminfo", "utf8");
+const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
+const omoVersion = sh(home + "/.bun/bin/omo --version").trim().split("\n")[0];
+const procs = sh("ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => /senpi\/dist\/bundle\/cli\.js/.test(l) && !/\s(--print|--mode\s+rpc)\b/.test(l));
+const live = [];
+for (const line of procs) {
+  const [pid, etimes] = line.split(/\s+/);
+  let cwd = ""; try { cwd = fs.readlinkSync("/proc/" + pid + "/cwd"); } catch {}
+  live.push({ pid: Number(pid), etimes: Number(etimes), cwd });
+}
+const key = (cwd) => "--" + cwd.replace(/^\//, "").replace(/\//g, "-") + "--";
+const parse = (file) => {
+  let text; try { text = fs.readFileSync(file, "utf8"); } catch { return undefined; }
+  const lines = text.split("\n").filter(Boolean);
+  let id = "", cwd = "", title = "", workflow, last = "", lastAt = 0;
+  for (const raw of lines) {
+    let e; try { e = JSON.parse(raw); } catch { continue; }
+    if (e.type === "session") { id = e.id; cwd = e.cwd; continue; }
+    if (e.type === "session_name" && typeof e.name === "string") title = e.name;
+    if (e.type !== "message" || !e.message) continue;
+    const content = e.message.content;
+    const text = typeof content === "string" ? content : Array.isArray(content) ? content.filter((p) => p && p.type === "text").map((p) => p.text).join(" ") : "";
+    if (e.message.role === "user") {
+      const skill = text.match(/invoked the "([^"]+)" skill/);
+      if (skill) workflow = skill[1];
+      if (!title && text && !/^\[Answer to question|^<omo-senpi-task>|^Continue working toward/.test(text)) title = text.replace(/\s+/g, " ").slice(0, 80);
+    } else if (e.message.role === "assistant" && text.trim()) {
+      last = text.replace(/\s+/g, " ").trim().slice(0, 160);
+      lastAt = typeof e.timestamp === "number" ? e.timestamp : Date.parse(e.timestamp) || lastAt;
+    }
+  }
+  return id ? { id, cwd, title, workflow, last, lastAt: lastAt || fs.statSync(file).mtimeMs, file } : undefined;
+};
+const sessions = [];
+const seen = new Set();
+for (const p of live) {
+  if (!p.cwd) continue;
+  const dir = path.join(sessionsRoot, key(p.cwd));
+  let files = []; try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(dir, f)); } catch {}
+  files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  const s = files.length ? parse(files[0]) : undefined;
+  if (s && !seen.has(s.id)) { seen.add(s.id); sessions.push({ ...s, pid: p.pid, live: true }); }
+}
+let recent = []; try { recent = fs.readdirSync(sessionsRoot).flatMap((d) => { const dir = path.join(sessionsRoot, d); try { return fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(dir, f)); } catch { return []; } }); } catch {}
+recent.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+for (const file of recent.slice(0, 12)) { const s = parse(file); if (s && !seen.has(s.id)) { seen.add(s.id); sessions.push({ ...s, live: false }); } }
+process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb: Math.round(memKb("MemAvailable") / 1024), totalMb: Math.round(memKb("MemTotal") / 1024), omoVersion, sessions }));
+`;
+export async function probeRunner(runner, exec = defaultExec, now = Date.now) {
+    const home = remoteHome(runner);
+    const remote = `${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
+    const result = await ssh(runner, remote, exec, { timeoutMs: 25_000 });
+    if (result.code !== 0)
+        return { runner, up: false, error: firstLine(result.stderr) || `ssh exit ${result.code}`, sessions: [], checkedAt: now() };
+    try {
+        return { runner, up: true, ...parseProbe(result.stdout), checkedAt: now() };
+    }
+    catch (error) {
+        return { runner, up: true, error: `probe output unreadable: ${firstLine(String(error))}`, sessions: [], checkedAt: now() };
+    }
+}
+export function parseProbe(stdout) {
+    const parsed = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
+    const sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
+    return {
+        hostname: str(parsed.hostname),
+        cores: num(parsed.cores),
+        load1: num(parsed.load1),
+        availMb: num(parsed.availMb),
+        totalMb: num(parsed.totalMb),
+        omoVersion: str(parsed.omoVersion),
+        sessions: sessions
+            .filter((s) => typeof s.id === "string")
+            .map((s) => ({
+            id: s.id,
+            title: str(s.title) ?? "",
+            cwd: str(s.cwd) ?? "",
+            ...(str(s.workflow) ? { workflow: str(s.workflow) } : {}),
+            last: str(s.last) ?? "",
+            lastAt: num(s.lastAt) ?? 0,
+            ...(num(s.pid) !== undefined ? { pid: num(s.pid) } : {}),
+            file: str(s.file) ?? "",
+            live: s.live === true,
+        })),
+    };
+}
+export async function probeAll(runners, exec = defaultExec, now = Date.now) {
+    return Promise.all(runners.map((runner) => probeRunner(runner, exec, now)));
+}
+/** Least busy first: fewest live sessions, then load per core, then free memory. Down runners sort last. */
+export function rankRunners(statuses) {
+    const live = (s) => s.sessions.filter((x) => x.live).length;
+    return [...statuses].sort((a, b) => {
+        if (a.up !== b.up)
+            return a.up ? -1 : 1;
+        return live(a) - live(b) || (a.load1 ?? 0) / (a.cores ?? 1) - (b.load1 ?? 0) / (b.cores ?? 1) || (b.availMb ?? 0) - (a.availMb ?? 0);
+    });
+}
+export function shellQuote(text) {
+    return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+function firstLine(text) {
+    return text.trim().split("\n")[0] ?? "";
+}
+function str(value) {
+    return typeof value === "string" ? value : undefined;
+}
+function num(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
