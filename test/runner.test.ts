@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runnerCommand, statusLines } from "../src/modules/runner/cli.ts";
@@ -10,6 +10,10 @@ import { switcherPane, switchRows } from "../src/modules/runner/switch.ts";
 import { sessionKey } from "../src/modules/runner/sync.ts";
 
 const runner = (name: string, extra: Partial<RunnerStatus> = {}): RunnerStatus => ({ runner: { name, user: "doldori" }, up: true, cores: 8, load1: 1, availMb: 8192, sessions: [], checkedAt: 0, ...extra });
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("runner config", () => {
 	test("normalizes a partial file and rejects bad shapes", () => {
@@ -24,6 +28,7 @@ describe("runner config", () => {
 
 	test("round-trips through the config file and honours OMO_RUNNER_CONFIG", () => {
 		const dir = mkdtempSync(join(tmpdir(), "omo-runner-"));
+		dirs.push(dir);
 		const path = configPath(dir, {});
 		expect(path).toBe(join(dir, "config-omo-runner.json"));
 		expect(configPath(dir, { OMO_RUNNER_CONFIG: "/x/custom.json" })).toBe("/x/custom.json");
@@ -85,7 +90,9 @@ describe("runner launch", () => {
 	});
 
 	test("recorded spaces win over title matching and ignore closed panes", () => {
-		const path = join(mkdtempSync(join(tmpdir(), "omo-runner-spaces-")), "spaces.json");
+		const dir = mkdtempSync(join(tmpdir(), "omo-runner-spaces-"));
+		dirs.push(dir);
+		const path = join(dir, "spaces.json");
 		expect(readSpaces(path)).toEqual([]);
 		recordSpace(path, { runner: "r1", remoteDir: "/home/u/src/repo", paneId: "w1:p1", workspaceId: "w1", openedAt: 1 });
 		recordSpace(path, { runner: "r1", remoteDir: "/home/u/src/repo", sessionId: "abc", paneId: "w2:p1", workspaceId: "w2", openedAt: 2 });
@@ -107,12 +114,13 @@ describe("runner switcher pane", () => {
 		const rows = switchRows(statuses);
 		expect(rows.map((r) => r.kind)).toEqual(["runner", "session", "session", "runner", "empty"]);
 		const jumped: string[] = [];
+		const refresh = Promise.withResolvers<RunnerStatus[]>();
 		let resolveJump: (() => void) | undefined;
 		const jumpedOnce = new Promise<void>((resolve) => {
 			resolveJump = resolve;
 		});
 		const pane = switcherPane({
-			refresh: async () => statuses,
+			refresh: () => refresh.promise,
 			jump: async (row) => {
 				jumped.push(row.session?.id ?? "?");
 				resolveJump?.();
@@ -121,8 +129,8 @@ describe("runner switcher pane", () => {
 			now: () => 2_000,
 		});
 		pane.render(80, 0);
-		await Promise.resolve();
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		refresh.resolve(statuses);
+		await refresh.promise;
 		const lines = pane.render(80, 1);
 		expect(lines[0]).toContain("1 live sessions");
 		expect(lines.find((l) => l.startsWith("\u25cf r1"))).toContain("1 live");
@@ -145,6 +153,7 @@ describe("runner switcher pane", () => {
 describe("runner cli", () => {
 	test("setup writes config and status reports DOWN runners through the injected exec", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "omo-runner-cli-"));
+		dirs.push(dir);
 		const out: string[] = [];
 		const exec: Exec = async (argv) => (argv[0] === "ssh" ? { code: 255, stdout: "", stderr: "ssh: connect to host r1 port 22: No route to host" } : { code: 0, stdout: "", stderr: "" });
 		expect(await runnerCommand(["setup", "provider", "ssh"], { dataDir: dir, out: (t) => out.push(t), exec })).toBe(0);
