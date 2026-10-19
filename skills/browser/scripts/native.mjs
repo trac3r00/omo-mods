@@ -7,6 +7,11 @@ import { join } from "node:path"
 
 // sha256 of the native browser/SKILL.md (8793 bytes) this override was written against.
 export const PINNED_SHA256 = "8ffc0504459d6fbc1cbc03e4203b2f5c8da63c241ff775f61dc4806e3396e8cf"
+// Keep the CI-reviewed native skill and the reviewed omo-ai 5.1.35 revision (8829 bytes).
+export const REVIEWED_SHA256 = [
+  PINNED_SHA256,
+  "76d063d0a112cd61f635baa95bfad85ab0a7d3f15ba4612a689dd43f0b1917c3",
+]
 
 const SKILL_PARTS = ["plugin", "skills", "browser"]
 
@@ -44,5 +49,5 @@ export function nativeRoot(env = process.env) {
 export function checkPin(root = nativeRoot()) {
   if (!root) return { ok: false, nativeRoot: null, actual: null }
   const actual = createHash("sha256").update(readFileSync(join(root, "SKILL.md"))).digest("hex")
-  return { ok: actual === PINNED_SHA256, nativeRoot: root, actual }
+  return { ok: REVIEWED_SHA256.includes(actual), nativeRoot: root, actual }
 }
