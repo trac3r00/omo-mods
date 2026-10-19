@@ -27,7 +27,17 @@ export default function herdrModule(pi, _hub) {
     let ctxRef;
     let watcher;
     let renameAttempted = false;
+    let lastLabel;
     const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
+    async function rename(ctx, name) {
+        const workspaceId = process.env.HERDR_WORKSPACE_ID;
+        const socketPath = process.env.HERDR_SOCKET_PATH;
+        const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
+        if (!workspaceId || !socketPath || !label || label === lastLabel)
+            return;
+        if (await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label }))
+            lastLabel = label;
+    }
     async function tick() {
         if (!dataDir || !health.enabled("herdr"))
             return;
@@ -46,23 +56,24 @@ export default function herdrModule(pi, _hub) {
     pi.on("session_start", async (event, ctx) => {
         ctxRef = ctx;
         dataDir = extensionDataDir(ctx.agentDir);
-        if (ctx.mode === "tui" && inHerdr() && event.reason === "startup" && !renameAttempted) {
+        if (ctx.mode === "tui" && inHerdr() && ((event.reason === "startup" && !renameAttempted) || event.reason === "new")) {
             renameAttempted = true;
-            const workspaceId = process.env.HERDR_WORKSPACE_ID;
-            const socketPath = process.env.HERDR_SOCKET_PATH;
-            const label = basename(ctx.cwd).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
-            if (workspaceId && socketPath && label) {
-                await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label });
-            }
+            await rename(ctx, ctx.sessionManager.getSessionName?.());
         }
         if (ctx.mode !== "tui" || !inHerdr() || process.platform !== "darwin" || watcher)
             return;
         watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
     });
+    pi.on("session_info_changed", async (event, ctx) => {
+        if (ctx.mode !== "tui" || !inHerdr() || !ctxRef)
+            return;
+        await rename(ctx, event.name);
+    });
     pi.on("session_shutdown", async () => {
         if (watcher)
             clearInterval(watcher);
         watcher = undefined;
+        ctxRef = undefined;
     });
     pi.registerCommand("herdr", {
         description: "Herdr window health: freeze watchdog and diagnosis (omo-mods)",

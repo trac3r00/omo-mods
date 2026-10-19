@@ -12,6 +12,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Interactive coding-client launches can start directly in isolated Herdr
+  worktree spaces through `scripts/agent-worktree.zsh`; linked checkouts,
+  repository subdirectories, task images, and explicit resume commands retain
+  their intended behavior.
+- Herdr workspace labels follow session task titles without duplicate renames.
 - `claude-design` skill for direct OmO browser workflows across Docs,
   Slides/PowerPoint, Design and Dashboard: type-specific briefs, prompting,
   document/deck/data validation, design-system/canvas/prototype features,

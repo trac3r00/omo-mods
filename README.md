@@ -485,6 +485,10 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 
 ### parallel: agents in their own worktrees
 
+To isolate coding clients **before they start**, source `scripts/agent-worktree.zsh` from your `.zshrc`. Inside Herdr, fresh interactive launches of `omo`, `pi`, `claude`, `codex`, `opencode`, `gemini`, `kimi`, `grok`, and `hermes` open a new worktree space immediately, without waiting for a prompt. Outside a Git repository or outside Herdr, commands run normally. The integration preserves arguments and uses the repository parent even when launched from a linked checkout; the new branch starts from the invoking checkout's commit. Help, version, supported management/headless commands, and explicit conversation resumes stay in place. Restart the shell or source the script to activate it in an existing terminal.
+
+The underlying entrypoint accepts any client executable: `omo-mods worktree launch -- /path/to/client [args...]`. Native client executables are not modified. Disable the wrappers by removing the source line from `.zshrc` and starting a fresh shell.
+
 `/parallel <task>` creates a branch `omo/<task>-<id>` from your current commit, in a new git worktree opened as a Herdr workspace, and starts `omo "<task>"` there. Your checkout is never touched while it works.
 
 - `/parallel list` shows each agent's state, commits and diff size against where it started.

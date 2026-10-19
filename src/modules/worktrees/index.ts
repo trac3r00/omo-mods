@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionCommandContext } from "@code-yeongyu/senpi";
+import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { Herdr, inHerdr } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
@@ -18,7 +18,7 @@ export default function worktreesModule(pi: ExtensionAPI, _hub: Hub): void {
 	let worktrees: Worktrees | undefined;
 	const herdr = new Herdr();
 
-	function service(ctx: ExtensionCommandContext): Worktrees {
+	function service(ctx: ExtensionContext): Worktrees {
 		worktrees ??= new Worktrees(new WorktreeRegistry(extensionDataDir(ctx.agentDir)));
 		return worktrees;
 	}
