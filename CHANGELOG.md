@@ -59,6 +59,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   its drafts stay available; it no longer takes a pane slot by default.
 - **Clock pane shows the host's OmO version** next to the model and session, so
   the running OmO build is visible without leaving the dashboard.
+- `npm run check` prepares a repaired, reviewed OmO sandbox so credential-rotation
+  integration tests also work from a clean checkout without changing the installed engine.
+- The Spotify status compile test uses a minimal scripting-dictionary fixture instead
+  of requiring Spotify.app to be installed on the test Mac.
 - **Clock pane shows the session id** on its own line under the model badge,
   so the session can be found or resumed without leaving the dashboard.
 - **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
