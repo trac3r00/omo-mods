@@ -36,6 +36,8 @@ private npm registry; the public npm package stopped at 0.3.0.
   cannot hide another subscription's remaining quota.
 - Explicit OmO `--rebind` migrations stay in their selected checkout instead of
   opening a fresh worktree.
+- Runner synchronization delivers tracked patches through the child process's
+  stdin and closes the stream so remote `git apply` can finish.
 - **OmO 5.1.34 (engine 2026.10.16) typechecks and passes the suite.** The
   engine's `ExtensionMode` no longer lists `"app-server"`; the usage module
   now compares the mode as a string, so one source builds against old and new

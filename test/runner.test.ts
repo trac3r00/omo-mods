@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { runnerCommand, statusLines } from "../src/modules/runner/cli.ts";
 import { configPath, normalize, readRunnerConfig, remoteOmo, sshTarget, writeRunnerConfig } from "../src/modules/runner/config.ts";
 import { paneForSession, readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/modules/runner/launch.ts";
-import { type Exec, parseProbe, PROBE_SCRIPT, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
+import { defaultExec, type Exec, parseProbe, PROBE_SCRIPT, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
 import { switcherPane, switchRows } from "../src/modules/runner/switch.ts";
 import { sessionKey } from "../src/modules/runner/sync.ts";
 
@@ -48,6 +48,12 @@ describe("runner config", () => {
 });
 
 describe("runner probe", () => {
+	test("default execution delivers input and closes the child stdin", async () => {
+		const input = "tracked patch\n";
+		const result = await defaultExec([process.execPath, "-e", `let input = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", chunk => input += chunk); process.stdin.on("end", () => process.stdout.write(input));`], { input, timeoutMs: 5_000 });
+		expect(result).toMatchObject({ code: 0, stdout: input, stderr: "" });
+	}, 10_000);
+
 	test("parses the probe document and ranks the least busy runner first", () => {
 		const parsed = parseProbe(`noise\n${JSON.stringify({ hostname: "r1", cores: 8, load1: 2.5, availMb: 4096, totalMb: 16384, omoVersion: "omo 5.1.33", sessions: [{ id: "abc", title: "Research X", cwd: "/home/u/src/repo", workflow: "mass-ulw", last: "done", lastAt: 5, pid: 42, file: "/f", live: true }, { id: 7 }] })}`);
 		expect(parsed.sessions).toEqual([{ id: "abc", title: "Research X", cwd: "/home/u/src/repo", workflow: "mass-ulw", last: "done", lastAt: 5, pid: 42, file: "/f", live: true }]);

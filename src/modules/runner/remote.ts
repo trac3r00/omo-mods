@@ -12,7 +12,9 @@ export const defaultExec: Exec = async (argv, options = {}) => {
 	const [file, ...args] = argv;
 	if (!file) return { code: 1, stdout: "", stderr: "empty command" };
 	try {
-		const result = await execFileAsync(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, ...(options.input !== undefined ? { input: options.input } : {}) });
+		const pending = execFileAsync(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 });
+		pending.child.stdin?.end(options.input);
+		const result = await pending;
 		return { code: 0, stdout: result.stdout, stderr: result.stderr };
 	} catch (error) {
 		const e = error as { code?: unknown; stdout?: string; stderr?: string; message?: string };
