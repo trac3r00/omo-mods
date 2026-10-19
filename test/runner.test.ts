@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { runnerCommand, statusLines } from "../src/modules/runner/cli.ts";
 import { configPath, normalize, readRunnerConfig, remoteOmo, sshTarget, writeRunnerConfig } from "../src/modules/runner/config.ts";
-import { paneForSession, readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/modules/runner/launch.ts";
+import { openSpace, paneForSession, readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/modules/runner/launch.ts";
 import { defaultExec, type Exec, parseProbe, PROBE_SCRIPT, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
 import { switcherPane, switchRows } from "../src/modules/runner/switch.ts";
 import { sessionKey } from "../src/modules/runner/sync.ts";
 
 const runner = (name: string, extra: Partial<RunnerStatus> = {}): RunnerStatus => ({ runner: { name, user: "doldori" }, up: true, cores: 8, load1: 1, availMb: 8192, sessions: [], checkedAt: 0, ...extra });
+const runFile = promisify(execFile);
 const dirs: string[] = [];
 afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -76,10 +79,36 @@ describe("runner probe", () => {
 });
 
 describe("runner launch", () => {
+	test("an SSH alias expands home paths only on the remote shell", async () => {
+		const home = realpathSync(mkdtempSync(join(tmpdir(), "omo-runner-home-")));
+		dirs.push(home);
+		mkdirSync(join(home, "repo with space"));
+		mkdirSync(join(home, ".bun", "bin"), { recursive: true });
+		symlinkSync("/bin/echo", join(home, ".bun", "bin", "omo"));
+		const commands: string[][] = [];
+		await openSpace({
+			runner: { name: "alias" }, cwd: home, label: "remote",
+			remote: remoteCommand({ name: "alias" }, "~/repo with space", { rebind: "~/.omo/session.jsonl" }),
+			run: async (argv) => {
+				commands.push(argv);
+				return argv[0] === "workspace"
+					? JSON.stringify({ result: { root_pane: { pane_id: "w1:p1", workspace_id: "w1" } } })
+					: "";
+			},
+		});
+		const command = commands.find((argv) => argv[0] === "pane")?.[3];
+		if (!command) throw new Error("no remote launch command");
+		// Only SSH is replaced; both the local and remote shell parse the real command.
+		const { stdout } = await runFile("/bin/sh", ["-c", `ssh() { shift; shift; HOME="$REMOTE_HOME" /bin/sh -c "$1"; }; ${command}`], {
+			env: { ...process.env, HOME: "/not-the-remote-home", REMOTE_HOME: home }, timeout: 5_000,
+		});
+		expect(stdout.trim()).toBe(`--rebind ${home}/.omo/session.jsonl`);
+	});
+
 	test("remote command uses absolute paths and the chosen mode", () => {
 		const r = { name: "r1", user: "u" };
-		expect(remoteCommand(r, "/home/u/src/repo", { name: "lbl" })).toBe("cd '/home/u/src/repo' && exec /home/u/.bun/bin/omo --name 'lbl'");
-		expect(remoteCommand(r, "/home/u/src/repo", { session: "abc" })).toBe("cd '/home/u/src/repo' && exec /home/u/.bun/bin/omo --session 'abc'");
+		expect(remoteCommand(r, "/home/u/src/repo", { name: "lbl" })).toBe("cd '/home/u/src/repo' && exec '/home/u/.bun/bin/omo' --name 'lbl'");
+		expect(remoteCommand(r, "/home/u/src/repo", { session: "abc" })).toBe("cd '/home/u/src/repo' && exec '/home/u/.bun/bin/omo' --session 'abc'");
 		expect(remoteCommand(r, "/home/u/src/repo", { rebind: "/home/u/.omo/agent/sessions/migrate/x.jsonl" })).toContain("--rebind '/home/u/.omo/agent/sessions/migrate/x.jsonl'");
 	});
 

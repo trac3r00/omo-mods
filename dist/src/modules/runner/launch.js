@@ -12,12 +12,15 @@ export async function listPanes(run = defaultRunner) {
     const result = parseJson(await run(["pane", "list"]));
     return Array.isArray(result.panes) ? result.panes : [];
 }
-/** Herdr's pane shell expands `$VAR` locally, so everything the runner needs is spelled out as absolute paths. */
+function quoteRemotePath(path) {
+    return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
+}
+/** Home expansion belongs to the remote shell; the complete command is quoted again at the SSH boundary. */
 export function remoteCommand(runner, remoteDir, options = {}) {
-    const omo = remoteOmo(runner);
-    const flags = options.rebind ? ` --rebind ${quote(options.rebind)}` : options.session ? ` --session ${quote(options.session)}` : "";
+    const omo = quoteRemotePath(remoteOmo(runner));
+    const flags = options.rebind ? ` --rebind ${quoteRemotePath(options.rebind)}` : options.session ? ` --session ${quote(options.session)}` : "";
     const name = options.name && !options.session && !options.rebind ? ` --name ${quote(options.name)}` : "";
-    return `cd ${quote(remoteDir)} && exec ${omo}${flags}${name}`;
+    return `cd ${quoteRemotePath(remoteDir)} && exec ${omo}${flags}${name}`;
 }
 export function spacesPath(dataDir) {
     return join(dataDir, "runner", "spaces.json");
@@ -54,7 +57,7 @@ export async function openSpace(options) {
     const workspaceId = root && typeof root.workspace_id === "string" ? root.workspace_id : undefined;
     if (!paneId || !workspaceId)
         throw new Error(`herdr workspace create returned no pane: ${JSON.stringify(created).slice(0, 200)}`);
-    await run(["pane", "run", paneId, `ssh -t ${sshTarget(options.runner)} ${JSON.stringify(options.remote)}`]);
+    await run(["pane", "run", paneId, `ssh -t ${quote(sshTarget(options.runner))} ${quote(options.remote)}`]);
     if (options.spaces && options.remoteDir)
         recordSpace(options.spaces, { runner: options.runner.name, remoteDir: options.remoteDir, ...(options.sessionId ? { sessionId: options.sessionId } : {}), paneId, workspaceId, openedAt: Date.now() });
     return { workspaceId, paneId, label: options.label, runner: options.runner.name };
