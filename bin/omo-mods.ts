@@ -24,6 +24,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 } else if (process.argv[2] === "setup") {
 	const { setupCommand } = await import("../src/modules/setup.ts");
 	process.exitCode = await setupCommand(process.argv.slice(3));
+} else if (process.argv[2] === "worktree") {
+	const { worktreeCommand } = await import("../src/modules/worktrees/launch.ts");
+	process.exitCode = await worktreeCommand(process.argv.slice(3));
 } else if (process.argv[2] === "export-setup" || process.argv[2] === "import-setup") {
 	process.exitCode = await setupBundleCommand(process.argv[2], process.argv.slice(3));
 } else if (process.argv[2] === "aside-mcp") {
@@ -33,6 +36,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 	const service = process.argv[2];
 	const { messagingCommand } = await import("../src/modules/messaging/index.ts");
 	process.exitCode = await messagingCommand(service, process.argv.slice(3));
+} else if (process.argv[2] === "runner" && process.argv[3] !== "switch") {
+	const { runnerCommand } = await import("../src/modules/runner/cli.ts");
+	process.exitCode = await runnerCommand(process.argv.slice(3));
 } else if (process.argv[2] === "proxy") {
 	const { proxyCommand } = await import("../src/modules/proxy/cli.ts");
 	process.exitCode = await proxyCommand(process.argv.slice(3));
@@ -105,7 +111,9 @@ const HELP = `omo-mods - add-ons for OmO
   omo-mods dashboard todo|stats|quota|clock|roster|actions|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, the actions list, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
   omo-mods timer [--watch]                              The running OmO timer
   omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
+  omo-mods worktree launch -- CLIENT [args...]          Open an interactive coding client directly in a new Herdr worktree space
   omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
   omo-mods upgrade [version|latest|beta|installed] [--no-wait|--force|--when-idle]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it; installed --when-idle is the unattended re-apply sessions start
@@ -183,13 +191,23 @@ async function watch(
 	if (process.stdin.isTTY) {
 		process.stdin.setRawMode(true);
 		process.stdin.on("data", (data) => {
-			if (onKey(data.toString()) === "quit") stop();
+			try {
+				if (onKey(data.toString()) === "quit") stop();
+			} catch {
+				// A key handler failure must not take the pane down with it.
+			}
 			wake?.();
 		});
 		process.stdin.on("end", stop);
 	}
 	for (;;) {
-		if (await shouldExit()) stop();
+		// An exit probe that throws (an fs or Herdr race) must not kill the pane: Herdr keeps a dead pane's
+		// last frame, which would freeze the Todo list at its old contents until the dashboard is reopened.
+		try {
+			if (await shouldExit()) stop();
+		} catch {
+			// Keep drawing; the next tick probes again.
+		}
 		if (frame % 4 === 0) syncMouse();
 		const width = Math.max(1, (out.columns || 80) - 1);
 		try {
@@ -289,7 +307,7 @@ function controlRoom(store: UsageStore, agentDir: string): { render: (width: num
 
 async function main(argv: string[]): Promise<number> {
 	const [command, arg] = argv;
-	const paneView = command === "dashboard" || command === "timer" || command === "activity";
+	const paneView = command === "dashboard" || command === "timer" || command === "activity" || command === "runner";
 	const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
 	const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
 	const ownerFlag = paneView ? argv.indexOf("--owner") : -1;
@@ -303,6 +321,14 @@ async function main(argv: string[]): Promise<number> {
 	let ledgerOnce: Ledger | undefined;
 	const ledger = (): Ledger => (ledgerOnce ??= new Ledger(join(agentDir, "sessions"), store.path("ledger.json")));
 	switch (command) {
+		case "runner": {
+			const { runnerCommand } = await import("../src/modules/runner/cli.ts");
+			const { PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.ts");
+			return runnerCommand(argv.slice(1), {
+				dataDir: extensionDataDir(agentDir),
+				watch: (pane) => watch(pane.render, leave(), pane.onKey, pane.mouse ?? false, () => pane.intervalMs?.() ?? PANE_IDLE_MS),
+			});
+		}
 		case "usage": {
 			const state = usageState(store, ledger(), agentDir);
 			if (arg === "snapshot") {

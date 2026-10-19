@@ -121,6 +121,19 @@ describe("Anthropic native stream policy", () => {
 		expect(options.extraBody).toBe(extraBody);
 	});
 
+	test("managed adapter tolerates stream implementations without result eagerly", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-stream-stub-"));
+		try {
+			const fake: StreamFunction<"anthropic-messages"> = () => ({
+				[Symbol.asyncIterator]: async function* () {},
+			} as never);
+			const stream = createAnthropicStream(policy, fake, dir)(model, context);
+			expect(stream).toBeDefined();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test("uses default policy values and service tier wins over extra body", () => {
 		const defaults: AnthropicPolicy = {
 			...policy,

@@ -7,6 +7,8 @@ import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
 import { routeProviders } from "./routing.js";
 import { errorText, readJson, writeJsonAtomic } from "./util.js";
 const FETCH_TIMEOUT_MS = 8_000;
+/** A refresh still running past this is treated as hung; the next poll abandons it and reads again. */
+const REFRESH_DEADLINE_MS = 120_000;
 function processAlive(pid) {
     try {
         process.kill(pid, 0);
@@ -21,6 +23,8 @@ export function compareVersions(a, b) {
 }
 export class UsageEngine {
     inflight;
+    /** When the in-flight refresh stops counting; past it a poll starts a fresh read instead of joining a hung one. */
+    inflightUntil = 0;
     lastProviderRefresh = new Map();
     lastFull = 0;
     store;
@@ -55,11 +59,23 @@ export class UsageEngine {
         writeJsonAtomic(path, { pid: process.pid, until: now + ttlMs, mode: me.mode, version: me.version, ...(me.root ? { root: me.root } : {}), ...(me.build !== undefined ? { build: me.build } : {}) });
         return readJson(path, {}).pid === process.pid;
     }
+    /**
+     * Single-flight, but only until the deadline: one reader that never settles (a browser wedged past its
+     * own deadline, a stuck fetch) would otherwise make every later refresh return the same promise and
+     * freeze the quota HUD until the process restarts. An abandoned promise keeps running; its settle only
+     * clears the in-flight slot when it is still the one on record.
+     */
     refresh(options = {}) {
-        this.inflight ??= this.doRefresh(options).finally(() => {
-            this.inflight = undefined;
+        if (this.inflight && this.now() < this.inflightUntil)
+            return this.inflight;
+        let started;
+        started = this.doRefresh(options).finally(() => {
+            if (this.inflight === started)
+                this.inflight = undefined;
         });
-        return this.inflight;
+        this.inflight = started;
+        this.inflightUntil = this.now() + REFRESH_DEADLINE_MS;
+        return started;
     }
     async doRefresh(options) {
         const pool = this.pool;
@@ -137,9 +153,16 @@ export class UsageEngine {
     async readApiCredits(pool) {
         const out = [];
         await Promise.all(API_CREDIT_READERS.map(async (reader) => {
-            let key;
+            let accounts;
             try {
-                key = await pool.apiKey(reader.provider);
+                // Go is API-key authenticated, but each native slot owns a separate subscription quota.
+                if (reader.source === "subscription") {
+                    accounts = (await pool.slots(reader.provider)).map((slot) => ({ account: slot.name, label: slot.name, key: () => pool.token(reader.provider, slot.name) }));
+                }
+                else {
+                    const key = await pool.apiKey(reader.provider);
+                    accounts = [{ account: "default", label: reader.label, key: async () => key }];
+                }
             }
             catch (error) {
                 // Key lookup failed (not missing): keep what was shown rather than dropping the provider.
@@ -149,21 +172,24 @@ export class UsageEngine {
                 }
                 return;
             }
-            if (!key)
-                return;
-            const base = { provider: reader.provider, account: "default", label: reader.label, source: reader.source ?? "api" };
-            try {
-                const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
-                out.push({ ...base, ...parsed, fetchedAt: this.now() });
-            }
-            catch (error) {
-                const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
-                if (lastGood) {
-                    out.push({ ...lastGood, refreshError: errorText(error) });
-                    return;
+            await Promise.all(accounts.map(async ({ account, label, key: resolveKey }) => {
+                const base = { provider: reader.provider, account, label, source: reader.source ?? "api" };
+                try {
+                    const key = await resolveKey();
+                    if (!key)
+                        return;
+                    const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
+                    out.push({ ...base, ...parsed, fetchedAt: this.now() });
                 }
-                out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
-            }
+                catch (error) {
+                    const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
+                    if (lastGood) {
+                        out.push({ ...lastGood, refreshError: errorText(error) });
+                        return;
+                    }
+                    out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
+                }
+            }));
         }));
         return out;
     }

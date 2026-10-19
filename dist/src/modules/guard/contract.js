@@ -29,6 +29,7 @@ const seams = [
 const EVENTS = [
     ["session_start", "core"],
     ["session_shutdown", "core"],
+    ["session_info_changed", "herdr"],
     ["session_resumed", "notify", ["companion"]],
     ["agent_start", "control", ["server-pause", "dashboard", "chat", "notify", "aside"]],
     ["agent_end", "control", ["dashboard", "steering", "companion", "herdr"]],

@@ -8,8 +8,14 @@ provides the extension's types).
 ```sh
 bun install
 npm run link-host          # links ./.host/senpi to your installed OmO engine (or set OMO_AI_ROOT)
-npm run check              # typecheck, build dist/, Bun tests, bundled skills' Node tests
+npm run check              # repaired sandbox: typecheck, build dist/, Bun tests, bundled skills' Node tests
 ```
+
+`check` installs the newest reviewed OmO into a temporary sandbox with install scripts disabled,
+applies its reviewed repair, and restores the host links afterwards. It never repairs your installed
+engine. `check:linked` runs the same checks against an already prepared host (as CI does).
+The Spotify skill's native compile test uses a committed terminology fixture, so it does not need
+Spotify.app installed and never launches an app.
 
 To try your checkout inside OmO: `omo install ./` from the repository (and `npm link` for the
 `omo-mods` command). Do not also keep a global install registered; `omo-mods status`

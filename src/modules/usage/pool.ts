@@ -1,5 +1,6 @@
 import type { SlotView, SteeringAction } from "./types.ts";
 import { isRecord } from "./util.ts";
+import { refreshClaudeToken } from "./claude-token.ts";
 
 export const CODEX_PROVIDER = "chatgpt-subscription";
 export const ANTHROPIC_PROVIDER = "anthropic-subscription";
@@ -254,9 +255,8 @@ export class PoolAdapter {
 	/**
 	 * Stored Codex tokens come from the runtime's refresh-safe accessor; env slots
 	 * use the native rotation inventory's current key. The Claude lane is
-	 * served by a built-in extension the core runtime cannot resolve, so its usage
-	 * read uses the account's stored access token only while it is still valid;
-	 * the Claude lane refreshes it on its next real request.
+	 * served by a built-in extension the core runtime cannot resolve, so quota
+	 * polling refreshes its stored account under the same native auth lock.
 	 */
 	async token(provider: string, slotName: string): Promise<string | undefined> {
 		if (provider === ANTHROPIC_PROVIDER) {
@@ -264,7 +264,7 @@ export class PoolAdapter {
 			if (/^env-(?:[2-9]|1[0-6])$/.test(slotName)) return process.env[`CLAUDE_CODE_OAUTH_TOKEN_${slotName.slice(4)}`];
 			const account = (await this.credential(provider))?.accounts?.find((a) => a.name === slotName);
 			if (!account?.access) return undefined;
-			if (typeof account.expires === "number" && account.expires < Date.now() + 60_000) throw new Error("token expired; it refreshes on the next Claude request");
+			if (typeof account.expires === "number" && account.expires < Date.now() + 60_000) return refreshClaudeToken(this.auth, slotName);
 			return account.access;
 		}
 		const credential = await this.credential(provider);

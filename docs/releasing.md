@@ -46,7 +46,8 @@ OmO releases: the current one and the previous port base.
 ## What guards a release
 
 `cut` runs `npm run check` (typecheck, build `dist/`, Bun tests, the bundled skills' Node tests) before it
-commits. CI also fails when the committed `dist/` differs from a fresh build. Before cutting, run
+commits. The check prepares a temporary, repaired copy of the newest reviewed OmO instead of relying
+on the installed engine having been repaired. CI also fails when the committed `dist/` differs from a fresh build. Before cutting, run
 `bun scripts/compat.ts latest`: it installs the latest OmO into a throwaway folder, applies its reviewed
 repair recipe, and runs the seam probes, API diff, typecheck and tests against it. Missing recipes fail
 explicitly even though the tests still run. A pass records the engine in `package.json`

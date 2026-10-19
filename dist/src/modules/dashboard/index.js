@@ -1,6 +1,6 @@
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
-import { extensionDataDir } from "../../shared/paths.js";
+import { extensionDataDir, omoVersion } from "../../shared/paths.js";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.js";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.js";
 import { isRecord } from "../usage/util.js";
@@ -14,6 +14,7 @@ import { SessionLogFollower, todoProgress } from "./log.js";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.js";
 import { compactViewport } from "./autosize.js";
 import { nowLine } from "./now.js";
+import { availableOmoUpdate } from "./update.js";
 const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "actions on", "actions off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
 const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|actions on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
 export default function dashboardModule(pi, _hub) {
@@ -26,6 +27,8 @@ export default function dashboardModule(pi, _hub) {
     let redrawWindow = () => { };
     let follower;
     let taskWidget;
+    let updateVersion;
+    let updateChecked = false;
     const selfPane = () => process.env.HERDR_PANE_ID;
     const todoPane = (dir) => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "todo"));
     const statsPane = (dir) => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "stats"));
@@ -143,6 +146,7 @@ export default function dashboardModule(pi, _hub) {
         const modelContext = ctxRef ?? ctx;
         const thinking = modelContext.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
         const sessionName = ctx.sessionManager.getSessionName();
+        const hostVersion = omoVersion();
         const now = Date.now();
         const nowText = currentNow(ctx, now);
         const hud = {
@@ -156,7 +160,9 @@ export default function dashboardModule(pi, _hub) {
                     },
                 }
                 : {}),
-            ...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
+            ...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, provider: modelContext.model.provider, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
+            ...(hostVersion ? { omoVersion: hostVersion } : {}),
+            ...(updateVersion ? { omoUpdateVersion: updateVersion } : {}),
             ...(sessionName ? { sessionName } : {}),
             ...(lastBranch ? { branch: lastBranch } : {}),
             now: nowText,
@@ -316,6 +322,15 @@ export default function dashboardModule(pi, _hub) {
         jobsChanged();
         if (ctx.mode !== "tui")
             return;
+        const currentVersion = omoVersion();
+        if (!updateChecked && currentVersion) {
+            updateChecked = true;
+            guarded("dashboard update check", async () => {
+                updateVersion = await availableOmoUpdate(currentVersion);
+                if (ctxRef)
+                    snapshotHud(ctxRef);
+            })();
+        }
         hudActive = false;
         const paneId = selfPane();
         if (paneId && ctx.hasUI) {

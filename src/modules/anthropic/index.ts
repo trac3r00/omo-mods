@@ -117,7 +117,7 @@ function providerFor(
 				: undefined;
 		},
 	};
-	const stream = createAnthropicStream(policy, native.stream ?? native.streamSimple);
+	const stream = createAnthropicStream(policy, native.stream ?? native.streamSimple, agentDir);
 	return {
 		id: policy.id,
 		name: policy.id === "anthropic-api" ? "Anthropic API" : policy.id,
@@ -125,7 +125,7 @@ function providerFor(
 		auth: { apiKey: auth },
 		getModels: () => models,
 		stream,
-		streamSimple: createAnthropicStream(policy, native.streamSimple),
+		streamSimple: createAnthropicStream(policy, native.streamSimple, agentDir),
 	};
 }
 

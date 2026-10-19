@@ -425,7 +425,7 @@ export function clockPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			const sessionId = owner()?.sessionId;
 			title("OmO Clock");
 			if (rosterBelow()) size?.(now, () => CLOCK_ROWS, "auto");
-			return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(sessionId ? { sessionId } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
+			return renderClock({ now, running, ...(lastRunAt === undefined ? {} : { lastRunAt }), ...(model ? { model } : {}), ...(snapshot?.provider ? { provider: snapshot.provider } : {}), ...(sessionId ? { sessionId } : {}), ...(snapshot?.fastMode === undefined ? {} : { fastMode: snapshot.fastMode }), ...(snapshot?.omoVersion ? { omoVersion: snapshot.omoVersion } : {}), ...(snapshot?.omoUpdateVersion ? { omoUpdateVersion: snapshot.omoUpdateVersion } : {}) }, width, options.rows?.() ?? CLOCK_ROWS - 2);
 		},
 		intervalMs: () => PANE_IDLE_MS,
 		onKey: (key) => (key === "q" || key === "\u0003" ? "quit" : undefined),

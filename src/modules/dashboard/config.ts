@@ -37,7 +37,7 @@ export type QuotaMode = "used" | "left";
 
 export type PaneSize = number | "auto";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] } as const;
-const DEFAULTS: DashboardConfig = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+const DEFAULTS: DashboardConfig = { todoPane: true, actionsPane: false, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 export const MAX_AGENT_PANES = 8;
 
 function clampSize(key: keyof typeof SIZE_LIMITS, value: unknown): PaneSize {
@@ -228,7 +228,7 @@ export function hudPaneSpec(part: "stats" | "quota", ownerPane: string, from: st
 }
 
 /** Rows the clock pane keeps on top of the agent column: five content rows (time, date, model, session, last run) and its two borders. */
-export const CLOCK_ROWS = 7;
+export const CLOCK_ROWS = 8;
 
 /**
  * The agent column's top pane, opened first so the column starts with it: time, date, zone and the

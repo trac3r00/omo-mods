@@ -246,6 +246,10 @@ export class Analytics {
     data() {
         return { hourly: this.doc.hourly, projects: this.doc.projects, models: this.doc.models, sessions: this.doc.sessions };
     }
+    /** Exact message keys already included in the aggregate, for spend reconciliation. */
+    recordedMessageKeys() {
+        return [...new Set(Object.values(this.doc.files).flatMap((file) => file.keys))];
+    }
 }
 /** Cache savings need a model's own input price; it is derived only from messages that paid for enough fresh input to be meaningful. */
 export function cacheSavings(byModel) {

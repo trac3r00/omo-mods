@@ -40,14 +40,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
     "test": "bun test",
-    "check": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
+    "check": "bun scripts/compat.ts --check",
+    "check:linked": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "compat": "bun scripts/compat.ts",
     "preflight": "bun scripts/preflight.ts"
   },
   "omoMods": {
     "testedWith": [
       "2026.10.10-6",
-      "2026.10.10-10"
+      "2026.10.10-10",
+      "2026.10.16"
     ]
   },
   "peerDependencies": {

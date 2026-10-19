@@ -11,6 +11,20 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { engineEntryCandidates } from "../../shared/engine.js";
+import { enrichAnthropicCatalog } from "./catalog.js";
+export async function loadNativeEventStreamFactory() {
+    const entry = activeEngineEntry() ?? engineEntryCandidates().find((candidate) => existsSync(candidate));
+    if (!entry)
+        throw new Error("could not find the OmO engine");
+    const require = createRequire(join(dirname(dirname(entry)), "package.json"));
+    const root = (require.resolve.paths("@earendil-works/pi-ai") ?? [])
+        .map((base) => join(base, "@earendil-works", "pi-ai"))
+        .find((candidate) => existsSync(join(candidate, "dist", "utils", "event-stream.js")));
+    if (!root)
+        throw new Error("could not find native event stream");
+    const module = await import(__rewriteRelativeImportExtension(pathToFileURL(join(root, "dist", "utils", "event-stream.js")).href));
+    return module.createAssistantMessageEventStream;
+}
 function activeEngineEntry() {
     const rootArg = process.argv.find((arg) => arg.startsWith("--engine-root="));
     const rootIndex = process.argv.indexOf("--engine-root");
@@ -74,7 +88,7 @@ export function createNativeAnthropicLoader(engineEntry) {
 async function loadWith(loader) {
     const module = await loader();
     return {
-        catalog: module.anthropicProvider().getModels(),
+        catalog: enrichAnthropicCatalog(module.anthropicProvider().getModels()),
         ...(module.streamAnthropic ? { stream: module.streamAnthropic } : {}),
         streamSimple: module.streamSimpleAnthropic,
     };

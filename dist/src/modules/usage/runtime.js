@@ -71,6 +71,7 @@ export class UsageRuntime {
             fallbackChains: this.fallbackChains(),
             analytics: analytics.data(),
             externalDays: external.days(),
+            agentDir: store.agentDir,
             identity: this.identity,
             now: Date.now(),
         });

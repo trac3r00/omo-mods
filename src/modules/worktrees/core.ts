@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 
@@ -10,7 +10,7 @@ export type GitRunner = (cwd: string, args: string[]) => Promise<string>;
 export type HerdrCall = (args: string[]) => Promise<string>;
 
 export const defaultGit: GitRunner = async (cwd, args) => (await run("git", args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
-export const defaultHerdr: HerdrCall = async (args) => (await run("herdr", args, { timeout: 30_000 })).stdout;
+export const defaultHerdr: HerdrCall = async (args) => (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout;
 
 export interface WorktreeAgent {
 	id: string;
@@ -26,6 +26,7 @@ export interface WorktreeAgent {
 }
 
 export const INCLUDE_FILE = ".worktreeinclude";
+export const WORKTREE_SESSION_ENV = "OMO_MODS_WORKTREE_SESSION";
 
 export interface WorktreeStatus {
 	agent: WorktreeAgent;
@@ -87,6 +88,7 @@ export interface CreateOptions {
 	command: readonly string[];
 	now?: number;
 	id?: string;
+	readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
 }
 
 export class Worktrees {
@@ -109,16 +111,19 @@ export class Worktrees {
 	async create(options: CreateOptions): Promise<WorktreeAgent> {
 		const repoRoot = (await this.git(options.cwd, ["rev-parse", "--show-toplevel"])).trim();
 		const baseRef = (await this.git(repoRoot, ["rev-parse", "HEAD"])).trim();
+		const firstWorktree = (await this.git(repoRoot, ["worktree", "list", "--porcelain", "-z"])).split("\0")[0];
+		if (!firstWorktree?.startsWith("worktree ")) throw new Error("git did not report the repository parent checkout");
+		const parentRoot = firstWorktree.slice("worktree ".length);
 		const id = options.id ?? Math.random().toString(36).slice(2, 7);
 		const slug = `${slugify(options.task)}-${id}`;
 		const branch = `omo/${slug}`;
 		const createIn = (where: string[]) => this.herdrJson(["worktree", "create", ...where, "--branch", branch, "--base", baseRef, "--label", slug, "--no-focus", "--trust-repository"]);
-		const created = options.workspaceId
+		const created = options.workspaceId && parentRoot === repoRoot
 			? await createIn(["--workspace", options.workspaceId]).catch((error: unknown) => {
 					if (!String(error instanceof Error ? error.message : error).includes("not_git_worktree")) throw error;
-					return createIn(["--cwd", repoRoot]);
+					return createIn(["--cwd", parentRoot]);
 				})
-			: await createIn(["--cwd", repoRoot]);
+			: await createIn(["--cwd", parentRoot]);
 		const workspace = isRecord(created.workspace) ? created.workspace : {};
 		const pane = isRecord(created.root_pane) ? created.root_pane : {};
 		const worktree = isRecord(workspace.worktree) ? workspace.worktree : {};
@@ -127,9 +132,20 @@ export class Worktrees {
 		const path = typeof worktree.checkout_path === "string" ? worktree.checkout_path : typeof pane.cwd === "string" ? pane.cwd : undefined;
 		if (!workspaceId || !paneId || !path) throw new Error("herdr did not report the new worktree workspace");
 		const included = await this.copyIncluded(repoRoot, path);
+		const attachments: string[] = [];
+		for (const [index, image] of (options.images ?? []).entries()) {
+			// These are the new task's retained input assets, not disposable launch files.
+			const directory = join(path, ".omo", "inputs", id);
+			mkdirSync(directory, { recursive: true });
+			const file = join(directory, `${index + 1}.${image.mimeType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "image"}`);
+			writeFileSync(file, Buffer.from(image.data, "base64"), { mode: 0o600 });
+			attachments.push(`@${file}`);
+		}
 		const agent: WorktreeAgent = { id, task: options.task, branch, path, repoRoot, baseRef, workspaceId, paneId, createdAt: options.now ?? Date.now(), ...(included.length ? { included } : {}) };
 		this.registry.add(agent);
-		await this.herdr(["pane", "run", paneId, options.command.map(quote).join(" ")]);
+		const prefix = (await this.git(options.cwd, ["rev-parse", "--show-prefix"])).trimEnd();
+		const line = ["env", `${WORKTREE_SESSION_ENV}=1`, ...options.command, ...attachments].map(quote).join(" ");
+		await this.herdr(["pane", "run", paneId, `${prefix ? `cd ${quote(resolve(path, prefix))} && ` : ""}${line}`]);
 		return agent;
 	}
 

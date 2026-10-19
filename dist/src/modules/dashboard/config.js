@@ -5,7 +5,7 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardSize } from "./autosize.js";
 import { isJob } from "./jobs.js";
 export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] };
-const DEFAULTS = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+const DEFAULTS = { todoPane: true, actionsPane: false, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 export const MAX_AGENT_PANES = 8;
 function clampSize(key, value) {
     const [min, max] = SIZE_LIMITS[key];
@@ -149,7 +149,7 @@ export function hudPaneSpec(part, ownerPane, from, columns) {
     return { title: part === "stats" ? "OmO Session" : "OmO Quota", command: paneCommand(part, ownerPane), size: "side", direction: "right", from, cells: columns };
 }
 /** Rows the clock pane keeps on top of the agent column: five content rows (time, date, model, session, last run) and its two borders. */
-export const CLOCK_ROWS = 7;
+export const CLOCK_ROWS = 8;
 /**
  * The agent column's top pane, opened first so the column starts with it: time, date, zone and the
  * main model. Herdr splits only right and down, so the roster is split below it rather than it above the roster.

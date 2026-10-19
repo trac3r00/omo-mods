@@ -1058,7 +1058,11 @@ describe("HUD in the Todo pane", () => {
 	test("the pane shows OmO's own figures, the memory status with its latest saves, and the moved statuses", () => {
 		const memory = { status: hud.statuses.memory, saves: parseMemoryLog("1790485638\tmerge(reflection): step-count\n1790485547\tchore(facts): extract 7 facts\n") };
 		const text = strip(renderStrip({ view: emptyView(), quota: { providers: [], api: [] }, hud: { ...hud, branch: "main" }, memory, cwd: `${process.env.HOME}/Developer/omo-mods`, ended: false, now: 1_790_485_700_000 }, 240, 12));
-		expect(text).toContain("pwd ~/Developer/omo-mods main");
+		const rows = text.split("\n");
+		const directoryRow = rows.findIndex((row) => row.includes("pwd ~/Developer/omo-mods"));
+		expect(directoryRow).toBeGreaterThanOrEqual(0);
+		expect(rows[directoryRow]).not.toContain("main");
+		expect(rows[directoryRow + 1]).toContain("git main");
 		expect(text).not.toContain("Status");
 		expect(text).toContain("CH 99.5% last · 96.1% session");
 		expect(text).not.toMatch(/session\s*[█░]/);
@@ -1115,9 +1119,9 @@ describe("dashboard settings", () => {
 		}
 	});
 
-	test("panes default on with 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
+	test("panes default on with Actions opt-in, 6 agent tabs, toggle independently, clamp the limit, and owner pointers round-trip", () => {
 		const dataDir = box();
-		const defaults: DashboardConfig = { todoPane: true, actionsPane: true, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+		const defaults: DashboardConfig = { todoPane: true, actionsPane: false, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
 		expect(readDashboardConfig(dataDir)).toEqual(defaults);
 		expect(writeDashboardConfig(dataDir, { subagentPane: false })).toEqual({ ...defaults, subagentPane: false });
 		expect(writeDashboardConfig(dataDir, { maxAgentPanes: 40 }).maxAgentPanes).toBe(8);

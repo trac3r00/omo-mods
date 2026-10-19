@@ -10,8 +10,64 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- Interactive coding-client launches can start directly in isolated Herdr
+  worktree spaces through `scripts/agent-worktree.zsh`; linked checkouts,
+  repository subdirectories, task images, and explicit resume commands retain
+  their intended behavior.
+- Herdr workspace labels follow session task titles without duplicate renames.
+- `claude-design` skill for direct OmO browser workflows across Docs,
+  Slides/PowerPoint, Design and Dashboard: type-specific briefs, prompting,
+  document/deck/data validation, design-system/canvas/prototype features,
+  native todos and subagents, exports, and typed operation/evidence checkpoints
+  for resuming without blindly submitting a duplicate turn.
+- **runner module** (`/runner`, `omo-mods runner`): heavy work on a pool of remote omo-runner
+  hosts described by `config-omo-runner.json`. `status` shows each runner's load, memory, omo
+  version and live sessions with their workflow and last reply; `run`/`resume` sync a repo
+  (unpushed commits, diff, untracked files, `.omo/`) and open a Herdr space running omo there;
+  `pull` brings `.omo/` back and stages changes for review; `switch` is a Herdr pane over every
+  runner session that jumps to its space or re-opens it. Bundled `omo-runner` skill walks the agent
+  through asking whether Proxmox VE or separate SSH servers are available and setting them up.
+
 ### Fixed
 
+- Go quota polling reads every native account slot, so an expired default key
+  cannot hide another subscription's remaining quota.
+- Explicit OmO `--rebind` migrations stay in their selected checkout instead of
+  opening a fresh worktree.
+- Runner synchronization delivers tracked patches through the child process's
+  stdin and closes the stream so remote `git apply` can finish.
+- SSH-alias runners expand home-relative launch and rebind paths on the remote
+  host, with the complete command protected from local-shell expansion.
+- **OmO 5.1.34 (engine 2026.10.16) typechecks and passes the suite.** The
+  engine's `ExtensionMode` no longer lists `"app-server"`; the usage module
+  now compares the mode as a string, so one source builds against old and new
+  engines. `omo-mods` has no reviewed repair recipe for this build, so it runs
+  on extension-only steering (pins and blocks); the Usage pane shows the
+  repair state.
+- **`npm run compat` no longer fails a build only because it has no reviewed
+  repair recipe.** The missing recipe is a warning, the pool integration test
+  skips itself on an engine whose repair state is not `patched` or `fixed`
+  (instead of reading an environment flag), and the 2,005-write Anthropic
+  metrics test has a 30 s timeout instead of failing at 5 s on a slow disk.
+- Claude quota polling refreshes expired account tokens instead of leaving the
+  usage bar stuck on an old reading until that account makes another request.
+- **Quota polling survives advisory failures and a hung refresh.** A throw from
+  the incident check, the provider status pages or the OpenGateway proxy/window
+  monitor no longer skips that tick's poll, and a refresh still running past two
+  minutes is abandoned so the next poll reads again instead of returning the
+  same stuck promise until OmO restarts.
+- **Dashboard panes keep running through a transient probe failure.** A pane's
+  owner check and key handlers can no longer kill the pane process; a pane that
+  exits keeps its frozen last frame in Herdr, which showed the Todo list at old
+  contents with no error anywhere.
+- **`*-init` skills pass their identity gate in the sessions this setup runs.**
+  Each gate accepts the model line's documented variants: the engine-canonicalized
+  `-fast` service tier, a `<provider>/` prefix the host catalog lists, an
+  `:<effort>` suffix, and the earlier `gpt-6.1-sol` and `gpt-5.6-sol`/`gpt-5.6-luna`
+  releases routing still names. `astra-init` joins the generated family (the
+  installed copy had drifted by hand).
 - Browser override recognizes the reviewed OmO 5.1.35 native skill while
   retaining the CI-reviewed pin and rejecting unknown revisions.
 - Development setup documents the pinned Pro review transport required by the
@@ -19,6 +75,14 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **OmO Actions is opt-in** (`/dashboard actions on` to open it). The pane and
+  its drafts stay available; it no longer takes a pane slot by default.
+- **Clock pane shows the host's OmO version** next to the model and session, so
+  the running OmO build is visible without leaving the dashboard.
+- `npm run check` prepares a repaired, reviewed OmO sandbox so credential-rotation
+  integration tests also work from a clean checkout without changing the installed engine.
+- The Spotify status compile test uses a minimal scripting-dictionary fixture instead
+  of requiring Spotify.app to be installed on the test Mac.
 - **Clock pane shows the session id** on its own line under the model badge,
   so the session can be found or resumed without leaving the dashboard.
 - **Quota HUD shows the budget that lasts.** Only weekly and monthly windows
@@ -58,6 +122,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **Model blacklist**: ordered provider/model globs and `!` exceptions remove
+  expensive models from category, agent and retry/fallback catalogs without
+  provider logout or routing overrides. `/model-blacklist` saves rules and lists
+  blocked models. A fresh process is required; catalog removal also limits manual
+  selection. See `docs/model-blacklist.md`.
+  Engines with the native blacklist picker adapter also support Ctrl+Alt+B on the
+  highlighted model, with saved/active state and restart-required feedback.
+  Runtime policy state now survives session callbacks and extension reloads
+  without losing blocked picker rows. Dispatch rejects stale blocked model
+  objects as well as filtering model lookup and fallback catalogs.
 - `eli5` bundled skill for explanations tailored to an age, grade level, job
   role, or family member, with the upstream MIT license retained.
 - **OmO Actions pane** below the OmO Agents roster (on by default,

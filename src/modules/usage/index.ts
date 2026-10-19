@@ -12,6 +12,9 @@ import { dropForeignThinking } from "../proxy/foreign-thinking.ts";
 import { createUsageActions } from "./actions.ts";
 import { registerUsageCommand } from "./command.ts";
 import { updateModelCatalog } from "./model-catalog.ts";
+import { installApiFallback } from "./api-fallback.ts";
+import { loadNativeEventStreamFactory } from "../anthropic/native.ts";
+import { isRecord } from "./util.ts";
 import { ROUTED_PROVIDERS } from "./pool.ts";
 import { UsageRuntime } from "./runtime.ts";
 import { StatusCache } from "./providers/status.ts";
@@ -51,6 +54,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	// One instance serves every session in the multi-session host; polling stops with the last one.
 	let liveSessions = 0;
 	const readingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	const fallbackCleanup: Array<() => void> = [];
 
 	async function tick(force = false): Promise<void> {
 		if (!rt.parts) return;
@@ -62,21 +66,31 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		} catch (error) {
 			store.appendEvent({ at: Date.now(), kind: "error", reason: `analytics scan failed: ${error instanceof Error ? error.message : String(error)}` });
 		}
-		await incidents.check();
-		await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+		// Every step before the poll is advisory: a failure there must never skip the quota refresh itself,
+		// or the HUD quietly keeps showing an old reading until something else restarts polling.
+		try {
+			await incidents.check();
+		} catch (error) {
+			store.appendEvent({ at: Date.now(), kind: "error", reason: `incident check failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
+		try {
+			await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
+		} catch (error) {
+			store.appendEvent({ at: Date.now(), kind: "error", reason: `provider status refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
 		if (Object.values(store.models()).some((model) => model.provider === "opengateway")) {
-			if (rt.lastCtx?.mode !== "json") {
-				// A proxy that died mid-session would fail every OpenGateway turn; bring it back.
-				const proxy = await ensureProxy({ agentDir: store.agentDir });
-				if (proxy.status === "running" && proxy.started) rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
-			}
 			try {
+				if (rt.lastCtx?.mode !== "json") {
+					// A proxy that died mid-session would fail every OpenGateway turn; bring it back.
+					const proxy = await ensureProxy({ agentDir: store.agentDir });
+					if (proxy.status === "running" && proxy.started) rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
+				}
 				for (const transition of await checkOpenGatewayWindows()) {
 					rt.lastCtx?.ui.notify(`OpenGateway: ${transition.message}`, "info");
 					emitAlert({ kind: "window", title: "OpenGateway discount change", body: transition.message });
 				}
 			} catch {
-				// The window monitor is advisory; polling must keep going.
+				// The proxy and window monitor are advisory; polling must keep going.
 			}
 		}
 		if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION, root: extensionPackageRoot(), ...(EXTENSION_BUILD !== undefined ? { build: EXTENSION_BUILD } : {}) })) {
@@ -85,8 +99,13 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			return;
 		}
 		if (force || engine.fullRefreshDue(config.pollSeconds * 1_000)) {
-			await engine.refresh();
-			rt.announce(await engine.route({ allowPinChange: false }));
+			try {
+				await engine.refresh();
+				rt.announce(await engine.route({ allowPinChange: false }));
+			} catch (error) {
+				// A thrown refresh keeps the last reading; the next tick tries again and the status line still updates.
+				store.appendEvent({ at: Date.now(), kind: "error", reason: `quota refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+			}
 		}
 		try {
 			ledger.scan();
@@ -115,11 +134,28 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		liveSessions++;
 		const { parts, created } = rt.init(ctx);
+		const modelRuntime = ctx.modelRegistry.modelRuntime;
+		if (modelRuntime) {
+		const createStream = await loadNativeEventStreamFactory();
+		fallbackCleanup.push(installApiFallback(modelRuntime, () => parts.store.config(), (modelId) => {
+			parts.store.appendEvent({ at: Date.now(), kind: "error", provider: "anthropic-api", reason: `Subscription quota exhausted; using managed API for ${modelId}` });
+			if (ctx.hasUI) ctx.ui.notify(`Subscription quota exhausted: ${modelId} → Anthropic API (spend cap applies)`, "warning");
+		}, createStream, async () => {
+			const credential = await ctx.modelRegistry.authStorage.read("anthropic-subscription");
+			if (!credential || credential.type !== "oauth") return false;
+			const state: unknown = credential;
+			if (!isRecord(state)) return false;
+			const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+			const slots = isRecord(state.slotState) ? Object.values(state.slotState) : [];
+			return [...accounts, ...slots].every((slot: unknown) =>
+				isRecord(slot) && slot.blockReason !== "auth_error" && slot.blockReason !== "overloaded" && slot.blockReason !== "account_disabled");
+		}));
+		}
 		if (created) hub.register({ id: "usage", title: "Usage", state: async () => {
 			await rt.refreshIdentity();
 			return rt.dashboard();
 		}, action: run });
-		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || ctx.mode === "app-server";
+		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || (ctx.mode as string) === "app-server";
 		if (ctx.mode !== "json") {
 			guarded("proxy auto-start", async () => {
 				const result = await ensureProxy({ agentDir: parts.store.agentDir });
@@ -245,6 +281,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	pi.on("session_shutdown", async () => {
 		liveSessions = Math.max(0, liveSessions - 1);
 		if (liveSessions > 0) return;
+		for (const cleanup of fallbackCleanup.splice(0)) cleanup();
 		stopAuthWatch?.();
 		stopAuthWatch = undefined;
 		if (pollTimer) clearInterval(pollTimer);

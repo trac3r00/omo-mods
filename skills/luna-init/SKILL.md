@@ -4,7 +4,7 @@ description: Initialize a concise project working agreement for GPT-6 Luna when 
 compatibility: Requires host-reported active model identity. Uses native skill discovery; no extra credentials, loader, or runtime patch.
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   target-model: "gpt-6-luna"
 ---
 
@@ -20,10 +20,10 @@ separately update the bundled and installed skill files.
 Explicit invocation or request only. Establish the effective model from fresh
 host session metadata: PI_MODEL / PI_PROVIDER, the get_state RPC, or the
 status line. Never use settings defaults, prompt-preset names, self-identification,
-or a document claim. Accepted exact ID: `gpt-6-luna`. The official page
-documents no `gpt-6-luna-fast` model ID; a fast service tier, preset matcher,
-or remembered alias is not a mapping to Luna. Other IDs need current provider
-catalog or resolved request evidence mapping to `gpt-6-luna` before acceptance.
+or a document claim. Accepted IDs: `gpt-6-luna` and `gpt-5.6-luna`, each with its
+engine-canonicalized `-fast` service tier (`gpt-6-luna-fast`,
+`gpt-5.6-luna-fast`), an optional `<provider>/` prefix from the host catalog
+(`chatgpt-subscription/gpt-6-luna-fast`) and an optional `:<effort>` suffix.
 On mismatch, conflicting evidence, or unknown identity: do not initialize or
 load the profile; report why; never switch models or routing. Recheck after
 switch, fallback, or resume. Do not infer sibling models or snapshots by prefix;
