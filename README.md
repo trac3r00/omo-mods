@@ -72,7 +72,14 @@ setup` tells you if another copy is still registered.
 
 ## Update
 
-Run the installer again (same command as above), or, without leaving OmO,
+Run `omo-mods update` to download and run the public installer, updating the
+checkout that provides your CLI. It accepts `--ref <branch|tag>`, `--dir <path>`
+and `--repo <owner/name|url|path>`, and honors the installer's environment
+variables. Restart OmO or run `/reload` afterward. The public raw URL must be
+accessible; private repositories still need the authenticated installation
+method above.
+
+You can also run the installer again (same command as above), or, without leaving OmO,
 `/mods update`: it fast-forwards the checkout OmO is using (`git pull
 --ff-only`) and then reloads the session through OmO's own `/reload`, so the
 new code is active in that session immediately. Other open OmO windows and the
@@ -505,6 +512,7 @@ The underlying entrypoint accepts any client executable: `omo-mods worktree laun
 
 ### Bundled skills
 
+- `readme-init`: create or update a project's README from its actual code, commands and existing docs, preserving user-written content. Use `$readme-init` or `/skill:readme-init`; this writes project documentation, not a model working agreement.
 - `eli5`: explain topics, code, concepts, and errors for a specific age, grade level, job role, or family member. Use `$eli5 <topic>` or ask "explain this to my manager"; defaults to age 5 when no audience is given. Bundled from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5) under the MIT license.
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
