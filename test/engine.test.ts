@@ -7,6 +7,7 @@ import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { API_CREDIT_READERS } from "../src/modules/usage/providers/api-credits.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
+import { buildDashboard } from "../src/modules/usage/view.ts";
 
 const dirs: string[] = [];
 const realFetch = globalThis.fetch;
@@ -52,6 +53,52 @@ describe("full poll schedule", () => {
 });
 
 describe("refresh failures", () => {
+	test("Go quota remains visible when the default key expired but another slot works", async () => {
+		// Given two native Go slots, with only the second key still valid.
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-go-engine-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		const pool = PoolAdapter.from({
+			modelRuntime: {
+				loadCredentialPool: async () => ({
+					rotation: { listRotationSlots: async () => [
+						{ name: "default", lane: "stored" },
+						{ name: "login-2", lane: "stored" },
+					] },
+				}),
+				getAuth: async (_provider: string, options?: { slotName?: string }) => ({
+					auth: { apiKey: options?.slotName === "login-2" ? "valid-key" : "expired-key" },
+				}),
+				credentials: { read: async () => undefined },
+			},
+			authStorage: { modify: async () => undefined },
+			getApiKeyForProvider: async (provider) => provider === "opencode-go" ? "expired-key" : undefined,
+		});
+		if ("unavailable" in pool) throw new Error(pool.unavailable);
+		const request = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+			expect(String(input)).toBe("https://opencode.ai/zen/go/v1/usage");
+			return new Headers(init?.headers).get("Authorization") === "Bearer valid-key"
+				? Response.json({ usage: { rolling: { percent: 0 }, weekly: { percent: 25 }, monthly: { percent: 40 } } })
+				: Response.json({ error: { code: "api_key_expired" } }, { status: 401 });
+		}, { preconnect: realFetch.preconnect }));
+		try {
+			// When the API-inclusive poll reads quota and builds the dashboard.
+			await new UsageEngine(store, pool, () => 2_000).refresh({ providers: [] });
+			const dashboard = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: 2_000 });
+
+			// Then the failed slot does not hide the valid subscription's windows.
+			const go = dashboard.providers.find((provider) => provider.id === "opencode-go");
+			expect(go?.accounts.find((account) => account.account === "default")).toMatchObject({ tier: "unknown", error: "credits endpoint returned HTTP 401" });
+			expect(go?.accounts.find((account) => account.account === "login-2")).toMatchObject({
+				source: "subscription", tier: "included",
+				windows: [{ id: "rolling", usedPercent: 0 }, { id: "weekly", usedPercent: 25 }, { id: "monthly", usedPercent: 40 }],
+			});
+			expect(dashboard.api.some((account) => account.provider === "opencode-go")).toBe(false);
+		} finally {
+			request.mockRestore();
+		}
+	});
+
 	test("a failed browser refresh retains its balance timestamp and adds no fresh history", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "omo-mods-browser-engine-"));
 		dirs.push(dir);

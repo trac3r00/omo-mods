@@ -158,9 +158,15 @@ export class UsageEngine {
 		const out: AccountUsage[] = [];
 		await Promise.all(
 			API_CREDIT_READERS.map(async (reader) => {
-				let key: string | undefined;
+				let accounts: { account: string; label: string; key: () => Promise<string | undefined> }[];
 				try {
-					key = await pool.apiKey(reader.provider);
+					// Go is API-key authenticated, but each native slot owns a separate subscription quota.
+					if (reader.source === "subscription") {
+						accounts = (await pool.slots(reader.provider)).map((slot) => ({ account: slot.name, label: slot.name, key: () => pool.token(reader.provider, slot.name) }));
+					} else {
+						const key = await pool.apiKey(reader.provider);
+						accounts = [{ account: "default", label: reader.label, key: async () => key }];
+					}
 				} catch (error) {
 					// Key lookup failed (not missing): keep what was shown rather than dropping the provider.
 					for (const account of this.store.snapshot().accounts) {
@@ -168,19 +174,22 @@ export class UsageEngine {
 					}
 					return;
 				}
-				if (!key) return;
-				const base = { provider: reader.provider, account: "default", label: reader.label, source: reader.source ?? ("api" as const) };
-				try {
-					const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
-					out.push({ ...base, ...parsed, fetchedAt: this.now() });
-				} catch (error) {
-					const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
-					if (lastGood) {
-						out.push({ ...lastGood, refreshError: errorText(error) });
-						return;
+				await Promise.all(accounts.map(async ({ account, label, key: resolveKey }) => {
+					const base = { provider: reader.provider, account, label, source: reader.source ?? ("api" as const) };
+					try {
+						const key = await resolveKey();
+						if (!key) return;
+						const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
+						out.push({ ...base, ...parsed, fetchedAt: this.now() });
+					} catch (error) {
+						const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
+						if (lastGood) {
+							out.push({ ...lastGood, refreshError: errorText(error) });
+							return;
+						}
+						out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
 					}
-					out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });
-				}
+				}));
 			}),
 		);
 		return out;
