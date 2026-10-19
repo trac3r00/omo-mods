@@ -12,6 +12,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `init-readme` skill: `$init-readme <repo>` writes a professional root
+  README from parallel `explore` agents' file-cited evidence (AGENTS.md is a
+  lead to confirm, not a source), a `writing` agent draft against a fixed
+  section standard, executed commands, and an `ultrabrain` gate that must
+  answer `VERDICT: APPROVED` before `README.md` is written.
 - Interactive coding-client launches can start directly in isolated Herdr
   worktree spaces through `scripts/agent-worktree.zsh`; linked checkouts,
   repository subdirectories, task images, and explicit resume commands retain
