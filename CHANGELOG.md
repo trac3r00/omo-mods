@@ -10,6 +10,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Browser override recognizes the reviewed OmO 5.1.35 native skill while
+  retaining the CI-reviewed pin and rejecting unknown revisions.
+- Development setup documents the pinned Pro review transport required by the
+  bundled skill tests.
+
 ### Changed
 
 - **Clock pane shows the session id** on its own line under the model badge,
