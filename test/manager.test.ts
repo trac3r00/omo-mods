@@ -88,6 +88,7 @@ describe("SkillManager", () => {
 			"fable-init",
 			"finder",
 			"handoff",
+			"init-readme",
 			"iphone-mirroring",
 			"kakao-messenger",
 			"luna-init",
