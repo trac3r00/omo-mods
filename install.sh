@@ -74,9 +74,9 @@ fi
 [ -f "$DIR/dist/bin/omo-mods.js" ] || die "$DIR has no built CLI (dist/bin/omo-mods.js); is $REF an omo-mods release branch?"
 
 if command -v bun >/dev/null 2>&1; then
-	(cd "$DIR" && bun install --production --frozen-lockfile >/dev/null) || (cd "$DIR" && bun install --production >/dev/null)
+	(cd "$DIR" && bun install --production --frozen-lockfile --registry https://registry.npmjs.org/ >/dev/null) || (cd "$DIR" && bun install --production --registry https://registry.npmjs.org/ >/dev/null)
 elif command -v npm >/dev/null 2>&1; then
-	(cd "$DIR" && npm install --omit=dev --no-audit --no-fund >/dev/null)
+	(cd "$DIR" && npm install --omit=dev --no-audit --no-fund --registry https://registry.npmjs.org/ >/dev/null)
 else
 	die "bun or npm is required to install omo-mods' runtime dependency"
 fi

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isGitCheckout, updateExtension, type UpdateDeps } from "../src/modules/update.ts";
+import { gitUpdateCheckout, isGitCheckout, updateExtension, type UpdateDeps } from "../src/modules/update.ts";
 
 function sandbox(): { readonly path: string; [Symbol.dispose](): void } {
 	const path = mkdtempSync(join(tmpdir(), "omo-update-"));
@@ -26,6 +28,49 @@ function checkout(base: string): string {
 }
 
 describe("/mods update", () => {
+	test("downloads the GitHub installer and passes the checkout as one argument", async () => {
+		const root = "/a path/with 'quotes' and $(exit 99)";
+		const result = await gitUpdateCheckout(root, async (command, args, options) => {
+			expect(command).toBe("bash");
+			const [flag, script, ...rest] = args;
+			if (!flag || !script) throw new Error("missing shell invocation");
+			return promisify(execFile)(command, [flag,
+				`gh() { return 1; }
+				curl() {
+					[ "$5" = "120" ] && [ "$6" = "https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh" ] || return 2
+					printf '%s\\n' 'printf "%s\\n" "$@"'
+				}
+				${script}`, ...rest], options);
+		});
+		expect(result).toEqual({ code: 0, output: `--dir\n${root}\n` });
+	});
+
+	test("does not execute a partial installer when curl fails", async () => {
+		const result = await gitUpdateCheckout("/unused", async (command, args, options) => {
+			const [flag, script, ...rest] = args;
+			if (!flag || !script) throw new Error("missing shell invocation");
+			return promisify(execFile)(command, [flag,
+				`gh() { return 1; }\ncurl() { printf '%s\\n' 'echo EXECUTED'; return 22; }\n${script}`, ...rest], options);
+		});
+		expect(result.code).toBe(22);
+		expect(result.output).not.toContain("EXECUTED");
+	});
+
+	test("authenticates curl using the signed-in GitHub credential", async () => {
+		const result = await gitUpdateCheckout("/mods", async (command, args, options) => {
+			const [flag, script, ...rest] = args;
+			if (!flag || !script) throw new Error("missing shell invocation");
+			return promisify(execFile)(command, [flag,
+				`gh() { printf '%s' fixture-token; }
+				curl() {
+					[ "$6" = "-H" ] && [ "$7" = "Authorization: Bearer fixture-token" ] || return 2
+					printf '%s\\n' 'printf "%s\\n" "$@"'
+				}
+				${script}`, ...rest], options);
+		});
+		expect(result).toEqual({ code: 0, output: "--dir\n/mods\n" });
+	});
+
 	test("only a git checkout is updated in place", () => {
 		using box = sandbox();
 		const plain = join(box.path, "plain");

@@ -32,6 +32,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- `/mods update` downloads the omo-mods installer from GitHub with curl and
+  updates only omo-mods. Installer dependencies use public npm rather than a
+  machine's private registry.
+
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
 - Explicit OmO `--rebind` migrations stay in their selected checkout instead of

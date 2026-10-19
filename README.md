@@ -51,7 +51,7 @@ The repository is private for now, so the raw URL needs a token. Either run it
 through `gh` (signed in with `gh auth login`):
 
 ```sh
-gh api repos/trac3r00/omo-mods/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
 ```
 
 or clone it yourself and run `bash install.sh` from the checkout (`--repo
@@ -73,11 +73,16 @@ setup` tells you if another copy is still registered.
 ## Update
 
 Run the installer again (same command as above), or, without leaving OmO,
-`/mods update`: it fast-forwards the checkout OmO is using (`git pull
---ff-only`) and then reloads the session through OmO's own `/reload`, so the
+`/mods update`: it downloads `install.sh` from GitHub with curl and runs it
+against the checkout OmO is using, then reloads the session through OmO's own `/reload`, so the
 new code is active in that session immediately. Other open OmO windows and the
 shared session host pick it up when they restart or run `/mods reload`.
 `/mods reload` reloads without updating.
+
+This updates **omo-mods only**, never `omo-ai`. Installer dependencies use
+public npm, not a machine's private registry. `/mods update` uses the signed-in
+`gh` credential for the curl request when available, so private repository
+access works too.
 
 Updating **OmO** is a different thing: `omo-mods upgrade` moves OmO to a
 reviewed version and re-applies the runtime repairs in one maintenance window.
