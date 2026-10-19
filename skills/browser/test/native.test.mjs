@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { PINNED_SHA256, checkPin, nativeRoot } from "../scripts/native.mjs"
+import { REVIEWED_SHA256, checkPin, nativeRoot } from "../scripts/native.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -22,7 +22,7 @@ test("resolves the real native root and the pin matches", () => {
   assert.ok(root, "native browser skill not found on this machine")
   const pin = checkPin()
   assert.equal(pin.nativeRoot, root)
-  assert.equal(pin.actual, PINNED_SHA256)
+  assert.ok(REVIEWED_SHA256.includes(pin.actual))
   assert.equal(pin.ok, true)
 })
 
@@ -41,7 +41,7 @@ test("checkPin reports a mismatch for a different SKILL.md", () => {
     const pin = checkPin(dir)
     assert.equal(pin.ok, false)
     assert.equal(pin.nativeRoot, dir)
-    assert.notEqual(pin.actual, PINNED_SHA256)
+    assert.ok(!REVIEWED_SHA256.includes(pin.actual))
   } finally {
     rmSync(pkg, { recursive: true, force: true })
   }

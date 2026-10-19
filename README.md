@@ -500,6 +500,7 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 
 ### Bundled skills
 
+- `eli5`: explain topics, code, concepts, and errors for a specific age, grade level, job role, or family member. Use `$eli5 <topic>` or ask "explain this to my manager"; defaults to age 5 when no audience is given. Bundled from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5) under the MIT license.
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
 - `claude-design`: `$claude-design <request>` creates, revises, validates, exports, or implements **Docs, Slides/PowerPoint, Design, and Dashboard** artifacts directly through OmO's signed-in browser, without Claude Code or a custom MCP server. Includes type-specific briefs and validation (including editable PPTX and dashboard metrics), design systems/artboards/prototypes, native todo/subagent coordination, and a typed local operation ledger for `$claude-design resume <run directory>`. Hosted work uses Claude plan usage; full-workflow performance is unbenchmarked.
@@ -538,6 +539,7 @@ These overlap with what OmO already does, so the extension doesn't duplicate the
 ```sh
 bun install
 npm run link-host    # links your installed OmO engine for typechecking and the pool integration test
+npx -y @steipete/oracle@0.21.1 --version # caches the pinned Pro review transport used by skill tests
 npm run check        # tsc + bun test
 npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```
