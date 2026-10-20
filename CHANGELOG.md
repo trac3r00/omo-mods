@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `tv-detox` skill: guided Android TV / Google TV cleanup over adb
+  and optional install of the upstream TV Detox home screen
+  (github.com/Ansub/tv-detox, MIT) pinned to a reviewed commit.
 - `init-readme` skill: `$init-readme <repo>` writes a professional root
   README from parallel `explore` agents' file-cited evidence (AGENTS.md is a
   lead to confirm, not a source), a `writing` agent draft against a fixed

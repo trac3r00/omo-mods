@@ -110,6 +110,7 @@ describe("SkillManager", () => {
 			"sol-init",
 			"spotify",
 			"sys-health",
+			"tv-detox",
 		]);
 		expect(readFileSync(join(custom, "herdr", "SKILL.md"), "utf8")).toContain("user copy");
 		expect(skills.list().find((s) => s.name === "pro-review")?.imported?.source).toBe("omo-mods (bundled)");
