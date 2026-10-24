@@ -1,5 +1,8 @@
 # Managed API reliability QA
 
+Historical QA for the removed managed API mod; these results do not describe the
+current native provider or establish its acceptance checks.
+
 ## Verification
 
 Main-session focused Anthropic suite: 81 pass, zero failures, compiler exit 0.

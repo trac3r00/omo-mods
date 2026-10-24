@@ -1,5 +1,8 @@
 # AI SLOP REMOVAL REPORT
 
+Historical report for the removed managed Anthropic API mod. Its implementation
+paths and verification results describe the earlier feature, not current support.
+
 ## Scope and behavior lock
 
 The committed diff against main was empty. This pass covered the recent

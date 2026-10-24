@@ -1,5 +1,9 @@
 # Anthropic API performance follow-up
 
+Historical managed-provider report. The implementation and tests described below
+were removed in favor of native providers; they are not current release evidence.
+See [native setup](anthropic-api-native.md).
+
 ## Measured evidence
 
 Read-only analysis covered 376 local session files and 10,691 historical

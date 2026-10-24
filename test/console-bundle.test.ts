@@ -10,19 +10,6 @@ const scratch = mkdtempSync(join(tmpdir(), "omo-bundle-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const SECRETS = ["SECRET-OMO-123", "SECRET-MODELS-456", "SECRET-HDR-789", "SECRET-MCP-abc", "SECRET-AUTH-def", "SECRET-REF-ghi"];
-const MANAGED_HEADER_SECRET = "BUNDLE-LEAK-ME";
-const ANTHROPIC_POLICY = {
-	id: "anthropic-team",
-	baseUrl: "https://api.anthropic.com",
-	keyEnv: "TEAM_ANTHROPIC_KEY",
-	models: ["claude-opus-5-5"],
-	cacheRetention: "short",
-	timeoutMs: 300_000,
-	maxRetries: 1,
-	maxRetryDelayMs: 10_000,
-	serviceTier: "standard_only",
-	fallbacks: [],
-};
 let counter = 0;
 
 function put(path: string, content: string): void {
@@ -86,25 +73,6 @@ function tarEntry(name: string, body: string, typeFlag = "0", linkName = ""): Bu
 }
 
 describe("exportSetup", () => {
-	test("exports managed Anthropic policy and safe environment references", async () => {
-		const m = fakeMachine();
-		put(join(m.agentDir, "models.json"), JSON.stringify({ providers: { "anthropic-team": {
-			baseUrl: ANTHROPIC_POLICY.baseUrl,
-			api: "anthropic-messages",
-			apiKey: "$TEAM_ANTHROPIC_KEY",
-			headers: { Authorization: MANAGED_HEADER_SECRET },
-			models: [{ id: "claude-opus-5-5", api: "anthropic-messages", apiKey: "$TEAM_ANTHROPIC_KEY", cacheRetention: "short", extraBody: { service_tier: "standard_only" } }],
-		} } }));
-		put(join(m.agentDir, "omo-mods", "anthropic", "providers.json"), JSON.stringify({ version: 1, providers: { "anthropic-team": ANTHROPIC_POLICY } }));
-		const root = extract((await exportSetup({ ...m })).data);
-		const policyText = readFileSync(join(root, "agent", "omo-mods", "anthropic", "providers.json"), "utf8");
-		const modelText = readFileSync(join(root, "agent", "models-managed-anthropic.json"), "utf8");
-		expect(policyText).toContain('"keyEnv": "TEAM_ANTHROPIC_KEY"');
-		expect(modelText).toContain('"apiKey": "$TEAM_ANTHROPIC_KEY"');
-		expect(policyText).not.toContain("SECRET");
-		expect(modelText).not.toContain(MANAGED_HEADER_SECRET);
-	});
-
 	test("without credentials leaks no secret and keeps skills and remote packages", async () => {
 		const m = seedSource();
 		const out = await exportSetup({ ...m });
@@ -143,61 +111,6 @@ describe("exportSetup", () => {
 });
 
 describe("importSetup", () => {
-	test("roundtrips a managed provider without a key and keeps unrelated settings", async () => {
-		const source = fakeMachine();
-		put(join(source.agentDir, "models.json"), JSON.stringify({ providers: { "anthropic-team": {
-			baseUrl: ANTHROPIC_POLICY.baseUrl,
-			api: "anthropic-messages",
-			apiKey: "$TEAM_ANTHROPIC_KEY",
-			models: [{ id: "claude-opus-5-5", api: "anthropic-messages", apiKey: "$TEAM_ANTHROPIC_KEY", cacheRetention: "short", extraBody: { service_tier: "standard_only" } }],
-		} } }));
-		put(join(source.agentDir, "omo-mods", "anthropic", "providers.json"), JSON.stringify({ version: 1, providers: { "anthropic-team": ANTHROPIC_POLICY } }));
-		const bundle = await exportSetup(source);
-		const target = fakeMachine();
-		put(join(target.agentDir, "settings.json"), JSON.stringify({
-			defaultModel: "keep-me",
-			defaultProvider: "local-provider",
-			retry: { maxRetries: 8, providers: { unrelated: { turn: { maxRetries: 7 }, maxRetryDelayMs: 400 } } },
-			fallbackChains: { "unrelated/model": ["other/model"] },
-		}));
-		const result = await importSetup(bundle.data, target);
-		expect(result.actions).toContain("anthropic provider anthropic-team: added (key from $TEAM_ANTHROPIC_KEY)");
-		const models = JSON.parse(readFileSync(join(target.agentDir, "models.json"), "utf8")) as { providers: Record<string, { apiKey: string }> };
-		expect(models.providers["anthropic-team"]?.apiKey).toBe("$TEAM_ANTHROPIC_KEY");
-		const policies = JSON.parse(readFileSync(join(target.agentDir, "omo-mods", "anthropic", "providers.json"), "utf8")) as { version: number; providers: Record<string, { keyEnv: string }> };
-		expect(policies.version).toBe(1);
-		expect(policies.providers["anthropic-team"]?.keyEnv).toBe("TEAM_ANTHROPIC_KEY");
-		const settings = JSON.parse(readFileSync(join(target.agentDir, "settings.json"), "utf8")) as { defaultModel: string; defaultProvider: string; retry: { maxRetries: number; providers: Record<string, { turn: { maxRetries: number }; maxRetryDelayMs?: number }> }; fallbackChains: Record<string, string[]> };
-		expect(settings.defaultModel).toBe("keep-me");
-		expect(settings.defaultProvider).toBe("local-provider");
-		expect(settings.retry.maxRetries).toBe(8);
-		expect(settings.retry.providers.unrelated?.turn.maxRetries).toBe(7);
-		expect(settings.retry.providers.unrelated?.maxRetryDelayMs).toBe(400);
-		expect(settings.retry.providers["anthropic-team"]?.turn.maxRetries).toBe(0);
-		expect(settings.fallbackChains["unrelated/model"]).toEqual(["other/model"]);
-		expect(settings.fallbackChains["anthropic-team/claude-opus-5-5"]).toEqual([]);
-		const firstModels = readFileSync(join(target.agentDir, "models.json"), "utf8");
-		const repeated = await importSetup(bundle.data, target);
-		expect(repeated.actions).not.toContain("anthropic provider anthropic-team: added (key from $TEAM_ANTHROPIC_KEY)"); expect(readFileSync(join(target.agentDir, "models.json"), "utf8")).toBe(firstModels);
-	});
-
-	test("refuses an unmanaged provider with the same id as a managed bundle entry", async () => {
-		const source = fakeMachine();
-		put(join(source.agentDir, "models.json"), JSON.stringify({ providers: { "anthropic-team": {
-			baseUrl: ANTHROPIC_POLICY.baseUrl,
-			api: "anthropic-messages",
-			apiKey: "$TEAM_ANTHROPIC_KEY",
-			models: [{ id: "claude-opus-5-5", api: "anthropic-messages", apiKey: "$TEAM_ANTHROPIC_KEY", cacheRetention: "short", extraBody: { service_tier: "standard_only" } }],
-		} } }));
-		put(join(source.agentDir, "omo-mods", "anthropic", "providers.json"), JSON.stringify({ version: 1, providers: { "anthropic-team": ANTHROPIC_POLICY } }));
-		const bundle = await exportSetup(source);
-		const target = fakeMachine();
-		put(join(target.agentDir, "models.json"), JSON.stringify({ providers: { "anthropic-team": { api: "openai-completions", apiKey: "local" } } }));
-		await expect(importSetup(bundle.data, target)).rejects.toThrow(/unmanaged Anthropic provider collision/);
-		const models = JSON.parse(readFileSync(join(target.agentDir, "models.json"), "utf8")) as { providers: Record<string, { api: string; apiKey: string }> };
-		expect(models.providers["anthropic-team"]).toEqual({ api: "openai-completions", apiKey: "local" });
-	});
-
 	test("dry run writes nothing and lists actions", async () => {
 		const bundle = await exportSetup({ ...seedSource(), withCredentials: true });
 		const target = fakeMachine();

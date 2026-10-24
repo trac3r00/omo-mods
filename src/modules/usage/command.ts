@@ -14,7 +14,7 @@ import { shortProvider, type UsageRuntime } from "./runtime.ts";
 import type { DashboardAction } from "./tui.ts";
 import { statusLine } from "./view.ts";
 
-const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway", "api-fallback"] as const;
+const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"] as const;
 const openGatewayPriceCache = createPriceCache({ ttlMs: 60_000 });
 
 export function parseCap(words: readonly string[], current: { dailyUsd?: number; monthlyUsd?: number }): { dailyUsd?: number; monthlyUsd?: number } {
@@ -60,24 +60,13 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 	const modelProvider = ctx.model?.provider;
 	const provider = modelProvider && (ROUTED_PROVIDERS as readonly string[]).includes(modelProvider) ? modelProvider : CODEX_PROVIDER;
 	switch (sub) {
-		case "api-fallback": {
-			const value = rest[0];
-			if (value !== "on" && value !== "off" && value !== undefined) throw new Error("usage: /usage api-fallback on|off");
-			if (value === "on" && store.config().spendCap.dailyUsd === undefined && store.config().spendCap.monthlyUsd === undefined) throw new Error("Set /usage cap before enabling API fallback");
-			if (value !== undefined) store.saveConfig({ anthropicApiFallback: value === "on" });
-			return ctx.ui.notify(`Anthropic quota-only API fallback: ${store.config().anthropicApiFallback ? "on" : "off"}`, "info");
-		}
 		case "":
 			if (ctx.mode !== "tui") return ctx.ui.notify(rt.renderPlain(), "info");
 			if (Date.now() - store.snapshot().updatedAt > 60_000) await run("refresh", {});
 			return openOverlay(ctx, rt, run, hub);
 		case "status":
 			{
-				const summary = rt.dashboard().anthropicRequests;
-				const metrics = summary
-					? `\nAnthropic API: ${summary.requests} requests · ${summary.httpAttempts} HTTP attempts · ${summary.successes} success · ${summary.errors} errors · ${summary.aborted} aborted · ${summary.blocked} blocked · ${summary.inputTokens + summary.cacheReadTokens + summary.cacheWriteTokens} input/cache tokens · ${summary.outputTokens} output tokens · ${summary.cacheWrite1hTokens} 1h cache-write tokens · ${summary.averageDurationMs.toFixed(0)} ms avg · ${summary.averageFirstOutputMs === null ? "n/a" : `${summary.averageFirstOutputMs.toFixed(0)} ms`} first output · $${summary.costUSD.toFixed(4)}`
-					: "";
-				return ctx.ui.notify(`${rt.renderPlain()}${metrics}`, "info");
+				return ctx.ui.notify(rt.renderPlain(), "info");
 			}
 		case "refresh":
 			await run("refresh", {});

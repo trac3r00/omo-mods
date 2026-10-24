@@ -33,10 +33,9 @@ Never swap engines silently: attached not set up means the install step below, n
 const { withBrowser } = await import("<this-skill>/scripts/quick.mjs")
 await withBrowser("pricing", async ({ session, look, act }) => {
   await session.navigate("https://example.com/", { waitUntil: "load" })
-  await look()              // snapshot, refs e1..
-  await act("click", "e3")  // or "@e7" from observe(), or a CSS selector
-  return (await session.screenshot()).width
-})   // stop() always runs
+  await look()
+  await act("click", "e3")
+}) // stop() runs in finally
 ```
 Refs renumber on every read: read, then act.
 

@@ -10,7 +10,23 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Removed
+
+- Managed Anthropic API providers, their Setup editor and bundle handling, and
+  automatic subscription-to-paid-API fallback. Native Claude account routing,
+  pins, account fallback and model listing remain owned by OmO. Existing user
+  credentials and configuration files are preserved.
+
 ### Added
+
+- Supplied-candidate merge preflight with bound source/scope fingerprints,
+  immutable distribution checks, bounded regressions and exact-head CI evidence.
+
+- Regular Anthropic API login, key-pool pin/fallback and cache-option contract
+  checks, plus native multi-key and prompt-cache setup guidance without a
+  separate managed provider. Login menu, duplicate-key and account-naming
+  enhancements are pending in a companion upstream senpi change, not shipped
+  by omo-mods.
 
 - `tv-detox` skill: guided Android TV / Google TV cleanup over adb
   and optional install of the upstream TV Detox home screen

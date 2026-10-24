@@ -1,7 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { openBundle } from "./bundle-archive.js";
-import { importManagedProviders } from "./bundle-managed-provider-import.js";
 import { copySkill, skillNames } from "./bundle-skills.js";
 import { isRecord, MODELS_KEYS, MCP_KEYS, omoConfigPath, packageSource, readJson, registry, stamp } from "./bundle-format.js";
 import { blankRedacted, REDACTED } from "./bundle-redaction.js";
@@ -82,11 +81,6 @@ export async function importSetup(data, o) {
                 }
             }
         }
-        const policyBundle = join(root, "agent", "omo-mods", "anthropic", "providers.json");
-        const incomingPolicyDocument = existsSync(policyBundle) ? readJson(policyBundle) : undefined;
-        const managedIds = isRecord(incomingPolicyDocument) && isRecord(incomingPolicyDocument.providers)
-            ? new Set(Object.keys(incomingPolicyDocument.providers))
-            : new Set();
         for (const [file, keys] of [["models.json", MODELS_KEYS], ["mcp.json", MCP_KEYS]]) {
             const incoming = registry(readJson(join(root, "agent", file)), [...keys]);
             if (!incoming)
@@ -102,8 +96,6 @@ export async function importSetup(data, o) {
             const entries = { ...(mine?.entries ?? {}) };
             const added = [];
             for (const [id, entry] of Object.entries(incoming.entries)) {
-                if (file === "models.json" && managedIds.has(id))
-                    continue;
                 if (id in entries)
                     continue;
                 const needsKey = JSON.stringify(entry).includes(REDACTED);
@@ -116,7 +108,6 @@ export async function importSetup(data, o) {
             backup(target, `agent/${file}`);
             write(target, `${JSON.stringify({ ...local, [key]: entries }, null, 2)}\n`);
         }
-        importManagedProviders({ root, agentDir: o.agentDir, policyBundle, incomingPolicyDocument, actions, backup, write });
         for (const [group, dir] of [["custom", join(o.home, ".agents", "skills")], ["user", join(o.agentDir, "skills")]]) {
             const bundleDir = join(root, "skills", group);
             if (!existsSync(bundleDir))

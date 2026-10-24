@@ -8,7 +8,7 @@ import { proxyAlive, readProxyState } from "../proxy/state.js";
 import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.js";
 import { shortProvider } from "./runtime.js";
 import { statusLine } from "./view.js";
-const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway", "api-fallback"];
+const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"];
 const openGatewayPriceCache = createPriceCache({ ttlMs: 60_000 });
 export function parseCap(words, current) {
     const [period, amount] = words;
@@ -57,16 +57,6 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
     const modelProvider = ctx.model?.provider;
     const provider = modelProvider && ROUTED_PROVIDERS.includes(modelProvider) ? modelProvider : CODEX_PROVIDER;
     switch (sub) {
-        case "api-fallback": {
-            const value = rest[0];
-            if (value !== "on" && value !== "off" && value !== undefined)
-                throw new Error("usage: /usage api-fallback on|off");
-            if (value === "on" && store.config().spendCap.dailyUsd === undefined && store.config().spendCap.monthlyUsd === undefined)
-                throw new Error("Set /usage cap before enabling API fallback");
-            if (value !== undefined)
-                store.saveConfig({ anthropicApiFallback: value === "on" });
-            return ctx.ui.notify(`Anthropic quota-only API fallback: ${store.config().anthropicApiFallback ? "on" : "off"}`, "info");
-        }
         case "":
             if (ctx.mode !== "tui")
                 return ctx.ui.notify(rt.renderPlain(), "info");
@@ -75,11 +65,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
             return openOverlay(ctx, rt, run, hub);
         case "status":
             {
-                const summary = rt.dashboard().anthropicRequests;
-                const metrics = summary
-                    ? `\nAnthropic API: ${summary.requests} requests · ${summary.httpAttempts} HTTP attempts · ${summary.successes} success · ${summary.errors} errors · ${summary.aborted} aborted · ${summary.blocked} blocked · ${summary.inputTokens + summary.cacheReadTokens + summary.cacheWriteTokens} input/cache tokens · ${summary.outputTokens} output tokens · ${summary.cacheWrite1hTokens} 1h cache-write tokens · ${summary.averageDurationMs.toFixed(0)} ms avg · ${summary.averageFirstOutputMs === null ? "n/a" : `${summary.averageFirstOutputMs.toFixed(0)} ms`} first output · $${summary.costUSD.toFixed(4)}`
-                    : "";
-                return ctx.ui.notify(`${rt.renderPlain()}${metrics}`, "info");
+                return ctx.ui.notify(rt.renderPlain(), "info");
             }
         case "refresh":
             await run("refresh", {});

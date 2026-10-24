@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LITE_MODULES, readModulesConfig } from "../../shared/modules-config.js";
 import { isRecord } from "../usage/util.js";
-import { anthropicSetupState } from "../anthropic/store.js";
 /** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
 export function parseJsonc(text) {
     let out = "";
@@ -78,15 +77,6 @@ export function readSetupState(o) {
     const settings = load(paths.settings, "settings.json", errors);
     const auth = load(paths.auth, "auth.json", errors);
     const models = load(paths.models, "models.json", errors);
-    const anthropic = { catalog: (o.anthropicCatalog ?? []).map(({ id, name }) => ({ id, name })), policies: [], watchdogs: {} };
-    try {
-        const managed = anthropicSetupState(o.agentDir);
-        anthropic.policies = managed.policies;
-        anthropic.watchdogs = managed.watchdogs;
-    }
-    catch (error) {
-        errors.push(`Anthropic setup: ${error instanceof Error ? error.message : String(error)}`);
-    }
     const providers = Object.entries(auth)
         .filter((e) => isRecord(e[1]))
         .map(([id, entry]) => {
@@ -140,7 +130,6 @@ export function readSetupState(o) {
         customProviders,
         modules: { profile: config.profile, available },
         remote: { available: o.remoteAvailable ?? false, text: o.remoteText ?? "" },
-        anthropic,
         errors,
     };
 }

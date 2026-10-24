@@ -43,7 +43,7 @@
     "check": "bun scripts/compat.ts --check",
     "check:linked": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "compat": "bun scripts/compat.ts",
-    "preflight": "bun scripts/preflight.ts"
+    "preflight": "bun --no-install scripts/preflight.ts"
   },
   "omoMods": {
     "testedWith": [

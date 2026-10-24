@@ -8,8 +8,6 @@ import type { SessionIdentity, UsageEvent, UsageStore } from "./store.ts";
 import type { AccountUsage, ModelInfo, SteeringReport, UsageConfig } from "./types.ts";
 import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
 import type { RepairStatus } from "../repair/engine.ts";
-import type { ApiRequestSummary } from "../anthropic/metrics.ts";
-import { readApiRequestSummary } from "../anthropic/metrics.ts";
 
 export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
 
@@ -54,7 +52,6 @@ export interface DashboardState {
 	events: UsageEvent[];
 	insights?: Insights;
 	spend: ApiSpend & { cap: UsageConfig["spendCap"]; capReached?: string };
-	anthropicRequests?: ApiRequestSummary;
 	providerStatus: ProviderStatus[];
 }
 
@@ -73,7 +70,6 @@ export function buildDashboard(input: {
 	repairState?: RepairStatus["state"];
 	fallbackChains?: Record<string, string[]>;
 	analytics?: AnalyticsData;
-	anthropicRequests?: ApiRequestSummary;
 	agentDir?: string;
 	externalDays?: Parameters<typeof buildInsights>[1];
 	identity?: Readonly<SessionIdentity["providers"]>;
@@ -166,17 +162,6 @@ export function buildDashboard(input: {
 			error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
 		});
 	}
-	for (const provider of new Set(models.filter((model) => model.available && model.provider.startsWith("anthropic-api")).map((model) => model.provider))) {
-		if (seenApi.has(provider)) continue;
-		const spend = input.analytics ? apiSpend(input.analytics.models, now).byProvider[provider] : undefined;
-		api.push({
-			provider, account: "default", label: provider === "anthropic-api" ? "Anthropic API" : provider,
-			source: "api", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: now,
-			localSpend: { today: spend?.today ?? 0, month: spend?.month ?? 0,
-				...(config.spendCap.dailyUsd === undefined ? {} : { dailyCap: config.spendCap.dailyUsd }),
-				...(config.spendCap.monthlyUsd === undefined ? {} : { monthlyCap: config.spendCap.monthlyUsd }) },
-		});
-	}
 	return {
 		generatedAt: now,
 		updatedAt: snapshot.updatedAt,
@@ -208,9 +193,6 @@ export function buildDashboard(input: {
 		events: store.events(30).reverse(),
 		...(input.analytics ? { insights: buildInsights(input.analytics, input.externalDays ?? {}, now) } : {}),
 		spend: spendState(input.analytics, config, now),
-		...(input.anthropicRequests ? { anthropicRequests: input.anthropicRequests } : input.agentDir
-			? { anthropicRequests: readApiRequestSummary(input.agentDir) }
-			: {}),
 		providerStatus: Object.values(new StatusCache(store.path("status.json")).all()).filter((s): s is ProviderStatus => !!s),
 	};
 }
