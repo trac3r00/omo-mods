@@ -77,9 +77,9 @@ install or patch native provider behavior. Host-version compatibility must be
 checked against the QA receipt for this worktree.
 
 Login menu, duplicate-key detection and account-naming improvements are pending
-in a separate companion upstream senpi PR. They are not shipped by omo-mods and
-are not claimed to be installed. The coordinator will add the companion PR link
-when it is published. Existing native login/pool behavior described above does
+in [upstream senpi PR #4209](https://github.com/code-yeongyu/senpi/pull/4209).
+They are not shipped by omo-mods and are not claimed to be installed.
+Existing native login/pool behavior described above does
 not establish acceptance of those new enhancements.
 
 The cache test exercises the native warm-cache request builder. That builder
