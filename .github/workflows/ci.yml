@@ -11,15 +11,15 @@ permissions:
 jobs:
   check:
     runs-on: macos-latest
+    env:
+      # The removal contracts target the current native engine selected for PR #27.
+      OMO_AI_VERSION: 5.1.45
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-
-      - name: Build against the newest OmO with a reviewed repair recipe
-        run: echo "OMO_AI_VERSION=$(node scripts/upstream-check.mjs --newest-reviewed)" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -40,12 +40,10 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/oracle" --no-audit --no-fund @steipete/oracle@0.21.1
           echo "PRO_REVIEW_TRANSPORT_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
 
-      - name: Apply the reviewed repair recipe to the linked engine
-        # Tests such as the pool's session-stickiness case drive the repaired engine, as compat's repaired run does.
-        run: bun bin/omo-mods.ts repair apply --engine-root "$(node -p 'require("fs").realpathSync(".host/senpi")')"
-
       - name: Typecheck, build, tests, skill tests
-        run: npm run check
+        # Use this prepared engine, not compat's default legacy reviewed release.
+        # Missing repairs remain advisory under compat's existing policy.
+        run: bun scripts/compat.ts installed --check
 
       - name: Committed dist matches the sources
         run: git diff --exit-code -- dist

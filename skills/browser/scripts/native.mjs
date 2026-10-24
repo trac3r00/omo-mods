@@ -7,10 +7,12 @@ import { join } from "node:path"
 
 // sha256 of the native browser/SKILL.md (8793 bytes) this override was written against.
 export const PINNED_SHA256 = "8ffc0504459d6fbc1cbc03e4203b2f5c8da63c241ff775f61dc4806e3396e8cf"
-// Keep the CI-reviewed native skill and the reviewed omo-ai 5.1.35 revision (8829 bytes).
+// Reviewed native instructions: original CI, omo-ai 5.1.35, and 5.1.45 (8551 bytes).
+// 5.1.45 adds the desktop builtin option; this override retains explicit engine restrictions.
 export const REVIEWED_SHA256 = [
   PINNED_SHA256,
   "76d063d0a112cd61f635baa95bfad85ab0a7d3f15ba4612a689dd43f0b1917c3",
+  "85ce606a8bb285c42ef756667986cff9fde414993bb254e6ee3519eb772bcaec",
 ]
 
 const SKILL_PARTS = ["plugin", "skills", "browser"]
