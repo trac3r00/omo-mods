@@ -374,8 +374,8 @@ See [regular Anthropic API setup](docs/anthropic-api-native.md) for cache
 retention and efficient request configuration.
 
 Login menu, duplicate-key and account-naming enhancements are a pending
-companion change upstream in senpi; this removal does not ship them or modify
-the installed host.
+[companion change upstream in senpi](https://github.com/code-yeongyu/senpi/pull/4209);
+this removal does not ship them or modify the installed host.
 
 Use OmO's native `/login` to add Claude accounts and its native model picker
 to select an `anthropic-subscription` model. Native account selection owns
