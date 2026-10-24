@@ -19,6 +19,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Supplied-candidate merge preflight with bound source/scope fingerprints,
+  immutable distribution checks, bounded regressions and exact-head CI evidence.
+
 - Regular Anthropic API login, key-pool pin/fallback and cache-option contract
   checks, plus native multi-key and prompt-cache setup guidance without a
   separate managed provider. Login menu, duplicate-key and account-naming
