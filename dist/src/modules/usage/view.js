@@ -5,7 +5,6 @@ import { headroomPercent } from "./policy.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
 import { StatusCache } from "./providers/status.js";
 import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
-import { readApiRequestSummary } from "../anthropic/metrics.js";
 export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
 const TITLES = {
     [CODEX_PROVIDER]: "ChatGPT / Codex",
@@ -103,18 +102,6 @@ export function buildDashboard(input) {
             error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
         });
     }
-    for (const provider of new Set(models.filter((model) => model.available && model.provider.startsWith("anthropic-api")).map((model) => model.provider))) {
-        if (seenApi.has(provider))
-            continue;
-        const spend = input.analytics ? apiSpend(input.analytics.models, now).byProvider[provider] : undefined;
-        api.push({
-            provider, account: "default", label: provider === "anthropic-api" ? "Anthropic API" : provider,
-            source: "api", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: now,
-            localSpend: { today: spend?.today ?? 0, month: spend?.month ?? 0,
-                ...(config.spendCap.dailyUsd === undefined ? {} : { dailyCap: config.spendCap.dailyUsd }),
-                ...(config.spendCap.monthlyUsd === undefined ? {} : { monthlyCap: config.spendCap.monthlyUsd }) },
-        });
-    }
     return {
         generatedAt: now,
         updatedAt: snapshot.updatedAt,
@@ -146,9 +133,6 @@ export function buildDashboard(input) {
         events: store.events(30).reverse(),
         ...(input.analytics ? { insights: buildInsights(input.analytics, input.externalDays ?? {}, now) } : {}),
         spend: spendState(input.analytics, config, now),
-        ...(input.anthropicRequests ? { anthropicRequests: input.anthropicRequests } : input.agentDir
-            ? { anthropicRequests: readApiRequestSummary(input.agentDir) }
-            : {}),
         providerStatus: Object.values(new StatusCache(store.path("status.json")).all()).filter((s) => !!s),
     };
 }

@@ -2,14 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LITE_MODULES, readModulesConfig } from "../../shared/modules-config.ts";
 import { isRecord } from "../usage/util.ts";
-import { anthropicSetupState } from "../anthropic/store.ts";
-import type { AnthropicPolicy } from "../anthropic/config.ts";
-
-export interface SetupAnthropicState {
-	catalog: Array<{ id: string; name: string }>;
-	policies: Array<AnthropicPolicy & { keyPresent: boolean }>;
-	watchdogs: { streamStartTimeoutMs?: number; idleTimeoutMs?: number };
-}
 export interface SetupState {
 	paths: { omoConfig: string; settings: string; auth: string; models: string };
 	defaults: { provider?: string; model?: string; thinking?: string };
@@ -20,7 +12,6 @@ export interface SetupState {
 	customProviders: Array<{ id: string; baseUrl?: string; api?: string; models: number; hasKey: boolean }>;
 	modules: { profile: "full" | "lite"; available: Array<{ id: string; description: string; enabled: boolean }> };
 	remote: { available: boolean; text: string };
-	anthropic: SetupAnthropicState;
 	errors: string[];
 }
 
@@ -76,7 +67,7 @@ function named(value: unknown): Array<[string, Record<string, unknown>]> {
 	return isRecord(value) ? Object.entries(value).filter((e): e is [string, Record<string, unknown>] => isRecord(e[1])) : [];
 }
 
-export function readSetupState(o: { agentDir: string; home: string; dataDir: string; moduleInfo: readonly { id: string; description: string }[]; remoteText?: string; remoteAvailable?: boolean; anthropicCatalog?: readonly { id: string; name: string }[] }): SetupState {
+export function readSetupState(o: { agentDir: string; home: string; dataDir: string; moduleInfo: readonly { id: string; description: string }[]; remoteText?: string; remoteAvailable?: boolean }): SetupState {
 	const errors: string[] = [];
 	const jsonc = join(o.home, ".omo", "omo.jsonc");
 	const json = join(o.home, ".omo", "omo.json");
@@ -96,15 +87,6 @@ export function readSetupState(o: { agentDir: string; home: string; dataDir: str
 	const settings = load(paths.settings, "settings.json", errors);
 	const auth = load(paths.auth, "auth.json", errors);
 	const models = load(paths.models, "models.json", errors);
-	const anthropic: SetupAnthropicState = { catalog: (o.anthropicCatalog ?? []).map(({ id, name }) => ({ id, name })), policies: [], watchdogs: {} };
-	try {
-		const managed = anthropicSetupState(o.agentDir);
-		anthropic.policies = managed.policies;
-		anthropic.watchdogs = managed.watchdogs;
-	} catch (error) {
-		errors.push(`Anthropic setup: ${error instanceof Error ? error.message : String(error)}`);
-	}
-
 	const providers: SetupState["providers"] = Object.entries(auth)
 		.filter((e): e is [string, Record<string, unknown>] => isRecord(e[1]))
 		.map(([id, entry]) => {
@@ -159,7 +141,6 @@ export function readSetupState(o: { agentDir: string; home: string; dataDir: str
 		customProviders,
 		modules: { profile: config.profile, available },
 		remote: { available: o.remoteAvailable ?? false, text: o.remoteText ?? "" },
-		anthropic,
 		errors,
 	};
 }

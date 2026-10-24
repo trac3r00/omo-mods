@@ -1,5 +1,9 @@
 # Subscription quota fallback
 
+Historical documentation: this managed API bridge has been removed. The commands
+below no longer apply. Use native Claude account fallback instead; see
+`anthropic-native-provider-plan.md` for the removal acceptance checks.
+
 Enable explicitly after configuring managed Anthropic API login and a usage cap:
 
 ```text

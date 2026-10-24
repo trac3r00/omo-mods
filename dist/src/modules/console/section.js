@@ -1,7 +1,5 @@
 import { changeModules, readModulesConfig, writeModulesConfig } from "../../shared/modules-config.js";
 import { readSetupState } from "./state.js";
-import { saveAnthropicProvider } from "../anthropic/store.js";
-import { loadNativeAnthropic } from "../anthropic/native.js";
 function message(error) {
     return error instanceof Error ? error.message : String(error);
 }
@@ -17,18 +15,7 @@ export function consoleSection(deps) {
                 remoteText = message(error);
             }
         }
-        let anthropicCatalog;
-        let anthropicLoadError;
-        try {
-            anthropicCatalog = (await (deps.loadAnthropic ?? loadNativeAnthropic)()).catalog;
-        }
-        catch (error) {
-            anthropicLoadError = `Anthropic catalog: ${message(error)}`;
-        }
-        const result = readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined, anthropicCatalog });
-        if (anthropicLoadError)
-            result.errors.push(anthropicLoadError);
-        return result;
+        return readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined });
     };
     return {
         id: "setup",
@@ -38,14 +25,6 @@ export function consoleSection(deps) {
         async action(name, body, context) {
             const local = context?.remote === false;
             switch (name) {
-                case "anthropic-save": {
-                    if (!local)
-                        throw new Error("Anthropic setup is only allowed on this Mac (localhost)");
-                    const native = await (deps.loadAnthropic ?? loadNativeAnthropic)();
-                    const policy = saveAnthropicProvider(deps.agentDir, body, native.catalog);
-                    const selector = `${policy.id}/${policy.models[0] ?? ""}`;
-                    return { state: await state(), selector, note: "Reload OmO (/mods reload) to apply, then choose a configured model." };
-                }
                 case "modules": {
                     const words = Array.isArray(body.words) ? body.words.filter((w) => typeof w === "string") : [];
                     const ids = deps.moduleInfo().map((m) => m.id);

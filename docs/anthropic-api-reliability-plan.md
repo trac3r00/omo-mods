@@ -1,5 +1,8 @@
 # Managed Anthropic API cost and reliability plan
 
+Historical plan: the managed API mod has been removed. Current native provider
+acceptance checks are in `anthropic-native-provider-plan.md`.
+
 ## User and ideal state
 
 The user runs Opus 5.5, Sonnet 5.5 and Haiku 5.5 through native OmO login,

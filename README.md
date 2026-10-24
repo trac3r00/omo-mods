@@ -364,43 +364,29 @@ The Setup tab of the `/mods` console shows what OmO runs with, read from OmO's o
 - **Tailnet:** turns the console on or off for your other devices through `tailscale serve` (tailnet only, never public; pair a phone with `/mods remote pair`).
 - **Export setup / Import setup:** one `.tar.gz` with your models and roles, settings, providers, MCP servers and custom skills, secrets replaced by `<redacted>`, plus `apply.sh` for the new machine. Credentials are added only when you tick *Include credentials*, and only on this Mac. Import shows a dry run first, backs up every file it changes to `~/.omo/backups/`, and never overwrites your skills or providers. Over the tailnet, importing, exporting credentials and the tailnet switch are refused.
 
-### Managed Anthropic API provider
+### Native Anthropic provider
 
-The Setup tab can create a managed API-key-backed Anthropic provider without
-changing your default model or subscription routing. The browser sends setup
-only to the localhost console. The provider configuration stores an environment
-variable reference such as `$ANTHROPIC_API_KEY`, never the key itself. You can
-set that variable in the environment OmO inherits or save a key through native
-`/login`; the dashboard never receives the key value.
+For regular API keys, use **Anthropic** in native `/login` (provider ID
+`anthropic`). Repeat login to add keys, then use `/account anthropic list`,
+`/account anthropic pin <id>` or `/account anthropic unpin`. Native credential
+rotation and the complete native API model catalog remain available.
+See [regular Anthropic API setup](docs/anthropic-api-native.md) for cache
+retention and efficient request configuration.
 
-Use native `/login`, choose **Sign in with an API key**, then the managed
-Anthropic API provider. OmO owns the secret prompt and stores the API key in its
-native credential store; the provider policy contains no key value. The Setup
-tab remains available for cache, timeout, retry and fallback configuration.
-Defaults are ID `anthropic-api`,
-the direct Anthropic endpoint, `ANTHROPIC_API_KEY`, `claude-opus-5-5`, short
-cache retention, a 300000 ms provider timeout, one pre-response retry with a
-10000 ms maximum retry delay, `standard_only`, and no fallbacks. Long cache
-retention is supported only on the direct Anthropic endpoint. A retry delay of
-zero permits an unlimited server-directed wait.
+Login menu, duplicate-key and account-naming enhancements are a pending
+companion change upstream in senpi; this removal does not ship them or modify
+the installed host.
 
-If the `anthropic` module is disabled, run `/mods modules on anthropic` followed
-by `/mods reload`. After login, select the provider model with
-`/model anthropic-api/claude-opus-5-5` (substitute your provider ID and model).
-Managed models use OmO's native Anthropic catalog and transport. Empty fallback
-chains are intentional; explicitly configured fallbacks must name both
-provider and model. This setup does not enable a paid fast tier or hidden
-server/client fallback. API usage is billed by Anthropic under your account;
-review its current model pricing before use. OmO's global stream-start and idle
-watchdogs can end a request before the provider-specific timeout, and setup
-reports their effective values.
+Use OmO's native `/login` to add Claude accounts and its native model picker
+to select an `anthropic-subscription` model. Native account selection owns
+pinning and account fallback; the usage dashboard reads those accounts and
+offers native pin and automatic-routing controls. Model availability comes
+from the installed host's complete native catalog, not a managed API allowlist.
 
-Setup export carries managed provider policy and validated `$KEY_ENV`
-references without exporting credentials. Import adds only missing managed
-providers, refuses unmanaged collisions or inconsistent managed definitions,
-and adds provider-specific retry/fallback settings. Import retains its existing
-behavior of applying exported defaults and settings. The destination still needs the referenced environment
-variable configured, or a key saved through native `/login`.
+The separate managed Anthropic API mod, Setup editor, and subscription-to-paid-API
+fallback have been removed. Existing credentials and configuration files are
+not deleted. Older managed API policy files are no longer applied by omo-mods;
+select a native provider instead of a previously managed API model.
 
 ### Module profiles: lighter inside OmO
 

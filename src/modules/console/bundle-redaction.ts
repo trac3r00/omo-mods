@@ -33,13 +33,3 @@ export function blankRedacted(value: unknown): unknown {
 	if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, blankRedacted(child)]));
 	return value;
 }
-
-export function managedProviderForBundle(provider: JsonObject, keyEnv: string): JsonObject {
-	const sanitized = deepRedact(provider);
-	if (!isRecord(sanitized) || !Array.isArray(sanitized.models)) throw new Error("Managed Anthropic provider has invalid model metadata");
-	return {
-		...sanitized,
-		apiKey: `$${keyEnv}`,
-		models: sanitized.models.map((model) => isRecord(model) ? { ...model, apiKey: `$${keyEnv}` } : model),
-	};
-}

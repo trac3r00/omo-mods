@@ -2,11 +2,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
-import { parseAnthropicSetup, type AnthropicPolicy } from "../anthropic/config.ts";
 import { BUNDLE_ROOT, createBundleArchive, walkBundle } from "./bundle-archive.ts";
 import { copySkill, skillNames } from "./bundle-skills.ts";
 import { accountNames, isRecord, MODELS_KEYS, MCP_KEYS, omoConfigPath, readJson, remoteOnly, registry, SETTINGS_KEYS, stamp, type JsonObject, type ProviderInfo } from "./bundle-format.ts";
-import { deepRedact, managedProviderForBundle, redactText } from "./bundle-redaction.ts";
+import { deepRedact, redactText } from "./bundle-redaction.ts";
 
 const README = `# omo-mods setup bundle
 
@@ -18,7 +17,6 @@ A snapshot of one machine's OmO setup, made by \`omo-mods export-setup\`.
 - \`omo/omo.jsonc\`: your OmO config (secret-looking values replaced by "<redacted>")
 - \`agent/settings.json\`: default model, enabled models, thinking levels, theme and remote packages (local paths are dropped)
 - \`agent/models.json\`, \`agent/mcp.json\`: providers and MCP servers (keys, tokens, headers and env values redacted)
-- Managed Anthropic setup: \`agent/omo-mods/anthropic/providers.json\` and its model metadata; only validated \`$KEY_ENV\` references are retained, never key values
 - \`skills/custom/\`, \`skills/user/\`: your own skills
 - \`credentials/auth.json\`: only present when exported with --with-credentials; treat this bundle like a password
 
@@ -27,8 +25,6 @@ A snapshot of one machine's OmO setup, made by \`omo-mods export-setup\`.
 On a machine with OmO installed, run \`./apply.sh\` (add \`--dry-run\` first to preview).
 Existing files are backed up to ~/.omo/backups/ before they change, existing skills and
 provider entries are never overwritten, and redacted values must be filled in afterwards.
-Managed Anthropic providers are restored without credentials; configure their referenced
-environment variables on this machine before using them.
 `;
 
 const APPLY = `#!/bin/sh
@@ -81,46 +77,6 @@ export async function exportSetup(o: { agentDir: string; home: string; withCrede
 			if (raw === undefined) continue;
 			put(`agent/${file}`, `${JSON.stringify(deepRedact(raw), null, 2)}\n`);
 			for (const id of Object.keys(registry(raw, [...keys])?.entries ?? {})) providers.push({ id, type, accounts: [] });
-		}
-
-		const policyPath = join(o.agentDir, "omo-mods", "anthropic", "providers.json");
-		const policyDocument = readJson(policyPath);
-		const managedPolicies: AnthropicPolicy[] = [];
-		if (policyDocument !== undefined) {
-			if (!isRecord(policyDocument) || policyDocument.version !== 1 || !isRecord(policyDocument.providers)) {
-				throw new Error(`${policyPath} must be a version 1 Anthropic provider document`);
-			}
-			const models = readJson(join(o.agentDir, "models.json"));
-			const modelProviders = registry(models, MODELS_KEYS)?.entries ?? {};
-			const modelsByProvider = new Map<string, JsonObject>();
-			for (const [id, raw] of Object.entries(policyDocument.providers)) {
-				const policy = parseAnthropicSetup(raw);
-				if (policy.id !== id) throw new Error(`${policyPath} provider key does not match policy id`);
-				const provider = modelProviders[id];
-				if (!isRecord(provider) || provider.api !== "anthropic-messages" || provider.baseUrl !== policy.baseUrl ||
-					provider.apiKey !== `$${policy.keyEnv}` || !Array.isArray(provider.models)) {
-					throw new Error(`managed Anthropic provider ${id} does not match models.json`);
-				}
-				for (const modelId of policy.models) {
-					const model = provider.models.find((entry) => isRecord(entry) && entry.id === modelId);
-					if (!isRecord(model) || model.api !== "anthropic-messages" || model.apiKey !== `$${policy.keyEnv}` ||
-						model.cacheRetention !== policy.cacheRetention || !isRecord(model.extraBody) ||
-						model.extraBody.service_tier !== policy.serviceTier) {
-						throw new Error(`managed Anthropic model ${id}/${modelId} does not match its policy`);
-					}
-				}
-				modelsByProvider.set(id, provider);
-				managedPolicies.push(policy);
-			}
-			if (managedPolicies.length) {
-				const safeProviders = Object.fromEntries(managedPolicies.map((policy) => {
-					const provider = modelsByProvider.get(policy.id);
-					if (!provider) throw new Error(`Managed Anthropic provider ${policy.id} is missing`);
-					return [policy.id, managedProviderForBundle(provider, policy.keyEnv)];
-				}));
-				put("agent/omo-mods/anthropic/providers.json", `${JSON.stringify({ version: 1, providers: Object.fromEntries(managedPolicies.map((policy) => [policy.id, policy])) }, null, 2)}\n`);
-				put("agent/models-managed-anthropic.json", `${JSON.stringify({ providers: safeProviders }, null, 2)}\n`);
-			}
 		}
 
 		const authPath = join(o.agentDir, "auth.json");

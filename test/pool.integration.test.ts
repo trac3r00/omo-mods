@@ -200,6 +200,15 @@ describe("PoolAdapter against the installed engine's credential pool", () => {
 		expect(await adapter.lastUsed("anthropic-subscription", "session-a")).toBeUndefined();
 	});
 
+	test("exposes every stored Anthropic account and persists the manual pin", async () => {
+		const { adapter, credential } = harness();
+		expect((await adapter.slots("anthropic-subscription")).map((slot) => slot.name)).toEqual(["default", "login-2", "login-3"]);
+		await adapter.pinManually("anthropic-subscription", "login-2");
+		expect(credential().pinned).toBe("login-2");
+		expect(credential().autoPin).toBeUndefined();
+		expect((await adapter.slots("anthropic-subscription")).find((slot) => slot.pinned)?.name).toBe("login-2");
+	});
+
 	test("anthropic accounts carry the block inline, the way the Claude lane reads it", async () => {
 		const { adapter, credential } = harness();
 		await adapter.apply({ kind: "block", provider: "anthropic-subscription", lane: "stored", name: "login-2", blockedUntil: 42, reason: "test" });

@@ -1,5 +1,8 @@
 # Custom Anthropic API provider
 
+Historical plan: this managed API provider has been removed. Use OmO's native
+provider; see `anthropic-native-provider-plan.md` for the removal acceptance plan.
+
 ## User and ideal state
 
 The user operates OmO with omo-mods and wants a separate API-key-backed

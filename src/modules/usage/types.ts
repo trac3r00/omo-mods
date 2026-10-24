@@ -78,8 +78,6 @@ export interface AccountUsage {
 export type PaidPolicy = "last-resort" | "never";
 
 export interface UsageConfig {
-	/** Opt-in same-model managed API dispatch after native subscription quota exhaustion. */
-	anthropicApiFallback: boolean;
 	/** When paid credits / extra usage may be spent: only after every included account is used up, or never. */
 	paidPolicy: PaidPolicy;
 	/** Steer the native credential pool (write health blocks and pins). Off = observe only. */
@@ -104,7 +102,6 @@ export interface UsageConfig {
 }
 
 export const DEFAULT_CONFIG: UsageConfig = {
-	anthropicApiFallback: false,
 	paidPolicy: "last-resort",
 	steering: true,
 	routing: "priority",

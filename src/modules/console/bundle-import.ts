@@ -1,7 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { openBundle } from "./bundle-archive.ts";
-import { importManagedProviders } from "./bundle-managed-provider-import.ts";
 import { copySkill, skillNames } from "./bundle-skills.ts";
 import { isRecord, MODELS_KEYS, MCP_KEYS, omoConfigPath, packageSource, readJson, registry, stamp, type JsonObject } from "./bundle-format.ts";
 import { blankRedacted, REDACTED } from "./bundle-redaction.ts";
@@ -76,11 +75,6 @@ export async function importSetup(data: Buffer | string, o: { agentDir: string; 
 			}
 		}
 
-		const policyBundle = join(root, "agent", "omo-mods", "anthropic", "providers.json");
-		const incomingPolicyDocument = existsSync(policyBundle) ? readJson(policyBundle) : undefined;
-		const managedIds = isRecord(incomingPolicyDocument) && isRecord(incomingPolicyDocument.providers)
-			? new Set(Object.keys(incomingPolicyDocument.providers))
-			: new Set<string>();
 		for (const [file, keys] of [["models.json", MODELS_KEYS], ["mcp.json", MCP_KEYS]] as const) {
 			const incoming = registry(readJson(join(root, "agent", file)), [...keys]);
 			if (!incoming) continue;
@@ -95,7 +89,6 @@ export async function importSetup(data: Buffer | string, o: { agentDir: string; 
 			const entries: JsonObject = { ...(mine?.entries ?? {}) };
 			const added: string[] = [];
 			for (const [id, entry] of Object.entries(incoming.entries)) {
-				if (file === "models.json" && managedIds.has(id)) continue;
 				if (id in entries) continue;
 				const needsKey = JSON.stringify(entry).includes(REDACTED);
 				entries[id] = blankRedacted(entry);
@@ -106,8 +99,6 @@ export async function importSetup(data: Buffer | string, o: { agentDir: string; 
 			backup(target, `agent/${file}`);
 			write(target, `${JSON.stringify({ ...local, [key]: entries }, null, 2)}\n`);
 		}
-
-		importManagedProviders({ root, agentDir: o.agentDir, policyBundle, incomingPolicyDocument, actions, backup, write });
 
 		for (const [group, dir] of [["custom", join(o.home, ".agents", "skills")], ["user", join(o.agentDir, "skills")]] as const) {
 			const bundleDir = join(root, "skills", group);

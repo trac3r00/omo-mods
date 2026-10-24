@@ -22,7 +22,6 @@ export const MODULE_INFO = [
     { id: "review", description: "Interactive local document comments sent once to the originating session (/review)" },
     { id: "worktrees", description: "Automatic worktree spaces for new sessions and parallel agents with diff review and merge (/parallel)" },
     { id: "console", description: "Setup tab in the /mods console: models and roles, providers and accounts, modules, setup export/import (/mods setup)" },
-    { id: "anthropic", description: "Managed Anthropic API providers backed by the native Anthropic transport" },
     { id: "runner", description: "Heavy work on remote omo-runner hosts: status, run/resume in a Herdr space, pull results, session switcher pane (/runner)" },
 ];
 export const MODULE_LOADERS = {
@@ -49,6 +48,5 @@ export const MODULE_LOADERS = {
     review: () => import("./review/index.js"),
     worktrees: () => import("./worktrees/index.js"),
     console: () => import("./console/index.js"),
-    anthropic: () => import("./anthropic/index.js"),
     runner: () => import("./runner/index.js"),
 };

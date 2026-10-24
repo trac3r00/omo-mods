@@ -49,17 +49,12 @@ function seededStore(): UsageStore {
 }
 
 describe("usage views", () => {
-	test("configured Anthropic API appears with recorded spend and shared caps, not a guessed credit balance", () => {
+	test("obsolete managed Anthropic models do not create API usage cards", () => {
 		const store = seededStore();
 		store.saveModels({ opus: { provider: "anthropic-api", id: "claude-opus-5-5", available: true, firstSeen: NOW, lastSeen: NOW } });
 		store.saveConfig({ spendCap: { monthlyUsd: 200 } });
 		const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
-		const card = state.api.find((entry) => entry.provider === "anthropic-api");
-		expect(card?.localSpend).toEqual({ today: 0, month: 0, monthlyCap: 200 });
-		expect(card?.credits).toBeUndefined();
-		const rendered = renderDashboard(state, 120, { fg: (_color, text) => text, bold: (text) => text }, { keyHints: false, steeringNote: false }).join("\n");
-		expect(rendered).toContain("Anthropic API");
-		expect(rendered).toContain("Console credit balance unavailable");
+		expect(state.api.some((entry) => entry.provider === "anthropic-api")).toBe(false);
 	});
 	test("a stale routing pin is not identified as the account used by this session", () => {
 		const state = buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, now: NOW });

@@ -1,5 +1,8 @@
 # Anthropic provider QA
 
+Historical QA for the removed managed API provider, not current native-provider
+verification. See `anthropic-native-provider-plan.md` for current scope.
+
 ## Verified behavior
 
 - Actual CLI setup/status in a disposable agent directory: exit 0.
