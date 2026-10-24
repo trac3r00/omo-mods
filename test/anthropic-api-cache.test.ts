@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { anthropicProvider } from "../.host/senpi/node_modules/@earendil-works/pi-ai/dist/providers/anthropic.js";
-import { buildAnthropicWarmPromptCacheParams } from "../.host/senpi/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js";
-import type { Context, Model } from "../.host/senpi/node_modules/@earendil-works/pi-ai/dist/types.js";
+import { anthropicProvider } from "../.host/deps/@earendil-works/pi-ai/dist/providers/anthropic.js";
+import { buildAnthropicWarmPromptCacheParams } from "../.host/deps/@earendil-works/pi-ai/dist/api/anthropic-messages.js";
+import type { Context, Model } from "../.host/deps/@earendil-works/pi-ai/dist/types.js";
 
 const models = anthropicProvider().getModels();
 const model = models.find((entry) => entry.id === "claude-fable-5");
