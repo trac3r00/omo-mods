@@ -53,8 +53,16 @@ private npm registry; the public npm package stopped at 0.3.0.
   `pull` brings `.omo/` back and stages changes for review; `switch` is a Herdr pane over every
   runner session that jumps to its space or re-opens it. Bundled `omo-runner` skill walks the agent
   through asking whether Proxmox VE or separate SSH servers are available and setting them up.
+- Cursor subscription/API quota, Anthropic API Console budgets grouped under one provider, real
+  OpenCode Go plan labels, OpenGateway balance readings, and the OmO update version shown in every
+  usage dashboard and clock.
+- `anti-bs`, `game-film`, and `side-hustle` skills for order audits, competitor game films, and
+  lawful no-capital income plans, with explicit evidence and approval boundaries.
 
 ### Fixed
+
+- Cursor Auto no longer appears as a quota, OpenGateway login no longer reports a false `$0`, and
+  a 100% subscription names its reset, extra-usage state, and applicable reset-credit fraction.
 
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
