@@ -3,6 +3,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
 import { extensionDataDir, omoVersion } from "../../shared/paths.ts";
+import { readOmoVersionInfo, refreshOmoVersionInfo } from "../../shared/version.ts";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.ts";
 import { isRecord } from "../usage/util.ts";
@@ -16,7 +17,6 @@ import { SessionLogFollower, todoProgress } from "./log.ts";
 import { nativeTaskWidgetHidden, routeTaskWidget } from "./task-widget.ts";
 import { compactViewport } from "./autosize.ts";
 import { nowLine } from "./now.ts";
-import { availableOmoUpdate } from "./update.ts";
 
 const COMMANDS = ["help", "open", "close", "row one", "row three", "maximize", "restore", "status", "hud pane", "hud omo", "size", "size strip auto", "size column auto", "size strip", "size column", "quota used", "quota left", "todo on", "todo off", "actions on", "actions off", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off"];
 const USAGE = `usage: /dashboard [help|open|close|row one|three|maximize|restore|status|hud pane|omo|size [strip|column auto|N]|quota used|left|mouse on|off|todo on|off|actions on|off|subagents on|off|subagents max 1-${MAX_AGENT_PANES}]`;
@@ -31,8 +31,6 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	let redrawWindow = (): void => {};
 	let follower: SessionLogFollower | undefined;
 	let taskWidget: ReturnType<typeof routeTaskWidget> | undefined;
-	let updateVersion: string | undefined;
-	let updateChecked = false;
 
 	const selfPane = (): string | undefined => process.env.HERDR_PANE_ID;
 	const todoPane = (dir: string): ManagedPane => new ManagedPane(new Herdr(), hudPaneStatePath(dir, "todo"));
@@ -150,8 +148,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		const modelContext = ctxRef ?? ctx;
 		const thinking = modelContext.model?.reasoning ? `:${pi.getThinkingLevel()}` : "";
 		const sessionName = ctx.sessionManager.getSessionName();
-		const hostVersion = omoVersion();
 		const now = Date.now();
+		const version = readOmoVersionInfo(now);
+		const hostVersion = version.current ?? omoVersion();
 		const nowText = currentNow(ctx, now);
 		const hud: HudSnapshot = {
 			statuses: Object.fromEntries(lastStatuses),
@@ -166,7 +165,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 				: {}),
 			...(modelContext.model ? { model: `${modelContext.model.id}${thinking}`, provider: modelContext.model.provider, fastMode: (modelContext.effectiveServiceTier ?? modelContext.serviceTier) === "priority" } : {}),
 			...(hostVersion ? { omoVersion: hostVersion } : {}),
-			...(updateVersion ? { omoUpdateVersion: updateVersion } : {}),
+			...(version.available ? { omoUpdateVersion: version.available } : {}),
 			...(sessionName ? { sessionName } : {}),
 			...(lastBranch ? { branch: lastBranch } : {}),
 			now: nowText,
@@ -317,19 +316,12 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		activeTools.clear();
 		jobBook.setScope(ctx.sessionManager.getSessionId(), goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.id);
 		jobFeed.start();
+		void refreshOmoVersionInfo().catch(() => undefined);
 		if (!inHerdr()) return;
 		publish(ctx);
 		snapshotHud(ctx);
 		jobsChanged();
 		if (ctx.mode !== "tui") return;
-		const currentVersion = omoVersion();
-		if (!updateChecked && currentVersion) {
-			updateChecked = true;
-			guarded("dashboard update check", async () => {
-				updateVersion = await availableOmoUpdate(currentVersion);
-				if (ctxRef) snapshotHud(ctxRef);
-			})();
-		}
 		hudActive = false;
 		const paneId = selfPane();
 		if (paneId && ctx.hasUI) {

@@ -3,7 +3,9 @@ import { neededPercent, noteRunStart, noteUsageReading, tightestUsed } from "./b
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
 import { fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.js";
 import { API_CREDIT_READERS } from "./providers/api-credits.js";
+import { refreshConsoleCache } from "./providers/console.js";
 import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
+import { OpenGatewayBalanceError } from "./providers/opengateway.js";
 import { routeProviders } from "./routing.js";
 import { errorText, readJson, writeJsonAtomic } from "./util.js";
 const FETCH_TIMEOUT_MS = 8_000;
@@ -88,6 +90,17 @@ export class UsageEngine {
         // returns (a logged-out account, a removed key) leaves the snapshot instead of lingering as stale.
         const replace = new Set(providers);
         if (options.includeApi ?? true) {
+            if (options.forceConsole) {
+                try {
+                    const cache = await refreshConsoleCache(this.store.path("console-cache.json"), { force: true, now: this.now() });
+                    if (cache.errors?.length) {
+                        this.store.appendEvent({ at: this.now(), kind: "error", provider: "console", reason: cache.errors.join("; ").slice(0, 200) });
+                    }
+                }
+                catch (error) {
+                    this.store.appendEvent({ at: this.now(), kind: "error", reason: `console refresh failed: ${errorText(error)}` });
+                }
+            }
             accounts.push(...(await this.readApiCredits(pool)));
             for (const reader of API_CREDIT_READERS)
                 replace.add(reader.provider);
@@ -152,39 +165,72 @@ export class UsageEngine {
     }
     async readApiCredits(pool) {
         const out = [];
+        const keepPrevious = (provider, error, label) => {
+            for (const account of this.store.snapshot().accounts) {
+                if (account.provider === provider) {
+                    out.push({
+                        ...account,
+                        ...(provider === "opengateway" && label ? { label } : {}),
+                        refreshError: errorText(error),
+                    });
+                }
+            }
+        };
         await Promise.all(API_CREDIT_READERS.map(async (reader) => {
             let accounts;
             try {
-                // Go is API-key authenticated, but each native slot owns a separate subscription quota.
-                if (reader.source === "subscription") {
+                if (reader.auth === "oauth") {
+                    const token = await pool.oauthToken(reader.provider);
+                    if (!token) {
+                        if (this.store.snapshot().accounts.some((account) => account.provider === reader.provider))
+                            keepPrevious(reader.provider, new Error(`${reader.label} token unavailable`), reader.label);
+                        return;
+                    }
+                    accounts = [{ account: "default", label: reader.label, key: async () => token }];
+                }
+                else if (reader.source === "subscription") {
+                    // Go is API-key authenticated, but each native slot owns a separate subscription quota.
                     accounts = (await pool.slots(reader.provider)).map((slot) => ({ account: slot.name, label: slot.name, key: () => pool.token(reader.provider, slot.name) }));
                 }
                 else {
-                    const key = await pool.apiKey(reader.provider);
-                    accounts = [{ account: "default", label: reader.label, key: async () => key }];
+                    const entries = await pool.apiAccounts(reader.provider);
+                    accounts = entries.map((entry) => ({
+                        account: entry.name,
+                        label: entries.length > 1 && entry.label !== reader.label ? `${reader.label} · ${entry.label}` : entry.label === "default" ? reader.label : entry.label,
+                        key: async () => entry.key,
+                    }));
                 }
+                if (accounts.length === 0)
+                    return;
             }
             catch (error) {
                 // Key lookup failed (not missing): keep what was shown rather than dropping the provider.
-                for (const account of this.store.snapshot().accounts) {
-                    if (account.provider === reader.provider)
-                        out.push({ ...account, refreshError: errorText(error) });
-                }
+                keepPrevious(reader.provider, error, reader.label);
                 return;
             }
             await Promise.all(accounts.map(async ({ account, label, key: resolveKey }) => {
                 const base = { provider: reader.provider, account, label, source: reader.source ?? "api" };
+                const lastGood = this.store.snapshot().accounts.find((candidate) => candidate.provider === reader.provider && candidate.account === account && !candidate.error);
                 try {
                     const key = await resolveKey();
                     if (!key)
                         return;
-                    const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS));
-                    out.push({ ...base, ...parsed, fetchedAt: this.now() });
+                    const parsed = await reader.read(key, AbortSignal.timeout(reader.timeoutMs ?? FETCH_TIMEOUT_MS), { cachePath: this.store.path("console-cache.json") });
+                    // A plan or Console cache lookup can fail independently of quota usage; keep the last known value rather than blanking it.
+                    const carriedConsole = parsed.console === undefined && lastGood?.console ? { console: lastGood.console } : {};
+                    const carriedPlan = parsed.planSource !== "console" && lastGood?.planSource === "console" ? { plan: lastGood.plan, planSource: lastGood.planSource } : {};
+                    out.push({ ...base, ...parsed, ...carriedConsole, ...carriedPlan, ...(parsed.plan === undefined && lastGood?.plan ? { plan: lastGood.plan } : {}), fetchedAt: this.now() });
                 }
                 catch (error) {
-                    const lastGood = reader.provider === "opengateway" ? this.store.snapshot().accounts.find((account) => account.provider === reader.provider && account.account === "default" && !account.error) : undefined;
                     if (lastGood) {
-                        out.push({ ...lastGood, refreshError: errorText(error) });
+                        const identity = { provider: base.provider, account: base.account, label: base.label, source: base.source };
+                        if (error instanceof OpenGatewayBalanceError && error.reason === "login-required") {
+                            const { credits: _credits, plan: _plan, refreshError: _refreshError, ...rest } = lastGood;
+                            out.push({ ...rest, ...identity, tier: "unknown", error: errorText(error) });
+                        }
+                        else {
+                            out.push({ ...lastGood, ...identity, refreshError: errorText(error) });
+                        }
                         return;
                     }
                     out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });

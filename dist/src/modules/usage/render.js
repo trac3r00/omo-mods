@@ -1,7 +1,9 @@
 import { pad, truncateToWidth } from "../../shared/ansi.js";
+import { consoleBudgetText } from "./api-format.js";
 import { cacheHitRate } from "./ledger.js";
 import { operational, STATUS_PAGES, statusSummary } from "./providers/status.js";
-import { formatDuration, formatMoney, formatTokens } from "./util.js";
+import { formatDuration, formatMoney, formatTokens, resetCreditText } from "./util.js";
+import { groupApiAccounts } from "./view.js";
 function bar(percent, width, theme) {
     const clamped = Math.max(0, Math.min(100, percent));
     const filled = Math.round((clamped / 100) * width);
@@ -28,7 +30,7 @@ function accountLines(account, provider, now, theme) {
     const marker = account.active ? theme.fg("accent", "▸") : " ";
     const name = account.active ? theme.bold(theme.fg("accent", account.label)) : account.label;
     const plan = account.plan ? theme.fg("dim", account.plan) : "";
-    const left = account.headroom === undefined ? "" : theme.fg("muted", `${Math.round(account.headroom)}% left`);
+    const left = account.headroom === undefined ? "" : theme.fg("muted", `${account.headroom.toFixed(1)}% left`);
     const source = account.provenance === "official" ? theme.fg("dim", " · official") : account.provenance === "stale" ? theme.fg("warning", " · stale") : theme.fg("error", " · unavailable");
     const lines = [` ${marker} ${pad(name, 14)} ${pad(plan, 8)} ${pad(tierBadge(account, theme), 10)} ${left}${source}`];
     if (account.error)
@@ -41,6 +43,15 @@ function accountLines(account, provider, now, theme) {
         lines.push(theme.fg(account.forecast?.runsOutAt === undefined ? "dim" : "warning", `      ${account.forecastNote} (est.)`));
     for (const window of account.subLimits)
         lines.push(windowLine(window, now, theme, "        ").replace(window.label, theme.fg("dim", window.label)));
+    const reached = account.windows.filter((window) => window.usedPercent >= 100);
+    if (reached.length > 0) {
+        const next = reached.filter((window) => window.resetsAt !== undefined).sort((a, b) => (a.resetsAt ?? 0) - (b.resetsAt ?? 0))[0];
+        const reset = next?.resetsAt ? `resets ${formatDuration(next.resetsAt - now)}` : "no reset reported";
+        const extra = account.tier === "paid" ? "using extra usage" : account.credits?.enabled ? "extra usage not spendable" : "no extra usage";
+        const resetCredit = resetCreditText(account);
+        const resets = resetCredit ? ` · ${resetCredit}` : "";
+        lines.push(theme.fg(account.tier === "paid" ? "warning" : "error", `      quota reached · ${reset} · ${extra}${resets}`));
+    }
     if (account.credits) {
         const c = account.credits;
         const kind = c.kind === "extra-usage" ? "extra usage" : "credits";
@@ -57,8 +68,6 @@ function accountLines(account, provider, now, theme) {
             state = "on";
         lines.push(theme.fg("dim", `      ${kind}: ${state}${c.enabled && !c.usable ? " (not spendable)" : ""}`));
     }
-    if (account.resetCredits)
-        lines.push(theme.fg("dim", `      limit-reset credits: ${account.resetCredits}`));
     const blocked = account.models.filter((m) => !m.available);
     if (blocked.length > 0) {
         lines.push(theme.fg("dim", `      unavailable: ${blocked.map((m) => `${m.model}${m.availableAt ? ` until ${formatDuration(m.availableAt - now)}` : ""}`).join(", ")}`));
@@ -135,13 +144,67 @@ export function insightLines(state, theme) {
     }
     return lines;
 }
+function apiAccountLines(api, label, now, theme) {
+    const c = api.credits;
+    const budget = consoleBudgetText(api, now);
+    if (!c && api.localSpend) {
+        const spend = api.localSpend;
+        const capPct = spend.monthlyCap !== undefined && spend.monthlyCap > 0 ? ` (${((spend.month / spend.monthlyCap) * 100).toFixed(1)}% used)` : "";
+        const lines = [
+            `   ${pad(label, 30)} today ${formatMoney(spend.today)} · 30d ${formatMoney(spend.month)}${spend.shared ? " · shared" : ""}`,
+            theme.fg("dim", `      Shared cap: daily ${spend.dailyCap === undefined ? "none" : formatMoney(spend.dailyCap)} · 30d ${spend.monthlyCap === undefined ? "none" : formatMoney(spend.monthlyCap)}${capPct}`),
+        ];
+        if (budget)
+            lines.push(theme.fg("dim", `      Console: ${budget}`));
+        lines.push(theme.fg("dim", api.provider === "opengateway" ? "      Balance requires the one-time monitor login · spend is from OmO records" : "      Provider balance not available · spend is from OmO records"));
+        if (api.error)
+            lines.push(theme.fg("error", `      ${api.error}`));
+        return lines;
+    }
+    const balance = c?.balance !== undefined ? `${formatMoney(c.balance, c.currency)} left` : "";
+    const month = api.spend?.monthly !== undefined ? ` · 30d ${formatMoney(api.spend.monthly)}` : api.localSpend ? ` · 30d ${formatMoney(api.localSpend.month)}` : "";
+    const status = api.error ? theme.fg("error", api.error) : `${balance}${month}`;
+    const lines = [`   ${pad(label, 20)} ${status}`];
+    if (api.plan)
+        lines.push(theme.fg("dim", `      ${api.plan}`));
+    if (budget)
+        lines.push(theme.fg("dim", `      Console: ${budget}`));
+    if (api.refreshError)
+        lines.push(theme.fg("dim", `      refresh failed (${api.refreshError}) · cached reading ${formatDuration(now - api.fetchedAt)} ago`));
+    return lines;
+}
+function groupedApiLines(group, now, theme) {
+    const spend = group.accounts[0]?.localSpend;
+    const lines = [];
+    if (spend) {
+        const capPct = spend.monthlyCap !== undefined && spend.monthlyCap > 0 ? ` (${((spend.month / spend.monthlyCap) * 100).toFixed(1)}% used)` : "";
+        lines.push(`   ${pad(group.title, 30)} today ${formatMoney(spend.today)} · 30d ${formatMoney(spend.month)}${spend.shared ? " · shared" : ""}`);
+        lines.push(theme.fg("dim", `      Shared cap: daily ${spend.dailyCap === undefined ? "none" : formatMoney(spend.dailyCap)} · 30d ${spend.monthlyCap === undefined ? "none" : formatMoney(spend.monthlyCap)}${capPct}`));
+    }
+    else {
+        lines.push(`   ${theme.bold(group.title)}`);
+    }
+    const commonError = group.accounts.every((account) => account.error === group.accounts[0]?.error) ? group.accounts[0]?.error : undefined;
+    for (const account of group.accounts) {
+        const budget = consoleBudgetText(account, now);
+        const detail = budget || (account.error && account.error !== commonError ? account.error : "Console reading unavailable for this key");
+        lines.push(`      ${pad(account.account, 12)} ${budget ? theme.fg("text", detail) : theme.fg("dim", detail)}`);
+        if (account.plan)
+            lines.push(theme.fg("dim", `        ${account.plan}`));
+    }
+    if (commonError)
+        lines.push(theme.fg("error", `      ${commonError}`));
+    return lines;
+}
 export function renderDashboard(state, width, theme, options = { keyHints: true, steeringNote: true }) {
     const now = state.generatedAt;
     const rule = theme.fg("borderMuted", "─".repeat(Math.max(10, width - 2)));
-    const age = state.updatedAt ? `updated ${formatDuration(now - state.updatedAt)} ago` : "no data yet";
+    const age = state.updatedAt ? (now - state.updatedAt < 60_000 ? "updated just now" : `updated ${formatDuration(now - state.updatedAt)} ago`) : "no data yet";
+    const version = state.version.current ? `OmO ${state.version.current}${state.version.available ? ` (available ${state.version.available})` : ""}` : "";
     const mode = state.config.steering ? `routing: ${state.config.routing}` : "routing: observe only";
+    const detail = [version, age, `poll ${formatDuration(state.pollSeconds * 1_000)}`, mode, `paid: ${state.config.paidPolicy}`].filter(Boolean).join(" · ");
     const lines = [
-        ` ${theme.bold(theme.fg("accent", "◆ OmO Usage"))}  ${theme.fg("dim", `${age} · ${mode} · paid: ${state.config.paidPolicy}`)}`,
+        ` ${theme.bold(theme.fg("accent", "◆ OmO Usage"))}  ${theme.fg("dim", detail)}`,
         rule,
     ];
     if (state.repairState !== undefined && state.repairState !== "patched" && state.repairState !== "fixed") {
@@ -172,23 +235,14 @@ export function renderDashboard(state, width, theme, options = { keyHints: true,
     }
     if (state.api.length > 0) {
         lines.push(` ${theme.bold("API credits")}`);
-        for (const api of state.api) {
-            if (api.localSpend) {
-                const spend = api.localSpend;
-                lines.push(`   ${pad(api.label, 20)} today ${formatMoney(spend.today)} · 30d ${formatMoney(spend.month)}`);
-                lines.push(theme.fg("dim", `      Shared cap: daily ${spend.dailyCap === undefined ? "none" : formatMoney(spend.dailyCap)} · 30d ${spend.monthlyCap === undefined ? "none" : formatMoney(spend.monthlyCap)}`));
-                lines.push(theme.fg("dim", "      Console credit balance unavailable"));
-                continue;
+        for (const group of state.apiGroups ?? groupApiAccounts(state.api)) {
+            if (group.accounts.length === 1) {
+                const api = group.accounts[0];
+                lines.push(...apiAccountLines(api, api.label, now, theme));
             }
-            const c = api.credits;
-            const balance = c?.balance !== undefined ? `${formatMoney(c.balance, c.currency)} left` : "";
-            const month = api.spend?.monthly !== undefined ? ` · 30d ${formatMoney(api.spend.monthly)}` : "";
-            const status = api.error ? theme.fg("error", api.error) : `${balance}${month}`;
-            lines.push(`   ${pad(api.label, 20)} ${status}`);
-            if (api.plan)
-                lines.push(theme.fg("dim", `      ${api.plan}`));
-            if (api.refreshError)
-                lines.push(theme.fg("dim", `      refresh failed (${api.refreshError}) · cached reading ${formatDuration(now - api.fetchedAt)} ago`));
+            else {
+                lines.push(...groupedApiLines(group, now, theme));
+            }
         }
         lines.push("");
     }

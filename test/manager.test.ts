@@ -74,6 +74,7 @@ describe("SkillManager", () => {
 		writeSkill(join(custom, "herdr"), "herdr", "user copy");
 		const skills = new SkillManager(box.agentDir, box.cwd, [{ origin: "custom", label: "Custom", path: custom, writable: true }]);
 		expect(skills.installBundled()).toEqual([
+			"anti-bs",
 			"apple-home",
 			"apple-suite",
 			"apple-tv",
@@ -87,6 +88,7 @@ describe("SkillManager", () => {
 			"eli5",
 			"fable-init",
 			"finder",
+			"game-film",
 			"handoff",
 			"init-readme",
 			"iphone-mirroring",
@@ -105,6 +107,7 @@ describe("SkillManager", () => {
 			"prompt-builder",
 			"readme-init",
 			"session-finder",
+			"side-hustle",
 			"slack-messenger",
 			"software-developer",
 			"sol-init",

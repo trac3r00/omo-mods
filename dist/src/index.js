@@ -1,6 +1,7 @@
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.js";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.js";
+import { refreshOmoVersionInfo } from "./shared/version.js";
 export const MODULES = MODULE_INFO;
 const TABS = ["chat", "usage", "skills", "activity", "setup"];
 export default async function omoMods(pi) {
@@ -52,6 +53,7 @@ export default async function omoMods(pi) {
     };
     pi.on("session_start", async (_event, ctx) => {
         hub.configure(extensionDataDir(ctx.agentDir));
+        void refreshOmoVersionInfo().catch(() => undefined);
     });
     pi.on("session_shutdown", async () => {
         await hub.close();

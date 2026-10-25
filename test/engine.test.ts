@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { UsageEngine } from "../src/modules/usage/engine.ts";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { API_CREDIT_READERS } from "../src/modules/usage/providers/api-credits.ts";
+import { OpenGatewayBalanceError } from "../src/modules/usage/providers/opengateway.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { buildDashboard } from "../src/modules/usage/view.ts";
@@ -96,6 +97,84 @@ describe("refresh failures", () => {
 			expect(dashboard.api.some((account) => account.provider === "opencode-go")).toBe(false);
 		} finally {
 			request.mockRestore();
+		}
+	});
+
+	test("multiple Anthropic API keys become separate shared-spend rows", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-anthropic-api-engine-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		const pool = {
+			slots: async () => [],
+			token: async () => undefined,
+			oauthToken: async () => undefined,
+			apiAccounts: async (provider: string) => provider === "anthropic"
+				? [
+					{ name: "default", label: "default", key: "key-a" },
+					{ name: "login-2", label: "login-2", key: "key-b" },
+				]
+				: [],
+		} as unknown as PoolAdapter;
+		const snapshot = await new UsageEngine(store, pool, () => 2_000).refresh({ providers: [] });
+		const rows = snapshot.accounts.filter((account) => account.provider === "anthropic");
+		expect(rows.map((account) => account.label)).toEqual(["Anthropic API · default", "Anthropic API · login-2"]);
+		expect(rows.every((account) => account.error?.includes("Admin API key"))).toBe(true);
+	});
+
+	test("a plan-less API reading keeps the last known account level", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-cursor-plan-engine-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		store.mergeAccounts([{
+			provider: "cursor", account: "default", label: "Cursor", source: "subscription", plan: "Ultra",
+			windows: [], subLimits: [], models: [], tier: "included", fetchedAt: 1_000,
+		}], 1_000);
+		const pool = {
+			slots: async () => [],
+			token: async () => undefined,
+			oauthToken: async () => "cursor-token",
+			apiAccounts: async () => [],
+		} as unknown as PoolAdapter;
+		const reader = API_CREDIT_READERS.find((item) => item.provider === "cursor");
+		if (!reader) throw new Error("missing Cursor reader");
+		const read = spyOn(reader, "read").mockResolvedValue({ windows: [], subLimits: [], models: [], tier: "included" });
+		try {
+			const snapshot = await new UsageEngine(store, pool, () => 2_000).refresh({ providers: [] });
+			expect(snapshot.accounts.find((account) => account.provider === "cursor")?.plan).toBe("Ultra");
+		} finally {
+			read.mockRestore();
+		}
+	});
+
+	test("OpenGateway login keeps its display label and drops a stale balance", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "omo-mods-opengateway-label-"));
+		dirs.push(dir);
+		const store = new UsageStore(dir);
+		store.mergeAccounts([{
+			provider: "opengateway", account: "default", label: "default", source: "api",
+			windows: [], subLimits: [], models: [], tier: "included", fetchedAt: 1_000,
+			credits: { kind: "api-balance", enabled: true, usable: true, balance: 29.02, currency: "USD" },
+		}], 1_000);
+		const pool = PoolAdapter.from({
+			modelRuntime: {
+				loadCredentialPool: async () => ({ repository: { mutateSlotState: async () => undefined }, rotation: { listRotationSlots: async () => [] } }),
+				getAuth: async () => undefined,
+				credentials: { read: async () => undefined },
+			},
+			authStorage: { modify: async () => undefined, read: async () => ({ type: "api_key", key: "gateway-key" }) },
+			getApiKeyForProvider: async (provider) => provider === "opengateway" ? "gateway-key" : undefined,
+		});
+		if ("unavailable" in pool) throw new Error(pool.unavailable);
+		const reader = API_CREDIT_READERS.find((item) => item.provider === "opengateway");
+		if (!reader) throw new Error("missing OpenGateway reader");
+		const read = spyOn(reader, "read").mockRejectedValue(new OpenGatewayBalanceError("login-required", "OpenGateway Billing session is signed out in the dedicated monitor profile; run /usage opengateway login"));
+		try {
+			const snapshot = await new UsageEngine(store, pool, () => 2_000).refresh({ providers: [] });
+			const row = snapshot.accounts.find((account) => account.provider === "opengateway");
+			expect(row).toMatchObject({ label: "OpenGateway", error: "OpenGateway Billing session is signed out in the dedicated monitor profile; run /usage opengateway login", tier: "unknown" });
+			expect(row?.credits).toBeUndefined();
+		} finally {
+			read.mockRestore();
 		}
 	});
 

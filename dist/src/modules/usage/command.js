@@ -35,7 +35,7 @@ async function openOverlay(ctx, rt, run, hub) {
     const onAction = async (action) => {
         const current = rt.ready().store.config();
         if (action === "refresh")
-            return run("refresh", {});
+            return run("refresh-console", {});
         if (action === "toggle-paid")
             return run("paid", { value: current.paidPolicy === "never" ? "last-resort" : "never" });
         if (action === "toggle-steering")
@@ -68,7 +68,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                 return ctx.ui.notify(rt.renderPlain(), "info");
             }
         case "refresh":
-            await run("refresh", {});
+            await run("refresh-console", {});
             return ctx.ui.notify(statusLine(rt.dashboard()) ?? "usage refreshed", "info");
         case "web":
             return openWeb(hub, ctx);

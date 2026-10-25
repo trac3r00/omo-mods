@@ -276,7 +276,7 @@ history.replaceState(null, "", location.pathname + "#" + tab);
 
 const TABS = [["chat","Chat","chat"],["usage","Usage","gauge"],["skills","Skills","sparkle"],["activity","Activity","pulse"],["setup","Setup","tool"]];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pct = (v) => v === undefined || v === null ? "–" : Math.round(v) + "%";
+const pct = (v) => v === undefined || v === null ? "–" : (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, "") + "%";
 const tok = (n) => n >= 1e9 ? (n/1e9).toFixed(2)+"B" : n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"k" : String(Math.round(n||0));
 const money = (v, cur) => v === undefined || v === null ? "–" : (cur && cur !== "USD" ? cur+" " : "$") + (v < 10 ? v.toFixed(2) : v.toFixed(0));
 const dur = (ms) => { if (!(ms > 0)) return "now"; const m = Math.round(ms/60000); if (m < 60) return m+"m"; const h = Math.floor(m/60); if (h < 24) return h+"h "+(m%60)+"m"; const d = Math.floor(h/24); return d+"d "+(h%24)+"h"; };

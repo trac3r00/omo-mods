@@ -3,6 +3,7 @@ import { summarizeExternal } from "./external.js";
 export const SUBSCRIPTION_PROVIDERS = [
     "anthropic-subscription",
     "chatgpt-subscription",
+    "cursor",
     "openai-codex",
     "opencode-go",
     "github-copilot",

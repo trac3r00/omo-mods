@@ -40,7 +40,7 @@ async function openWeb(hub: Hub, ctx: ExtensionContext): Promise<void> {
 async function openOverlay(ctx: ExtensionContext, rt: UsageRuntime, run: UsageAction, hub: Hub): Promise<void> {
 	const onAction = async (action: DashboardAction) => {
 		const current = rt.ready().store.config();
-		if (action === "refresh") return run("refresh", {});
+		if (action === "refresh") return run("refresh-console", {});
 		if (action === "toggle-paid") return run("paid", { value: current.paidPolicy === "never" ? "last-resort" : "never" });
 		if (action === "toggle-steering") return run("steering", { value: !current.steering });
 		if (action === "web") await openWeb(hub, ctx);
@@ -69,7 +69,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 				return ctx.ui.notify(rt.renderPlain(), "info");
 			}
 		case "refresh":
-			await run("refresh", {});
+			await run("refresh-console", {});
 			return ctx.ui.notify(statusLine(rt.dashboard()) ?? "usage refreshed", "info");
 		case "web":
 			return openWeb(hub, ctx);

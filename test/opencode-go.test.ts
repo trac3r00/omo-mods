@@ -29,4 +29,9 @@ describe("OpenCode Go usage", () => {
 	test("a response without windows is an error, not an empty success", () => {
 		expect(() => parseOpenCodeGo({ ok: true }, now)).toThrow("no quota windows");
 	});
+
+	test("the API-only fallback does not claim a subscription level", () => {
+		const parsed = parseOpenCodeGo({ usage: { rolling: { percent: 0 } } }, now);
+		expect(parsed.plan).toBe("OpenCode Go");
+	});
 });

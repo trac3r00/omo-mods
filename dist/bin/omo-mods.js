@@ -385,7 +385,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                         const key = JSON.stringify([identity ?? null, fileStamp(store.path("snapshot.json"))]);
                         if (key !== quotaIdentity || Date.now() - quotaAt >= 10_000) {
                             const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, ...(identity ? { identity } : {}), now: Date.now() });
-                            quota = { providers: state.providers, api: state.api };
+                            quota = { providers: state.providers, api: state.api, pollSeconds: state.pollSeconds };
                             quotaAt = Date.now();
                             quotaIdentity = key;
                         }

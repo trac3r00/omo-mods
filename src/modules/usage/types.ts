@@ -28,6 +28,23 @@ export interface CreditsInfo {
 	unlimited?: boolean;
 }
 
+/** Organization-level Anthropic Console budget, read from the signed-in Console page. */
+export interface ConsoleBudget {
+	/** Spendable credit shown by the Console: cash plus promotional credit. */
+	available: number;
+	/** Monthly spend limit configured in the Console. */
+	cap?: number;
+	spent?: number;
+	percentUsed?: number;
+	cash?: number;
+	promotional?: number;
+	currency: string;
+	organization?: string;
+	resetsAt?: number;
+	fetchedAt: number;
+	source: "anthropic-console";
+}
+
 export interface SpendInfo {
 	daily?: number;
 	weekly?: number;
@@ -61,13 +78,19 @@ export interface AccountUsage {
 	label: string;
 	source: AccountSource;
 	plan?: string;
+	/** Where a plan label came from; Console labels are not inferred from usage. */
+	planSource?: "console";
 	windows: UsageWindow[];
 	subLimits: UsageWindow[];
 	credits?: CreditsInfo;
+	/** Anthropic Console organization budget, when this key is present in that Console organization. */
+	console?: ConsoleBudget;
 	spend?: SpendInfo;
 	models: ModelAvailability[];
 	/** Codex: one-shot "reset my limit" credits available. */
 	resetCredits?: number;
+	/** Codex: how many of those credits can be applied to the current limit right now. */
+	resetCreditsApplicable?: number;
 	tier: QuotaTier;
 	fetchedAt: number;
 	error?: string;

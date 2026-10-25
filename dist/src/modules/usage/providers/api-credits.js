@@ -1,5 +1,10 @@
 import { isRecord, num } from "../util.js";
+import { consoleBudgetFor, readConsoleCache, openCodePlanFor } from "./console.js";
+import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.js";
 import { readOpenGatewayBalance } from "./opengateway.js";
+function consoleCache(context) {
+    return context?.cachePath ? readConsoleCache(context.cachePath) : { version: 1 };
+}
 function goWindow(id, raw, now) {
     if (!isRecord(raw))
         return undefined;
@@ -26,7 +31,7 @@ export function parseOpenCodeGo(body, now) {
         .filter((w) => w !== undefined);
     if (windows.length === 0)
         throw new Error("OpenCode Go usage response had no quota windows");
-    return { windows, subLimits: [], models: [], plan: "go", tier: windows.some((w) => w.usedPercent >= 100) ? "exhausted" : "included" };
+    return { windows, subLimits: [], models: [], plan: "OpenCode Go", tier: windows.some((w) => w.usedPercent >= 100) ? "exhausted" : "included" };
 }
 async function getJson(url, key, signal) {
     const response = await fetch(url, {
@@ -95,6 +100,37 @@ export function parseVercelCredits(body) {
 }
 export const API_CREDIT_READERS = [
     {
+        provider: CURSOR_PROVIDER,
+        label: "Cursor",
+        source: "subscription",
+        auth: "oauth",
+        timeoutMs: 15_000,
+        read: readCursorUsage,
+    },
+    {
+        provider: "anthropic",
+        label: "Anthropic API",
+        async read(key, _signal, context) {
+            const cache = consoleCache(context);
+            const budget = consoleBudgetFor(cache, key);
+            const organization = cache.anthropic?.billing.organization;
+            const knownKeys = (cache.anthropic?.keySuffixes.length ?? 0) > 0;
+            const capReached = budget?.cap !== undefined && budget.spent !== undefined ? budget.spent >= budget.cap : false;
+            return {
+                windows: [],
+                subLimits: [],
+                models: [],
+                tier: budget ? (capReached || budget.available <= 0 ? "exhausted" : "included") : "unknown",
+                ...(budget ? { console: budget } : {}),
+                error: budget
+                    ? "Per-key usage requires an Anthropic Admin API key; showing the Console organization budget and shared local spend"
+                    : knownKeys
+                        ? `Console key not found in ${organization ?? "the connected organization"}; per-key usage requires an Anthropic Admin API key`
+                        : "Per-key usage requires an Anthropic Admin API key; showing shared local spend",
+            };
+        },
+    },
+    {
         provider: "opengateway",
         label: "OpenGateway",
         timeoutMs: 30_000,
@@ -122,8 +158,10 @@ export const API_CREDIT_READERS = [
         provider: "opencode-go",
         label: "OpenCode Go",
         source: "subscription",
-        async read(key, signal) {
-            return parseOpenCodeGo(await getJson("https://opencode.ai/zen/go/v1/usage", key, signal), Date.now());
+        async read(key, signal, context) {
+            const parsed = parseOpenCodeGo(await getJson("https://opencode.ai/zen/go/v1/usage", key, signal), Date.now());
+            const plan = openCodePlanFor(consoleCache(context));
+            return { ...parsed, ...(plan ? { plan: plan.plan, planSource: "console" } : {}) };
         },
     },
 ];
