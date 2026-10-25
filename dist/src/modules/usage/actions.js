@@ -11,6 +11,11 @@ export function createUsageActions(rt) {
                 rt.announce(await engine.route({ allowPinChange: false }));
                 ledger.scan();
                 break;
+            case "refresh-console":
+                await engine.refresh({ forceConsole: true });
+                rt.announce(await engine.route({ allowPinChange: false }));
+                ledger.scan();
+                break;
             case "paid": {
                 const value = body.value === "never" ? "never" : "last-resort";
                 store.saveConfig({ paidPolicy: value });

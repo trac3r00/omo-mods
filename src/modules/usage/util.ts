@@ -63,6 +63,15 @@ export function formatMoney(value: number | undefined, currency = "USD"): string
 	return `${symbol}${value < 10 ? value.toFixed(2) : value.toFixed(0)}`;
 }
 
+/** Codex reset credits: the applicable count can be a real fraction of the available count. */
+export function resetCreditText(credits: { resetCredits?: number; resetCreditsApplicable?: number }): string {
+	const available = credits.resetCredits;
+	if (available === undefined || available <= 0) return "";
+	const suffix = available === 1 ? "" : "s";
+	if (credits.resetCreditsApplicable === undefined) return `${available} reset credit${suffix}`;
+	return `${credits.resetCreditsApplicable}/${available} reset credit${suffix} applicable`;
+}
+
 export function localDay(epochMs: number): string {
 	const d = new Date(epochMs);
 	const mm = String(d.getMonth() + 1).padStart(2, "0");

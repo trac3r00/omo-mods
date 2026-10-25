@@ -1,11 +1,12 @@
 import { color as c, pad, paint, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
 import type { TaskActivity, TaskState } from "../activity/collect.ts";
 import type { AccountUsage } from "../usage/types.ts";
-import { OPENGATEWAY_BILLING_URL, type ProviderView } from "../usage/view.ts";
+import { consoleBudgetShort, consoleBudgetText } from "../usage/api-format.ts";
+import { groupApiAccounts, OPENGATEWAY_BILLING_URL, type ApiAccount, type ProviderView } from "../usage/view.ts";
 import type { WatchdogState } from "../control/watch-state.ts";
 import type { QuotaMode } from "./config.ts";
 import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS, tildePath } from "./hud.ts";
-import { formatDuration, formatMoney, formatTokens } from "../usage/util.ts";
+import { formatDuration, formatMoney, formatTokens, resetCreditText } from "../usage/util.ts";
 import { type FeedItem, hitRate, type SessionUsage, type SessionView, type TodoPhase, todoProgress, type TodoStatus } from "./log.ts";
 import { type BackgroundJob, type JobKind, jobFailed, jobGlyph, jobKey } from "./jobs.ts";
 
@@ -177,10 +178,14 @@ function statusLines(hud: HudSnapshot | undefined, width: number): string[] {
 
 const WINDOW_SHORT: Record<string, string> = { "5h": "5h", daily: "day", weekly: "week", monthly: "month" };
 
+export type QuotaApi = AccountUsage & { localSpend?: { today: number; month: number; dailyCap?: number; monthlyCap?: number; shared?: boolean } };
+
 export interface QuotaData {
 	providers: readonly ProviderView[];
 	/** API-key providers (OpenRouter, gateways): prepaid credit and spend rather than rolling windows. */
-	api: readonly AccountUsage[];
+	api: readonly QuotaApi[];
+	/** How often the live quota reader refreshes; shown next to the reading age. */
+	pollSeconds?: number;
 }
 
 type AccountRow = ProviderView["accounts"][number];
@@ -213,8 +218,11 @@ export interface PooledWindow {
 	accounts: number;
 }
 
-/** Plan capacity relative to the provider's base plan; ChatGPT Pro is 20x Plus and Pro Lite 5x. Unknown plans count as 1. */
-const PLAN_WEIGHT: Record<string, Record<string, number>> = { "chatgpt-subscription": { plus: 1, prolite: 5, pro: 20 } };
+/** Plan capacity relative to the provider's base plan: ChatGPT Pro is 20x Plus and Pro Lite 5x, Claude Max is 5x or 20x Pro. Unknown plans count as 1. */
+const PLAN_WEIGHT: Record<string, Record<string, number>> = {
+	"chatgpt-subscription": { plus: 1, prolite: 5, pro: 20 },
+	"anthropic-subscription": { pro: 1, max: 5, "max 5x": 5, max5x: 5, "max 20x": 20, max20x: 20 },
+};
 
 function planWeight(account: AccountRow): number {
 	return (account.plan ? PLAN_WEIGHT[account.provider]?.[account.plan.toLowerCase()] : undefined) ?? 1;
@@ -322,7 +330,7 @@ function lastingWindows<T extends { kind: string }>(windows: readonly T[]): T[] 
  */
 export function quotaLines(quota: QuotaData, width: number, now: number, compact = false, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
-	const labelWidth = Math.min(12, Math.max(6, ...quota.providers.flatMap((p) => p.accounts.map((a) => visibleWidth(a.label)))));
+	const labelWidth = Math.min(12, Math.max(6, ...quota.providers.flatMap((p) => p.accounts.map((a) => visibleWidth(a.label))), ...quota.api.map((a) => visibleWidth(a.account))));
 	const barWidth = Math.max(6, Math.min(24, width - labelWidth - 33));
 	const pct = (used: number): string => pad(percentText(used, mode), 6);
 	for (const provider of quota.providers) {
@@ -357,23 +365,60 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 				const head = index === 0 ? `   ${mark} ${name}` : `     ${" ".repeat(labelWidth)}`;
 				lines.push(truncateToWidth(`${head} ${kind} ${quotaBar(window.usedPercent, barWidth, mode)} ${pct(window.usedPercent)}${index === 0 ? plan : ""}${reset}${index === 0 ? blocked : ""}`, width));
 			});
+			for (const window of account.subLimits) {
+				const reset = window.resetsAt ? c.dim(` · ${formatDuration(window.resetsAt - now)}`) : "";
+				const kind = pad(c.dim((window.scope ?? window.label).slice(0, 8)), 8);
+				lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${kind} ${quotaBar(window.usedPercent, barWidth, mode)} ${pct(window.usedPercent)}${reset}`, width));
+			}
+			const reached = account.windows.filter((window) => window.usedPercent >= 100);
+			if (reached.length > 0) {
+				const next = reached.filter((window) => window.resetsAt !== undefined).sort((a, b) => (a.resetsAt ?? 0) - (b.resetsAt ?? 0))[0];
+				const reset = next?.resetsAt ? `resets ${formatDuration(next.resetsAt - now)}` : "no reset reported";
+				const extra = account.tier === "paid" ? "using extra usage" : account.credits?.enabled ? "extra usage not spendable" : "no extra usage";
+				const resetCredit = resetCreditText(account);
+				const resets = resetCredit ? ` · ${resetCredit}` : "";
+				lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(`reached · ${reset} · ${extra}${resets}`)}`, width));
+			}
 		}
 	}
-	for (const account of quota.api) {
+	for (const group of groupApiAccounts(quota.api as readonly ApiAccount[])) {
+		if (group.accounts.length > 1) {
+			const first = group.accounts[0]!;
+			const spend = first.localSpend;
+			const spent = spend ? `today ${money(spend.today)} · 30d ${money(spend.month)}${spend.shared ? " · shared" : ""}` : "";
+			lines.push(truncateToWidth(`   ${c.bold(group.title)}${spent ? `  ${c.dim(spent)}` : ""}`, width));
+			const commonError = group.accounts.every((account) => account.error === first.error) ? first.error : undefined;
+			for (const account of group.accounts) {
+				const budget = consoleBudgetText(account, now);
+				const detail = budget || (account.error && account.error !== commonError ? account.error : "Console reading unavailable for this key");
+				lines.push(truncateToWidth(`     ${pad(account.account, labelWidth)} ${c.dim(detail)}`, width));
+			}
+			if (commonError) lines.push(truncateToWidth(`     ${c.dim(commonError)}`, width));
+			continue;
+		}
+		const account = group.accounts[0]!;
 		const credits = account.credits;
 		const currency = credits?.currency ?? account.spend?.currency ?? "USD";
 		const stale = account.refreshError;
 		const left = credits?.balance !== undefined ? `${money(credits.balance, currency)} left${stale ? " · stale" : ""}` : credits?.unlimited ? "unlimited" : "";
-		lines.push(spread(`   ${c.bold(account.label)}`, c.dim(`${left} `), width));
-		if (account.provider === "opengateway" && account.error && !credits) {
-			lines.push(truncateToWidth(`   ${c.dim("Monitor login: /usage opengateway login")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+		const login = account.provider === "opengateway" && account.error && !credits;
+		lines.push(spread(`   ${c.bold(account.label)}`, c.dim(`${login ? "login required" : left} `), width));
+		if (login) lines.push(truncateToWidth(`   ${c.dim("Monitor login: /usage opengateway login")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+		if (!credits) {
+			lines.push(localSpendLine(account, width, barWidth, mode));
+			const budget = consoleBudgetText(account, now);
+			if (budget) lines.push(truncateToWidth(`     ${c.dim(`Console: ${budget}`)}`, width));
+			if (!login && account.error) lines.push(truncateToWidth(`     ${c.dim(account.error)}`, width));
 			continue;
 		}
 		const share = creditShare(credits);
-		const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : ""].filter(Boolean).join(" · ");
+		const spend = [account.spend?.weekly ? `wk ${money(account.spend.weekly, currency)}` : "", account.spend?.monthly ? `mo ${money(account.spend.monthly, currency)}` : "", account.localSpend && account.spend?.monthly === undefined ? `${money(account.localSpend.month)} / 30d` : ""].filter(Boolean).join(" · ");
 		const tail = spend ? c.dim(` · ${spend}`) : "";
 		if (share) lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${pad(c.dim("credit"), 6)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${c.dim(` · ${share.basis}`)}${tail}`, width));
 		else lines.push(truncateToWidth(`     ${" ".repeat(labelWidth)} ${c.dim(creditNote(account))}${tail}`, width));
+		const budget = consoleBudgetText(account, now);
+		if (budget) lines.push(truncateToWidth(`     ${c.dim(`Console: ${budget}`)}`, width));
+		if (!login && account.error) lines.push(truncateToWidth(`     ${c.dim(account.error)}`, width));
 	}
 	return lines;
 }
@@ -387,6 +432,21 @@ export function quotaLines(quota: QuotaData, width: number, now: number, compact
 /** Percent used (or left) to one decimal, the precision the pooled totals actually carry. */
 function percentText(used: number, mode: QuotaMode): string {
 	return `${Math.max(0, mode === "used" ? used : 100 - used).toFixed(1)}%`;
+}
+
+function ageText(ms: number): string {
+	return ms < 60_000 ? `${Math.max(0, Math.round(ms / 1_000))}s` : formatDuration(ms);
+}
+
+function localSpendLine(account: QuotaApi, width: number, barWidth: number, mode: QuotaMode): string {
+	const spend = account.localSpend;
+	if (!spend) return truncateToWidth(`     ${c.dim(creditNote(account))}`, width);
+	const cap = spend.monthlyCap ?? spend.dailyCap;
+	const used = spend.monthlyCap !== undefined ? spend.month : spend.today;
+	const share = cap !== undefined && cap > 0 ? { percent: (used / cap) * 100, basis: `of ${money(cap)} shared cap` } : undefined;
+	const spent = `${money(spend.month)} / 30d${spend.today > 0 ? ` · ${money(spend.today)} today` : ""}${spend.shared ? " · shared" : ""}`;
+	if (!share) return truncateToWidth(`     ${c.dim(spent)}${c.dim(" · no cap")}`, width);
+	return truncateToWidth(`     ${pad(c.dim("spend"), 6)} ${quotaBar(share.percent, barWidth, mode)} ${pad(percentText(share.percent, mode), 6)}${c.dim(` · ${share.basis} · ${spent}`)}`, width);
 }
 
 /**
@@ -411,7 +471,8 @@ function creditNote(account: Pick<AccountRow, "error" | "credits">): string {
 
 export function quotaSummaryLines(quota: QuotaData, width: number, now: number, mode: QuotaMode = "used", interact: QuotaFocus = {}): string[] {
 	const lines: string[] = [];
-	const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...quota.api.map((a) => visibleWidth(a.label))));
+	const apiGroups = groupApiAccounts(quota.api as readonly ApiAccount[]);
+	const nameWidth = Math.min(17, Math.max(6, ...quota.providers.map((p) => visibleWidth(p.title)), ...apiGroups.map((group) => visibleWidth(group.title))));
 	// The bar gives way first, so the reset time and account count stay readable in a narrow column.
 	const barWidth = Math.max(6, Math.min(20, width - nameWidth - 36));
 	const pct = (used: number): string => pad(percentText(used, mode), 6);
@@ -437,27 +498,60 @@ export function quotaSummaryLines(quota: QuotaData, width: number, now: number, 
 		if (merged.length > 1) interact.rows?.set(lines.length, provider.id);
 		const others = pools.filter((pool) => pool !== tight).map((pool) => `${WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 5)} ${percentText(pool.usedPercent, mode)}`);
 		const rest = others.length ? c.dim(` · ${others.join(" · ")}`) : "";
-		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${rest}${count}`, width));
+		const extra = tight.usedPercent >= 100 ? merged.some((m) => m.account.tier === "paid") ? c.warn(" · using extra") : merged.some((m) => m.account.credits?.enabled) ? c.dim(" · extra unavailable") : c.dim(" · no extra") : "";
+		lines.push(truncateToWidth(`${name} ${kind} ${quotaBar(tight.usedPercent, barWidth, mode)} ${pct(tight.usedPercent)}${reset}${rest}${extra}${count}`, width));
 		if (merged.length > 1 && interact.focus === provider.id) lines.push(...accountBreakdownLines(provider, width, now, mode));
 		if (provider.accounts.length > 1 && interact.identity !== false) lines.push(...quotaIdentity(provider, width));
 		for (const { account } of merged) {
 			if (account.blockedUntil && account.blockedUntil > now) lines.push(truncateToWidth(`  ${c.warn(`${account.label} blocked ${formatDuration(account.blockedUntil - now)}`)}`, width));
 		}
 	}
-	for (const account of quota.api) {
+	for (const group of apiGroups) {
+		if (group.accounts.length > 1) {
+			const first = group.accounts[0]!;
+			const budget = group.accounts.find((account) => account.console);
+			const spend = first.localSpend;
+			const name = pad(c.bold(group.title), nameWidth);
+			const count = c.faint(` · ${group.accounts.length} keys`);
+			const consoleText = budget ? consoleBudgetShort(budget) : "";
+			if (consoleText) {
+				const spendText = spend ? c.dim(` · ${money(spend.month)} / 30d${spend.today > 0 ? ` · ${money(spend.today)} today` : ""}`) : "";
+				lines.push(truncateToWidth(`${name} ${c.dim(`Console ${consoleText}`)}${spendText}${count}`, width));
+			} else if (spend) {
+				lines.push(truncateToWidth(`${name} ${c.dim(`${money(spend.month)} / 30d${spend.today > 0 ? ` · ${money(spend.today)} today` : ""}`)}${count}`, width));
+			} else {
+				lines.push(truncateToWidth(`${name} ${c.dim("no balance reported")}${count}`, width));
+			}
+			continue;
+		}
+		const account = group.accounts[0]!;
 		const credits = account.credits;
 		const currency = credits?.currency ?? account.spend?.currency ?? "USD";
 		const share = creditShare(credits);
 		const stale = account.refreshError;
 		const left = credits?.balance !== undefined ? c.dim(` · ${money(credits.balance, currency)} left${stale ? " · stale" : ""}`) : "";
 		const name = pad(c.bold(account.label), nameWidth);
-		if (account.provider === "opengateway" && account.error && !credits) {
+		const login = account.provider === "opengateway" && account.error && !credits;
+		if (login) {
 			if (interact.identity === false) lines.push(truncateToWidth(`${name} ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
 			else lines.push(truncateToWidth(`${name} ${c.dim("monitor login required")}`, width), truncateToWidth(`   ${c.teal(OPENGATEWAY_BILLING_URL)}`, width));
+		}
+		if (!credits) {
+			const spend = account.localSpend;
+			const cap = spend?.monthlyCap ?? spend?.dailyCap;
+			const used = spend?.monthlyCap !== undefined ? spend.month : spend?.today;
+			const capShare = cap !== undefined && cap > 0 && used !== undefined ? { percent: (used / cap) * 100, basis: `of ${money(cap)} shared cap` } : undefined;
+			if (login) continue;
+			if (capShare) lines.push(truncateToWidth(`${name} ${pad(c.dim("spend"), 5)} ${quotaBar(capShare.percent, barWidth, mode)} ${pct(capShare.percent)}${c.dim(` · ${capShare.basis}`)}`, width));
+			else lines.push(truncateToWidth(`${name} ${c.dim(spend ? `${money(spend.month)} / 30d${spend.today > 0 ? ` · ${money(spend.today)} today` : ""}${cap === undefined ? " · no cap" : ""}` : creditNote(account))}`, width));
+			const budget = consoleBudgetShort(account);
+			if (budget) lines.push(truncateToWidth(`   ${c.dim(`Console ${budget}`)}`, width));
 			continue;
 		}
 		const exhausted = share?.basis === "exhausted" ? c.dim(" · exhausted") : "";
 		lines.push(truncateToWidth(share ? `${name} ${pad(c.dim("cred"), 5)} ${quotaBar(share.percent, barWidth, mode)} ${pct(share.percent)}${exhausted}${left}` : `${name} ${c.dim(creditNote(account))}${left}`, width));
+		const budget = consoleBudgetShort(account);
+		if (budget) lines.push(truncateToWidth(`   ${c.dim(`Console ${budget}`)}`, width));
 	}
 	return lines;
 }
@@ -585,7 +679,7 @@ export function renderClock(input: ClockInput, width: number, height: number): s
 	const at = input.lastRunAt === undefined ? "" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", ...zone }).format(new Date(input.lastRunAt));
 	const last = input.running ? c.ok(" ● running now") : input.lastRunAt === undefined ? c.faint(" no run yet") : ` ${c.dim("last run")} ${formatDuration(Math.max(0, input.now - input.lastRunAt))} ago ${c.dim(`(${at})`)}`;
 	const session = input.sessionId ? ` ${c.dim("session")} ${input.sessionId}` : c.faint(" session not reported yet");
-	const omo = input.omoVersion ? ` ${c.dim("OmO")} ${c.bold(input.omoVersion)}${input.omoUpdateVersion ? ` ${c.warn(`(update available: ${input.omoUpdateVersion})`)}` : ""}` : undefined;
+	const omo = input.omoVersion ? ` ${c.dim("OmO")} ${c.bold(input.omoVersion)}${input.omoUpdateVersion ? ` ${c.warn(`(available ${input.omoUpdateVersion})`)}` : ""}` : undefined;
 	const lines = [truncateToWidth(clockLine, width), truncateToWidth(` ${c.bold(day)}`, width), truncateToWidth(` ${badge}`, width), truncateToWidth(session, width), ...(omo ? [truncateToWidth(omo, width)] : []), truncateToWidth(last, width)];
 	// Herdr keeps a split at least a tenth of its column, so the pane is often taller than its lines: centre them.
 	const top = Math.max(0, Math.floor((height - lines.length) / 2));
@@ -824,7 +918,11 @@ export function quotaColumnLines(input: StripInput, width: number, height: numbe
 	if (input.quota.providers.length + input.quota.api.length === 0) return [];
 	const multi = input.quota.providers.some((p) => p.accounts.length > 1);
 	// The hint only shows in the live pane (which passes `interact`), so it never widens the column.
-	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${interact && multi ? c.teal(" · /usage account to switch") : ""}`;
+	const readings = [...input.quota.providers.flatMap((provider) => provider.accounts), ...input.quota.api].map((account) => account.fetchedAt).filter((at) => at > 0);
+	const newest = readings.length ? Math.max(...readings) : undefined;
+	const freshness = newest === undefined ? "" : ` · refreshed ${ageText(Math.max(0, input.now - newest))} ago`;
+	const cadence = input.quota.pollSeconds === undefined ? "" : ` · every ${formatDuration(input.quota.pollSeconds * 1_000)}`;
+	const head = `${c.bold("Quota")} ${c.dim(`% ${input.quotaMode ?? "used"}`)}${c.dim(`${freshness}${cadence}`)}${interact && multi ? c.teal(" · /usage account to switch") : ""}`;
 	const body = (focus: string | undefined, rows: Map<number, string>): string[] => {
 		const detail = quotaLines(input.quota, width, input.now, false, input.quotaMode, { ...(focus ? { focus } : {}), rows }).map((l) => l.replace(/^ {1,3}/, ""));
 		if (detail.length <= height - 1) return detail;
@@ -866,7 +964,7 @@ function flowQuotaColumns(input: StripInput, width: number, rows: number): strin
 	for (let n = 2; n * need + (n - 1) * gap.length <= width; n++) {
 		const colWidth = Math.floor((width - (n - 1) * gap.length) / n);
 		const lines = quotaLines(input.quota, colWidth, input.now, false, input.quotaMode, {}).map((l) => l.replace(/^ {1,3}/, ""));
-		const titles = [...input.quota.providers.map((p) => p.title), ...input.quota.api.map((a) => a.label)];
+		const titles = [...input.quota.providers.map((p) => p.title), ...groupApiAccounts(input.quota.api as readonly ApiAccount[]).map((group) => group.title)];
 		const startsProvider = (line: string): boolean => {
 			const text = line.replace(/\x1b\[[0-9;]*m/g, "");
 			// A provider header is its name alone or padded out to its right-aligned summary (never one space).

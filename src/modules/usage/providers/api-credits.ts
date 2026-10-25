@@ -1,13 +1,26 @@
 import type { AccountUsage, UsageWindow } from "../types.ts";
 import { isRecord, num } from "../util.ts";
+import { consoleBudgetFor, readConsoleCache, openCodePlanFor, type ConsoleCache } from "./console.ts";
+import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.ts";
 import { readOpenGatewayBalance } from "./opengateway.ts";
+
+export interface ApiCreditReadContext {
+	/** The usage store's Console cache; absent in direct reader tests. */
+	cachePath?: string;
+}
 
 export interface ApiCreditReader {
 	provider: string;
 	label: string;
 	source?: "api" | "subscription";
+	/** OAuth readers get the provider's refreshed access token instead of an API key. */
+	auth?: "api-key" | "oauth";
 	readonly timeoutMs?: number;
-	read(key: string, signal?: AbortSignal): Promise<Omit<AccountUsage, "provider" | "account" | "label" | "source" | "fetchedAt">>;
+	read(key: string, signal?: AbortSignal, context?: ApiCreditReadContext): Promise<Omit<AccountUsage, "provider" | "account" | "label" | "source" | "fetchedAt">>;
+}
+
+function consoleCache(context: ApiCreditReadContext | undefined): ConsoleCache {
+	return context?.cachePath ? readConsoleCache(context.cachePath) : { version: 1 };
 }
 
 function goWindow(id: "rolling" | "weekly" | "monthly", raw: unknown, now: number): UsageWindow | undefined {
@@ -34,7 +47,7 @@ export function parseOpenCodeGo(body: unknown, now: number): Omit<AccountUsage, 
 		.map((id) => goWindow(id, nested[id] ?? data[`${id}Usage`], now))
 		.filter((w): w is UsageWindow => w !== undefined);
 	if (windows.length === 0) throw new Error("OpenCode Go usage response had no quota windows");
-	return { windows, subLimits: [], models: [], plan: "go", tier: windows.some((w) => w.usedPercent >= 100) ? "exhausted" : "included" };
+	return { windows, subLimits: [], models: [], plan: "OpenCode Go", tier: windows.some((w) => w.usedPercent >= 100) ? "exhausted" : "included" };
 }
 
 async function getJson(url: string, key: string, signal?: AbortSignal): Promise<unknown> {
@@ -106,6 +119,37 @@ export function parseVercelCredits(body: unknown): Omit<AccountUsage, "provider"
 
 export const API_CREDIT_READERS: readonly ApiCreditReader[] = [
 	{
+		provider: CURSOR_PROVIDER,
+		label: "Cursor",
+		source: "subscription",
+		auth: "oauth",
+		timeoutMs: 15_000,
+		read: readCursorUsage,
+	},
+	{
+		provider: "anthropic",
+		label: "Anthropic API",
+		async read(key, _signal, context) {
+			const cache = consoleCache(context);
+			const budget = consoleBudgetFor(cache, key);
+			const organization = cache.anthropic?.billing.organization;
+			const knownKeys = (cache.anthropic?.keySuffixes.length ?? 0) > 0;
+			const capReached = budget?.cap !== undefined && budget.spent !== undefined ? budget.spent >= budget.cap : false;
+			return {
+				windows: [],
+				subLimits: [],
+				models: [],
+				tier: budget ? (capReached || budget.available <= 0 ? "exhausted" : "included") : "unknown",
+				...(budget ? { console: budget } : {}),
+				error: budget
+					? "Per-key usage requires an Anthropic Admin API key; showing the Console organization budget and shared local spend"
+					: knownKeys
+						? `Console key not found in ${organization ?? "the connected organization"}; per-key usage requires an Anthropic Admin API key`
+						: "Per-key usage requires an Anthropic Admin API key; showing shared local spend",
+			};
+		},
+	},
+	{
 		provider: "opengateway",
 		label: "OpenGateway",
 		timeoutMs: 30_000,
@@ -133,8 +177,10 @@ export const API_CREDIT_READERS: readonly ApiCreditReader[] = [
 		provider: "opencode-go",
 		label: "OpenCode Go",
 		source: "subscription",
-		async read(key, signal) {
-			return parseOpenCodeGo(await getJson("https://opencode.ai/zen/go/v1/usage", key, signal), Date.now());
+		async read(key, signal, context) {
+			const parsed = parseOpenCodeGo(await getJson("https://opencode.ai/zen/go/v1/usage", key, signal), Date.now());
+			const plan = openCodePlanFor(consoleCache(context));
+			return { ...parsed, ...(plan ? { plan: plan.plan, planSource: "console" as const } : {}) };
 		},
 	},
 ];

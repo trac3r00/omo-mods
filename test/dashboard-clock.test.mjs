@@ -102,7 +102,7 @@ test("renderClock draws no version line when the host reports none", () => {
 test("the Clock keeps the detected update beside the installed version", () => {
 	const text = renderClock({ now: 0, omoVersion: "5.1.35", omoUpdateVersion: "5.1.36" }, 80, 8)
 		.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
-	expect(text.find((line) => line.includes("5.1.35"))).toContain("OmO 5.1.35 (update available: 5.1.36)");
+	expect(text.find((line) => line.includes("5.1.35"))).toContain("OmO 5.1.35 (available 5.1.36)");
 });
 
 test("a fast model alias shows one fast indicator", () => {

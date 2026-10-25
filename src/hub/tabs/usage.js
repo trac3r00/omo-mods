@@ -56,6 +56,11 @@ function statusChips(list) {
   }).join("") + "</div>";
 }
 function rate(v) { return v === undefined ? "–" : (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%"; }
+function resetCreditText(a) {
+  if (!a.resetCredits) return "";
+  const suffix = a.resetCredits === 1 ? "" : "s";
+  return a.resetCreditsApplicable === undefined ? a.resetCredits + " reset credit" + suffix : a.resetCreditsApplicable + "/" + a.resetCredits + " applicable";
+}
 function secs(ms) { return ms === undefined ? "–" : (ms / 1000).toFixed(1) + "s"; }
 const table = (head, rows) => '<div class="table-wrap"><table class="table"><thead><tr>' + head.map((h, i) => "<th" + (i ? ' class="n"' : "") + ">" + h + "</th>").join("") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
 const tr = (cells) => "<tr>" + cells.map((c, i) => "<td" + (i ? ' class="n"' : "") + ">" + c + "</td>").join("") + "</tr>";
@@ -102,6 +107,10 @@ function accountOverview(accounts) {
 
 function accountRow(p, a, i, n, now) {
   const credits = a.credits ? (a.credits.kind === "extra-usage" ? "Extra usage: " : "Credits: ") + (!a.credits.enabled ? "off" : a.credits.unlimited ? "unlimited" : a.credits.balance !== undefined ? money(a.credits.balance, a.credits.currency) + " left" : a.credits.used !== undefined ? money(a.credits.used, a.credits.currency) + " used" : "on") : "";
+  const resetCredits = resetCreditText(a);
+  const reached = a.windows.filter((w) => w.usedPercent >= 100);
+  const nextReset = reached.filter((w) => w.resetsAt).sort((x, y) => x.resetsAt - y.resetsAt)[0];
+  const reachedLine = reached.length ? '<p class="note ' + (a.tier === "paid" ? "warn" : "bad") + '">quota reached · ' + esc(nextReset ? "resets in " + dur(nextReset.resetsAt - now) : "no reset reported") + " · " + esc(a.tier === "paid" ? "using extra usage" : a.credits && a.credits.enabled ? "extra usage not spendable" : "no extra usage") + "</p>" : "";
   const unavailable = (a.models || []).filter((m) => !m.available).map((m) => m.model + (m.availableAt ? " until " + dur(m.availableAt - now) : "")).join(", ");
   const key = esc(p.id) + "|" + esc(a.account);
   const tier = a.error ? chip("error", "bad") : a.tier === "exhausted" ? chip("exhausted", "bad") : a.tier === "included" ? chip("included", "ok") : a.tier === "paid" ? chip("paid", "warn") : chip(a.tier);
@@ -109,7 +118,8 @@ function accountRow(p, a, i, n, now) {
     a.error ? '<p class="note bad">' + esc(a.error) + "</p>" : "",
     a.refreshError ? '<p class="note">Refresh failed (' + esc(a.refreshError) + "). Showing the reading from " + dur(now - a.fetchedAt) + " ago.</p>" : "",
     a.forecastNote ? '<p class="note' + (a.forecast && a.forecast.runsOutAt ? " warn" : "") + '">' + esc(a.forecastNote) + " (estimate)</p>" : "",
-    credits ? '<p class="note">' + esc(credits) + (a.credits.enabled && !a.credits.usable ? " (not spendable)" : "") + (a.resetCredits ? " · limit-reset credits: " + a.resetCredits : "") + "</p>" : "",
+    reachedLine,
+    credits ? '<p class="note">' + esc(credits) + (a.credits.enabled && !a.credits.usable ? " (not spendable)" : "") + (resetCredits ? " · limit-reset credits: " + resetCredits : "") + "</p>" : "",
     unavailable ? '<p class="note">Unavailable: ' + esc(unavailable) + "</p>" : "",
     a.blockedByUs ? '<p class="note warn">Held back for ' + dur(a.blockedUntil - now) + ": " + esc(a.blockReason) + "</p>" : "",
     p.manualPin === a.account ? '<p class="note warn">Pinned manually. Priority routing is paused for this provider.</p>' : "",
@@ -131,9 +141,69 @@ function dailyChart(daily) {
   return '<div class="chart"><svg viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="Daily tokens with cache hit rate"><text x="0" y="12">' + tok(max) + "</text>" + bars + '<path d="' + line + '" fill="none" stroke="var(--ok)" stroke-width="2"/></svg><p class="hint">Bars: tokens per day · green line: cache hit rate</p></div>';
 }
 
+function apiGroups(s) {
+  if (Array.isArray(s.apiGroups) && s.apiGroups.length) return s.apiGroups;
+  const groups = new Map();
+  let otherIndex = 0;
+  for (const account of s.api) {
+    const key = account.provider === "anthropic" ? "anthropic" : "other\u0000" + otherIndex++;
+    const group = groups.get(key) || { provider: account.provider, title: account.provider === "anthropic" ? "Anthropic API" : account.label, accounts: [] };
+    group.accounts.push(account);
+    groups.set(key, group);
+  }
+  return Array.from(groups.values());
+}
+
+function apiConsoleText(account, now) {
+  const budget = account.console;
+  if (!budget) return "";
+  const parts = [];
+  if (budget.available !== undefined) parts.push(money(budget.available) + " available");
+  if (budget.cap !== undefined) parts.push(money(budget.cap) + " cap");
+  if (budget.spent !== undefined) parts.push(money(budget.spent) + " spent");
+  if (budget.percentUsed !== undefined) parts.push(budget.percentUsed.toFixed(1) + "% used");
+  const age = budget.fetchedAt ? (now - budget.fetchedAt < 60000 ? " · read just now" : " · read " + dur(now - budget.fetchedAt) + " ago") : "";
+  return parts.join(" · ") + age + (budget.organization ? " · " + budget.organization : "");
+}
+
+function apiSpendText(account) {
+  const spend = account.localSpend;
+  if (!spend) return "–";
+  return money(spend.today) + " today · " + money(spend.month) + " / 30d" + (spend.shared ? " · shared" : "") + (spend.dailyCap !== undefined ? " · shared daily cap " + money(spend.dailyCap) : "") + (spend.monthlyCap !== undefined ? " · " + (spend.monthlyCap > 0 ? pct((spend.month / spend.monthlyCap) * 100) + " of " + money(spend.monthlyCap) + " cap" : "no cap") : "");
+}
+
+function apiAvailableText(account, now) {
+  const budget = apiConsoleText(account, now);
+  if (budget) return budget;
+  if (account.credits && account.credits.balance !== undefined) return money(account.credits.balance, account.credits.currency) + " left";
+  if (account.error) return account.error;
+  return "–";
+}
+
+function apiCreditsCard(s, now) {
+  const groups = apiGroups(s);
+  const rows = groups.map((group) => {
+    if (group.accounts.length === 1) {
+      const account = group.accounts[0];
+      return tr([esc(account.label), esc(account.plan || ""), esc(apiAvailableText(account, now)), esc(apiSpendText(account))]);
+    }
+    const accounts = group.accounts.map((account) => {
+      const detail = apiAvailableText(account, now);
+      return '<div><b>' + esc(account.account) + '</b> <span>' + esc(detail) + '</span></div>';
+    }).join("");
+    return tr(['<b>' + esc(group.title) + '</b><span class="meta">' + group.accounts.length + ' keys</span>', "", accounts, esc(apiSpendText(group.accounts[0]))]);
+  });
+  return card("API credits", "Console caps and provider balances · /usage refresh updates the Console reading", table(["Provider", "Plan", "Available / cap", "Spend"], rows));
+}
+
 function renderUsage(s) {
   const now = s.generatedAt, c = s.config;
-  document.getElementById("age").textContent = s.updatedAt ? "Updated " + dur(now - s.updatedAt) + " ago" : "No usage data yet";
+  const version = s.version && s.version.current ? "OmO " + s.version.current + (s.version.available ? " (available " + s.version.available + ")" : "") : "";
+  const poll = s.pollSeconds ? "poll " + dur(s.pollSeconds * 1000) : "";
+  const age = s.updatedAt ? now - s.updatedAt : undefined;
+  const updated = age === undefined ? "" : age < 60_000 ? "updated just now" : "updated " + dur(age) + " ago";
+  const subtitle = [version, updated, poll].filter(Boolean).join(" · ");
+  document.getElementById("age").textContent = subtitle || "No usage data yet";
   const settings = '<div class="setting"><div class="lbl"><b>Steer accounts automatically</b><span>' + (s.steeringAvailable ? "Accounts drain top to bottom" + (c.autopilot ? "; autopilot picks the soonest reset until you reorder" : "") + ". Switches happen only before a new run, so the prompt cache stays warm." : "Live steering needs an open OmO session.") + '</span></div><button type="button" class="switch" role="switch" aria-checked="' + (c.steering ? "true" : "false") + '" aria-label="Steer accounts automatically" data-usage="steering"></button></div>'
     + '<div class="setting"><div class="lbl"><b>Paid credits</b><span>When included quota runs out.</span></div><div class="seg" role="group" aria-label="Paid credits"><button type="button" data-usage="paid" data-value="never" aria-pressed="' + (c.paidPolicy === "never") + '">Never</button><button type="button" data-usage="paid" data-value="last-resort" aria-pressed="' + (c.paidPolicy !== "never") + '">Last resort</button></div></div>'
     + '<div class="setting"><div class="lbl"><b>Server errors</b><span>' + (c.pauseOnServerError ? "Work pauses when a provider is down, instead of failing over." : "OmO's native retry handles provider outages.") + "</span></div>" + chip(c.pauseOnServerError ? "pause" : "native", c.pauseOnServerError ? "ok" : "") + "</div>" + statusChips(s.providerStatus || []);
@@ -149,12 +219,12 @@ function renderUsage(s) {
   cards.push(card("Tokens and cache", "from your OmO session logs", '<div class="stats">' + [["Today", t.today, t.cacheHit.today], ["7 days", t.week, t.cacheHit.week], ["30 days", t.month, t.cacheHit.month]].map(([k, a, h]) => stat(k, tok(a.total), "cache " + hit(h) + " · " + money(a.cost))).join("") + stat("All time", tok(t.all.total), money(t.all.cost)) + "</div>" + dailyChart(t.daily)
     + (t.byModel.length ? table(["Model (30d)", "Tokens", "Input", "Output", "Cache read", "Hit", "Cost"], t.byModel.slice(0, 10).map((r) => { const m = r.month, pr = m.input + m.cacheRead + m.cacheWrite; return tr([esc(r.bucket), tok(m.total), tok(m.input), tok(m.output), tok(m.cacheRead), pr ? Math.round(m.cacheRead / pr * 100) + "%" : "–", money(m.cost)]); })) : "")));
   cards.push(...insightsHtml(s, now));
-  cards.push(card("API credits", "", s.api.length ? table(["Provider", "Balance", "Spend"], s.api.map((a) => tr([esc(a.label), a.localSpend ? "Console balance unavailable" : a.error ? '<span class="err">' + esc(a.error) + "</span>" : money(a.credits && a.credits.balance, a.credits && a.credits.currency) + " left", a.localSpend ? money(a.localSpend.today) + " today · " + money(a.localSpend.month) + " / 30d" + (a.localSpend.dailyCap !== undefined ? " · shared daily cap " + money(a.localSpend.dailyCap) : "") + (a.localSpend.monthlyCap !== undefined ? " · shared 30d cap " + money(a.localSpend.monthlyCap) : "") : a.spend && a.spend.monthly !== undefined ? "30d " + money(a.spend.monthly) : a.spend && a.spend.total !== undefined ? "total " + money(a.spend.total) : "–"]))) : '<p class="hint">No API credit providers found.</p>'));
+  cards.push(s.api.length ? apiCreditsCard(s, now) : card("API credits", "", '<p class="hint">No API credit providers found.</p>'));
   cards.push(card("Models", s.models.available + " of " + s.models.total + " available", s.models.total ? table(["Provider", "Available"], s.models.byProvider.slice(0, 12).map((r) => tr([esc(r.provider), r.available + " / " + r.total]))) + (s.models.recent.length ? '<p class="note">New this week: ' + s.models.recent.map((m) => esc(m.provider + "/" + m.id)).join(", ") + "</p>" : "") : '<p class="hint">The model catalog is captured when OmO starts with this extension.</p>'));
   const chains = Object.entries(s.fallbackChains);
   cards.push(card("Model priority", "OmO fallback chains", chains.length ? chains.map(([k, v]) => '<div class="chain"><b>' + esc(k) + "</b> → " + v.map(esc).join(" → ") + "</div>").join("") + '<p class="hint">Change them with /fallback in OmO.</p>' : '<p class="hint">Shown while an OmO session is connected.</p>'));
   cards.push(card("Recent routing", "", s.events.length ? s.events.map((e) => '<div class="ev"><span class="t">' + new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</span>" + chip(e.kind, e.kind === "block" ? "bad" : e.kind === "pause" ? "warn" : e.kind === "clear" ? "ok" : "live") + "<span>" + esc([e.provider, e.from && e.to ? e.from + " → " + e.to : e.to].filter(Boolean).join(" ")) + ' <span class="why">' + esc(e.reason) + "</span></span></div>").join("") : '<p class="hint">Nothing yet.</p>'));
-  return "<style>" + USAGE_CSS + "</style>" + screen("Usage", s.updatedAt ? "updated " + dur(now - s.updatedAt) + " ago" : "", '<div class="grid-2">' + cards.join("") + "</div>");
+  return "<style>" + USAGE_CSS + "</style>" + screen("Usage", subtitle, '<div class="grid-2">' + cards.join("") + "</div>");
 }
 
 RENDER.usage = renderUsage;

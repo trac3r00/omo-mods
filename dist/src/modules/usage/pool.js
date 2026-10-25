@@ -1,4 +1,4 @@
-import { isRecord } from "./util.js";
+import { isRecord, safeLabel } from "./util.js";
 import { refreshClaudeToken } from "./claude-token.js";
 export const CODEX_PROVIDER = "chatgpt-subscription";
 export const ANTHROPIC_PROVIDER = "anthropic-subscription";
@@ -211,6 +211,35 @@ export class PoolAdapter {
     }
     async apiKey(provider) {
         return this.registry.getApiKeyForProvider?.(provider);
+    }
+    /**
+     * Every stored API key for a provider. The model registry only resolves providers it knows, so
+     * gateways and multi-key Anthropic accounts must be read from auth storage first.
+     */
+    async apiAccounts(provider) {
+        const credential = await this.credential(provider);
+        const stored = (credential?.accounts ?? []).flatMap((account) => {
+            if (typeof account.key !== "string" || !account.key)
+                return [];
+            return [{ name: account.name, label: safeLabel(account.displayName, account.name), key: account.key }];
+        });
+        if (stored.length > 0)
+            return stored;
+        if (typeof credential?.key === "string" && credential.key)
+            return [{ name: "default", label: "default", key: credential.key }];
+        const key = await this.registry.getApiKeyForProvider?.(provider);
+        return key ? [{ name: "default", label: "default", key }] : [];
+    }
+    /** A native OAuth provider refreshes through the engine; quota reads use the resolved access token. */
+    async oauthToken(provider) {
+        const result = await this.runtime.getAuth(provider);
+        if (!isRecord(result))
+            return undefined;
+        const auth = isRecord(result.auth) ? result.auth : undefined;
+        const access = typeof auth?.access === "string" ? auth.access : typeof result.access === "string" ? result.access : undefined;
+        if (access)
+            return access;
+        return typeof auth?.apiKey === "string" ? auth.apiKey : typeof result.apiKey === "string" ? result.apiKey : undefined;
     }
     /**
      * `autoPin` marks the pin as this extension's own: the repaired engine then moves only new

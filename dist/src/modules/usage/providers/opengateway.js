@@ -26,7 +26,7 @@ export class OpenGatewayBalanceError extends Error {
 }
 export function parseOpenGatewayBilling(raw) {
     if (isRecord(raw) && raw.loginRequired === true) {
-        throw new OpenGatewayBalanceError("login-required", "OpenGateway login required: /usage opengateway login");
+        throw new OpenGatewayBalanceError("login-required", "OpenGateway Billing session is signed out in the dedicated monitor profile; run /usage opengateway login");
     }
     const match = isRecord(raw) && typeof raw.balanceText === "string"
         ? /^\s*Current balance\s*(-?)\s*\$\s*(-?)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*$/.exec(raw.balanceText)
@@ -192,7 +192,9 @@ export async function finishOpenGatewayLogin() {
 const BILLING_READING = `new Promise(resolve => {
 	let observer;
 	let timer;
-	const finish = value => { observer?.disconnect(); clearTimeout(timer); resolve(value); };
+	let settle;
+	let candidate = "";
+	const finish = value => { observer?.disconnect(); clearTimeout(timer); clearTimeout(settle); resolve(value); };
 	const read = () => {
 		const main = document.querySelector("main");
 		const label = [...(main?.querySelectorAll("*") ?? [])].find(e =>
@@ -200,7 +202,12 @@ const BILLING_READING = `new Promise(resolve => {
 		const balanceText = label?.parentElement?.textContent;
 		if (balanceText && /\\$\\s*-?\\s*\\d/.test(balanceText)) {
 			const team = [...document.querySelectorAll("button")].find(e => /Team/.test(e.textContent))?.innerText;
-			finish({ balanceText, team });
+			const next = balanceText + "\\n" + (team ?? "");
+			if (next !== candidate) {
+				candidate = next;
+				clearTimeout(settle);
+				settle = setTimeout(() => finish({ balanceText, team }), 600);
+			}
 		} else if (document.querySelector('a[href="/login"]') ||
 			/Log in to OpenGateway/.test(document.querySelector("h1")?.textContent ?? "")) {
 			finish({ loginRequired: true });

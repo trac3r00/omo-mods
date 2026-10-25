@@ -3,6 +3,7 @@ import type { Hub, HubSection } from "./hub/hub.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
+import { refreshOmoVersionInfo } from "./shared/version.ts";
 
 export const MODULES = MODULE_INFO;
 
@@ -54,6 +55,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	} as unknown as Hub;
 	pi.on("session_start", async (_event, ctx) => {
 		hub.configure(extensionDataDir(ctx.agentDir));
+		void refreshOmoVersionInfo().catch(() => undefined);
 	});
 	pi.on("session_shutdown", async () => {
 		await hub.close();

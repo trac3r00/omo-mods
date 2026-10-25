@@ -98,7 +98,9 @@ export function parseWhamUsage(body: unknown, account: string, displayName: unkn
 	const review = parseRateLimit(body.code_review_rate_limit, "code-review:", "code review");
 	subLimits.push(...review.windows);
 	const credits = parseCredits(body.credits);
-	const resetCredits = isRecord(body.rate_limit_reset_credits) ? num(body.rate_limit_reset_credits.available_count) : undefined;
+	const resetCreditsRaw = isRecord(body.rate_limit_reset_credits) ? body.rate_limit_reset_credits : undefined;
+	const resetCredits = resetCreditsRaw ? num(resetCreditsRaw.available_count) : undefined;
+	const resetCreditsApplicable = resetCreditsRaw ? num(resetCreditsRaw.applicable_available_count) : undefined;
 	let tier: AccountUsage["tier"] = "included";
 	if (main.reached) tier = credits?.usable ? "paid" : "exhausted";
 	return {
@@ -109,6 +111,7 @@ export function parseWhamUsage(body: unknown, account: string, displayName: unkn
 		...(credits ? { credits } : {}),
 		models: parseModels(body.model_usage),
 		...(resetCredits === undefined ? {} : { resetCredits }),
+		...(resetCreditsApplicable === undefined ? {} : { resetCreditsApplicable }),
 		tier,
 		fetchedAt: now,
 	};

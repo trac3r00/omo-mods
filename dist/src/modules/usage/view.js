@@ -4,14 +4,32 @@ import { cacheHitRate, summarize } from "./ledger.js";
 import { headroomPercent } from "./policy.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
 import { StatusCache } from "./providers/status.js";
+import { CURSOR_PROVIDER } from "./providers/cursor.js";
 import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
+import { readOmoVersionInfo } from "../../shared/version.js";
 export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
 const TITLES = {
     [CODEX_PROVIDER]: "ChatGPT / Codex",
     [ANTHROPIC_PROVIDER]: "Claude",
+    [CURSOR_PROVIDER]: "Cursor",
     "opencode-go": "OpenCode Go",
 };
-const SHORT = { [CODEX_PROVIDER]: "codex", [ANTHROPIC_PROVIDER]: "claude", "opencode-go": "go" };
+const SHORT = { [CODEX_PROVIDER]: "codex", [ANTHROPIC_PROVIDER]: "claude", [CURSOR_PROVIDER]: "cursor", "opencode-go": "go" };
+export function groupApiAccounts(api) {
+    const groups = new Map();
+    let otherIndex = 0;
+    for (const account of api) {
+        const key = account.provider === "anthropic" ? "anthropic" : `other\u0000${otherIndex++}`;
+        const group = groups.get(key) ?? {
+            provider: account.provider,
+            title: account.provider === "anthropic" ? "Anthropic API" : account.label,
+            accounts: [],
+        };
+        group.accounts.push(account);
+        groups.set(key, group);
+    }
+    return [...groups.values()];
+}
 export function buildDashboard(input) {
     const { store, now } = input;
     const config = store.config();
@@ -46,8 +64,10 @@ export function buildDashboard(input) {
             const headroom = headroomPercent(account);
             const forecast = account.error ? undefined : forecastAccount(account, history, now);
             const note = forecastNote(forecast, now);
+            const subLimits = id === CURSOR_PROVIDER ? account.subLimits.filter((window) => window.id !== "auto") : account.subLimits;
             return {
                 ...account,
+                subLimits,
                 ...(forecast ? { forecast } : {}),
                 ...(note ? { forecastNote: note } : {}),
                 active: identity?.lastUsed === account.account,
@@ -84,10 +104,56 @@ export function buildDashboard(input) {
     }
     const weekAgo = now - 7 * 86_400_000;
     const firstSeenFloor = Math.min(...models.map((m) => m.firstSeen));
-    const api = snapshot.accounts.filter((a) => a.source === "api");
+    const spend = spendState(input.analytics, config, now);
+    const localSpend = (provider) => {
+        const byProvider = spend.byProvider[provider] ?? { today: 0, month: 0 };
+        return {
+            today: byProvider.today,
+            month: byProvider.month,
+            ...(config.spendCap.dailyUsd === undefined ? {} : { dailyCap: config.spendCap.dailyUsd }),
+            ...(config.spendCap.monthlyUsd === undefined ? {} : { monthlyCap: config.spendCap.monthlyUsd }),
+        };
+    };
+    const apiAccounts = snapshot.accounts.filter((a) => a.source === "api");
+    const apiCounts = new Map();
+    for (const account of apiAccounts)
+        apiCounts.set(account.provider, (apiCounts.get(account.provider) ?? 0) + 1);
+    const api = apiAccounts.map((account) => ({
+        ...account,
+        localSpend: {
+            ...localSpend(account.provider),
+            ...((apiCounts.get(account.provider) ?? 0) > 1 ? { shared: true } : {}),
+        },
+    }));
     const seenApi = new Set(api.map((a) => a.provider));
-    // Only OpenGateway gets a row without a reading: its row carries the login step. A provider whose
-    // models are merely available (an API key in the environment) has nothing actionable to show.
+    const capReached = (provider) => {
+        const reading = localSpend(provider);
+        return (reading.dailyCap !== undefined && reading.today >= reading.dailyCap) || (reading.monthlyCap !== undefined && reading.month >= reading.monthlyCap);
+    };
+    const addLocalApiRow = (provider, label) => {
+        if (seenApi.has(provider))
+            return;
+        const providerModels = models.filter((model) => model.available && model.provider === provider);
+        if (providerModels.length === 0 && spend.byProvider[provider] === undefined)
+            return;
+        const reading = localSpend(provider);
+        api.push({
+            provider,
+            account: "default",
+            label,
+            source: "api",
+            windows: [],
+            subLimits: [],
+            models: [],
+            tier: capReached(provider) ? "exhausted" : "included",
+            fetchedAt: now,
+            localSpend: reading,
+            ...(reading.month === 0 ? {} : { spend: { monthly: reading.month, currency: "USD" } }),
+        });
+        seenApi.add(provider);
+    };
+    addLocalApiRow("anthropic", "Anthropic API");
+    // OpenGateway keeps its actionable login row when no reading exists; local spend is still real.
     if (!seenApi.has("opengateway") && models.some((model) => model.available && model.provider === "opengateway")) {
         api.push({
             provider: "opengateway",
@@ -99,6 +165,7 @@ export function buildDashboard(input) {
             models: [],
             tier: "unknown",
             fetchedAt: now,
+            localSpend: localSpend("opengateway"),
             error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
         });
     }
@@ -106,10 +173,13 @@ export function buildDashboard(input) {
         generatedAt: now,
         updatedAt: snapshot.updatedAt,
         config,
+        pollSeconds: config.pollSeconds,
+        version: readOmoVersionInfo(now),
         steeringAvailable: input.steeringAvailable,
         ...(input.repairState === undefined ? {} : { repairState: input.repairState }),
         providers,
         api,
+        apiGroups: groupApiAccounts(api),
         tokens: {
             ...summary,
             cacheHit: {
@@ -132,7 +202,7 @@ export function buildDashboard(input) {
         fallbackChains: input.fallbackChains ?? {},
         events: store.events(30).reverse(),
         ...(input.analytics ? { insights: buildInsights(input.analytics, input.externalDays ?? {}, now) } : {}),
-        spend: spendState(input.analytics, config, now),
+        spend,
         providerStatus: Object.values(new StatusCache(store.path("status.json")).all()).filter((s) => !!s),
     };
 }

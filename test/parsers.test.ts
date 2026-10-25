@@ -61,6 +61,7 @@ describe("codex usage", () => {
 			{ model: "gpt-6-astra", available: false, availableAt: Date.parse("2026-09-26T08:15:50.701011Z"), creditsWouldEnable: true },
 		]);
 		expect(usage.resetCredits).toBe(1);
+		expect(usage.resetCreditsApplicable).toBe(1);
 		expect(JSON.stringify(usage)).not.toContain("example.com");
 	});
 

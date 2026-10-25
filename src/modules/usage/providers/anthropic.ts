@@ -24,6 +24,21 @@ function limitLabel(kind: string, scope: string | undefined): string {
 	return kind.replace(/_/g, " ");
 }
 
+/** Anthropic nests a scoped limit's model as `{ id, display_name }`; older payloads use a plain string. */
+function scopeName(value: unknown): string | undefined {
+	if (typeof value === "string") return value.trim() || undefined;
+	if (!isRecord(value)) return undefined;
+	if (typeof value.model === "string") return value.model.trim() || undefined;
+	if (isRecord(value.model)) {
+		for (const key of ["display_name", "displayName", "name", "id"] as const) {
+			const candidate = value.model[key];
+			if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+		}
+	}
+	if (typeof value.surface === "string") return value.surface.trim() || undefined;
+	return undefined;
+}
+
 interface ParsedLimits {
 	windows: UsageWindow[];
 	subLimits: UsageWindow[];
@@ -38,7 +53,7 @@ function fromLimitsArray(limits: unknown[]): ParsedLimits {
 		const group = typeof entry.group === "string" ? entry.group : "";
 		const percent = num(entry.percent);
 		if (percent === undefined) continue;
-		const scope = typeof entry.scope === "string" ? entry.scope : undefined;
+		const scope = scopeName(entry.scope);
 		const resetsAt = isoMs(entry.resets_at);
 		const window: UsageWindow = {
 			id: scope ? `${kind}:${scope}` : kind,
@@ -83,28 +98,38 @@ function fromLegacyFields(body: Record<string, unknown>): ParsedLimits {
 	return { windows, subLimits };
 }
 
+function moneyValue(value: unknown): number | undefined {
+	const direct = num(value);
+	if (direct !== undefined) return direct;
+	if (!isRecord(value)) return undefined;
+	const minor = num(value.amount_minor) ?? num(value.amountMinor);
+	if (minor !== undefined) return minor / 10 ** (num(value.exponent) ?? 2);
+	return num(value.amount) ?? num(value.value);
+}
+
 function parseExtraUsage(body: Record<string, unknown>): { credits?: CreditsInfo; monthly?: UsageWindow } {
 	const extra = isRecord(body.extra_usage) ? body.extra_usage : undefined;
 	const spend = isRecord(body.spend) ? body.spend : undefined;
 	if (!extra && !spend) return {};
 	const enabled = extra?.is_enabled === true || spend?.enabled === true;
-	const usedMinor = isRecord(spend?.used) ? num(spend.used.amount_minor) : undefined;
-	const exponent = isRecord(spend?.used) ? (num(spend.used.exponent) ?? 2) : 2;
-	const used = usedMinor !== undefined ? usedMinor / 10 ** exponent : num(extra?.used_credits);
-	const limit = num(extra?.monthly_limit);
+	const used = moneyValue(spend?.used) ?? num(extra?.used_credits);
+	const limit = moneyValue(spend?.limit) ?? moneyValue(spend?.cap) ?? num(extra?.monthly_limit);
+	const balance = moneyValue(spend?.balance) ?? (limit !== undefined && used !== undefined ? Math.max(0, limit - used) : undefined);
+	const utilization = num(spend?.percent) ?? num(extra?.utilization);
 	const currency =
 		(isRecord(spend?.used) && typeof spend.used.currency === "string" ? spend.used.currency : undefined) ??
+		(typeof spend?.currency === "string" ? spend.currency : undefined) ??
 		(typeof extra?.currency === "string" ? extra.currency : undefined);
+	const reached = extra?.spend_limit_reached === true || spend?.spend_limit_reached === true || (utilization !== undefined && utilization >= 100) || (balance !== undefined && balance <= 0);
 	const credits: CreditsInfo = {
 		kind: "extra-usage",
 		enabled,
-		usable: enabled && extra?.spend_limit_reached !== true,
+		usable: enabled && !reached,
 		...(used === undefined ? {} : { used }),
 		...(limit === undefined ? {} : { limit }),
-		...(limit !== undefined && used !== undefined ? { balance: Math.max(0, limit - used) } : {}),
+		...(balance === undefined ? {} : { balance }),
 		...(currency ? { currency } : {}),
 	};
-	const utilization = num(extra?.utilization);
 	const monthly: UsageWindow | undefined =
 		enabled && utilization !== undefined
 			? { id: "extra_usage", label: "Extra usage (monthly)", kind: "monthly", usedPercent: utilization }

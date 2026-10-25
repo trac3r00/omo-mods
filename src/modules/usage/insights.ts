@@ -5,6 +5,7 @@ import type { AccountUsage, UsageConfig } from "./types.ts";
 export const SUBSCRIPTION_PROVIDERS = [
 	"anthropic-subscription",
 	"chatgpt-subscription",
+	"cursor",
 	"openai-codex",
 	"opencode-go",
 	"github-copilot",
