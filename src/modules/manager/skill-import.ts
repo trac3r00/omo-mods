@@ -197,6 +197,10 @@ export interface BundledSync {
 	updated: string[];
 	/** Edited or hash-less copies left untouched. */
 	outdated: string[];
+	/** Unedited copies of skills this package no longer ships, moved to the restorable trash. */
+	retired: string[];
+	/** Edited or unprovable copies of retired skills, kept once as user-owned and reported. */
+	retained: string[];
 }
 
 /**
@@ -204,10 +208,10 @@ export interface BundledSync {
  * skill, except one declaring `omo-mods: overrides-native`, which only yields to copies the user owns.
  */
 export function installBundledSkills(manager: SkillManager, packageRoot: string = extensionPackageRoot()): BundledSync {
-	const result: BundledSync = { installed: [], updated: [], outdated: [] };
+	const result: BundledSync = { installed: [], updated: [], outdated: [], retired: [], retained: [] };
 	const custom = manager.roots().find((r) => r.origin === "custom");
 	const shipped = bundledSkills(packageRoot);
-	if (!custom || shipped.length === 0) return result;
+	if (!custom) return result;
 	const present = manager.list();
 	const imports = manager.provenance();
 	let changed = false;
@@ -237,6 +241,35 @@ export function installBundledSkills(manager: SkillManager, packageRoot: string 
 		cpSync(bundled.dir, target, { recursive: true, dereference: true });
 		imports[target] = { source: BUNDLED_SOURCE, importedAt: Date.now(), hash: bundled.hash };
 		result.installed.push(bundled.name);
+		changed = true;
+	}
+	const shippedNames = new Set(shipped.map((bundled) => bundled.name));
+	for (const [target, entry] of Object.entries(imports)) {
+		if (!isBundledSource(entry.source) || resolve(dirname(target)) !== resolve(custom.path)) continue;
+		const name = basename(target);
+		if (shippedNames.has(name)) continue;
+		if (!occupied(target)) {
+			delete imports[target];
+			changed = true;
+			continue;
+		}
+		let installed: string | undefined;
+		try {
+			if (lstatSync(target).isDirectory() && !lstatSync(target).isSymbolicLink()) installed = skillTreeHash(target);
+		} catch {
+			installed = undefined;
+		}
+		if (entry.hash && installed === entry.hash) {
+			try {
+				manager.remove(target);
+				result.retired.push(name);
+			} catch {
+				result.retained.push(name);
+			}
+		} else {
+			result.retained.push(name);
+		}
+		delete imports[target];
 		changed = true;
 	}
 	if (changed) manager.recordProvenance(imports);

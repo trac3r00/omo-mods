@@ -37,6 +37,10 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
                 ctx.ui.notify(`omo-mods installed ${installed.join(", ")} into ~/.agents/skills`, "info");
             if (updated.length > 0 && ctx.hasUI)
                 ctx.ui.notify(`omo-mods updated bundled skills: ${updated.join(", ")} (old copies in /skills trash)`, "info");
+            if (synced.retired.length > 0 && ctx.hasUI)
+                ctx.ui.notify(`omo-mods retired bundled skills: ${synced.retired.join(", ")} (restorable in /skills trash)`, "info");
+            if (synced.retained.length > 0 && ctx.hasUI)
+                ctx.ui.notify(`kept edited copies of retired skills: ${synced.retained.join(", ")} (now user-owned)`, "warning");
         }
         catch (error) {
             if (ctx.hasUI)
