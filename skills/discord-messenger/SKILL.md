@@ -1,6 +1,8 @@
 ---
 name: discord-messenger
-description: Read Discord server channels and draft or send replies from the CLI. Use when the user asks what's new on Discord, what someone said, or wants to reply. Send only after explicit approval of exact text and chat.
+description: "Read Discord channels and draft or send replies from the CLI. Use for Discord news or replying; send only after approval of exact text and channel. Not for Slack (slack-messenger) or KakaoTalk (kakao-messenger)."
+metadata:
+  version: "1.1.0"
 ---
 
 # Discord Messenger

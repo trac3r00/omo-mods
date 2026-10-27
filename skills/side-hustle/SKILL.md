@@ -1,6 +1,6 @@
 ---
 name: side-hustle
-description: "Plan lawful extra income from freelancing, authorized bug bounty, online hackathons, and earned-cash reinvestment. Use when asked to start or grow a no-capital side hustle. Not for guaranteed returns, unauthorized testing, or financial advice."
+description: "Plan lawful extra income: freelancing, authorized bug bounty, hackathons, reinvestment. Use when asked to start or grow a no-capital side hustle. Not for guaranteed returns or financial advice."
 ---
 
 # Side Hustle

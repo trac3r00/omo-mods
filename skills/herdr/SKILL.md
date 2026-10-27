@@ -1,7 +1,7 @@
 ---
 name: herdr
-description: "Drive Herdr, the terminal workspace manager: workspaces, tabs, panes, agent lifecycle, worktrees and its socket API. Use when the user mentions Herdr or when panes, tabs, sibling agents, or a persistent terminal session must be inspected or controlled."
-version: 1.0.0
+description: "Drive Herdr panes, tabs, agents, worktrees, and its socket API. Use when Herdr is mentioned or to inspect or control panes, tabs, or agents. Not for process lists (session-finder) or fleet supervision (watcher)."
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:
@@ -25,10 +25,10 @@ Reference set (read the one you need; every claim here is checkable against the 
 
 | File | Contents |
 |------|----------|
-| `references/cli-reference.md` | Every command group, every subcommand, every flag, with examples |
-| `references/api.md` | Socket API: envelope, 103 methods, event + subscription catalog, error codes, env injection |
-| `references/config.md` | Every `config.toml` section and key, keybinding actions, themes, UI/toast/sound knobs |
-| `references/integrations.md` | Supported agent kinds, per-client integration install/verify, what each integration writes |
+| [`references/cli-reference.md`](references/cli-reference.md) | Every command group, every subcommand, every flag, with examples |
+| [`references/api.md`](references/api.md) | Socket API: envelope, 103 methods, event + subscription catalog, error codes, env injection |
+| [`references/config.md`](references/config.md) | Every `config.toml` section and key, keybinding actions, themes, UI/toast/sound knobs |
+| [`references/integrations.md`](references/integrations.md) | Supported agent kinds, per-client integration install/verify, what each integration writes |
 
 ## Environment gate (do this first)
 
@@ -115,22 +115,10 @@ machine), `--remote <ssh-target>` (attach through SSH; `--remote-keybindings
 `completion <shell>`, `status`, `server`, `api`, `config`, `channel`, `workspace`,
 `worktree`, `tab`, `notification`, `agent`, `pane`, `session`, `machine`, `integration`.
 
-| Group | Subcommands (the full set) |
-|-------|----------------------------|
-| `workspace` | `list`, `create`, `get`, `focus`, `rename`, `report-metadata`, `close` |
-| `tab` | `list`, `create`, `get`, `focus`, `rename`, `close` |
-| `pane` | `list`, `current`, `get`, `layout`, `process-info`, `neighbor`, `edges`, `focus`, `resize`, `zoom`, `read`, `rename`, `input`, `split`, `swap`, `move`, `close`, `send-text`, `send-keys`, `wait-output`, `run`, `report-agent`, `report-agent-session`, `release-agent`, `report-metadata` |
-| `agent` | `list`, `get`, `read`, `send-keys`, `prompt`, `rename`, `focus`, `wait`, `attach`, `start`, `explain` |
-| `worktree` | `list`, `create`, `open`, `remove` |
-| `session` | `list`, `attach`, `stop`, `delete` |
-| `machine` | `list`, `add`, `rename`, `remove`, `enable`, `disable` |
-| `integration` | `install`, `uninstall`, `status` |
-| `notification` | `show` |
-| `config` | `check`, `reset-keys` |
-| `channel` | `show`, `set <stable\|preview>` |
-| `server` | `stop`, `reload-config`, `agent-manifests`, `update-agent-manifests`, `reload-agent-manifests` (bare `herdr server` runs headless) |
-| `api` | `snapshot`, `schema [--json] [--output PATH]` |
-| `status` | `[--json]`, `server`, `client` |
+Groups: `workspace`, `tab`, `pane`, `agent`, `worktree`, `session`, `machine`,
+`integration`, `notification`, `config`, `channel`, `server`, `api`, `status`. Every
+subcommand and flag is in `references/cli-reference.md`; run `herdr <group> --help`
+for the installed binary's exact surface.
 
 Beyond the CLI, protocol 22 exposes **103 socket methods** - including plugin management
 (`plugin.*`), event streaming (`events.subscribe`, `events.wait`), layout capture and
@@ -266,8 +254,7 @@ Keep `notification show` for genuine user-facing milestones, not progress chatte
 
 ## Socket API in one screen
 
-Every CLI verb is a thin wrapper over one method. The wire format is a JSON object per
-line over the session socket:
+Every CLI verb wraps one socket method. One JSON object per line:
 
 ```json
 {"id":"cli:pane:get","method":"pane.get","params":{"pane_id":"w1:p1"}}
@@ -275,42 +262,26 @@ line over the session socket:
 {"id":"cli:pane:get","error":{"code":"pane_not_found","message":"pane w99:p9 not found"}}
 ```
 
-`herdr api schema --json` prints the bundled JSON schema (protocol 22, `schema_version` 1,
-schemas: `request`, `success_response`, `error_response`, `event`, `subscription_event`);
-`herdr api snapshot` returns the live `{agents, panes, tabs, workspaces, layouts,
-focused_*}` document. 26 event types and 27 subscription types are catalogued in
-`references/api.md`.
-
-Exit codes: `0` success, `1` server/API error (JSON on stderr), `2` CLI syntax error.
+`herdr api schema --json` prints the schema; `herdr api snapshot` returns live
+`{agents, panes, tabs, workspaces, layouts, focused_*}`. All methods, events, and exit
+codes (`0` ok, `1` server error, `2` syntax): `references/api.md`.
 
 ## Configuration
 
-Path: `~/.config/herdr/config.toml` (`HERDR_CONFIG_PATH` overrides). Sections: `theme`,
-`terminal`, `update`, `keys`, `server`, `worktrees`, `ui` (sidebar, toasts, sound),
-`session`, `remote`, `experimental`, `advanced`. `herdr config check` validates;
-`herdr config reset-keys` backs up and clears custom keybindings; `herdr server
-reload-config` applies changes to the running server; `herdr --default-config` prints the
-annotated default. Full key-by-key reference: `references/config.md`.
+Path `~/.config/herdr/config.toml` (`HERDR_CONFIG_PATH` overrides); sections `theme`,
+`terminal`, `update`, `keys`, `server`, `worktrees`, `ui`, `session`, `remote`,
+`experimental`, `advanced`. `herdr config check` validates, `reset-keys` clears custom
+keybindings, and `herdr server reload-config` applies changes. Key-by-key reference:
+`references/config.md`.
 
 ## Client integrations
 
-`herdr integration install <target>` wires agent-state reporting into a client so Herdr can
-detect that agent, track lifecycle, and (when supported) resume its conversation after a
-server restart. 18 targets: `pi`, `omp`, `claude`, `codex`, `copilot`, `devin`, `droid`,
-`kimi`, `opencode`, `kilo`, `hermes`, `qodercli`, `qwen`, `cursor`, `mastracode`,
-`antigravity-cli`, `grok`, `letta` (experimental).
-
-```bash
-herdr integration status                 # path + version per target, "current"/"outdated"
-herdr integration status --outdated-only
-herdr integration install codex          # reinstall/upgrade; overwrites managed files
-```
-
-Installed integrations are version-stamped and marked managed - add custom hooks beside
-them, never inside them. Per-client paths, kinds, and verification steps:
-`references/integrations.md`. Agents Herdr can *start* are a separate, larger list (24
-kinds) - `gemini`, `agy`, `cline`, `kiro`, `amp`, `maki`, and `muse` have no matching
-state-reporting target, so their lifecycle falls back to screen detection.
+`herdr integration install <target>` wires agent-state reporting so Herdr can detect and
+resume that client; 18 targets, including `pi`, `claude`, `codex`, `opencode`, `grok`.
+`herdr integration status [--outdated-only]` reports each target's version. Installed
+integrations are managed - add hooks beside them, never inside. Paths and verification:
+`references/integrations.md`. Agents Herdr can *start* without a state target (for
+example `gemini`, `cline`, `amp`) fall back to screen detection.
 
 ## Safety and etiquette
 

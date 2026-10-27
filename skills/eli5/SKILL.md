@@ -1,6 +1,8 @@
 ---
 name: eli5
-description: "Explain topics, code, concepts, or errors for a specific audience. Use for ELI5, explain like I am, explain this to my manager or family, break this down for a grade level, or simplify this for a non-technical audience. Defaults to age 5 when no audience is given."
+description: "Explain topics, code, concepts, or errors for a named audience: age, grade, role, or family. Use for ELI5 or simplifying for a non-technical reader. Not for code review, debugging, or project docs."
+metadata:
+  version: "1.1.0"
 ---
 
 # Explain Like I Am... (ELI5)

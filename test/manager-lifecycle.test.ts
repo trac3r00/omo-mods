@@ -22,7 +22,7 @@ test("publishes skills installed after the reload resource scan", async () => {
 	const custom = join(root, "custom");
 	const roots: SkillRoot[] = [{ origin: "custom", label: "Custom", path: custom, writable: true }];
 	const skills = new SkillManager(join(root, "agent"), root, roots);
-	const names = ["project-management", "software-developer", "handoff", "notion", "obsidian-vault", "optimize-omo-config"];
+	const names = ["watcher", "notion", "obsidian-vault", "optimize-omo-config", "claude-design", "project-sessions"];
 	expect(names.some((name) => existsSync(join(custom, name, "SKILL.md")))).toBe(false);
 	const pi = {
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
@@ -61,6 +61,6 @@ test("app-server and RPC hosts get the bundled skills without a UI; one-shot pri
 			hasUI: false,
 			ui: { notify: () => { throw new Error("no UI to notify"); } },
 		});
-		expect(existsSync(join(custom, "handoff", "SKILL.md"))).toBe(expected);
+		expect(existsSync(join(custom, "watcher", "SKILL.md"))).toBe(expected);
 	}
 });

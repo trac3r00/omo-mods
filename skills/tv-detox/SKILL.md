@@ -1,6 +1,6 @@
 ---
 name: tv-detox
-description: Clean up a slow Android TV or Google TV over adb and optionally install the open-source TV Detox home screen (github.com/Ansub/tv-detox). Use when asked to speed up, debloat, remove ads from, or replace the home screen of an Android TV, Google TV, Chromecast with Google TV, Nvidia Shield, or similar box.
+description: Clean up a slow Android or Google TV over adb; optionally install the TV Detox home screen. Use when debloating, killing ads, or replacing an Android/Google TV home screen. Not for Roku, Tizen, webOS, or Apple TV.
 when_to_use: "Use for explicit Android TV / Google TV cleanup requests where the agent's machine can reach the TV over adb on the same network. Not for Roku, Samsung Tizen, LG webOS or Apple TV."
 version: 1.0.0
 license: MIT

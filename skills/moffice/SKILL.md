@@ -1,8 +1,8 @@
 ---
 name: moffice
-description: Drives Microsoft Word, Excel, and PowerPoint through their macOS AppleScript dictionaries to inspect, edit, create, and export documents. Use when asked to work with locally installed Microsoft Office files or inspect Office installation status on this Mac.
+description: "Drive Word, Excel, and PowerPoint via macOS AppleScript: inspect, edit, create, export. Use for installed Office files or install status. Not for Pages/Numbers/Keynote, Notes (apple-suite), or screenshots (appshot)."
 when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
-version: 1.1.0
+version: 1.1.1
 license: MIT
 metadata:
   agentskills:

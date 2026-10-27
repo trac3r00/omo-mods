@@ -1,7 +1,7 @@
 ---
 name: pro-review
-description: "Explicit GPT-6 Pro code review: scope the change set, send a hazard-filtered brief through the pinned guarded ChatGPT browser transport, machine-check the report, and verify findings locally. Use only when invoked as /pro-review, $pro-review, or /skill:pro-review."
-version: 1.0.0
+description: "Explicit GPT-6 Pro second-opinion code review: scoped brief through the pinned guarded ChatGPT transport, machine-checked report, local verification. Use only as /pro-review or $pro-review. Not for routine self-review, lint, or tests."
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

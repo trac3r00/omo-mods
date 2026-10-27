@@ -1,7 +1,7 @@
 ---
 name: optimize-omo-config
-description: "Inventory actual OmO model access and prepare reproducible, evidence-backed category/role configuration proposals. Use when asked to optimize model routing; never silently apply configuration or infer entitlement from a catalog."
-version: 1.0.0
+description: "Inventory real OmO model access; prepare evidence-backed category and role routing proposals. Use when asked to optimize model routing. Not for applying config, inferring entitlement, or usage reporting."
+version: 1.0.1
 ---
 
 # Optimize OmO configuration
@@ -131,5 +131,5 @@ exit 2 means invalid input. **Exit 0 is not deployment or full native validation
 Do not write live config, change accounts, pin providers, install packages, or
 restart sessions merely to prepare a proposal. Applying a reviewed diff requires
 explicit authorization for that destination. If the user is away under
-`handoff`, record missing budget, access, or approval in plain text and continue
+`watcher`, record missing budget, access, or approval in plain text and continue
 independent inventory and analysis rather than opening question tools.

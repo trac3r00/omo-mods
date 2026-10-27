@@ -1,8 +1,8 @@
 ---
 name: iphone-mirroring
-description: Drives the macOS iPhone Mirroring app - connection state, screenshots of the mirrored iPhone, Home Screen / App Switcher / Spotlight, opening an iPhone app by name, tapping, swiping, typing and keys - through the macOS Accessibility and CoreGraphics APIs. Use when the user wants something looked at or done on their iPhone from the Mac.
+description: "Drive iPhone Mirroring: state, screenshots, app launches, taps, swipes, typing. Use when the user wants to see or act on the iPhone from the Mac. Not for calls (phone-facetime) or Messages (apple-suite)."
 when_to_use: "Use when the user explicitly asks to see or operate their iPhone through iPhone Mirroring. Reading state and screenshots are safe; taps, typing and app launches act on the real phone, so run them only for the user's request and never send messages, pay, delete, or change settings without their explicit go-ahead."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

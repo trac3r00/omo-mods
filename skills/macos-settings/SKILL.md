@@ -1,8 +1,8 @@
 ---
 name: macos-settings
-description: Reads common macOS Tahoe settings, changes appearance, audio or Wi-Fi, and opens System Settings panes. Use when someone asks for a Mac setting, its current state, or a specific System Settings page.
+description: "Read macOS settings; change appearance, audio, or Wi-Fi; open System Settings panes. Use for a Mac setting or pane. Not for app controls (moffice, spotify, apple-tv) or health metrics (sys-health)."
 when_to_use: "Use on macOS when asked to inspect or change appearance, volume, Wi-Fi, Bluetooth status, battery, sleep settings, or to open a System Settings pane. Require an explicit request and --yes before changing Wi-Fi power."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

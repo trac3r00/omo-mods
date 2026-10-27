@@ -1,10 +1,10 @@
 ---
 name: claude-design
-description: "Create, revise, validate, export, or implement Claude Artifacts: Docs, Slides/PowerPoint, Design, and Dashboards. Uses OmO's signed-in browser with type-specific briefs, validation, resumable sessions, native todos, and subagents. Not generic local frontend work."
+description: "Create or revise Claude Artifacts: Docs, Slides, Design, Dashboards, through OmO's signed-in browser. Use only when invoked as $claude-design. Not for local frontend work (frontend) or plain browsing (browser)."
 compatibility: "Requires the host browser skill and a Claude account with access to the requested artifact template. Optional local session helper requires Node.js 24+. No Claude Code, API key, MCP server, or new browser runtime."
 disable-model-invocation: true
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   evaluation: "Four-template chooser observed; Design creation/export baseline and local session helper tested. Docs, Slides, and Dashboard generation not live-tested."
 ---
 

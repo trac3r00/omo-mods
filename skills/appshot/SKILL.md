@@ -1,8 +1,8 @@
 ---
 name: appshot
-description: Captures a macOS app window, full screen, or interactive region with the native screencapture command. Use for visual QA evidence, documenting desktop state, or showing what an app looks like now; it creates still PNGs and is not a screen recorder or OCR tool; judging whether the captured UI looks right belongs to visual-qa.
+description: "Capture a macOS window, screen, or region as a still PNG with screencapture. Use for visual QA evidence or desktop state. Not for recording, OCR, UI judgment (visual-qa), or app data (finder)."
 when_to_use: "Use when a macOS screenshot is needed for evidence or visual inspection. Treat full-screen and app captures as potentially private; capture only the requested surface."
-version: 1.0.2
+version: 1.0.3
 license: MIT
 metadata:
   agentskills:

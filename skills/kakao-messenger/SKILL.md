@@ -1,6 +1,8 @@
 ---
 name: kakao-messenger
-description: Read and reply to KakaoTalk (카카오톡, 카톡) through the signed-in Mac app. Use when the user asks what's new on KakaoTalk, what someone said there, or wants to reply. Send only after explicit approval of exact text and chat.
+description: "Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying; send only after approval of exact text and chat. Not for Slack (slack-messenger) or calls (phone-facetime)."
+metadata:
+  version: "1.1.0"
 ---
 
 # KakaoTalk Messenger

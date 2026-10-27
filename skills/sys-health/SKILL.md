@@ -1,8 +1,8 @@
 ---
 name: sys-health
-description: Produces a point-in-time machine health report for disk usage, memory pressure, load average, top CPU processes, and zombie processes using native system interfaces. Use before blaming code, before heavy jobs, or as a resource budget gate; it is not a metrics daemon.
+description: "Produce a point-in-time Mac health report: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. Not for a metrics daemon, process inventory (session-finder), or fleet supervision (watcher)."
 when_to_use: "Use when checking whether the current Mac is resource-starved or when a heavy agent workload needs a disk or memory preflight."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

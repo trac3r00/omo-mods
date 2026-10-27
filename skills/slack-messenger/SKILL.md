@@ -1,6 +1,8 @@
 ---
 name: slack-messenger
-description: Read Slack chats and draft or send replies from the CLI. Use when the user asks what's new in Slack, what someone said there, or wants to reply. Send only after explicit approval of exact text and chat.
+description: "Read Slack chats and draft or send replies from the CLI. Use for Slack news or replying; send only after approval of exact text and channel. Not for Discord (discord-messenger) or KakaoTalk (kakao-messenger)."
+metadata:
+  version: "1.1.0"
 ---
 
 # Slack Messenger

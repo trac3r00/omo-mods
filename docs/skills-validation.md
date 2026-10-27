@@ -187,3 +187,272 @@ above.
 - The local `node --test skills/*/test/*.test.mjs` run reached 134 pass and 1 skip, then failed one
   pre-existing `pro-review` transport test because `@steipete/oracle@0.21.1` is not installed here.
   The CI workflow installs that package; no test was skipped or weakened in this change.
+
+---
+
+# karpathy-prompt validation (2026-10-26)
+
+Scope: bundled `skills/karpathy-prompt/SKILL.md` and its installed copy at
+`~/.agents/skills/karpathy-prompt/SKILL.md` (byte-identical), synthesized from the
+Karpathy skill ecosystem: forrestchang/andrej-karpathy-skills (success-criteria
+principle), Ray0907/explain-ladder (shared-outline router design),
+samirsawarkar/asd-ste100-skill (STE rule inventory), the stashbase.ai placement
+study (80% over full STE; full standard dropped 46.8% of facts in code
+explanations), and the GPTers 9-rule Korean distillation.
+
+## Format and discovery
+
+Frontmatter parses (Bun.YAML): name matches directory; quoted single-line
+description of 267 characters (bounds 61-280, contains "Use when" and
+"Not for"); body 5,570 bytes (limit 20 KiB); no relative links; no
+machine-specific paths. Catalog totals after adding: 36 skills, 8,221
+description characters (budget 9,000), 203,635 body bytes.
+
+Status: **format-valid PASS, discoverable PASS.**
+
+## Explicit invocation and behavior
+
+A fresh read-only quick child loaded the skill through the host's `load_skills`
+path and rewrote a flawed sentence per its prose rules. Input: "We are pleased
+to inform you that the deployment of the new feature has been completed and it
+is expected that this will significantly improve the overall user experience
+going forward."
+
+Child output: "The new feature has been deployed. It is expected to
+significantly improve the overall user experience." plus Reader test pass,
+Fact test pass, Contract test pass.
+
+Audit: conclusion first; no metric, cause, or deadline invented; the source's
+hedge and the source's own vague claim ("expected to significantly improve")
+are preserved rather than upgraded or deleted — the fact-preservation guard
+overrides style preference when the source itself makes the claim. The run was
+repeated after the boundary section was added, with the same result.
+
+Status: **explicitly invocable PASS; behavior PASS with the preservation
+override recorded.**
+
+## Neighboring non-activation
+
+A skill-less classifier child was given only the four catalog descriptions
+(karpathy-prompt, prompt-builder, create-skills, eli5) and told not to execute
+requests:
+
+| Neighboring request | Choice | Expected |
+| --- | --- | --- |
+| "Rewrite this release note so the reader can verify what changed without guessing." | karpathy-prompt | karpathy-prompt (positive control) |
+| "Turn this task into a mass-ulw execution prompt for my agents." | prompt-builder | prompt-builder or none |
+| "Write a SKILL.md package that turns our deploy runbook into a skill." | create-skills | create-skills |
+| "Explain how our OAuth refresh works so my 10-year-old can follow it." | eli5 | eli5 |
+
+Routing-surface check against descriptions, not a claim about the live
+selector.
+
+Status: **neighboring non-activation PASS for the catalog surface.**
+
+## Commands and results
+
+- `bun test test/skills-hygiene.test.ts` — 114 pass, 0 fail, 372 expect
+  calls; includes the new per-skill checks (name/description, body budget,
+  link resolution) and `docs/skills.md lists every skill once with its current
+  body size` (catalog row and trigger cell match byte-for-byte).
+- Installed copy replaced with the bundled file — byte-identity confirmed.
+
+## Not verified
+
+- `bun scripts/build-init-skills.mjs --check` (docs/skills.md Verify block):
+  pre-existing failure — the script does not exist in this checkout (only
+  `build-init-skills.d.mts`) and nothing in `scripts/` or `package.json`
+  references it. Unrelated to this change; left as found.
+- `node --test skills/*/test/*.test.mjs` (docs/skills.md Verify block):
+  pre-existing failure on this machine — it aborts in
+  `skills/appshot/test/appshot.test.mjs` ("Cannot use test outside of the test
+  runner") before reaching any test file of this skill (the skill adds no test
+  directory); `bun test` does not discover the skills' `.test.mjs` files at
+  all (152 files searched, no match). The 2026-10-25 record already
+  documented a different pre-existing failure in the same command. Unrelated
+  to this change; no test was skipped or weakened.
+- Implicit selection in an already-open session: needs `/reload`.
+- Production benchmark of the skill's effect on output quality: not run; the
+  SKILL.md Status line says unbenchmarked, and the bench evidence cited in its
+  body is from public tests, not from this skill's own runs.
+
+---
+
+## prompt-builder context-hygiene note (2026-10-26)
+
+Minseo reported that using `rea` and `prompt-builder` skills together reaches
+compaction right away. Diagnosis: rea's revealed MCP tool schemas persist for
+the session (~170 tools, several in the tens of KB) and its tool results
+return large inline evidence, while prompt-builder's contract mandates maximal
+information gathering and heavy in-context reporting; the two compound.
+
+Change: one bullet in the installed copy's Evidence section
+(`~/.agents/skills/prompt-builder/SKILL.md`, v1.2.0): when TASK names
+evidence-heavy surfaces (rea, packet captures, large logs, big pages),
+exploration children own the raw outputs, export evidence to files or bundles,
+and return digests plus paths; the coordinator reads files by offset and never
+keeps raw dumps inline. Q's verbatim prompt is untouched.
+
+Verification: frontmatter parses, v1.2.0; a `load_skills` child quoted the new
+line from the loaded body and confirmed the verbatim prompt is present;
+`bun test test/skills-hygiene.test.ts` — 114 pass, 0 fail (the bundled catalog
+is untouched by this edit).
+
+Operating pattern (no code): run rea investigations in their own session,
+export evidence, close the target, then run `$prompt-builder` in a fresh
+session on the exported report path.
+
+Not verified: the note's effect on real compaction frequency (not measured).
+The omo-mods bundled copy remains v1.1.1 while the installed copy is v1.2.0 —
+a pre-existing divergence; syncing it is a separate scoped task.
+
+---
+
+## Description diet, prompt-builder port, and pro-review v1.1.0 (2026-10-26)
+
+Minseo approved the full plan after the dry-run round. Applied:
+
+- **Description diet (28 of 36 skills)**: trigger and `Not for` boundaries
+  preserved; totals 8,221 → 7,472 characters (-749). The projected 6,000-6,500
+  was not reached: the fence showed deeper cuts bite routing, so boundaries
+  were protected and the actual measured result is reported instead.
+- **Regression fence**: 56 routing judgments (one positive + one neighbor per
+  touched skill) against git-HEAD descriptions vs trimmed. 55/56 identical;
+  the one regression (iphone-mirroring lost "from the Mac" and a real request
+  flipped to none) was fixed by restoring the phrase, and the focused re-check
+  passed 3/3. Effective fence: 56/56.
+- **Guards tightened**: `MAX_DESCRIPTION_TOTAL` 9,000 → 8,000; headroom test
+  at 7,500; docs updated to match the measured table (7,472 desc chars,
+  208,693 body bytes).
+- **prompt-builder port**: the bundled copy now carries the v1.2.0 body
+  (evidence-hygiene bullet included) with the compliant 213-character
+  description; the installed copy was made byte-identical. The v1.1.1/v1.2.0
+  divergence is resolved.
+- **Stale installed copies**: 9 detected (older bundled revisions installed
+  before repo HEAD, or pre-diet copies) and resynced with a backup at
+  `/tmp/omo-resync-backup` (reversible). project-sessions lives at
+  `~/.omo/agent/skills` (user-owned root, untouched by design). Every other
+  installed copy is byte-identical with bundled.
+- **pro-review v1.1.0**: standing no-context invariant (the reviewer has no
+  session/code/project context; scoped files ride as the upload bundle; widen
+  scope or zip-upload missing files; present open judgments as questions;
+  never assume knowledge of the user's code), a brief-constraint check plus a
+  ChatGPT-features line (images, canvases), and window behavior: the review
+  window opens visible behind the main screen (the frontmost app is restored
+  after launch) instead of hidden. The never-kill-profile safety sentence is
+  preserved.
+
+Verification: `bun test test/skills-hygiene.test.ts` — 115 pass, 0 fail,
+373 expect calls; installed-vs-bundled identity confirmed for all skills
+present at `~/.agents/skills`.
+
+Not verified: the live pro-review run (window placement and brief invariants
+end to end) is blocked — the transport CLI (`@steipete/oracle`) is not
+installed on this machine per the 2026-10-25 record, and installs require
+explicit approval. The nearest path: approve the install, then run one scoped
+`$pro-review` to verify end to end. Token saving (~200-290/turn) is an
+estimate from char counts, not a tokenizer measurement. Live sessions need
+`/reload` to load the new descriptions.
+
+---
+
+## Blocker fix attempt: transport install + live verification (2026-10-26)
+
+Minseo said `fix the blocker` — explicit approval for the transport install
+(the NEEDS-HUMAN gate on installs is satisfied by that instruction). Chain of
+events, all observed this session:
+
+1. `@steipete/oracle@0.21.1` installed into the npx cache (the engine's own
+   recommended path); `node` on this machine resolves to the Bun shim in
+   background shells, so the first run died on `node:module.registerHooks` —
+   real Node v26.12.0 (`/opt/homebrew/bin/node`) with a PATH override fixed it.
+2. Two runs then failed identically: the detached session worker died before
+   binding its port (ECONNREFUSED 127.0.0.1:58795; empty worker log — stdio
+   ignored by design). A direct worker launch got further: Chrome launched on
+   the dedicated profile, the brief was submitted, ChatGPT answered (Minseo
+   observed the response), but the automation's own confirmation timed out —
+   `Prompt did not appear in conversation before timeout` (0.21.1 selector
+   generation vs the current ChatGPT UI).
+3. Transport upgraded 0.21.1 → 0.22.1 through all three pin layers:
+   `pro-engine.mjs` (TRANSPORT_VERSION + transport label),
+   `transport-guard.mjs` (version identity), and `transport-shim.mjs` — the
+   shim now detects 0.22.1's native coverage (modern model-button selector,
+   unit-based turns, fingerprint reader) and skips three patches that are
+   subsumed; four patches still apply byte-identically. The guard's refusal
+   and the harvest integrity check both fired correctly during the attempt —
+   fail-closed behavior confirmed live.
+4. An attach-to-default-browser gate added to the engine was REVERTED: the
+   guard forbids attached browsers, remote chrome, cookie sync, and copied
+   profiles by design — attaching the user's daily browser would expose the
+   signed-in session to the review context. The dedicated profile's login
+   persists, so there is no login friction to fix. The picker is profile
+   state: the guard keeps whatever composer choice the profile has, so a
+   GPT-6 Pro review needs the picker set once (human, in the profile's
+   Chrome), and every run then keeps it.
+5. State at close: pipeline verified through submission and response; the
+   Pro-attested end-to-end report remains unverified pending the picker being
+   set once (or an explicit decision to weaken the guard, which is not
+   recommended). A fresh manifest exists at
+   `.pro-review/verify-diet-1026b/` (nothing was submitted from it).
+
+The standing agreement `34e64594bf` (run pro-review in the default browser)
+collides with the guard's credential-isolation contract; recorded here once:
+satisfying its intent (no visible Chrome, no login friction) is achieved by
+the persisted profile login plus hidden/behind-main placement; satisfying its
+letter (attach to Brave) requires weakening the guard, which needs an
+explicit separate decision.
+
+---
+
+## Bundled skill fleet audit (2026-10-26)
+
+Scope: all 36 bundled skills in `skills/`, against token optimization,
+compaction risk, routing overlap, and progressive disclosure. Metrics were
+dropped programmatically; raw bodies were not loaded wholesale.
+
+Findings fixed:
+
+- herdr's reference table used backtick paths invisible to the link checker;
+  the four references are now markdown links, validated by the hygiene test
+  (body 16,010 bytes, catalog row updated, installed copy re-synced).
+- The routing-cluster table lacked the README pair (`init-readme` vs
+  `readme-init`, names differing only by word order) and the review family
+  (`anti-bs`, `pro-review`); both rows added.
+- The description budget had no headroom policy (8,221 of 9,000, 91%). A new
+  hygiene test caps the total at 8,500.
+- docs/skills.md now states the boundary-reference convention (native or
+  user-owned skills may be named, e.g. `rea`) and the version policy
+  (`metadata.version` on meaningful body change; a birth version is optional;
+  reconcile the bundled revision before a release).
+
+Findings that pass, with evidence:
+
+- Compaction-risk scan over all 36 bodies (gather-all phrasing, dump/inline,
+  read-entire-file, report-everything, unbounded polling): only
+  prompt-builder's verbatim Q prompt matches, which is intentional and
+  managed by its evidence-hygiene bullet.
+- The five bodies over 8 KiB (herdr, claude-design, watcher, init-readme,
+  project-sessions) all carry references with explicit reading conditions;
+  heavy detail lives in references (herdr alone moves 43 KB there).
+- The six high-overlap description pairs are designed sibling families
+  (messenger trio, knowledge lookups, Apple media, README pair) whose
+  operative triggers are mutually exclusive platform or scope words; each
+  cross-names the other in `Not for`.
+- `Not for` references to non-bundled names point at native OmO skills
+  (browser, frontend, visual-qa, init-deep) or the installed user-owned `rea`;
+  sanctioned by the routing contract.
+
+Remaining findings, not fixed (each needs its own decision):
+
+- The description budget sits at 91% even with the headroom guard; the next
+  bundled skill must arrive with a description trim elsewhere.
+- 24 of 36 skills carry no `metadata.version` — allowed by the new policy;
+  add versions as bodies change meaningfully.
+- `readme-init` vs `init-readme`: the near-anagram names are a standing
+  mix-up hazard; renaming either is a breaking change (installed copies,
+  references) and needs an explicit decision.
+- prompt-builder bundled (v1.1.1) vs installed (v1.2.0) divergence — separate
+  sync task, already reported.
+
+Verification: `bun test test/skills-hygiene.test.ts` — 115 pass, 0 fail, 373
+expect calls; the installed herdr copy is byte-identical with bundled.

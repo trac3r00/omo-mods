@@ -1,8 +1,8 @@
 ---
 name: phone-facetime
-description: "Owns phone and FaceTime calls on macOS: place calls via URL schemes and Contacts, read live call state, hang up, mute, list recents. Use when the user asks to call someone or check or end a call on the Mac; prefer it over apple-suite for calls."
+description: "Own Phone and FaceTime calls: open call URLs after confirmation, read call state, hang up, mute, recents. Use for calls on the Mac. Not for Messages or Contacts (apple-suite) or iPhone UI (iphone-mirroring)."
 when_to_use: "Use for macOS 26 Phone.app and FaceTime call tasks. Preview the exact call URL and ask the user to confirm before passing --yes; never place a real call merely to test the skill."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

@@ -1,8 +1,8 @@
 ---
 name: apple-tv
-description: Read and control the macOS TV app library and player through its AppleScript dictionary. Use when asked about TV playback, library search, now playing, or playback controls on this Mac.
+description: "Read and control the macOS TV app: library search, now playing, playback. Use for local TV playback. Not for an Apple TV box, Spotify (spotify), or Home (apple-home)."
 when_to_use: "Use for explicit requests about TV.app on this Mac; this skill does not control an Apple TV set-top box."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:
