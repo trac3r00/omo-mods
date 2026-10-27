@@ -45,7 +45,8 @@ function fixture(full = false): { root: string; engineRoot: string; stateRoot: s
 		// Bun may hoist dependencies beside omo-ai, above its own node_modules.
 		symlinkSync(dirname(owner), join(root, "node_modules"), "dir");
 		const sourceModules = join(owner, "node_modules"), targetModules = join(omo, "node_modules");
-		for (const name of readdirSync(sourceModules)) {
+		// With npm every dependency may sit beside omo-ai (linked above) and none below it.
+		for (const name of existsSync(sourceModules) ? readdirSync(sourceModules) : []) {
 			const source = join(sourceModules, name), target = join(targetModules, name);
 			if (name.startsWith("@")) {
 				mkdirSync(target, { recursive: true });
