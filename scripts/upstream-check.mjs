@@ -13,7 +13,7 @@ import { RECIPES } from "../src/modules/repair/catalog.ts";
 import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";
 
 export function reviewedVersions(recipes) {
-	return [...new Set(recipes.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])))].sort(compareVersions);
+	return [...new Set(recipes.flatMap((recipe) => (recipe.scope === "account-routing" && recipe.omoVersion ? [recipe.omoVersion] : [])))].sort(compareVersions);
 }
 
 /** Upstream releases newer than the newest reviewed one; prereleases only when upstream's newest tag is one. */

@@ -1,5 +1,70 @@
 # Portable repair qualification
 
+## Scoped account management (2026-10-25): OmO 5.1.45 / Senpi 2026.10.23-1
+
+This is an `account-management` mod, not qualification of the full legacy
+Codex/Claude account-routing repair. Both Senpi and AI versions are
+`2026.10.23-1`; the owner is exactly `omo-ai@5.1.45`.
+
+The seven preimages came from the existing installed reference. No fresh npm
+installation, dependency mutation or live runtime repair was performed.
+Qualification copied runtime code into uniquely named, isolated test roots;
+external dependencies were read-only references, credentials were fake and
+in-memory, and agent directories and HOME were quarantined. Network fetches
+were blocked, including the separate native CLI process.
+
+The generated recipe has 31 bounded edits over native AI models, the account
+command, interactive login, their shared/worker bundle copies and the bundle
+launcher. Generation and provenance are retained in
+`src/modules/repair/patches/anthropic-accounts-2026.10.23-1.json` and
+`src/modules/repair/recipes/PROVENANCE.md`. Unknown versions, owners, layouts
+or file hashes are refused. Installed-reference hashes are not represented as
+pristine npm tarball provenance.
+
+| Requirement | Actual evidence |
+| --- | --- |
+| Duplicate rejection | The stock copy accepts the duplicate; the modded native runtime and actual shared-bundle factory reject it. The outward domain message is preserved. Concurrent identical logins commit once; pins and metadata survive rejection. |
+| Native account management | The actual registered account command pins/unpins, renames, confirms removal, preserves cancelled changes and returns provider/action completions. Print mode and explicit actions do not open the picker. |
+| Optional naming | The actual native login-dialog methods pass the committed receipt into naming after authentication completes. Naming and cancellation preserve the saved account. The refined cases also use the real native editor Container and its disposal lifecycle. |
+| Cached execution | A valid task-owned, build/install-keyed snapshot containing a sentinel is selected by the stock CLI. After patching, the real CLI ignores that stale snapshot and executes its repaired installation for `--list-models`. |
+| Offline transaction | All seven exact before/after hashes match; real apply changes seven files, repeated apply changes zero, and revert restores all original bytes. A mismatched owner makes zero artifact changes. |
+| Coverage separation | Scoped `patched` and `fixed` never certify account routing. Missing scope is rejected. The full-routing frontier remains OmO 5.1.28; installed maintenance admits scoped 5.1.45 without admitting it for full upgrades. |
+| Generator | Read-only stdout generation reproduces the current recipe; legacy metadata migration preserves hashes, edits and upgrade preimages. Wrong-owner generation fails. |
+| Distribution | All 14 task-related runtime outputs/assets match an isolated compiler emit. Already matching shared distribution files were left untouched. |
+| Live reference | Built `node dist/bin/omo-mods.js repair status --engine-root "$ENGINE"` exits 0, reports `pristine`, coverage `account-management`, and `Changed files: 0`. |
+
+Validation:
+
+```sh
+GOMAXPROCS=2 node_modules/.bin/tsc --noEmit -p tsconfig.json
+GOMAXPROCS=2 bun --no-install test --max-concurrency 1 \
+  test/repair-anthropic.test.ts test/recipe-amend.test.ts \
+  test/repair.test.ts test/repair-tui.test.ts test/repair-auto.test.ts \
+  test/guard.test.ts test/upgrade.test.ts test/status.test.ts \
+  test/release-plan.test.ts test/conformance.test.ts test/preflight.test.ts \
+  test/views.test.ts test/pool.integration.test.ts \
+  test/anthropic-api-accounts.test.ts test/anthropic-api-cache.test.ts \
+  test/anthropic-native-support.test.ts
+```
+
+Typecheck exited 0. Focused checks: **152 passed, one existing repair-dependent
+Codex skip, zero failed**. The nine native-mod cases passed independently.
+After refining the naming fixture to use the real editor Container, both
+affected naming cases passed again. Isolated distribution emission exited 0;
+scoped diff whitespace validation passed.
+
+Limits: worker postimages were exact-hash applied and syntax-checked, not a
+fresh worker-session lifecycle qualification. Functional native dialog APIs
+and editor restoration were exercised; no fresh pixel-level TUI capture is
+claimed. Full `npm run check` was not invoked because its sandbox setup installs
+dependencies; no full release or CI qualification is claimed from this focused
+run. The existing advisory compatibility policy was retained.
+
+All test-owned processes finished and fixture roots were removed by teardown.
+The separate compiler scratch directory was removed after parity checking.
+No commit, push, merge, deployment, live credential edit or installed-runtime
+application was performed for this integration.
+
 ## Revision 16 (2026-10-09): OmO 5.1.28 / Senpi 2026.10.10-10
 
 Installed official `omo-ai@5.1.28` with npm lifecycle scripts disabled under
