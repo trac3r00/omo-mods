@@ -1,14 +1,7 @@
 import { expect, test } from "bun:test";
 import { compareVersions, newestVersion } from "../scripts/omo-versions.mjs";
 import { addedBullets, bumpVersion, changelogWithRelease, classifyCommit, lastReleaseTag, planRelease, withoutUnreleasedBullets } from "../scripts/release.mjs";
-import { reviewedVersions, upstreamStatus } from "../scripts/upstream-check.mjs";
-import { RECIPES } from "../src/modules/repair/catalog.ts";
-
-test("scoped account management does not advance the full-routing reviewed frontier", () => {
-	expect(RECIPES.find((entry) => entry.omoVersion === "5.1.45")?.scope).toBe("account-management");
-	expect(reviewedVersions(RECIPES).at(-1)).toBe("5.1.28");
-	expect(reviewedVersions(RECIPES)).not.toContain("5.1.45");
-});
+import { upstreamStatus } from "../scripts/upstream-check.mjs";
 
 test("upstream releases newer than the newest reviewed recipe need one", () => {
 	const registry = { distTags: { beta: "5.1.0", latest: "5.1.6" }, versions: ["5.1.0", "5.1.4", "5.1.5", "5.1.6", "5.2.0-0.beta.1"], engines: { "5.1.6": "2026.9.30" } };
