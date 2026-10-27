@@ -87,6 +87,14 @@ describe("seam probes", () => {
 });
 
 describe("update guard", () => {
+	test("scoped or unknown coverage keeps a notice even when maintenance is patched", () => {
+		for (const state of ["patched", "fixed"] as const) {
+			const status = { engineRoot: "/fixture", state, changed: 0, detail: "" };
+			expect(repairNotice({ ...status, scope: "account-management" })).toBeDefined();
+			expect(repairNotice(status)).toBeDefined();
+			expect(repairNotice({ ...status, scope: "account-routing" })).toBeUndefined();
+		}
+	});
 	const allGood = { poolReady: true, contextReady: true };
 
 	test("switches off only the feature whose seam broke; unchecked features stay on", () => {
@@ -115,7 +123,7 @@ describe("update guard", () => {
 	});
 
 	test("warns about repairs whenever the repaired account code is not the code running", () => {
-		const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, changed: 0, detail: "detail" });
+		const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, scope: "account-routing", changed: 0, detail: "detail" });
 		expect(repairNotice(status("patched"))).toBeUndefined();
 		expect(repairNotice(status("fixed"))).toBeUndefined();
 		for (const state of ["pristine", "mixed", "outdated", "recovery-needed", "unsupported"] as const) {

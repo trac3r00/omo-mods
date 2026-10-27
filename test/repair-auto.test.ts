@@ -6,7 +6,7 @@ import { autoRepairNotice } from "../src/modules/guard/index.ts";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, type AutoRepairRecord } from "../src/modules/repair/auto.ts";
 import type { RepairStatus } from "../src/modules/repair/engine.ts";
 
-const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, changed: 0, detail: "" });
+const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, scope: "account-routing", changed: 0, detail: "" });
 const record: AutoRepairRecord = { pid: 4242, armedAt: "2026-09-30T20:00:00.000Z", engineRoot: "/engine", log: "/data/repair/auto.log" };
 const alive = () => true;
 const dead = () => false;

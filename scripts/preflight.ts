@@ -380,7 +380,7 @@ export function treeVersions(engineDir: string): TreeVersions {
 
 export function recipeReviewed(versions: TreeVersions, recipes: readonly RepairRecipe[]): boolean {
 	return recipes.some((recipe) =>
-		recipe.engineVersion === versions.senpi && recipe.omoVersion === versions.omo && recipe.aiVersion === versions.ai
+		recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && recipe.omoVersion === versions.omo && recipe.aiVersion === versions.ai
 		&& (recipe.tuiVersion === undefined || recipe.tuiVersion === versions.tui));
 }
 

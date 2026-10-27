@@ -17,6 +17,7 @@ const original = "export const cursorQuery = \"\\x1b[?6n\";\n";
 const repaired = "export const cursorQuery = \"\\x1b[6n\";\n";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 const tuiRecipe: RepairRecipe & { tuiVersion: string } = {
+	scope: "account-routing",
 	engineVersion: ENGINE_VERSION,
 	aiVersion: AI_VERSION,
 	tuiVersion: TUI_VERSION,

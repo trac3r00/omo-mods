@@ -36,6 +36,7 @@ export interface RepairOptions {
 }
 
 export interface RepairStatus {
+	scope?: RepairRecipe["scope"];
 	/** `outdated`: at least one file holds an earlier reviewed postimage; `apply` upgrades it in place. */
 	state: "pristine" | "patched" | "fixed" | "mixed" | "outdated" | "unsupported" | "recovery-needed";
 	engineRoot: string;
@@ -212,13 +213,14 @@ function installation(options: RepairOptions): { root: string; engineVersion: st
 	return { root, engineVersion, aiVersion, ...(omoVersion === undefined ? {} : { omoVersion }), tuiVersion };
 }
 
-function plan(options: RepairOptions): { root: string; engineVersion: string; aiVersion: string; tuiVersion?: string; files: PlannedFile[]; state: RepairStatus["state"] } {
+function plan(options: RepairOptions): { root: string; engineVersion: string; aiVersion: string; omoVersion?: string; tuiVersion?: string; scope: RepairRecipe["scope"]; files: PlannedFile[]; state: RepairStatus["state"] } {
 	const installed = installation(options);
 	const matches = options.recipes.filter((recipe) => recipe.engineVersion === installed.engineVersion && recipe.aiVersion === installed.aiVersion
 		&& (recipe.omoVersion === undefined || recipe.omoVersion === installed.omoVersion)
 		&& (recipe.tuiVersion === undefined || recipe.tuiVersion === installed.tuiVersion));
 	if (matches.length !== 1) throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"}${installed.tuiVersion === undefined ? "" : ` / pi-tui ${installed.tuiVersion}`}`);
 	const recipe = matches[0]!;
+	if (recipe.scope !== "account-routing" && recipe.scope !== "account-management") throw new Error("Recipe coverage is not declared");
 	if (recipe.omoVersion === undefined && recipe.files.some((file) => file.path.startsWith("plugin/"))) throw new Error("Plugin files require an exact omoVersion");
 	if (recipe.tuiVersion === undefined && recipe.files.some((file) => file.path.startsWith(`${TUI_DIR}/`))) throw new Error("pi-tui files require an exact tuiVersion");
 	if (recipe.files.length === 0) throw new Error("Empty recipe is not a reviewed fixed manifest");
@@ -250,7 +252,7 @@ function plan(options: RepairOptions): { root: string; engineVersion: string; ai
 		return { path: file.path, original, output, mode: original === null ? 0o644 : lstatSync(runtimePath(installed.root, file.path)).mode & 0o777 };
 	});
 	const fixed = recipe.files.every((file) => file.beforeSha256 === file.afterSha256);
-	return { ...installed, files, state: fixed ? "fixed" : patched === files.length ? "patched" : outdated ? "outdated" : patched === 0 ? "pristine" : "mixed" };
+	return { ...installed, scope: recipe.scope, files, state: fixed ? "fixed" : patched === files.length ? "patched" : outdated ? "outdated" : patched === 0 ? "pristine" : "mixed" };
 }
 
 function stateDirectory(options: RepairOptions, root: string): string {
@@ -301,10 +303,15 @@ export function repairStatus(options: RepairOptions): RepairStatus {
 			return { engineRoot: root, state: "recovery-needed", changed: 0, detail: "Unfinished transaction; keep OmO stopped and run repair recover" };
 		}
 		const result = plan(options);
-		return { engineRoot: root, state: result.state, changed: 0, detail: "Exact version, dependency layout and file hashes inspected; no runtime files changed" };
+		return { engineRoot: root, state: result.state, scope: result.scope, changed: 0, detail: `Exact version, dependency layout and file hashes inspected; coverage: ${result.scope}; no runtime files changed` };
 	} catch (error) {
 		return { engineRoot: options.engineRoot, state: "unsupported", changed: 0, detail: message(error) };
 	}
+}
+
+/** A patched scoped mod does not establish the legacy routing repairs. */
+export function accountRoutingRepairState(status: RepairStatus): RepairStatus["state"] {
+	return status.scope === "account-routing" ? status.state : "unsupported";
 }
 
 function syncDirectory(path: string): void {
@@ -504,7 +511,7 @@ export async function repair(action: "apply" | "recover" | "revert", options: Re
 		};
 		// Recheck all inputs after asynchronous staging, before the first installation write.
 		const rechecked = plan(options);
-		if (rechecked.engineVersion !== installed.engineVersion || rechecked.aiVersion !== installed.aiVersion || rechecked.tuiVersion !== installed.tuiVersion) throw new Error("Installation changed during staging");
+		if (rechecked.engineVersion !== installed.engineVersion || rechecked.aiVersion !== installed.aiVersion || rechecked.omoVersion !== installed.omoVersion || rechecked.tuiVersion !== installed.tuiVersion) throw new Error("Installation changed during staging");
 		for (const file of changes) if (hashOf(bytes(installed.root, file.path)) !== hashOf(file.original)) throw new Error(`File changed during staging: ${file.path}`);
 		await requireOffline(options, installed.root);
 		saveJournal(state, pending);

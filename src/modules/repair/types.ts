@@ -10,6 +10,8 @@ export type RepairFile = {
 };
 
 export type RepairRecipe = {
+	/** Coverage, independent of whether this recipe's files are patched. */
+	scope: "account-routing" | "account-management";
 	engineVersion: string;
 	aiVersion: string;
 	/** Required when any path starts with `plugin/`: those files belong to the omo-ai package owning the engine. */

@@ -1,5 +1,40 @@
 # Repair recipe provenance
 
+## Scoped native account management (2026-10-24)
+
+`2026.10.23-1.ts` is scoped to `account-management`, owned by OmO 5.1.45.
+It is not a port or certification of the full legacy account-routing repair.
+Its seven exact preimages were read from the existing installed reference;
+they are not asserted to be pristine npm tarball bytes. Unknown variants fail
+closed. No package install or live runtime mutation was used to derive it.
+
+The focused payload is retained in
+`../patches/anthropic-accounts-2026.10.23-1.json`.
+Native changes derive from senpi PR4209 implementation commit
+`0690de7aa396f3aa6f474f221aab499436dc0cee`:
+duplicate login rejection under the store lock, outward domain-error
+preservation, Anthropic account management/completions and post-login naming.
+The existing display-name helper already supports these receipts.
+Local adaptations cover emitted core, AI, bundle and worker copies.
+The bounded bundle-launch snapshot bypass is rebased from the prior routing
+recipe so patched code cannot be hidden by an older cached runtime snapshot.
+
+Generation (stdout is applied as a source patch; no hash is hand-edited):
+
+```sh
+node scripts/recipe-amend.ts 2026.10.23-1 "$ENGINE" --new \
+  --scope account-management --omo-version 5.1.45 --stdout \
+  src/modules/repair/patches/anthropic-accounts-2026.10.23-1.json
+```
+
+Legacy scope declarations were generated with `--metadata-only --scope
+account-routing --stdout`. Their payloads, hashes and upgrade preimages are
+unchanged. Full-routing release/port selection excludes scoped-only recipes;
+installed maintenance includes them. Qualification is recorded in
+`test/repair-recipes/REPORT.md`.
+
+## Full account-routing recipes
+
 These recipes contain bounded replacements derived from MIT-licensed senpi
 runtime code. The upstream copyright and license are preserved in
 [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).

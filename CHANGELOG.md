@@ -12,12 +12,23 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Removed
 
+
 - Managed Anthropic API providers, their Setup editor and bundle handling, and
   automatic subscription-to-paid-API fallback. Native Claude account routing,
   pins, account fallback and model listing remain owned by OmO. Existing user
   credentials and configuration files are preserved.
 
 ### Added
+
+- Managed native Anthropic account mods for OmO 5.1.45 / senpi 2026.10.23-1:
+  duplicate-key rejection, account picker, Tab completion and optional post-login
+  naming. Offline apply/revert and automatic reapplication use an exact scoped
+  recipe; this does not claim full Codex/Claude routing repairs.
+
+
+- Regular Anthropic API login, key-pool pin/fallback and cache-option contract
+  checks, plus native multi-key and prompt-cache setup guidance without a
+  separate managed provider.
 
 - Supplied-candidate merge preflight with bound source/scope fingerprints,
   immutable distribution checks, bounded regressions and exact-head CI evidence.

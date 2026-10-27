@@ -78,6 +78,7 @@ const EVENTS: readonly (readonly [event: string, feature: string, alsoBreaks?: r
 	["agent_settled", "control", ["chat", "notify", "companion"]],
 	["before_agent_start", "handoff"],
 	["before_provider_request", "steering"],
+	["before_provider_headers", "usage"],
 	["context", "steering"],
 	["input", "control", ["steering"]],
 	["message_end", "server-pause", ["control"]],

@@ -1535,5 +1535,6 @@ export const recipe = {
         }
     ],
     "omoVersion": "5.1.28",
-    "tuiVersion": "2026.10.10-10"
+    "tuiVersion": "2026.10.10-10",
+    "scope": "account-routing"
 };

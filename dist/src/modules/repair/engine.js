@@ -186,6 +186,8 @@ function plan(options) {
     if (matches.length !== 1)
         throw new Error(`Unsupported engine/dependency version: ${installed.engineVersion} / ${installed.aiVersion} / omo-ai ${installed.omoVersion ?? "not found"}${installed.tuiVersion === undefined ? "" : ` / pi-tui ${installed.tuiVersion}`}`);
     const recipe = matches[0];
+    if (recipe.scope !== "account-routing" && recipe.scope !== "account-management")
+        throw new Error("Recipe coverage is not declared");
     if (recipe.omoVersion === undefined && recipe.files.some((file) => file.path.startsWith("plugin/")))
         throw new Error("Plugin files require an exact omoVersion");
     if (recipe.tuiVersion === undefined && recipe.files.some((file) => file.path.startsWith(`${TUI_DIR}/`)))
@@ -227,7 +229,7 @@ function plan(options) {
         return { path: file.path, original, output, mode: original === null ? 0o644 : lstatSync(runtimePath(installed.root, file.path)).mode & 0o777 };
     });
     const fixed = recipe.files.every((file) => file.beforeSha256 === file.afterSha256);
-    return { ...installed, files, state: fixed ? "fixed" : patched === files.length ? "patched" : outdated ? "outdated" : patched === 0 ? "pristine" : "mixed" };
+    return { ...installed, scope: recipe.scope, files, state: fixed ? "fixed" : patched === files.length ? "patched" : outdated ? "outdated" : patched === 0 ? "pristine" : "mixed" };
 }
 function stateDirectory(options, root) {
     const base = join(resolve(options.stateRoot ?? defaultRepairStateRoot()), digest(root));
@@ -283,11 +285,15 @@ export function repairStatus(options) {
             return { engineRoot: root, state: "recovery-needed", changed: 0, detail: "Unfinished transaction; keep OmO stopped and run repair recover" };
         }
         const result = plan(options);
-        return { engineRoot: root, state: result.state, changed: 0, detail: "Exact version, dependency layout and file hashes inspected; no runtime files changed" };
+        return { engineRoot: root, state: result.state, scope: result.scope, changed: 0, detail: `Exact version, dependency layout and file hashes inspected; coverage: ${result.scope}; no runtime files changed` };
     }
     catch (error) {
         return { engineRoot: options.engineRoot, state: "unsupported", changed: 0, detail: message(error) };
     }
+}
+/** A patched scoped mod does not establish the legacy routing repairs. */
+export function accountRoutingRepairState(status) {
+    return status.scope === "account-routing" ? status.state : "unsupported";
 }
 function syncDirectory(path) {
     const fd = openSync(path, "r");
@@ -535,7 +541,7 @@ export async function repair(action, options) {
         };
         // Recheck all inputs after asynchronous staging, before the first installation write.
         const rechecked = plan(options);
-        if (rechecked.engineVersion !== installed.engineVersion || rechecked.aiVersion !== installed.aiVersion || rechecked.tuiVersion !== installed.tuiVersion)
+        if (rechecked.engineVersion !== installed.engineVersion || rechecked.aiVersion !== installed.aiVersion || rechecked.omoVersion !== installed.omoVersion || rechecked.tuiVersion !== installed.tuiVersion)
             throw new Error("Installation changed during staging");
         for (const file of changes)
             if (hashOf(bytes(installed.root, file.path)) !== hashOf(file.original))
