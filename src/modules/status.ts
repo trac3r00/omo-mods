@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
 import { engineVersions } from "./guard/seams.ts";
-import { RECIPES } from "./repair/catalog.ts";
-import { locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
+import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./repair/catalog.ts";
+import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
 import { registeredCopies } from "./setup.ts";
 
 const run = promisify(execFile);
@@ -47,7 +47,7 @@ export interface StatusDeps {
 export interface StatusReport {
 	extension: { version: string; root: string; registered: boolean; otherCopies: string[] };
 	latest?: { version: string; registry: string; newer: boolean } | { error: string };
-	omo?: { version?: string; engine: string; tested: boolean; reviewed: boolean; repair: RepairStatus["state"]; repairDetail: string } | { error: string };
+	omo?: { version?: string; engine: string; tested: boolean; reviewed: boolean; repair: RepairStatus["state"]; repairScope?: RepairStatus["scope"]; accountRouting: RepairStatus["state"]; repairDetail: string } | { error: string };
 	problems: number;
 }
 
@@ -75,9 +75,9 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 		const engineRoot = deps.engineRoot();
 		const versions = engineVersions(engineRoot);
 		const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
-		const reviewed = RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
+		const reviewed = ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
 		const repair = deps.repair(engineRoot);
-		omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairDetail: repair.detail };
+		omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail };
 	} catch (error) {
 		omo = { error: errorText(error) };
 	}
@@ -102,10 +102,11 @@ export function renderStatus(report: StatusReport): string[] {
 	}
 	lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
 	lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
-	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair}`));
+	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
 	else if (!omo.reviewed) lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-mods upgrade`));
 	else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
 	else lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
+	if (omo.repairScope === "account-management") lines.push(warn("Anthropic account-management mods only; full Codex/Claude account-routing repairs are not covered."));
 	return lines;
 }
 

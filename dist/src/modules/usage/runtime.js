@@ -5,6 +5,7 @@ import { Herdr, inHerdr } from "../../shared/herdr.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { findEngineDir } from "../guard/seams.js";
 import { startupRepairStatus } from "../repair/index.js";
+import { accountRoutingRepairState } from "../repair/engine.js";
 import { UsageEngine } from "./engine.js";
 import { Ledger } from "./ledger.js";
 import { Analytics } from "./analytics.js";
@@ -37,7 +38,7 @@ export class UsageRuntime {
         const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
         this.steeringAvailable = pool !== undefined;
         this.steeringUnavailableReason = found instanceof PoolAdapter ? (pool ? undefined : "an OmO update changed the credential pool; routing is observe-only") : found.unavailable;
-        this.repairState = startupRepairStatus(findEngineDir(process.argv[1])).state;
+        this.repairState = accountRoutingRepairState(startupRepairStatus(findEngineDir(process.argv[1])));
         this.parts = {
             store,
             engine: new UsageEngine(store, pool),

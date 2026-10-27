@@ -29,13 +29,24 @@ function fixture(): { root: string; agentDir: string; engine: string } {
 	return { root, agentDir, engine };
 }
 
-const repairState = (state: RepairStatus["state"]) => (engineRoot: string): RepairStatus => ({ engineRoot, state, changed: 0, detail: "" });
+const repairState = (state: RepairStatus["state"]) => (engineRoot: string): RepairStatus => ({ engineRoot, state, scope: "account-routing", changed: 0, detail: "" });
 
 test("versions compare numerically, and a pre-release sorts before its release", () => {
 	expect(compareVersions("0.4.10", "0.4.9")).toBeGreaterThan(0);
 	expect(compareVersions("0.4.1", "0.4.1")).toBe(0);
 	expect(compareVersions("5.0.0-0.beta.90", "5.0.0")).toBeLessThan(0);
 	expect(compareVersions("0.3.0", "0.4.1")).toBeLessThan(0);
+});
+
+test("status distinguishes patched account management from reviewed full routing", async () => {
+	const { root, agentDir, engine } = fixture();
+	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.10.23-1" }));
+	writeFileSync(join(engine, "../../omo-ai/package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.45" }));
+	const report = await collectStatus({
+		root, agentDir, engineRoot: () => engine,
+		repair: (engineRoot) => ({ engineRoot, state: "patched", scope: "account-management", changed: 7, detail: "" }),
+	});
+	expect(report.omo).toMatchObject({ repair: "patched", repairScope: "account-management", accountRouting: "unsupported", reviewed: false });
 });
 
 test("status reports a registered, tested, repaired install as fine and names an available update", async () => {

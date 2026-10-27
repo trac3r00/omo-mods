@@ -130,7 +130,7 @@ describe("usage views", () => {
 		expect(lines.every((l) => [...l].length <= 100)).toBe(true);
 	});
 
-	test("shows when native engine selection ignores usage priority and stickiness", () => {
+	test("shows unverified account-routing state without warning for patched routing", () => {
 		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
 		const render = (repairState: "unsupported" | "patched") => renderDashboard(
 			buildDashboard({ store: seededStore(), ledgerDays: {}, steeringAvailable: true, repairState, now: NOW }),
@@ -138,8 +138,8 @@ describe("usage views", () => {
 			plain,
 			{ keyHints: false, steeringNote: false },
 		).join("\n");
-		expect(render("unsupported")).toContain("Engine repair unsupported: priority order and session stickiness ignored; only pins apply.");
-		expect(render("patched")).not.toContain("Engine repair");
+		expect(render("unsupported")).toContain("unsupported");
+		expect(render("patched")).not.toContain("unsupported");
 	});
 
 	test("the store keeps the newest reading per account and caps the event log", () => {

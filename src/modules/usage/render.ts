@@ -215,7 +215,7 @@ export function renderDashboard(
 		rule,
 	];
 	if (state.repairState !== undefined && state.repairState !== "patched" && state.repairState !== "fixed") {
-		lines.push(theme.fg("warning", ` Engine repair ${state.repairState}: priority order and session stickiness ignored; only pins apply.`));
+		lines.push(theme.fg("warning", ` Account-routing repairs ${state.repairState}: priority order and session stickiness are not verified; native account behavior applies.`));
 	}
 	if (options.steeringNote && !state.steeringAvailable) lines.push(theme.fg("warning", " steering unavailable in this OmO build; showing usage only"));
 	if (state.providerStatus.length > 0) {

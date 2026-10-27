@@ -43,6 +43,21 @@ test("a window change produces exactly one before/after transition, never on fir
 	expect(windowLabel(offPeakPrices().get("sionic-ai/deepseek-v4.1-flash-ultrafast")!)).toBe("-90%");
 });
 
+test("a transition carries its next scheduled price when published", () => {
+	const previous = { "sionic-ai/deepseek-v4.1-flash-ultrafast": { tier: "normal" as const, label: "-50%" } };
+	const transitions = diffWindowTiers(offPeakPrices(), previous);
+	expect(transitions[0]!.nextLabel).toBe("-50%");
+	expect(transitions[0]!.nextAt).toBe("2026-10-04T03:00:00Z");
+
+	const noFurtherChange = parseModelPrices({
+		"sionic-ai/deepseek-v4.1-flash-ultrafast": scheduled(3e-7, undefined),
+	});
+	const noNextTransitions = diffWindowTiers(noFurtherChange, {
+		"sionic-ai/deepseek-v4.1-flash-ultrafast": { tier: "normal", label: "-50%" },
+	});
+	expect(noNextTransitions).toEqual([]);
+});
+
 test("the next check lands just after the next scheduled change, and idles when nothing is pending", () => {
 	const now = Date.parse("2026-10-03T14:00:00Z");
 	expect(nextWindowCheckAt(peakPrices(), now)).toBe(Date.parse("2026-10-03T15:00:00Z") + 30_000);
@@ -100,4 +115,31 @@ test("a failed fetch backs off without throwing and keeps the recorded windows",
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("a table that has not rolled past its change instant is re-read within a minute instead of idling", () => {
+	const now = Date.parse("2026-10-03T15:00:30Z");
+	expect(nextWindowCheckAt(peakPrices(), now)).toBe(now + 60_000);
+});
+
+test("a model that leaves the schedule reports its standing price once", () => {
+	const ended = parseModelPrices({
+		"sionic-ai/deepseek-v4.1-flash-ultrafast": {
+			provider: "sionic-ai",
+			modelOwner: "deepseek",
+			modelName: "deepseek-v4.1-flash-ultrafast",
+			inputCostPerToken: 3e-7,
+			outputCostPerToken: 1.2e-6,
+			pricing: { current: { source: "LIST", effectivePrice: { inputCostPerToken: 3e-7, outputCostPerToken: 1.2e-6 } }, next: null },
+		},
+	});
+	const transitions = diffWindowTiers(ended, { "sionic-ai/deepseek-v4.1-flash-ultrafast": { tier: "discounted", label: "-90%" } });
+	expect(transitions).toEqual([{
+		model: "sionic-ai/deepseek-v4.1-flash-ultrafast",
+		from: { tier: "discounted", label: "-90%" },
+		to: { tier: "normal", label: "list price" },
+		ended: true,
+		message: "sionic-ai/deepseek-v4.1-flash-ultrafast: list price now (discount schedule ended, was -90%)",
+	}]);
+	expect(diffWindowTiers(ended, {})).toEqual([]);
 });
