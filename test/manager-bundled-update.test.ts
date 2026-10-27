@@ -40,18 +40,18 @@ describe("bundled skill updates", () => {
 		const box = sandbox();
 		const skills = box.manager();
 		writeSkill(join(box.pkg, "skills", "alpha"), "alpha", "v1 body");
-		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: ["alpha"], updated: [], outdated: [] });
+		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: ["alpha"], updated: [], outdated: [], retired: [], retained: [] });
 		const target = join(box.custom, "alpha");
 		expect(skills.provenance()[target]?.hash).toBe(skillTreeHash(target));
 
 		writeSkill(join(box.pkg, "skills", "alpha"), "alpha", "v2 body");
 		const second = installBundledSkills(skills, box.pkg);
 
-		expect(second).toEqual({ installed: [], updated: ["alpha"], outdated: [] });
+		expect(second).toEqual({ installed: [], updated: ["alpha"], outdated: [], retired: [], retained: [] });
 		expect(readFileSync(join(target, "SKILL.md"), "utf8")).toContain("v2 body");
 		expect(trashedBodies(box.agentDir).some((body) => body.includes("v1 body"))).toBe(true);
 		expect(skills.provenance()[target]?.hash).toBe(skillTreeHash(join(box.pkg, "skills", "alpha")));
-		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: [] });
+		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: [], retired: [], retained: [] });
 	});
 
 	test("an edited copy is left alone and reported outdated until it is forced", () => {
@@ -63,7 +63,7 @@ describe("bundled skill updates", () => {
 		writeFileSync(join(target, "SKILL.md"), readFileSync(join(target, "SKILL.md"), "utf8") + "my own note\n");
 		writeSkill(join(box.pkg, "skills", "alpha"), "alpha", "v2 body");
 
-		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: ["alpha"] });
+		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: ["alpha"], retired: [], retained: [] });
 		expect(readFileSync(join(target, "SKILL.md"), "utf8")).toContain("my own note");
 		expect(outdatedBundledSkills(skills, box.pkg)).toEqual(["alpha"]);
 
@@ -85,8 +85,45 @@ describe("bundled skill updates", () => {
 
 		const skills = box.manager();
 		writeSkill(join(box.custom, "alpha"), "alpha", "mine entirely");
-		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: [] });
+		expect(installBundledSkills(skills, box.pkg)).toEqual({ installed: [], updated: [], outdated: [], retired: [], retained: [] });
 		expect(readFileSync(join(box.custom, "alpha", "SKILL.md"), "utf8")).toContain("mine entirely");
+	});
+
+	test("retires an unedited bundled skill the package no longer ships", () => {
+		const box = sandbox();
+		const skills = box.manager();
+		writeSkill(join(box.pkg, "skills", "alpha"), "alpha", "v1 body");
+		installBundledSkills(skills, box.pkg);
+		rmSync(join(box.pkg, "skills", "alpha"), { recursive: true, force: true });
+		writeSkill(join(box.pkg, "skills", "beta"), "beta", "beta body");
+
+		const result = installBundledSkills(skills, box.pkg);
+
+		expect(result.retired).toEqual(["alpha"]);
+		expect(result.retained).toEqual([]);
+		expect(existsSync(join(box.custom, "alpha"))).toBe(false);
+		expect(skills.provenance()[join(box.custom, "alpha")]).toBeUndefined();
+		expect(trashedBodies(box.agentDir).some((body) => body.includes("v1 body"))).toBe(true);
+		expect(existsSync(join(box.custom, "beta", "SKILL.md"))).toBe(true);
+	});
+
+	test("keeps an edited retired copy once as user-owned and stops reporting it", () => {
+		const box = sandbox();
+		const skills = box.manager();
+		writeSkill(join(box.pkg, "skills", "alpha"), "alpha", "v1 body");
+		installBundledSkills(skills, box.pkg);
+		const target = join(box.custom, "alpha");
+		writeFileSync(join(target, "SKILL.md"), readFileSync(join(target, "SKILL.md"), "utf8") + "my own note\n");
+		rmSync(join(box.pkg, "skills", "alpha"), { recursive: true, force: true });
+		writeSkill(join(box.pkg, "skills", "beta"), "beta", "beta body");
+
+		const result = installBundledSkills(skills, box.pkg);
+
+		expect(result.retired).toEqual([]);
+		expect(result.retained).toEqual(["alpha"]);
+		expect(readFileSync(join(target, "SKILL.md"), "utf8")).toContain("my own note");
+		expect(skills.provenance()[target]).toBeUndefined();
+		expect(installBundledSkills(skills, box.pkg).retained).toEqual([]);
 	});
 
 	test("only this package's bundled tag counts as a bundled source", () => {
