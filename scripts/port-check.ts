@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "../src/modules/repair/catalog.ts";
 import { aiPathBase, omoPackageRoot, repair, tuiPathBase } from "../src/modules/repair/engine.ts";
 import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
 import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";
@@ -112,11 +112,12 @@ async function main(versionArg: string): Promise<number> {
 		if (!candidate) throw new Error("candidate has no @code-yeongyu/senpi engine");
 		const engineVersion = JSON.parse(readFileSync(join(candidate, "package.json"), "utf8")).version as string;
 		const actualOmo = JSON.parse(readFileSync(join(omo, "package.json"), "utf8")).version as string;
-		if (RECIPES.some((recipe) => recipe.engineVersion === engineVersion && recipe.omoVersion === actualOmo)) {
+		if (ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === engineVersion && recipe.omoVersion === actualOmo)) {
 			process.stdout.write(`reviewed: omo-ai ${actualOmo} / engine ${engineVersion}\n`);
 			return 0;
 		}
-		const previous = [...RECIPES].sort((a, b) => compareVersions(a.omoVersion ?? a.engineVersion, b.omoVersion ?? b.engineVersion)).at(-1);
+		if (RECIPES.some((recipe) => recipe.engineVersion === engineVersion && recipe.omoVersion === actualOmo)) throw new Error("Scoped native mods exist; full account-routing qualification requires a reviewed combined port");
+		const previous = [...ACCOUNT_ROUTING_RECIPES].sort((a, b) => compareVersions(a.omoVersion ?? a.engineVersion, b.omoVersion ?? b.engineVersion)).at(-1);
 		if (!previous) throw new Error("no reviewed recipe to port");
 		const work = join(temp, "work");
 		mkdirSync(join(work, "scripts"), { recursive: true });

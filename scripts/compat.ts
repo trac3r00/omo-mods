@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modules/guard/seams.ts";
-import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "../src/modules/repair/catalog.ts";
 import { omoPackageRoot, repair, repairStatus, type RepairStatus } from "../src/modules/repair/engine.ts";
 import { linkHostDeps } from "./host-deps.mjs";
 import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";
@@ -23,18 +23,21 @@ interface Check {
 	name: string;
 	ok: boolean;
 	detail: string;
+	scope?: RepairStatus["scope"];
 	/** A failing advisory check is reported but does not fail the run. */
 	advisory?: boolean;
 }
 
-export function repairRecipeCheck(omo: string, engine: string, recipes: readonly { engineVersion: string; omoVersion?: string }[], state?: RepairStatus["state"]): Check {
+export function repairRecipeCheck(omo: string, engine: string, recipes: readonly { engineVersion: string; omoVersion?: string; scope?: RepairStatus["scope"] }[], state?: RepairStatus["state"]): Check {
 	const reviewed = recipes.some((recipe) => recipe.engineVersion === engine && recipe.omoVersion === omo);
+	const scope = recipes.find((recipe) => recipe.engineVersion === engine && recipe.omoVersion === omo)?.scope;
 	return {
 		name: "repair recipe",
+		scope,
 		ok: reviewed && (state === "patched" || state === "fixed"),
 		detail: !reviewed
 			? `no reviewed repair recipe for omo-ai ${omo} / engine ${engine}; run scripts/port-check.ts ${omo}`
-			: state === "patched" || state === "fixed" ? state : `reviewed repair did not apply: ${state ?? "unknown"}`,
+			: state === "patched" || state === "fixed" ? `${state}${scope === "account-management" ? "; coverage: account-management only" : ""}` : `reviewed repair did not apply: ${state ?? "unknown"}`,
 	};
 }
 
@@ -172,7 +175,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	try {
 		const fullCheck = process.argv.includes("--check");
 		const target = process.argv.slice(2).find((arg) => arg !== "--json" && arg !== "--check")
-			?? (fullCheck ? RECIPES.map((recipe) => recipe.omoVersion).filter((version): version is string => version !== undefined).sort(compareVersions).at(-1) : "latest");
+			?? (fullCheck ? ACCOUNT_ROUTING_RECIPES.map((recipe) => recipe.omoVersion).filter((version): version is string => version !== undefined).sort(compareVersions).at(-1) : "latest");
 		if (!target) throw new Error("no reviewed OmO release is available for check");
 		process.exitCode = await main(target, process.argv.includes("--json"), fullCheck);
 	} catch (error) {
