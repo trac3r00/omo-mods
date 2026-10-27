@@ -26,7 +26,9 @@ function fixture(full = false): { root: string; engineRoot: string; stateRoot: s
 	if (full) {
 		cpSync(join(reference, "dist"), join(engineRoot, "dist"), { recursive: true });
 		// Dependencies stay read-only; the patched AI package itself is a real isolated copy.
-		for (const name of readdirSync(join(reference, "node_modules"))) {
+		// npm may hoist every dependency above the engine package, leaving no nested node_modules.
+		const nested = join(reference, "node_modules");
+		for (const name of existsSync(nested) ? readdirSync(nested) : []) {
 			const source = join(reference, "node_modules", name), target = join(engineRoot, "node_modules", name);
 			if (name.startsWith("@")) {
 				mkdirSync(target, { recursive: true });
