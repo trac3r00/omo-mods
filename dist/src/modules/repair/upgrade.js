@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import { RECIPES } from "./catalog.js";
+import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.js";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from "./engine.js";
 /** Background services restart on OmO's next launch; anything else is a window the user may still be using. */
 export function isBackgroundService(processLine) {
@@ -164,7 +164,7 @@ export async function upgradeOmo(argv, deps) {
     const target = spec === "installed" ? deps.current().version : await deps.resolveVersion(spec);
     const pollMs = whenIdle ? IDLE_POLL_MS : 2_000;
     const giveUpAt = whenIdle ? Date.now() + IDLE_DEADLINE_MS : Number.POSITIVE_INFINITY;
-    if (!deps.reviewedVersions.includes(target)) {
+    if (!(spec === "installed" ? deps.maintainableVersions : deps.reviewedVersions).includes(target)) {
         deps.write(`omo-ai ${target} has no reviewed repair recipe yet (reviewed: ${deps.reviewedVersions.join(", ")}). Nothing was changed: on ${target} the Codex/Claude account fixes would not be active.\n`);
         return 2;
     }
@@ -236,6 +236,7 @@ export async function upgradeOmo(argv, deps) {
     };
     process.on("SIGINT", interrupted);
     process.on("SIGTERM", interrupted);
+    let appliedScope;
     try {
         if (!force && !noWait && !whenIdle) {
             stopKeys = deps.listenForKeys?.((key) => {
@@ -313,6 +314,7 @@ export async function upgradeOmo(argv, deps) {
                 return 1;
         }
         const result = await deps.apply();
+        appliedScope = result.scope;
         if (result.state !== "patched" && result.state !== "fixed") {
             deps.write(`Runtime repairs: ${result.state}. ${result.detail}\n`);
             return 2;
@@ -326,7 +328,10 @@ export async function upgradeOmo(argv, deps) {
         if (restorePaused())
             throw new Error("One or more launchd jobs could not be restored; run the printed bootstrap command.");
     }
-    deps.write(`Done: OmO ${target} is running the repaired Codex/Claude account code. Start OmO again.\n`);
+    const coverage = appliedScope === "account-routing" ? "the repaired Codex/Claude account code"
+        : appliedScope === "account-management" ? "the Anthropic account-management mods; full Codex/Claude routing repairs are not covered"
+            : "runtime mods with unreported coverage";
+    deps.write(`Done: OmO ${target} is running ${coverage}. Start OmO again.\n`);
     return 0;
 }
 const run = promisify(execFile);
@@ -369,7 +374,8 @@ async function publishedVersion(spec) {
 export async function upgradeCommand(argv, overrides = {}) {
     try {
         return await upgradeOmo(argv, {
-            reviewedVersions: RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
+            reviewedVersions: ACCOUNT_ROUTING_RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
+            maintainableVersions: RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
             resolveVersion: publishedVersion,
             current: installedOmo,
             consumers: () => detectLiveConsumers(locateRepairEngine()),

@@ -1,4 +1,6 @@
 import { recipe as release5124 } from "./recipes/2026.10.10-6.js";
 import { recipe as release5128 } from "./recipes/2026.10.10-10.js";
-// Keep the newest two reviewed OmO releases: the current one and the previous one as the port base.
-export const RECIPES = [release5124, release5128];
+import { recipe as accountManagement5145 } from "./recipes/2026.10.23-1.js";
+// Full routing keeps its two reviewed releases; scoped native mods have independent coverage.
+export const RECIPES = [release5124, release5128, accountManagement5145];
+export const ACCOUNT_ROUTING_RECIPES = RECIPES.filter((recipe) => recipe.scope === "account-routing");

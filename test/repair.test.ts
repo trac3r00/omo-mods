@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { detectLiveConsumers, locateRepairEngine, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { accountRoutingRepairState, detectLiveConsumers, locateRepairEngine, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 
 const roots: string[] = [];
@@ -15,6 +15,7 @@ const before = "export const value = 1;\n";
 const after = "export const value = 2;\n";
 const paths = ["dist/one.js", "node_modules/@earendil-works/pi-ai/dist/two.js", "dist/new.js"];
 const recipe: RepairRecipe = {
+	scope: "account-routing",
 	engineVersion: "2026.9.23",
 	aiVersion: "0.60.0",
 	files: paths.map((path, i) => ({
@@ -49,6 +50,36 @@ function tree(root: string): Record<string, string> {
 }
 
 describe("offline repair", () => {
+	test("scoped native mods apply and revert without claiming full account routing", async () => {
+		const f = fixture();
+		f.recipes = [{ ...recipe, scope: "account-management" }];
+		expect(repairStatus(f)).toMatchObject({ state: "pristine", scope: "account-management" });
+		const applied = await repair("apply", f);
+		expect(applied).toMatchObject({ state: "patched", scope: "account-management" });
+		expect(accountRoutingRepairState(applied)).toBe("unsupported");
+		expect((await repair("apply", f)).changed).toBe(0);
+		expect(await repair("revert", f)).toMatchObject({ state: "pristine", scope: "account-management" });
+	});
+
+	test("missing coverage cannot certify patched or upstream-fixed routing", () => {
+		for (const state of ["patched", "fixed"] as const) {
+			const status = { engineRoot: "/fixture", state, changed: 0, detail: "" };
+			expect(accountRoutingRepairState(status)).toBe("unsupported");
+			expect(accountRoutingRepairState({ ...status, scope: "account-management" })).toBe("unsupported");
+			expect(accountRoutingRepairState({ ...status, scope: "account-routing" })).toBe(state);
+		}
+	});
+
+	test("an undeclared recipe is refused before any runtime or transaction write", async () => {
+		const f = fixture();
+		const { scope: _scope, ...undeclared } = recipe;
+		f.recipes = [JSON.parse(JSON.stringify(undeclared))];
+		const original = tree(f.root);
+		expect(repairStatus(f).state).toBe("unsupported");
+		await expect(repair("apply", f)).rejects.toThrow("coverage");
+		expect(tree(f.root)).toEqual(original);
+	});
+
 	test("an OmO update past a removed recipe leaves a finished journal that no longer blocks status or apply", async () => {
 		const f = fixture();
 		expect((await repair("apply", f)).state).toBe("patched");

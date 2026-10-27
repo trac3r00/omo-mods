@@ -61,6 +61,11 @@ export function guardNotice(versions, failures, tested) {
  * means OmO's stock account code is running, so it must be said out loud rather than shown only in /mods health.
  */
 export function repairNotice(repair) {
+    if (repair.scope === "account-management") {
+        return `Anthropic account-management mods: ${repair.state}. Full Codex/Claude account-routing repairs are not covered by this recipe.`;
+    }
+    if (repair.scope !== "account-routing" && (repair.state === "patched" || repair.state === "fixed"))
+        return "Runtime mods are present, but their account-routing coverage is unverified.";
     if (repair.state === "patched" || repair.state === "fixed")
         return undefined;
     if (repair.state === "unsupported")
@@ -68,6 +73,14 @@ export function repairNotice(repair) {
     return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 export function autoRepairNotice(repair, action) {
+    if (repair.scope !== "account-routing") {
+        const coverage = repair.scope === "account-management" ? "Anthropic account-management mods" : "Runtime mods with unverified coverage";
+        if (action.kind === "done")
+            return `${coverage} were re-applied automatically after OmO closed. Full Codex/Claude account-routing repairs remain unavailable.`;
+        if (action.kind === "arm" || action.kind === "armed")
+            return `${coverage}: ${repair.state}; re-apply is armed for when every OmO window closes (nothing is closed for you). Full account-routing repairs are not covered.`;
+        return undefined;
+    }
     if (action.kind === "done")
         return `Runtime repairs were re-applied automatically after OmO closed (armed ${action.record.armedAt}); the Codex/Claude account fixes are active.`;
     if (action.kind !== "arm" && action.kind !== "armed")
@@ -125,8 +138,10 @@ export default function guardModule(pi, _hub, deps = {}) {
         const { text, level } = repairWarning;
         // OmO 5.1 drops some notices sent while the session is still starting (seen live: a notice sent one tick
         // into session_start never rendered), so the repair notice waits until startup has settled.
-        if (ctx.hasUI && text)
-            safeTimeout("guard repair notice", () => ctx.ui.notify(text, level), STARTUP_NOTICE_MS);
+        const coverageWarning = repair.scope !== "account-routing" ? repairNotice(repair) : undefined;
+        const noticeText = text ?? coverageWarning;
+        if (ctx.hasUI && noticeText)
+            safeTimeout("guard repair notice", () => ctx.ui.notify(noticeText, coverageWarning ? "warning" : level), STARTUP_NOTICE_MS);
         if (!engineDir)
             health.recordError("engine contract", "engine not found: dependency checks skipped");
         try {

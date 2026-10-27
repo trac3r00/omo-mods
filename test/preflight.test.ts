@@ -57,7 +57,7 @@ function fakeTree(): string {
 
 function matching(engine: string): RepairRecipe {
 	const versions = treeVersions(engine);
-	return { engineVersion: versions.senpi, aiVersion: versions.ai ?? "", ...(versions.omo ? { omoVersion: versions.omo } : {}), ...(versions.tui ? { tuiVersion: versions.tui } : {}), files: [] };
+	return { scope: "account-routing", engineVersion: versions.senpi, aiVersion: versions.ai ?? "", ...(versions.omo ? { omoVersion: versions.omo } : {}), ...(versions.tui ? { tuiVersion: versions.tui } : {}), files: [] };
 }
 
 function cli(...args: string[]): { status: number | null; stdout: string } {

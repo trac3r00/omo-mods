@@ -9,11 +9,12 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 	return {
 		calls,
 		reviewedVersions: ["5.0.0-0.beta.88", "5.0.0-0.beta.90"],
+		maintainableVersions: ["5.0.0-0.beta.88", "5.0.0-0.beta.90"],
 		resolveVersion: async (spec) => (spec === "latest" ? "5.0.0-0.beta.90" : spec),
 		current: () => ({ version: "5.0.0-0.beta.88", prefix: "/prefix", manager: "npm" }),
 		consumers: async () => running[Math.min(polls++, running.length - 1)] ?? [],
 		install: async (target, version) => { calls.push(`install ${target.prefix} ${version}`); },
-		apply: async (): Promise<RepairStatus> => { calls.push("apply"); return { engineRoot: "/engine", state: "patched", changed: 34, detail: "" }; },
+		apply: async (): Promise<RepairStatus> => { calls.push("apply"); return { engineRoot: "/engine", state: "patched", scope: "account-routing", changed: 34, detail: "" }; },
 		wait: async () => { calls.push("wait"); },
 		supervisor: async () => ({ parent: "9170 /bun /src/omocat/src/cli.ts start" }),
 		pauseJob: (job) => { calls.push(`pause ${job.label}`); },
@@ -27,6 +28,19 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 }
 
 describe("omo-mods upgrade", () => {
+	test("installed scoped mods are maintained without enrolling that release for full upgrades", async () => {
+		const d = deps({
+			current: () => ({ version: "5.1.45", prefix: "/prefix", manager: "npm" }),
+			maintainableVersions: ["5.1.45"],
+			apply: async () => { d.calls.push("apply"); return { engineRoot: "/engine", state: "patched", scope: "account-management", changed: 7, detail: "" }; },
+		});
+		expect(await upgradeOmo(["installed", "--when-idle"], d)).toBe(0);
+		expect(d.calls).toEqual(["apply"]);
+		d.calls.length = 0;
+		expect(await upgradeOmo(["5.1.45"], d)).toBe(2);
+		expect(d.calls).toEqual([]);
+	});
+
 	test("installs the latest tag's version into the existing prefix, then applies the repair", async () => {
 		const d = deps();
 		expect(await upgradeOmo([], d)).toBe(0);

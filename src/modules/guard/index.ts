@@ -77,12 +77,22 @@ export function guardNotice(versions: EngineVersions, failures: ReturnType<Healt
  * means OmO's stock account code is running, so it must be said out loud rather than shown only in /mods health.
  */
 export function repairNotice(repair: RepairStatus): string | undefined {
+	if (repair.scope === "account-management") {
+		return `Anthropic account-management mods: ${repair.state}. Full Codex/Claude account-routing repairs are not covered by this recipe.`;
+	}
+	if (repair.scope !== "account-routing" && (repair.state === "patched" || repair.state === "fixed")) return "Runtime mods are present, but their account-routing coverage is unverified.";
 	if (repair.state === "patched" || repair.state === "fixed") return undefined;
 	if (repair.state === "unsupported") return "Codex/Claude account fixes are off: this OmO build has no reviewed repair yet, so OmO's stock account code is running. Run `omo-mods upgrade` in a terminal to see supported builds.";
 	return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 
 export function autoRepairNotice(repair: RepairStatus, action: AutoRepairAction): string | undefined {
+	if (repair.scope !== "account-routing") {
+		const coverage = repair.scope === "account-management" ? "Anthropic account-management mods" : "Runtime mods with unverified coverage";
+		if (action.kind === "done") return `${coverage} were re-applied automatically after OmO closed. Full Codex/Claude account-routing repairs remain unavailable.`;
+		if (action.kind === "arm" || action.kind === "armed") return `${coverage}: ${repair.state}; re-apply is armed for when every OmO window closes (nothing is closed for you). Full account-routing repairs are not covered.`;
+		return undefined;
+	}
 	if (action.kind === "done") return `Runtime repairs were re-applied automatically after OmO closed (armed ${action.record.armedAt}); the Codex/Claude account fixes are active.`;
 	if (action.kind !== "arm" && action.kind !== "armed") return undefined;
 	return `Runtime repairs: ${repair.state}. OmO's stock multi-account code runs in this session; the Codex/Claude account fixes are re-applied automatically once every OmO window is closed (nothing is closed for you). Log: ${action.kind === "armed" ? action.record.log : "repair/auto.log in the extension data folder"}. OMO_MODS_AUTO_REPAIR=0 turns this off.`;
@@ -136,7 +146,9 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 		const { text, level } = repairWarning;
 		// OmO 5.1 drops some notices sent while the session is still starting (seen live: a notice sent one tick
 		// into session_start never rendered), so the repair notice waits until startup has settled.
-		if (ctx.hasUI && text) safeTimeout("guard repair notice", () => ctx.ui.notify(text, level), STARTUP_NOTICE_MS);
+		const coverageWarning = repair.scope !== "account-routing" ? repairNotice(repair) : undefined;
+		const noticeText = text ?? coverageWarning;
+		if (ctx.hasUI && noticeText) safeTimeout("guard repair notice", () => ctx.ui.notify(noticeText, coverageWarning ? "warning" : level), STARTUP_NOTICE_MS);
 		if (!engineDir) health.recordError("engine contract", "engine not found: dependency checks skipped");
 		try {
 			applyChecks(health, {

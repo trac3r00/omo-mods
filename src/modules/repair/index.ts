@@ -29,7 +29,7 @@ export async function repairCommand(argv: readonly string[]): Promise<number> {
 		process.stdout.write(`${MAINTENANCE_NOTICE}\n`);
 		const options = { engineRoot, recipes: RECIPES };
 		const result = action === "status" ? repairStatus(options) : await repair(action as "apply" | "recover" | "revert", options);
-		process.stdout.write(`${result.state}: ${result.engineRoot}\n${result.detail}\nChanged files: ${result.changed}\n`);
+		process.stdout.write(`${result.state}: ${result.engineRoot}\nCoverage: ${result.scope ?? "unverified"}\n${result.detail}\nChanged files: ${result.changed}\n`);
 		return result.state === "unsupported" || result.state === "recovery-needed" ? 2 : 0;
 	} catch (error) {
 		process.stderr.write(`Repair refused: ${error instanceof Error ? error.message : String(error)}\n`);

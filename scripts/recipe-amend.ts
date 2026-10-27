@@ -18,17 +18,29 @@ import type { RepairFile, RepairRecipe } from "../src/modules/repair/types.ts";
 
 type Edit = { before: string; after: string };
 type MutableFile = { path: string; beforeSha256: string | null; afterSha256: string; edits: Edit[]; content?: string; superseded?: { afterSha256: string; edits: Edit[] }[] };
+type MutableRecipe = Omit<RepairRecipe, "files" | "scope"> & { scope?: RepairRecipe["scope"]; files: MutableFile[] };
 
 const [version, pristineArg, ...rawArgs] = process.argv.slice(2);
 const fromPostimage = rawArgs.includes("--from-postimage");
-const args = rawArgs.filter((arg) => arg !== "--from-postimage");
+const stdout = rawArgs.includes("--stdout");
+const metadataOnly = rawArgs.includes("--metadata-only");
+const scopeIndex = rawArgs.indexOf("--scope");
+const ownerIndex = rawArgs.indexOf("--omo-version");
+const scope = scopeIndex < 0 ? undefined : rawArgs[scopeIndex + 1];
+const owner = ownerIndex < 0 ? undefined : rawArgs[ownerIndex + 1];
+assert.ok(scopeIndex < 0 || scope === "account-routing" || scope === "account-management", "--scope requires account-routing or account-management");
+assert.ok(ownerIndex < 0 || (owner && !owner.startsWith("--")), "--omo-version requires an exact owner version");
+const args = rawArgs.filter((arg, index) => !["--from-postimage", "--stdout", "--metadata-only"].includes(arg)
+	&& index !== scopeIndex && index !== scopeIndex + (scopeIndex < 0 ? 0 : 1)
+	&& index !== ownerIndex && index !== ownerIndex + (ownerIndex < 0 ? 0 : 1));
 const newRecipe = args[0] === "--new";
 const portFromRecipe = newRecipe && args[1] === "--from-recipe" ? args[2] : undefined;
 const check = args[0] === "--check";
 const fromHead = check || args[0] === "--from-head";
 const patchPaths = newRecipe ? args.slice(portFromRecipe === undefined ? 1 : 3) : fromHead ? args.slice(1) : args;
-assert.ok(version && pristineArg && (patchPaths.length || portFromRecipe), "Usage: node scripts/recipe-amend.ts ENGINE_VERSION ENGINE_ROOT [--new [--from-recipe ENGINE_VERSION] | --check [--from-postimage] | --from-head] PATCH.json...");
+assert.ok(version && pristineArg && (patchPaths.length || portFromRecipe || metadataOnly), "Usage: node scripts/recipe-amend.ts ENGINE_VERSION ENGINE_ROOT [--new [--from-recipe ENGINE_VERSION] | --check [--from-postimage] | --from-head] [--scope SCOPE] [--omo-version VERSION] [--stdout] PATCH.json...");
 assert.ok(!fromPostimage || check, "--from-postimage requires --check and is read-only");
+assert.ok(!metadataOnly || (!newRecipe && !patchPaths.length && !portFromRecipe && scope && !owner), "--metadata-only declares existing coverage without changing owner or payload");
 const repo = resolve(import.meta.dirname, "..");
 const recipePath = join(repo, "src/modules/repair/recipes", `${version}.ts`);
 const pristine = resolve(pristineArg);
@@ -39,7 +51,7 @@ const HEADER = '// Senpi-derived repair data; see ../THIRD_PARTY_NOTICES.md and 
 const FOOTER = " as const satisfies RepairRecipe;\n";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
-function parse(source: string): RepairRecipe {
+function parse(source: string): MutableRecipe {
 	const start = source.indexOf("export const recipe = ");
 	const end = source.lastIndexOf(" as const satisfies RepairRecipe;");
 	assert.ok(start >= 0 && end > start, "Unrecognized recipe layout");
@@ -85,7 +97,7 @@ function relocatedChunkPath(path: string, edits: readonly Edit[]): string {
 		.sort((left, right) => right.matches - left.matches);
 	const best = ranked[0];
 	assert.ok(best && best.matches > 0 && best.matches > (ranked[1]?.matches ?? 0), `Cannot uniquely relocate bundle chunk: ${path}`);
-	console.log(`Relocated ${path} -> ${best.path} (${best.matches} matching edit anchors)`);
+	console.error(`Relocated ${path} -> ${best.path} (${best.matches} matching edit anchors)`);
 	return best.path;
 }
 function postimage(file: MutableFile, releasedFile?: RepairFile): string {
@@ -112,17 +124,31 @@ function postimage(file: MutableFile, releasedFile?: RepairFile): string {
 
 const releasedSource = newRecipe ? undefined : execFileSync("git", ["show", `HEAD:src/modules/repair/recipes/${version}.ts`], { cwd: repo, encoding: "utf8" });
 if (newRecipe) {
-	assert.ok(!existsSync(recipePath), `Recipe already exists: ${recipePath}`);
+	assert.ok(stdout || !existsSync(recipePath), `Recipe already exists: ${recipePath}`);
 	assert.equal(JSON.parse(readFileSync(join(pristine, "package.json"), "utf8")).version, version, "Pristine engine version mismatch");
 }
-const current = (newRecipe
+const current: MutableRecipe = newRecipe
 	? {
 		engineVersion: version,
 		aiVersion: JSON.parse(readFileSync(sourcePath("node_modules/@earendil-works/pi-ai/package.json"), "utf8")).version,
 		files: [],
 	}
-	: parse(fromHead ? releasedSource! : readFileSync(recipePath, "utf8"))) as unknown as { engineVersion: string; aiVersion: string; omoVersion?: string; tuiVersion?: string; files: MutableFile[] };
+	: parse(fromHead ? releasedSource! : readFileSync(recipePath, "utf8"));
 assert.equal(current.engineVersion, version);
+if (scope === "account-routing" || scope === "account-management") current.scope = scope;
+if (portFromRecipe && !current.scope) current.scope = parse(readFileSync(join(repo, "src/modules/repair/recipes", `${portFromRecipe}.ts`), "utf8")).scope;
+assert.ok(current.scope === "account-routing" || current.scope === "account-management", "Declare reviewed recipe coverage with --scope");
+if (owner) {
+	assert.ok(omoRoot && JSON.parse(readFileSync(join(omoRoot, "package.json"), "utf8")).version === owner, "Owner version does not match the supplied installation");
+	current.omoVersion = owner;
+}
+if (metadataOnly) {
+	// Coverage migration preserves every previously reviewed hash, edit and upgrade preimage.
+	const result = `${HEADER}${JSON.stringify(current, null, 2)}${FOOTER}`;
+	if (stdout) process.stdout.write(result);
+	else writeFileSync(recipePath, result);
+	process.exit(0);
+}
 const released = newRecipe ? { files: [] as MutableFile[] } : parse(releasedSource!);
 const addedPrior = new Map<string, { afterSha256: string; editsBefore: number }[]>();
 const recipePatches = portFromRecipe === undefined ? [] : [{
@@ -210,6 +236,10 @@ for (const file of current.files) {
 }
 
 const result = `${HEADER}${JSON.stringify(current, null, 2)}${FOOTER}`;
+if (stdout) {
+	process.stdout.write(result);
+	process.exit(0);
+}
 if (check) {
 	const existingSource = readFileSync(recipePath, "utf8");
 	const existing = parse(existingSource);
