@@ -1,9 +1,9 @@
 ---
 name: create-skills
-description: "Create or revise reusable Agent Skills from reports, documentation, real workflows, and failure cases. Use when asked to author a SKILL.md package or turn source material into skills, not merely to find/install a skill, perform its domain task, or document a repository in AGENTS.md (init-deep)."
+description: "Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package or turn source material into skills. Not for installing skills, doing the domain task, or repo docs (init-deep)."
 compatibility: "Instruction-only. Use the current host's file tools, skill discovery rules, and permission controls."
 metadata:
-  version: "0.1.1"
+  version: "0.1.2"
   status: "unbenchmarked"
 ---
 

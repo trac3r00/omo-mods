@@ -1,6 +1,6 @@
 ---
 name: init-readme
-description: "Create or rewrite a project's root README.md to a professional standard: parallel explore agents gather file-cited facts (AGENTS.md is a lead, never a source), a writing agent drafts to a fixed section standard, only commands executed successfully in the run are published, and an ultrabrain reviewer must return VERDICT: APPROVED before the file is written. Use on an explicit request to initialize or overhaul a README; not for AGENTS.md (init-deep), Rules.md (init-rules), changelogs, or API reference docs."
+description: "Overhaul a project's root README from explore agents' file-cited evidence and an ultrabrain writing pass. Use when asked to initialize or overhaul a README. Not for the lighter readme-init refresh, AGENTS.md, or changelogs."
 compatibility: "Instruction-only. Requires the host's native task delegation with the explore agent and the writing and ultrabrain categories, plus file and shell tools."
 metadata:
   version: "0.1.0"

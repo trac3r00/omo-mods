@@ -1,6 +1,6 @@
 ---
 name: readme-init
-description: "Create or update a project's README.md from what the repository actually contains: code, manifests, commands, CI, audience, and existing docs. Use when asked to write, initialize, refresh, or fix a README. Not for model working agreements (fable-init, sol-init), Rules.md or AGENTS.md authoring, or changelogs and API reference."
+description: "Create or update a project README from what the repository contains: code, manifests, commands, CI, docs. Use when asked to write, initialize, refresh, or fix a README. Not for AGENTS.md, Rules.md, or changelogs."
 compatibility: "Instruction-only. Uses the host's file, search, and shell tools; no credentials, scripts, or runtime patch."
 metadata:
   version: "1.0.0"

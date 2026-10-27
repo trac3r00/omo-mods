@@ -496,10 +496,22 @@ The underlying entrypoint accepts any client executable: `omo-mods worktree laun
 
 ### Bundled skills
 
+The authoritative routing table - each skill's trigger, exclusions, invocation mode
+and body budget - is [docs/skills.md](docs/skills.md). The entries below are a
+short tour; `/skills` shows what is actually installed and which copy wins.
+
+- `watcher`: continue an authorized objective while the user is away and
+  supervise every OmO session on this host and on configured omo-runner hosts.
+  It discovers sessions in all directories, classifies health, chooses reversible
+  defaults, clears reversible blockers, keeps one plain-text ledger, and delivers
+  fixes as branches and PRs with CI watched. Destructive, publishing, credential,
+  spending and merge decisions stay pending. It supersedes the old `handoff`
+  skill and keeps the same authority boundaries.
 - `readme-init`: create or update a project's README from its actual code, commands and existing docs, preserving user-written content. Use `$readme-init` or `/skill:readme-init`; this writes project documentation, not a model working agreement.
 - `eli5`: explain topics, code, concepts, and errors for a specific age, grade level, job role, or family member. Use `$eli5 <topic>` or ask "explain this to my manager"; defaults to age 5 when no audience is given. Bundled from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5) under the MIT license.
 - `browser-aside`: `$browser-aside` hands your session to the Aside browser's chat. Aside's chats then run on this session's model through OmO, with your accounts and fallbacks, while keeping Aside's computer use, memory and tools. When you say you're done there, Aside sends you back to the terminal and OmO continues with a summary. `/aside end` returns early. OmO can also drive Aside directly through its REPL.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client.
+- `project-sessions`: explicitly create isolated tasks under one existing Herdr project group, then list or resume their OmO conversations from the main checkout. Use `/skill:project-sessions new <task>`, `list`, or `resume <task>`; Korean requests such as `새 작업으로 "로그인 수정" 열어줘` also work. Loading the skill creates nothing, and resume reuses the existing task instead of making another worktree. Same-directory reopens stay with OmO's native `/resume`; this skill is only for cross-checkout or project-group work.
 - `claude-design`: `$claude-design <request>` creates, revises, validates, exports, or implements **Docs, Slides/PowerPoint, Design, and Dashboard** artifacts directly through OmO's signed-in browser, without Claude Code or a custom MCP server. Includes type-specific briefs and validation (including editable PPTX and dashboard metrics), design systems/artboards/prototypes, native todo/subagent coordination, and a typed local operation ledger for `$claude-design resume <run directory>`. Hosted work uses Claude plan usage; full-workflow performance is unbenchmarked.
 - `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$prompt-builder preview <task>` only prints it. Explicit-only, instruction-only, and unbenchmarked.
 - `create-skills`: turn reports, documentation, and real workflows into focused, evidence-backed skill packages. Use `/skill:create-skills <source or task>` or `$create-skills <source or task>`. For `/create-skills`, copy `~/.agents/skills/create-skills/assets/omo-command.md` to `~/.omo/agent/prompts/create-skills.md` and run `/reload`. Includes conditional authoring, evaluation/token-accounting, and source-provenance references; no performance improvement is claimed without a local evaluation.
@@ -507,7 +519,6 @@ The underlying entrypoint accepts any client executable: `omo-mods worktree laun
 - `pro-review`: an explicit second-opinion review through the guarded GPT-6 Pro browser workflow, with model-selection evidence and a verified report artifact. An optional workspace bridge lets a ChatGPT chat read the planned scope on demand over OpenAI's Secure MCP Tunnel (read-only; fixes come back as diffs that are never applied).
 - `obsidian-vault`: use verified, relevant notes from an installed Obsidian app and an explicitly selected vault. It requires actual readable content, preserves source paths and timestamps, and does not bulk-import notes or modify a vault merely to test access.
 - `notion`: use an already-authorized Notion MCP connection or an explicitly supplied API credential to fetch bounded, attributable excerpts. App presence, search titles, and credentials alone do not prove usable workspace content.
-- `handoff`: continue an authorized task while the user is away. Resolve reversible choices and record decisions or approval-only blockers in plain text while completing independent work; it does not bypass permissions, pause, or spending limits.
 - `optimize-omo-config`: prepare repeatable role/category model recommendations from the host's real catalog, access checks, and versioned capability evidence. Keep the inventory and ranking policy fixed for a reproducible proposal, validate it, and obtain Pro review before claiming it ready; no live configuration is silently rewritten.
 - `apple-home`: reads the Home app's rooms, accessories (with live state) and scenes, flips on/off accessories and runs scenes. Home has no AppleScript, so it uses the macOS Accessibility API. Locks, doors and garage doors are refused unless explicitly allowed.
 - `apple-tv`: reads and controls the macOS TV app's local library and player through its AppleScript dictionary.
@@ -518,13 +529,13 @@ The underlying entrypoint accepts any client executable: `omo-mods worktree laun
 - `phone-facetime`: previews and opens Phone/FaceTime call URLs only after explicit confirmation, and reads visible call state, controls and recent calls. It never places a call for testing.
 - `macos-settings`: reads common Mac settings, opens System Settings panes, and changes appearance or volume; Wi-Fi power changes require `--yes`.
 - `moffice`: Microsoft Word, Excel and PowerPoint through their AppleScript dictionaries. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
-- `opus-init`, `fable-init`, `sol-init`, `luna-init`, `astra-init`: explicitly initialize a lean, project-specific working agreement for Claude Opus 5.5, Claude Fable 5.1, GPT-6 Sol, GPT-6 Luna and GPT-6 Astra, grounded in each vendor's official prompting guidance. Each checks the active session model and refuses a mismatch without switching models, keeps the filled agreement under about 2,100 bytes, and never rewrites `AGENTS.md` or touches credentials, providers or permissions. Each gate accepts the model line's documented variants — the engine-canonicalized `-fast` service tier, a `<provider>/` prefix the host catalog lists, an `:<effort>` suffix, and the earlier Sol/Luna releases routing still names — so it holds in the sessions this setup actually runs. The five share parallel templates and an evaluation recipe (pass rate, tokens, turns) so they can be compared and merged later.
-
-They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. The Skills tab shows them as *imported* from `omo-mods (bundled)`.
+They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. When a bundled skill is retired, an unedited copy moves to the restorable `/skills` trash; an edited copy is kept, becomes user-owned, and is reported once. The Skills tab shows installed copies as *imported* from `omo-mods (bundled)`.
 
 ### Left to OmO itself
 
-These overlap with what OmO already does, so the extension doesn't duplicate them: steering a running turn (just type and press Enter) and queueing a follow-up (Alt+Enter), stopping (Esc, `/goal pause`, `/loop pause`), fallback chains (`/fallback`), model profiles (`model_profile`), MCP servers (`/mcp`), installing extensions (`omo install`, `omo remove`), and browsing (the `browser` skill).
+These overlap with what OmO already does, so the extension doesn't duplicate them: steering a running turn (just type and press Enter) and queueing a follow-up (Alt+Enter), stopping (Esc, `/goal pause`, `/loop pause`), fallback chains (`/fallback`), model profiles (`model_profile`), MCP servers (`/mcp`), installing extensions (`omo install`, `omo remove`), browsing
+(OmO's native `browser` skill), and repository knowledge bases (`init-deep` writes
+hierarchical `AGENTS.md` files; the skill catalog covers skill behavior instead).
 
 ## Safety
 

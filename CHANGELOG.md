@@ -12,6 +12,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Removed
 
+- The five model working-agreement skills (`opus-init`, `fable-init`,
+  `sol-init`, `luna-init`, `astra-init`) and their generator. They wrote an
+  agreement OmO never auto-loaded; `init-deep` and memory already cover project
+  knowledge and preferences.
+- `software-developer` and `project-management` advisory skills. Neither had a
+  tool, artifact, or native dependency; engineering mechanics stay with native
+  `programming`, `debugging`, `review-work`, and `ulw-plan`.
+- The bundled `browser` override. OmO's native `browser` skill is authoritative
+  again; the override was the only collision with a native skill name.
+- The separate `handoff` skill, merged into `watcher` with its authority
+  boundaries, plain-text reporting, and ledger reuse intact.
 
 - Managed Anthropic API providers, their Setup editor and bundle handling, and
   automatic subscription-to-paid-API fallback. Native Claude account routing,
@@ -29,11 +40,31 @@ private npm registry; the public npm package stopped at 0.3.0.
   show the next change in local time on each line, naming the weekday when it is
   not today. A selected scheduled model keeps a `PEAK PRICE` (solid red) or
   `DEEP DISCOUNT` (green) line above the editor that follows the window.
+- `watcher` bundled skill: continues an explicitly delegated objective while
+  the user is away and supervises OmO sessions on this host (Herdr and plain
+  processes, every directory) and on configured omo-runner hosts through one
+  read-only scanner. It classifies health, clears reversible blockers, merges
+  the former `handoff` procedure, keeps one plain-text ledger, and delivers
+  fixes as branches and PRs with CI watched to a verdict. Critical approvals
+  stay pending. The scanner is fixture-tested.
+- Skill routing contract: every bundled description now states an observable
+  trigger and an explicit `Not for` boundary naming the adjacent skill, the
+  bundle enforces a 280-character description and 9,000-character total budget,
+  bodies are capped at 20 KiB, and `docs/skills.md` is the catalog the hygiene
+  test keeps in sync. Progressive disclosure moved Aside direct-control detail and Herdr's
+  duplicated feature/socket/config sections into their existing references,
+  cutting the largest body from 18.2 KB to 15.9 KB and `browser-aside` from
+  10.1 KB to 4.1 KB. The hygiene test checks links, explicit-only markers, the
+  catalog, and the description budget.
 
 - Regular Anthropic API login, key-pool pin/fallback and cache-option contract
   checks, plus native multi-key and prompt-cache setup guidance without a
   separate managed provider.
 
+- `project-sessions` bundled skill for explicitly creating isolated tasks under
+  one existing Herdr project group, then finding and resuming their OmO
+  conversations from the main checkout. Loading the skill creates nothing;
+  continuing work reuses its checkout without manual directory or session-ID lookup.
 - Supplied-candidate merge preflight with bound source/scope fingerprints,
   immutable distribution checks, bounded regressions and exact-head CI evidence.
 

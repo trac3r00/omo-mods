@@ -1,8 +1,8 @@
 ---
 name: finder
-description: Reads and controls macOS Finder, including selection, front-window location, directory listings, reveal/open, folder creation, tags, item info, Trash, and volume eject. Use when the user explicitly asks to inspect or manage Finder items.
+description: "Read and control macOS Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder item tasks. Not for iPhone apps (iphone-mirroring), content search, or Office files (moffice)."
 when_to_use: "Use for explicit Finder tasks on macOS. Creating folders, changing tags, moving items to Trash, and ejecting volumes are real filesystem actions; run them only when the user names the action and target."
-version: 1.0.1
+version: 1.0.2
 license: MIT
 metadata:
   agentskills:

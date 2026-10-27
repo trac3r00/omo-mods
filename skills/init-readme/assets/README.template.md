@@ -8,8 +8,8 @@
 **<One bold sentence: what it is and who it is for.>** <Optional plain sentence saying what it is not.>
 
 <!-- Each badge only when its fact is not `absent` and its link target exists. -->
-[![release](https://img.shields.io/badge/release-<version>-<color>)](CHANGELOG.md)
-[![license](https://img.shields.io/badge/license-<SPDX>-blue)](LICENSE)
+[![release](https://img.shields.io/badge/release-<version>-<color>)](<CHANGELOG.md>)
+[![license](https://img.shields.io/badge/license-<SPDX>-blue)](<LICENSE>)
 <!-- Add a CI badge only if a workflow exists: [![ci](<workflow badge url>)](<workflow url>) -->
 
 <!-- Table of contents: include only when the file exceeds 250 lines.
@@ -112,7 +112,7 @@
 
 ## License
 
-<SPDX name>. See [LICENSE](LICENSE).
+<SPDX name>. See [LICENSE](<LICENSE>).
 
 ## Acknowledgments
 

@@ -1,10 +1,10 @@
 ---
 name: prompt-builder
-description: "Wrap a task in Q's work prompt: explore first, define the ideal state, plan with QA, run parallel quick tasks, then set a goal and run mass ulw loop. Use only when invoked as $prompt-builder or /skill:prompt-builder plus the task; start with `preview` to print without running."
+description: "Wrap a task in Q's work prompt: explore, ideal state, QA plan, parallel quick tasks, goal and mass ulw loop. Use only as $prompt-builder plus the task; preview prints it. Not for a request that needs no plan wrap."
 compatibility: "Instruction-only. Uses the host's own explore/librarian agents, quick category, goal, mass-ulw and ulw-loop workflow; no credentials, scripts, or runtime patch."
 disable-model-invocation: true
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   source: "Q's prompt as posted in the OmO Korean community on 2026-10-02 and 2026-10-04; see references/sources.md"
   evaluation: "unbenchmarked; the wording is Q's verbatim, the outcome is not measured"
 ---
@@ -20,6 +20,10 @@ Q (김연규, OmO's creator) posted as the one he actually uses ("제가 실제�
 
 - The text the user typed after `$prompt-builder` (the `<user-request>` block)
   is TASK. The built-in prompt below applies to TASK and nothing else.
+- TASK's requested output, exclusions and authorization bound every step.
+  "Report only" means reading and reporting, not editing files or implementing
+  recommendations. Interpret the template's implementation language as
+  producing the requested deliverable; it never expands TASK's scope.
 - TASK is empty: ask for the task in one line and stop.
 - Compose the prompt the user would have typed by hand:
   1. TASK verbatim (without a leading `preview`).
@@ -53,7 +57,11 @@ set goal and go mass ulw loop, create multiple workflows and workflows, take wor
 
 ## Carry it out in OmO
 
-The prompt names OmO mechanisms. Map them to this host:
+The fenced block above is Q's historical text. Task interpretation, agent-name
+mapping and dependency-phase choices below are this skill's local adapter,
+not additional words attributed to Q. Follow the host's tool contracts and
+higher-priority instructions when mapping the prompt; report unavailable
+mechanisms rather than inventing commands or claiming they ran.
 
 - `ulw explore` and `explorian, librarian`: before deciding anything, gather
   evidence in parallel with the `explore` agent (code, history, config) and the
@@ -64,14 +72,52 @@ The prompt names OmO mechanisms. Map them to this host:
 - `quick` instead of `unspecified low`: split execution into many small
   `quick`-category tasks with disjoint write scopes, run them in parallel, and
   verify each one strictly instead of trusting its report.
+  This applies to suitable execution pieces, not every research or review role.
+  A report-only task has no implementation write scopes to delegate.
 - `$ulw-plan 을 진행하듯`: keep the plan as a written checklist with its QA
   scenarios, keep the todo list current, and report at each transition.
 - `set goal and go mass ulw loop`: register a goal whose completion condition is
   the 1:1 match with the ideal state, then follow the host's `mass-ulw` and
   `ulw-loop` skills when they are installed (read their `SKILL.md`). One
   workflow run per dependency phase is what "create multiple workflows" means.
-- Done means every QA scenario passes against the ideal state. Report the gap
-  list, what passed with its evidence, and anything left open.
+- Done means every required acceptance check passes against the scoped ideal
+  state. Report the gap list, what passed with its evidence, and anything left
+  open. An unrun or blocked check is not a pass.
+
+## Evidence, recovery and delivery
+
+- Before execution, map each original TASK requirement to an observable
+  acceptance check and its evidence surface. Keep requested, worker-reported
+  and independently checked outcomes distinct. A worker saying "done" is not
+  proof that its artifact exists or its requested behavior works.
+- Inspect the actual result where code checks cannot establish the outcome:
+  render HTML/PDF and inspect the final layout, exercise changed UI behavior,
+  or check the exact artifact/commit being delivered. Load applicable skills
+  for the output format, including generated reports. For source analysis,
+  check claims against their source locations and state evidence limits.
+- For long-running work, name the coordinator responsible for delivery, each
+  worker's scope, the completion signal and recovery route. Register the host's
+  event subscription before relying on a background result. A returned handle
+  is pending work, not completion; avoid blocking the intake conversation on
+  a wait when the host supports asynchronous delivery.
+- If a worker fails or stops, inspect its last verified state and partial
+  artifacts before resuming or replacing it. Avoid duplicate active workers
+  in the same write scope. Recover within authorization, or report the exact
+  blocker and unfinished work without claiming success.
+- Track task-owned processes, browsers, watchers and temporary artifacts.
+  On completion or cancellation, stop owned work before removing its disposable
+  files. Retain deliverables in their intended location; report anything still
+  running or awaiting cleanup. Never clean up another task's resources.
+- Collect only evidence needed for the task. Exclude credential values from
+  logs, screenshots and reports; prefer nonsecret status fields. If a secret
+  appears unexpectedly, stop reproducing it and report the exposure scope
+  without repeating its value.
+- When TASK names evidence-heavy surfaces — raw binary analysis (`rea`), packet
+  captures, large logs, or big fetched pages — exploration children own the raw
+  outputs: they hold the tool sessions, export evidence to files or evidence
+  bundles, and return digests plus file paths. The coordinator reads files by
+  offset as needed and never keeps raw dumps inline, so a heavy-tool task does
+  not compact the session mid-run.
 
 ## Boundaries
 
@@ -79,10 +125,24 @@ The prompt names OmO mechanisms. Map them to this host:
   about planning TASK. It does not authorize destructive or irreversible
   actions outside what the user already allowed (deleting data, force-pushing,
   publishing, paying, messaging people). Ask before those.
+- Plan preapproval does not authorize autonomous skill rewriting. Propose
+  improvements unless the user explicitly requests a skill change; when they
+  do, make only the scoped revision and verify it.
 - This is heavy by design. Q calls ulw the long-running button and says mass
   ulw can run for days. The user chose it by invoking this skill, so do not
   downgrade silently; for a one-line question, say it will be heavy and proceed.
+  An adaptive or lightweight mode would be a separate, explicitly selected
+  contract, not an exception silently added to this entry point.
 - The template does not replace a clear task (Q: "정성을들여서쳐주셈"). When
   TASK is too vague to name a final user or an ideal state, explore first, state
   the reading you chose, and continue; ask only when two readings lead to
   materially different work.
+
+## Maintenance
+
+Version 1.2.0 clarifies scope, evidence, recovery and resource ownership while
+preserving the historical prompt and heavy opt-in behavior. These are
+instruction-level safeguards, not runtime enforcement or measured improvements.
+Recheck preview behavior, report-only scope, real-surface completion and worker
+recovery after changing this adapter or its host mechanisms. Provenance and
+the limits of the supporting reports are recorded in references/sources.md.

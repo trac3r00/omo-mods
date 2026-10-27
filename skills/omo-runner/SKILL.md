@@ -1,8 +1,8 @@
 ---
 name: omo-runner
-description: "Hand heavy OmO work (mass-ulw, ulw-research, ulw-loop, hyperplan, more than 3 parallel subagents, or anything over ~20 minutes) from this machine to remote omo-runner hosts, in any repository, and bring results back. Also sets the pool up: asks whether a Proxmox VE host or separate SSH servers are available and registers runners in config-omo-runner.json."
+description: "Send heavy OmO work (mass-ulw, research, long runs) to remote runners and bring results back; set up the pool. Use when a long run starts or to inspect or create hosts. Not for fleet supervision (watcher)."
 when_to_use: "Use before starting a long or wide workflow in any repo, to check what the runners are doing, to move a running session off this machine, or when the user asks to create, add or fix omo-runner hosts."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

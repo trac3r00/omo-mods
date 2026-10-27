@@ -1,8 +1,8 @@
 ---
 name: spotify
-description: Reads and controls the Spotify desktop app on macOS, including playback, track position, volume, shuffle, repeat, search, and Spotify URI opening. Use when the user explicitly asks to inspect or control Spotify playback.
+description: "Read and control the Spotify desktop app: playback, volume, shuffle, repeat, search. Use when explicitly asked to inspect or control Spotify. Not for Apple Music or TV (apple-tv) or system volume (macos-settings)."
 when_to_use: "Use for explicit Spotify desktop app tasks on macOS. Playback and sound-volume changes act on the real app; run them only when the user asks."
-version: 1.0.2
+version: 1.0.3
 license: MIT
 metadata:
   agentskills:

@@ -1,6 +1,6 @@
 ---
 name: anti-bs
-description: "Audit a response for invented facts, hallucinated APIs, fake completion, order drift, and nonsense. Use when asked for an anti-bs check or order audit. Not for fact lookup, code review, or policy bypass."
+description: "Audit a response for invented facts, hallucinated APIs, fake completion, order drift, nonsense. Use for an anti-bs check or order audit. Not for fact lookup, code review, or policy bypass."
 ---
 
 # Anti-BS

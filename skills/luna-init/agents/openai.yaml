@@ -1,6 +1,0 @@
-interface:
-  display_name: "Luna Init"
-  short_description: "Initialize a Luna-only project working agreement"
-  default_prompt: "Use $luna-init to initialize this project's Luna working agreement after verifying the active model."
-policy:
-  allow_implicit_invocation: false

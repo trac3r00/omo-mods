@@ -1,8 +1,8 @@
 ---
 name: apple-suite
-description: Automates macOS Notes, Reminders, Maps, Mail, Calendar, Terminal, Shortcuts, Contacts, Photos and App Store search via AppleScript and URL schemes. Use for explicit macOS app workflows; for calls use phone-facetime.
+description: "Automate built-in macOS apps (Notes, Reminders, Maps, Mail, Calendar, Terminal, Photos, more) via AppleScript and URL schemes. Use for those apps. Not for calls (phone-facetime), Finder, or Office (moffice)."
 when_to_use: "Use when the user explicitly asks to inspect or change an Apple built-in app on macOS. Mutating actions such as creating notes, completing reminders, running Terminal commands, or running Shortcuts require an explicit user request."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:

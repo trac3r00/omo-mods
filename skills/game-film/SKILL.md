@@ -1,6 +1,6 @@
 ---
 name: game-film
-description: "Study a competing product's public playbook from docs, releases, roadmap, pricing, social posts, and community comments. Use when asked to game-film a competitor. Not for reverse engineering a local artifact (rea) or generic research."
+description: "Study a competing product's public playbook from docs, releases, roadmap, pricing, and community posts. Use when asked to game-film a competitor. Not for reverse engineering a local artifact (rea) or generic research."
 ---
 
 # Game Film

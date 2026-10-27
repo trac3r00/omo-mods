@@ -1,8 +1,8 @@
 ---
 name: apple-home
-description: Reads and controls Apple Home (the macOS Home app) - home summary, rooms, every accessory with its live state, scenes, on/off toggles and scene triggers - through the macOS Accessibility API. Use when the user asks what is on/off/locked at home, wants a light, switch or outlet flipped, or wants a Home scene run from the Mac.
+description: "Read and control Apple Home: rooms, accessory state, scenes, toggles. Use for what is on/off/locked at home or flipping a light. Not for calls (phone-facetime) or Mac settings (macos-settings)."
 when_to_use: "Use when the user explicitly asks about or wants to change Apple Home devices from this Mac. Reading state is safe; toggles and scenes act on real devices, so run them only on an explicit request, and never touch locks, doors or garage doors unless the user named that exact action."
-version: 1.0.0
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:
