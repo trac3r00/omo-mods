@@ -1,8 +1,9 @@
 # Review brief
 
 The handoff engine creates this brief and binds its hash in the manifest. GPT-6
-Pro has no repository tools: the engine sends verified scoped file bytes inline
-for small scopes or as one text attachment for larger scopes. Do not rewrite a
+Pro has no repository access: the engine uploads the verified scoped files as one zip
+(for its Python sandbox), pastes them in full when they fit, and ends the prompt with an
+exact statement of what was sent and that nothing else is visible. Do not rewrite a
 planned brief after its hash has been recorded.
 
 ```text
@@ -49,7 +50,7 @@ Review requirements:
   uncertainty.
 - Do not claim to have run a command you did not run.
 
-Return the complete report as the reply. The guarded transport saves it to:
+Return the complete report as the reply. The transport saves it to:
 [absolute artifact path]
 End the reply with: [the marker line the conductor waits for]
 ```

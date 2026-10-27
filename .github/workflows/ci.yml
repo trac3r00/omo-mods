@@ -35,11 +35,6 @@ jobs:
           # Tests and the manager resolve native OmO skills through OMO_AI_ROOT; the runner has no global OmO.
           echo "OMO_AI_ROOT=$RUNNER_TEMP/omo/node_modules/omo-ai" >> "$GITHUB_ENV"
 
-      - name: Install what the bundled skills' tests drive
-        run: |
-          npm install --prefix "$RUNNER_TEMP/oracle" --no-audit --no-fund @steipete/oracle@0.21.1
-          echo "PRO_REVIEW_TRANSPORT_CLI=$RUNNER_TEMP/oracle/node_modules/@steipete/oracle/dist/bin/oracle-cli.js" >> "$GITHUB_ENV"
-
       - name: Typecheck, build, tests, skill tests
         # Use this prepared engine, not compat's default legacy reviewed release.
         # Missing repairs remain advisory under compat's existing policy.

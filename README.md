@@ -549,7 +549,6 @@ hierarchical `AGENTS.md` files; the skill catalog covers skill behavior instead)
 ```sh
 bun install
 npm run link-host    # links your installed OmO engine for typechecking and the pool integration test
-npx -y @steipete/oracle@0.21.1 --version # caches the pinned Pro review transport used by skill tests
 npm run check        # tsc + bun test
 npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```

@@ -300,7 +300,7 @@ export async function inspectCandidate(
 						if (result.status !== "PASS") { add(check.id, "BLOCKED", result.output); break; }
 						const remote: unknown = JSON.parse(result.output.slice(result.output.indexOf("\n") + 1));
 						add(check.id, ciCandidateStatus(remote, head, map.base, Boolean(dirty)),
-							JSON.stringify({ head, remote, dirty: Boolean(dirty), environment: "ci.yml: macOS / Node24 / OmO5.1.45 / Oracle0.21.1" }), "GitHub CI for exact clean candidate; frozen compat.ts --check -> check:linked -> skill tests");
+							JSON.stringify({ head, remote, dirty: Boolean(dirty), environment: "ci.yml: macOS / Node24 / OmO5.1.45" }), "GitHub CI for exact clean candidate; frozen compat.ts --check -> check:linked -> skill tests");
 						break;
 					}
 					default: {
