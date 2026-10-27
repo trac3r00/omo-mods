@@ -3,13 +3,14 @@
 ## What this skill is
 
 OmO Pro Review scopes a change set, sends a complete brief to GPT-6 Pro
-through its pinned guarded browser transport, harvests the report artifact,
+through our own ChatGPT browser transport (Pro checked before send and on
+ChatGPT's record of the answer), harvests the report artifact,
 machine-checks it, and verifies every finding locally before reporting.
 
 Pieces:
 
 - `SKILL.md` - the conductor workflow.
-- `references/pro-engine.md` - pinned transport, selection evidence, and recovery.
+- `references/pro-engine.md` - the transport, the two Pro proofs, sign-in, and recovery.
 - `references/review-brief.md` - how to compose the brief.
 - `references/report-template.md` - the report contract the client must fill.
 - `scripts/handoff.mjs` - zero-dependency scope/brief/verify/status engine.
@@ -22,7 +23,7 @@ Pieces:
 
 ## Why it is built this way
 
-- **One reviewer, one guarded route.** No other client can attest to a GPT-6
+- **One reviewer, one Pro-only route.** No other client can attest to a GPT-6
   Pro review; transport failure must not become a different reviewer.
 - **Artifacts, not transcripts.** Console markers can be satisfied by the echo
   of the prompt. The report file written by the client is the only trustworthy
@@ -54,8 +55,10 @@ Pieces:
 ## Boundaries
 
 - No model, provider, or auth configuration is added or modified.
-- The Pro engine drives a pinned third-party browser transport (see [pro-engine.md](pro-engine.md))
-  because the Pro tier has no API; scope selection, the brief, the report contract,
-  verification, and the credential boundary are ours.
+- The Pro engine drives ChatGPT in a dedicated Chrome profile through our own
+  zero-dependency transport (see [pro-engine.md](pro-engine.md)) because the Pro tier
+  has no API. Its launch flags and page flow were adapted from steipete/oracle (MIT);
+  no third-party code runs. Scope, brief, report contract, verification and the
+  credential boundary are ours too.
 - Review-only by default: findings and the smallest next step, nothing else,
   unless the user separately asks for implementation.

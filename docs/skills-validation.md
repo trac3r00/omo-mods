@@ -456,3 +456,81 @@ Remaining findings, not fixed (each needs its own decision):
 
 Verification: `bun test test/skills-hygiene.test.ts` — 115 pass, 0 fail, 373
 expect calls; the installed herdr copy is byte-identical with bundled.
+
+## Own ChatGPT transport replaces Oracle (2026-10-27)
+
+pro-review now runs on `scripts/chatgpt-transport.mjs`: zero dependencies, Node 24's
+WebSocket over the DevTools protocol, with launch flags and page flow adapted from Oracle
+(MIT). The guard, the shim, the `oracle-guard.mjs` alias, their tests, and CI's Oracle
+install are removed. Live evidence on the signed-in profile (plan `pro`):
+
+- `check` reports the model and effort separately, because the picker is now GPT-6 plus a
+  five-step slider: Instant, Medium, High, Extra High, Pro. `--select` moved it to Pro,
+  which persisted.
+- A prompt-only run sent only after the picker read `GPT-6 + Pro`. ChatGPT recorded
+  `model_slug: gpt-6-pro`, the reply was published (exit 0), and `recover` republished it.
+- Bugs found live and fixed: the send button is now labelled `Send`; a stale composer
+  draft (an IME keystroke) is now cleared, with an exact-match check before send; a
+  timeout before the send click was labelled pending and is now failed (exit 1, nothing
+  sent); a one-shot sign-in read raced page hydration.
+- Incident: the first probe launched the mock-Keychain profile with the real Keychain, so
+  Chrome discarded its cookies and ChatGPT signed out. The launcher now follows Oracle's
+  marker rule. Sign-in happens in a plain Chrome (`login`), because Google refuses
+  browsers that expose remote debugging.
+
+## Transport hardening from its own Pro review (2026-10-27)
+
+GPT-6 Pro reviewed `chatgpt-transport.mjs` and `pro-engine.mjs` through the transport
+itself: a 76 KB big paste, with picker, server and sent-prompt proofs, and a report that
+passed `handoff verify`. All 12 findings were confirmed and fixed. Tests: 28/28. Live
+after the fixes:
+- An inline run and a 120 KB big-paste run both published (exit 0). Pro returned the
+  start, middle and end markers exactly, and the stored paste's SHA-256 matched the prompt.
+- Measured input paths: CDP insertText took 18.6 s for 30k characters, execCommand took
+  over 90 s for 100k, and a synthetic paste took 0.76 s for 100k.
+- The installed `~/.agents/skills/pro-review` was replaced with v2.0.0 through the
+  manager's `forceUpdateBundled`; the old copy is in the trash.
+
+## Zip uploads, delivery statement, background launch (2026-10-27)
+
+- Uploads had gone into an image-only file input. They now use the general input, and
+  each upload is verified after the answer by downloading ChatGPT's stored copy and
+  matching its SHA-256.
+- Every manifest pass uploads a deterministic zip, `zip.mjs`. Live: Pro unzipped it in
+  its sandbox, recomputed the archive hash, listed the tree, ran
+  `python -m unittest discover -s tests` (`FAILED (failures=1)`), quoted a hidden token
+  from a nested file, and found the planted bug. Server: `gpt-6-pro`, prompt and upload
+  verified. The report passed `handoff verify` once the brief required column-0 fences;
+  the first try nested fences in lists and was rightly rejected.
+- A repeated upload name is renamed by ChatGPT ("name(1).zip"), which stalled one run
+  without sending. Zip names are now unique per run, and tile matching accepts the rename.
+- Background launch: `open -n -g`, `--no-startup-window`, and a background DevTools
+  window pinned off-screen. Sampling the frontmost app every 0.3 s for 90 s across launch,
+  upload and send showed Terminal throughout; Chrome never came to the front.
+- ChatGPT Skills are documented for Business, Enterprise and Edu plans; this account's plan
+  is `pro`. The brief uses the Python sandbox and forbids web search and plugins or
+  connectors for the code.
+
+## Any file type, results back, headless (2026-10-27)
+
+- `--attach` checks each file against OpenAI's upload limits (images 20 MB, spreadsheets
+  about 50 MB, others 512 MB; magic bytes must match the extension; at most 10 uploads per
+  message). Live: a PNG, a PDF, a DOCX and a CSV went in one message with the scope zip.
+  Pro returned the code hidden in each, including one that existed only as image pixels.
+  All five stored copies hash-matched, and ChatGPT's "(1)" renames of repeat uploads passed.
+- Results back: files Pro saves come from save receipts or from the answer's file
+  `content_references` (Library links), and are fetched by file id. Live: a fixed
+  `core.py` (193 bytes, with the fix) was saved to `report-pass1.md.files/` with a SHA-256
+  manifest. The brief tells Pro to make files downloadable and to put fixes inline as diffs.
+- Screen: a windowed `open -g` launch came to the front once (Chrome frontmost at 11:29:09).
+  Background runs are now headless, with a normal user agent and client hints. A PID-aware
+  sampler saw 63 frontmost changes from the person's own apps across two checks, a 10-minute
+  review and a recover, and the review's Chrome was never frontmost.
+- Bugs found live and fixed:
+  - a Cloudflare check mid-wait kept the loop polling for 45 minutes; three 403 polls in a
+    row now stop it (exit 5, then `recover`);
+  - headless Chrome's `chrome://newtab` tab kept it running, and its helpers outlived it;
+    the browser is now closed and its process group cleared;
+  - new headless reports a plain "Chrome" product, so headless is detected from the
+    user agent.
+- Tests: 39/39. Skills hygiene: 115/115.

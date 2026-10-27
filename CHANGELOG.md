@@ -159,6 +159,61 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **pro-review runs on its own ChatGPT transport.** `chatgpt-transport.mjs`
+  replaces `@steipete/oracle` and the guard/shim layer around it. It is
+  zero-dependency (Node 24's built-in WebSocket over the DevTools protocol), and
+  its launch flags and page flow were adapted from Oracle (MIT). Nothing is
+  installed. CI no longer installs Oracle.
+- **Pro-only, checkable model and effort.** `chatgpt-transport.mjs check` reads
+  the live picker (`--select` switches to GPT-6 Pro). A run sends only after
+  the picker reads exact GPT-6 Pro right before send, and publishes only when
+  ChatGPT's own record of the answer names GPT-6 Pro (or GPT-6 at Pro effort);
+  otherwise it exits 3. Exit 5 means signed out; `login` opens a plain Chrome
+  without a DevTools port, because Google refuses sign-in in debuggable browsers.
+- **pro-review transport hardening, from its own GPT-6 Pro review.** The whole
+  verified scope now travels in the message as one paste, up to 600 KB (it was
+  16 KB). ChatGPT stores a long paste as a big-paste attachment that Pro reads in
+  full: random markers at the start, middle and end of 150k characters all came
+  back. Publication now requires the answering model (not a requested slug) to be
+  GPT-6 Pro. It also requires the sent turn to be the approved prompt: the text, or
+  a stored big paste whose downloaded SHA-256 matches exactly. Every DevTools call
+  and in-page request is bounded, `--timeout` is capped at 6 h, and a lost
+  browser, an expired session or a failed answer ends the wait at once. The report
+  is always the reply to the run's own first turn. `recover` finds a sent
+  conversation whose id was lost. A run closes Chrome only when it launched it and
+  no other tab remains. Cloudflare checks and a locked Pro step are named as such,
+  `check` prints one line (`--json` for full evidence), and `--preview` is gone.
+- **pro-review takes any file ChatGPT accepts, and brings back what Pro makes.**
+  `--attach FILE` uploads images, PDFs, Office files, CSVs, audio or zips after a check
+  against OpenAI's per-kind limits (images 20 MB, spreadsheets about 50 MB, others 512 MB;
+  magic bytes must match the extension; at most 10 per message). Each stored copy is
+  hash-verified. Files Pro creates (save receipts, file references on its answers,
+  generated images, sandbox links) are downloaded beside the published report into `<report>.files/` with a SHA-256
+  manifest. Upload tiles are matched by label as well as text, since images show as
+  thumbnails. The default wait is now 45 minutes. A Cloudflare check that starts
+  mid-wait ends the wait at once (exit 5, then `recover`), and the headless user agent
+  and client hints now agree. Headless Chrome is closed by whichever run finishes last,
+  including its leftover helper processes; its `chrome://newtab` tab used to keep it alive.
+- **pro-review sends code as a zip, and says exactly what was sent.** Every
+  manifest pass uploads one deterministic zip of the scoped files (`zip.mjs`, no
+  dependencies; paths kept), so Pro's Python sandbox can unzip, search and run the
+  project. The files are also pasted in full up to 600 KB. Uploads go through the
+  general file input; the first composer input accepts only images, and earlier
+  uploads went there. Each upload is verified after the answer by downloading
+  ChatGPT's stored copy and matching its SHA-256, with no extra attachment allowed.
+  Every prompt ends with "What you received (and nothing else)": the zip, the paste,
+  and that Pro cannot see the user's machine, repository, git history, GitHub,
+  connectors or earlier chats. Prompt-only runs state that nothing is attached. The
+  brief directs Pro to its sandbox and forbids web search and plugins for this code.
+  A Cloudflare check that appears while sign-in is being read is now reported as a
+  browser check, not "signed out". Runs never take the screen: background runs use
+  headless Chrome on the dedicated profile (no window, no Dock icon), with a normal user
+  agent set before ChatGPT loads. A windowed `open -g` launch still came to the front once. Zip names are unique per run, because
+  ChatGPT renames a repeated upload and the rename stalled one upload.
+- **Stronger Pro brief.** It states the reviewer's context boundary (no machine,
+  repository or session access, so gaps become explicit questions), single-reply
+  rules, use of ChatGPT's own analysis tools, a severity scale, and a ban on
+  invented paths or lines.
 - **OmO Actions is opt-in** (`/dashboard actions on` to open it). The pane and
   its drafts stay available; it no longer takes a pane slot by default.
 - **Clock pane shows the host's OmO version** next to the model and session, so

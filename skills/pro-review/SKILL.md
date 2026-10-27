@@ -1,7 +1,7 @@
 ---
 name: pro-review
-description: "Explicit GPT-6 Pro second-opinion code review: scoped brief through the pinned guarded ChatGPT transport, machine-checked report, local verification. Use only as /pro-review or $pro-review. Not for routine self-review, lint, or tests."
-version: 1.0.1
+description: "Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. Not for routine self-review, lint, or tests."
+version: 2.0.0
 license: MIT
 metadata:
   agentskills:
@@ -33,6 +33,27 @@ accurately and judge its answers later. Scope to the complete relevant set:
 full function bodies, callers, types, tests, and configuration. A diff alone is
 rarely enough. For a contained feature name its whole module; for larger work
 trace dependencies and boundaries instead of widening to the whole repository.
+
+Standing invariant: the reviewer has no session, code, or project context of
+its own, and no access to the user's machine, repository, git history or GitHub.
+Everything it judges must ride in the message. For any code or project second
+opinion, plan a scope: every pass then uploads a zip of the scoped files (paths
+kept, so Pro's Python sandbox can unzip, search and run it) and also pastes them
+in full when they fit. Every prompt ends with an exact statement of what was sent
+and that nothing else is visible. If the scope lacks something the review needs,
+widen `--target` (a whole project directory is fine) instead of letting the
+reviewer assume. Add `--attach FILE` for anything else the reviewer must
+see (screenshots, PDFs, Office files, CSVs, audio): each is checked, uploaded and
+hash-verified, and any file Pro creates comes back in `<report>.files/`. Use
+`--prompt-only` only for questions that need no code, and then put all context
+in the brief (plus `--attach`), since Pro is told exactly what is attached. When a
+gap cannot be closed, present the open judgments as questions. Never phrase a
+brief or a finding as if the reviewer already knows the user's code or project.
+
+ChatGPT tools: the brief directs Pro to its Python sandbox on the zip (tree,
+search, tests, reproductions) and forbids web search and plugins or connectors
+(GitHub, drives) for this code. ChatGPT Skills are a Business, Enterprise and Edu
+feature and are not used.
 
 ## 2. Plan the handoff
 
@@ -67,29 +88,46 @@ For explicit paths instead of the change set, replace `--changes` with repeated
 
 ## 3. Send it to ChatGPT Pro
 
-The **Pro engine** reaches the web-only GPT-6 Pro tier through the pinned,
-guarded transport. Read [The Pro engine](references/pro-engine.md) before the
-first live run. The adapter refuses to submit without a visible GPT-6 Pro
-selection, and the engine refuses to publish without recorded Pro evidence.
-When the profile's sign-in state is unknown, or after any login failure, add
-`--keep-browser` and tell the user a ChatGPT window will appear for them to sign
-in; a run without it hides the window, so nobody can sign in. Never kill or
-close a Chrome on the dedicated Pro browser profile, even after a transport disconnect: a
-person may be signing in there, so ask them to quit it.
-If the profile is signed out or the selection cannot be proved, ask for that
-exact human action. Do not use another engine or call a non-Pro result a Pro review.
+The **Pro engine** reaches the web-only GPT-6 Pro tier through our own
+ChatGPT transport (`scripts/chatgpt-transport.mjs`, no dependencies). Read
+[The Pro engine](references/pro-engine.md) before the first live run.
+
+**Check Pro first.** Before a live run, confirm the model and effort:
+
+```sh
+node "$PRO_REVIEW_DIR"/scripts/chatgpt-transport.mjs check   # exit 0 = GPT-6 Pro, 3 = not Pro, 5 = signed out
+```
+
+The run itself enforces Pro twice: the picker must read exact GPT-6 Pro right
+before send (it switches to the Pro row once if needed, otherwise nothing is
+sent), and ChatGPT's own record of the answer must name GPT-6 Pro (or GPT-6 at
+Pro effort) before the reply is published. A non-Pro answer is never reported
+as a Pro review, and no other model or engine is ever substituted.
+
+**Sign-in.** On exit 5, run `chatgpt-transport.mjs login`, tell the user a
+plain ChatGPT window opened for them to sign in and quit (Cmd+Q), then rerun.
+The review runs in its own dedicated Chrome profile and never touches the
+user's everyday browser or its cookies. Never kill or close a Chrome on that
+profile: a person may be signing in there, so ask them to quit it.
 
 ```sh
 node "$PRO_REVIEW_DIR"/scripts/pro-engine.mjs run \
   --manifest "<manifest dir>/manifest.json"        # add --pass N for later passes
 ```
 
+The run never takes your screen: Chrome runs headless on the dedicated profile
+(no window, no Dock icon), so nothing comes to the front and Spaces never switch.
+Only `--keep-browser` and `login` show a window, because a person acts there.
+
 Run that through the background command monitor with a deadline covering the
 20-minute response allowance; a Pro answer usually takes 10-15 minutes.
 
 Planning rejects explicit non-Pro engines, clients, and models instead of
 substituting a reviewer. The generated brief carries the question, scope roles,
-digest, exclusions, constraints, report path, and nonce.
+digest, exclusions, constraints, report path, and nonce. Before sending, check
+the brief's constraints state the standing invariant above, and tell the
+reviewer to use ChatGPT's own features (images, canvases) when they clarify a
+finding.
 
 An explicit review invocation authorizes sending the scoped brief to the chosen
 engine. Installing the skill, or merely reading this file, does not request a
@@ -126,10 +164,11 @@ HTML, fences only at column 0) and fails closed on anything outside it. It is
 not a defense against a reviewer that hides its own findings - such a reviewer
 could simply omit them - so always read the report artifact itself (step 5). Reject the
 report and ask for a corrected one instead of summarising an incomplete answer.
-If the Pro engine's CLI is interrupted, its detached worker and Chrome may keep
-going: run `pro-engine.mjs recover --session <id> --manifest <manifest>` to
-reattach and publish; it exits 4 while the answer is still pending. Never
-submit the same brief a second time.
+If the Pro engine's CLI is interrupted after the send, ChatGPT keeps
+generating: run `pro-engine.mjs recover --session <id> --manifest <manifest>`
+(the id is printed as `session <id>` when the run starts) to read the answer
+and publish it under the same Pro proofs; it exits 4 while the answer is still
+pending. Never submit the same brief a second time.
 If a run stalls, sits on an approval dialog, or loses its transport, recover
 the same session rather than submitting a duplicate. Ask the user only
 for what a human must do: a login, an account choice, an approval prompt, or a

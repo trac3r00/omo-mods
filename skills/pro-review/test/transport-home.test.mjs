@@ -3,8 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { migrateTransportHome, resolveTransportCli, transportHome } from "../scripts/pro-engine.mjs";
-import { prepareInvocation } from "../scripts/transport-guard.mjs";
+import { migrateTransportHome, transportHome } from "../scripts/pro-engine.mjs";
 
 const dir = mkdtempSync(join(os.tmpdir(), "pro-review-home-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -55,20 +54,4 @@ test("nothing to move when there is no legacy home or the new one exists", () =>
   mkdirSync(both.home);
   assert.equal(migrateTransportHome(both.home, both.legacy, () => false), "none");
   assert.ok(lstatSync(both.legacy).isDirectory());
-});
-
-let cli;
-try { cli = resolveTransportCli(); } catch { cli = undefined; }
-test("the guard accepts ~/.pro-review without ORACLE_HOME_DIR and refuses a different explicit home", { skip: cli ? false : "pinned transport not installed here" }, () => {
-  const b = box();
-  const profile = join(b.home, "browser-profile");
-  mkdirSync(profile, { recursive: true });
-  const base = { cli, home: b.home, profile, args: ["status"], cwd: dir };
-  const ok = prepareInvocation({ ...base, env: { HOME: os.homedir(), PATH: process.env.PATH } });
-  assert.equal(ok.env.ORACLE_HOME_DIR, b.home);
-  const linked = box();
-  mkdirSync(linked.home, { recursive: true });
-  const viaLegacy = prepareInvocation({ ...base, home: b.home, env: { HOME: os.homedir(), PATH: process.env.PATH, ORACLE_HOME_DIR: b.home } });
-  assert.equal(viaLegacy.env.ORACLE_HOME_DIR, b.home);
-  assert.throws(() => prepareInvocation({ ...base, env: { HOME: os.homedir(), PATH: process.env.PATH, ORACLE_HOME_DIR: linked.home } }), /differs from --transport-home/);
 });
