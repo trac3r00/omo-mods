@@ -25,6 +25,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   naming. Offline apply/revert and automatic reapplication use an exact scoped
   recipe; this does not claim full Codex/Claude routing repairs.
 
+- OpenGateway window notices are red at the shallower peak-window discount and
+  show the next change in local time on each line, naming the weekday when it is
+  not today. A selected scheduled model keeps a `PEAK PRICE` (solid red) or
+  `DEEP DISCOUNT` (green) line above the editor that follows the window.
 
 - Regular Anthropic API login, key-pool pin/fallback and cache-option contract
   checks, plus native multi-key and prompt-cache setup guidance without a
@@ -72,6 +76,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- OpenGateway window notifications now use one notice listing every scheduled
+  model that changed, so one model's notice cannot swallow its siblings' lines.
+- The OpenGateway window watch re-reads the price table within a minute when it
+  has not rolled past a change yet, instead of idling for four hours, and says
+  so when a model leaves the schedule. The README no longer claims the proxy
+  refuses the peak window; it forwards both discounted windows.
 - Cursor Auto no longer appears as a quota, OpenGateway login no longer reports a false `$0`, and
   a 100% subscription names its reset, extra-usage state, and applicable reset-credit fraction.
 

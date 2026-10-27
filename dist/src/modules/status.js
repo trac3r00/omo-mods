@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
 import { engineVersions } from "./guard/seams.js";
-import { RECIPES } from "./repair/catalog.js";
-import { locateRepairEngine, repairStatus } from "./repair/engine.js";
+import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./repair/catalog.js";
+import { accountRoutingRepairState, locateRepairEngine, repairStatus } from "./repair/engine.js";
 import { registeredCopies } from "./setup.js";
 const run = promisify(execFile);
 function manifest(root) {
@@ -50,9 +50,9 @@ export async function collectStatus(deps) {
         const engineRoot = deps.engineRoot();
         const versions = engineVersions(engineRoot);
         const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
-        const reviewed = RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
+        const reviewed = ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
         const repair = deps.repair(engineRoot);
-        omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairDetail: repair.detail };
+        omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail };
     }
     catch (error) {
         omo = { error: errorText(error) };
@@ -82,13 +82,15 @@ export function renderStatus(report) {
     lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
     lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
     if (omo.repair === "patched" || omo.repair === "fixed")
-        lines.push(ok(`runtime repairs ${omo.repair}`));
+        lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
     else if (!omo.reviewed)
         lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-mods upgrade`));
     else if (omo.repair === "pristine" || omo.repair === "outdated")
         lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
     else
         lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
+    if (omo.repairScope === "account-management")
+        lines.push(warn("Anthropic account-management mods only; full Codex/Claude account-routing repairs are not covered."));
     return lines;
 }
 /** Fetches the checkout's upstream and reads package.json there; install.sh installs omo-mods as a git checkout. */

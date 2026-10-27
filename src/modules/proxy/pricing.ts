@@ -99,11 +99,20 @@ function parseScheduledPrice(pricing: unknown, which: "current" | "next"): Sched
 	};
 }
 
+/**
+ * Unwraps the table envelope the endpoint may publish around the per-model map (currently
+ * `{ priceVersion, generatedAt, currency, unit, entries: { key: entry } }`); a bare
+ * `key -> entry` map is already the entries map itself.
+ */
+function unwrapPriceTable(raw: Record<string, unknown>): Record<string, unknown> {
+	return isRecord(raw.entries) ? raw.entries : raw;
+}
+
 /** Parse the price table into `key -> ModelPrice`; malformed entries are skipped, never invented. */
 export function parseModelPrices(raw: unknown): Map<string, ModelPrice> {
 	const prices = new Map<string, ModelPrice>();
 	if (!isRecord(raw)) return prices;
-	for (const [key, value] of Object.entries(raw)) {
+	for (const [key, value] of Object.entries(unwrapPriceTable(raw))) {
 		if (!isRecord(value)) continue;
 		const baseInput = numeric(value.inputCostPerToken);
 		const baseOutput = numeric(value.outputCostPerToken);

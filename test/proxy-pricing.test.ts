@@ -9,6 +9,23 @@ import {
 	secondsUntilNextChange,
 } from "../src/modules/proxy/pricing.ts";
 
+test("the live wrapped envelope parses to a working ultrafast model entry", () => {
+	// Mirrors one live entry plus the envelope as fetched on 2026-10-24, when the endpoint
+	// started wrapping the model map under `entries` and bare-map parsing returned zero rows.
+	const prices = parseModelPrices({
+		priceVersion: "d7ce91424770",
+		generatedAt: "2026-10-24T23:20:10.852458641Z",
+		currency: "USD",
+		unit: "USD_PER_TOKEN",
+		entries: {
+			"sionic-ai/glm-5.3-flash-ultrafast": scheduled(4.5e-8, 1.05e-7, "2026-10-26T01:00:00Z"),
+		},
+	});
+	expect(prices.size).toBe(1);
+	const price = prices.get("sionic-ai/glm-5.3-flash-ultrafast");
+	expect(price && currentTier(price)).toBe("discounted");
+});
+
 /** Shapes mirror live https://opengateway.ai/api/model-prices entries (checked 2026-10-03). */
 function entry(overrides: Record<string, unknown>): Record<string, unknown> {
 	return {
@@ -88,6 +105,7 @@ test("malformed entries are skipped, never invented", () => {
 	});
 	expect([...prices.keys()]).toEqual(["good"]);
 	expect(parseModelPrices(null).size).toBe(0);
+	expect(parseModelPrices({ entries: null, entriesKeyOnly: true }).size).toBe(0);
 });
 
 test("findModelPrice matches owner/model, provider/model and exact keys, and refuses ambiguous bare names", () => {
