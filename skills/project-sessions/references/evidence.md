@@ -69,10 +69,10 @@ about future versions or other cleanup tools.
   existing workspace, branch, immutable base commit, label, and `--no-focus`,
   then reads `workspace.worktree.checkout_path` and `root_pane`. The skill reuses
   those native Herdr operations without adding a second launcher or registry.
-- `src/modules/worktrees/launch.ts` bypasses automatic isolation when
-  `OMO_MODS_WORKTREE_SESSION=1`. The creation procedure sets that marker on the
-  new OmO process to prevent recursive worktree creation. Explicit transcript
-  resumes remain distinct from fresh named conversations.
+- Automatic client launch isolation and its recursion marker have been removed.
+  The creation procedure invokes the resolved OmO executable directly in the
+  explicit task checkout. Transcript resumes remain distinct from fresh named
+  conversations.
 - This remains an instruction-only skill. Loading and invocation expansion are
   separate from exercising a complete interactive new-task request.
 - Native skill discovery and explicit expansion of

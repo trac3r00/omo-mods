@@ -27,7 +27,6 @@ export interface WorktreeAgent {
 }
 
 export const INCLUDE_FILE = ".worktreeinclude";
-export const WORKTREE_SESSION_ENV = "OMO_MODS_WORKTREE_SESSION";
 
 export interface WorktreeStatus {
 	agent: WorktreeAgent;
@@ -145,7 +144,7 @@ export class Worktrees {
 		const agent: WorktreeAgent = { id, task: options.task, branch, path, repoRoot, baseRef, workspaceId, paneId, createdAt: options.now ?? Date.now(), ...(included.length ? { included } : {}) };
 		this.registry.add(agent);
 		const prefix = (await this.git(options.cwd, ["rev-parse", "--show-prefix"])).trimEnd();
-		const line = ["env", `${WORKTREE_SESSION_ENV}=1`, ...options.command, ...attachments].map(quote).join(" ");
+		const line = [...options.command, ...attachments].map(quote).join(" ");
 		await this.herdr(["pane", "run", paneId, `${prefix ? `cd ${quote(resolve(path, prefix))} && ` : ""}${line}`]);
 		return agent;
 	}

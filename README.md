@@ -498,9 +498,11 @@ Binaries: `HC_BIN_PATH` (else `hc` or `herdr-core` on PATH, else `~/.local/bin/h
 
 ### parallel: agents in their own worktrees
 
-To isolate coding clients **before they start**, source `scripts/agent-worktree.zsh` from your `.zshrc`. Inside Herdr, fresh interactive launches of `omo`, `pi`, `claude`, `codex`, `opencode`, `gemini`, `kimi`, `grok`, and `hermes` open a new worktree space immediately, without waiting for a prompt. Outside a Git repository or outside Herdr, commands run normally. The integration preserves arguments and uses the repository parent even when launched from a linked checkout; the new branch starts from the invoking checkout's commit. Help, version, supported management/headless commands, and explicit conversation resumes stay in place. Restart the shell or source the script to activate it in an existing terminal.
-
-The underlying entrypoint accepts any client executable: `omo-mods worktree launch -- /path/to/client [args...]`. Native client executables are not modified. Disable the wrappers by removing the source line from `.zshrc` and starting a fresh shell.
+Coding clients start in the directory you chose. Setup does not install shell
+wrappers or automatically create a worktree when a client launches. If you
+previously sourced `scripts/agent-worktree.zsh` from `.zshrc`, remove that source
+line and start a fresh shell before updating; the script and launcher have been
+removed.
 
 `/parallel <task>` creates a branch `omo/<task>-<id>` from your current commit, in a new git worktree opened as a Herdr workspace, and starts `omo "<task>"` there. Your checkout is never touched while it works.
 

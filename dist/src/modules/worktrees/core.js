@@ -8,7 +8,6 @@ const run = promisify(execFile);
 export const defaultGit = async (cwd, args) => (await run("git", args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
 export const defaultHerdr = async (args) => (inHerdrCore() ? coreRunner()(args) : (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout);
 export const INCLUDE_FILE = ".worktreeinclude";
-export const WORKTREE_SESSION_ENV = "OMO_MODS_WORKTREE_SESSION";
 export function slugify(task) {
     const slug = task.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "");
     return slug || "task";
@@ -97,7 +96,7 @@ export class Worktrees {
         const agent = { id, task: options.task, branch, path, repoRoot, baseRef, workspaceId, paneId, createdAt: options.now ?? Date.now(), ...(included.length ? { included } : {}) };
         this.registry.add(agent);
         const prefix = (await this.git(options.cwd, ["rev-parse", "--show-prefix"])).trimEnd();
-        const line = ["env", `${WORKTREE_SESSION_ENV}=1`, ...options.command, ...attachments].map(quote).join(" ");
+        const line = [...options.command, ...attachments].map(quote).join(" ");
         await this.herdr(["pane", "run", paneId, `${prefix ? `cd ${quote(resolve(path, prefix))} && ` : ""}${line}`]);
         return agent;
     }

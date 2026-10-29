@@ -126,10 +126,6 @@ private npm registry; the public npm package stopped at 0.3.0.
   lead to confirm, not a source), a `writing` agent draft against a fixed
   section standard, executed commands, and an `ultrabrain` gate that must
   answer `VERDICT: APPROVED` before `README.md` is written.
-- Interactive coding-client launches can start directly in isolated Herdr
-  worktree spaces through `scripts/agent-worktree.zsh`; linked checkouts,
-  repository subdirectories, task images, and explicit resume commands retain
-  their intended behavior.
 - Herdr workspace labels follow session task titles without duplicate renames.
 - `claude-design` skill for direct OmO browser workflows across Docs,
   Slides/PowerPoint, Design and Dashboard: type-specific briefs, prompting,
@@ -148,6 +144,13 @@ private npm registry; the public npm package stopped at 0.3.0.
   usage dashboard and clock.
 - `anti-bs`, `game-film`, and `side-hustle` skills for order audits, competitor game films, and
   lawful no-capital income plans, with explicit evidence and approval boundaries.
+
+### Removed
+
+- Automatic Herdr worktree launches, the `worktree launch` CLI, and the zsh
+  wrapper setup. Coding clients stay in their chosen directory; explicit
+  `/parallel` worktree operations remain available. Remove any old
+  `scripts/agent-worktree.zsh` source line from `.zshrc` before updating.
 
 ### Fixed
 
