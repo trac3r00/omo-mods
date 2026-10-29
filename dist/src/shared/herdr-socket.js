@@ -5,8 +5,10 @@ let requestCounter = 0;
  * One request over Herdr's API socket. Resolves to the `result` object, or undefined on any
  * failure or timeout; it never rejects, so callers on OmO's event loop can fire and forget.
  */
-export function socketSend(socketPath, timeoutMs = 1_500) {
+export function socketSend(socketPath, timeoutMs = 1_500, signal) {
     return (method, params) => new Promise((resolve) => {
+        if (signal?.aborted)
+            return resolve(undefined);
         const id = `omo-mods:${process.pid}:${++requestCounter}`;
         let buffer = "";
         let settled = false;
@@ -16,9 +18,12 @@ export function socketSend(socketPath, timeoutMs = 1_500) {
                 return;
             settled = true;
             clearTimeout(timer);
+            signal?.removeEventListener("abort", aborted);
             socket.destroy();
             resolve(value);
         };
+        const aborted = () => finish(undefined);
+        signal?.addEventListener("abort", aborted, { once: true });
         const timer = setTimeout(() => finish(undefined), timeoutMs);
         timer.unref?.();
         socket.on("error", () => finish(undefined));

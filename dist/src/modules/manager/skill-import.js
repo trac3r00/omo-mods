@@ -119,7 +119,7 @@ function skillFiles(dir) {
             const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
             let stat;
             try {
-                stat = statSync(full);
+                stat = statSync(full, { bigint: true });
             }
             catch {
                 continue;
@@ -127,21 +127,52 @@ function skillFiles(dir) {
             if (stat.isDirectory())
                 walk(full, rel);
             else if (stat.isFile())
-                out.push(rel);
+                out.push({ rel, stamp: `${rel}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}` });
         }
     };
     walk(dir, "");
-    return out.sort();
+    return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+}
+export function fileHashMemo(path) {
+    let entries = {};
+    try {
+        entries = JSON.parse(readFileSync(path, "utf8"));
+    }
+    catch {
+        // Missing or torn memo: every tree is hashed again.
+    }
+    let dirty = false;
+    return {
+        get: (dir, stamp) => (entries[dir]?.stamp === stamp ? entries[dir]?.hash : undefined),
+        set: (dir, stamp, hash) => {
+            entries[dir] = { stamp, hash };
+            dirty = true;
+        },
+        save: () => {
+            if (!dirty)
+                return;
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, JSON.stringify(entries));
+            dirty = false;
+        },
+    };
 }
 /** Deterministic identity of a skill directory: sorted relative paths plus file bytes, links followed like the install copy. */
-export function skillTreeHash(dir) {
+export function skillTreeHash(dir, memo) {
+    const files = skillFiles(dir);
+    const stamp = memo ? createHash("sha256").update(files.map((file) => file.stamp).join("\n")).digest("hex") : "";
+    const known = memo?.get(dir, stamp);
+    if (known)
+        return known;
     const hash = createHash("sha256");
-    for (const rel of skillFiles(dir)) {
+    for (const { rel } of files) {
         const bytes = readFileSync(join(dir, rel));
         hash.update(`${rel}\0${bytes.length}\0`);
         hash.update(bytes);
     }
-    return hash.digest("hex");
+    const digest = hash.digest("hex");
+    memo?.set(dir, stamp, digest);
+    return digest;
 }
 /** parseFrontmatter drops indented keys, so the nested `metadata: { omo-mods: overrides-native }` flag is read here. */
 function declaresNativeOverride(skillText) {
@@ -153,7 +184,7 @@ function declaresNativeOverride(skillText) {
     const nested = /^metadata:[ \t]*\r?\n((?:[ \t]+\S.*(?:\r?\n|$))+)/m.exec(block)?.[1];
     return nested !== undefined && /^[ \t]+omo-mods:\s*["']?overrides-native["']?\s*$/m.test(nested);
 }
-function bundledSkills(packageRoot) {
+function bundledSkills(packageRoot, memo) {
     const root = join(packageRoot, "skills");
     if (!existsSync(root))
         return [];
@@ -162,18 +193,18 @@ function bundledSkills(packageRoot) {
         const text = readFileSync(join(dir, "SKILL.md"), "utf8");
         const name = parseFrontmatter(text).name || basename(dir);
         if (NAME_PATTERN.test(name))
-            out.push({ name, dir, hash: skillTreeHash(dir), overridesNative: declaresNativeOverride(text) });
+            out.push({ name, dir, hash: skillTreeHash(dir, memo), overridesNative: declaresNativeOverride(text) });
     }
     return out;
 }
 /** Whether the occupant of a bundled skill's target is ours, and if so how it relates to the shipped version. */
-function bundledState(entry, target, bundled) {
+function bundledState(entry, target, bundled, memo) {
     if (!entry || !isBundledSource(entry.source))
         return "foreign";
     const stat = lstatSync(target);
     if (stat.isSymbolicLink() || !stat.isDirectory())
         return "foreign";
-    const installed = skillTreeHash(target);
+    const installed = skillTreeHash(target, memo);
     if (installed === bundled.hash)
         return entry.hash === installed ? "current" : "record-hash";
     return entry.hash === installed ? "update" : "outdated";
@@ -189,10 +220,18 @@ function replaceWithShipped(manager, bundled, target, imports) {
  * Installs missing bundled skills and refreshes unedited ones. A bundled skill never shadows a same-named
  * skill, except one declaring `omo-mods: overrides-native`, which only yields to copies the user owns.
  */
-export function installBundledSkills(manager, packageRoot = extensionPackageRoot()) {
+export function installBundledSkills(manager, packageRoot = extensionPackageRoot(), memo) {
+    try {
+        return syncBundledSkills(manager, packageRoot, memo);
+    }
+    finally {
+        memo?.save?.();
+    }
+}
+function syncBundledSkills(manager, packageRoot, memo) {
     const result = { installed: [], updated: [], outdated: [], retired: [], retained: [] };
     const custom = manager.roots().find((r) => r.origin === "custom");
-    const shipped = bundledSkills(packageRoot);
+    const shipped = bundledSkills(packageRoot, memo);
     if (!custom)
         return result;
     const present = manager.list();
@@ -201,7 +240,7 @@ export function installBundledSkills(manager, packageRoot = extensionPackageRoot
     for (const bundled of shipped) {
         const target = join(custom.path, bundled.name);
         if (occupied(target)) {
-            const state = bundledState(imports[target], target, bundled);
+            const state = bundledState(imports[target], target, bundled, memo);
             if (state === "record-hash") {
                 imports[target] = { source: BUNDLED_SOURCE, importedAt: imports[target]?.importedAt ?? Date.now(), hash: bundled.hash };
                 changed = true;
@@ -246,7 +285,7 @@ export function installBundledSkills(manager, packageRoot = extensionPackageRoot
         let installed;
         try {
             if (lstatSync(target).isDirectory() && !lstatSync(target).isSymbolicLink())
-                installed = skillTreeHash(target);
+                installed = skillTreeHash(target, memo);
         }
         catch {
             installed = undefined;

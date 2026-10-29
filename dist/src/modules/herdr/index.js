@@ -1,14 +1,29 @@
 import { basename, join } from "node:path";
 import { emitAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
-import { inHerdr } from "../../shared/herdr.js";
+import { defaultRunner, inHerdr } from "../../shared/herdr.js";
+import { coreRunner, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.js";
 import { socketSend } from "../../shared/herdr-socket.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.js";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig } from "./runtime.js";
 const WATCH_MS = 10_000;
+/** Herdr.app draws its window itself instead of attaching a terminal client, so the legacy freeze checks do not apply there. */
+export async function coreDoctorReport(run = coreRunner()) {
+    const lines = ["Herdr.app (herdr-core): the freeze watchdog only watches the terminal herdr client, so it is off here."];
+    const core = await run(["--version"]).then((v) => v.trim(), (error) => `not reachable (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
+    lines.push(`herdr-core: ${core}`);
+    const own = process.env.HC_TERMINAL_ID;
+    if (own) {
+        const pane = await run(["pane", "get", own]).then(() => "live", (error) => `unavailable (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
+        lines.push(`This session's terminal ${own}: ${pane}`);
+    }
+    return lines.join("\n");
+}
 export async function doctorReport() {
+    if (inHerdrCore())
+        return coreDoctorReport();
     const clients = await probeClients();
     if (clients.length === 0)
         return "No attached Herdr window found (Herdr not running, or not macOS).";
@@ -30,9 +45,21 @@ export default function herdrModule(pi, _hub) {
     let lastLabel;
     const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
     async function rename(ctx, name) {
+        const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
+        if (inHerdrCore()) {
+            const own = process.env.HC_TERMINAL_ID;
+            if (!own || !label || label === lastLabel)
+                return;
+            const pane = JSON.parse(await defaultRunner(["pane", "get", own]));
+            const space = typeof pane === "object" && pane !== null ? pane.result?.pane?.workspace_id : undefined;
+            if (typeof space !== "string")
+                return;
+            await defaultRunner(["workspace", "rename", space, label]);
+            lastLabel = label;
+            return;
+        }
         const workspaceId = process.env.HERDR_WORKSPACE_ID;
         const socketPath = process.env.HERDR_SOCKET_PATH;
-        const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
         if (!workspaceId || !socketPath || !label || label === lastLabel)
             return;
         if (await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label }))
@@ -53,14 +80,16 @@ export default function herdrModule(pi, _hub) {
             ctxRef?.ui.notify(`${freezeSummary(event)} ${handled.freed ? "Freed it by ending the stuck notification helper." : handled.reattached ? "Re-attached." : handled.ended ? "Ended the frozen window; run herdr to re-attach." : ""}`.trim(), "warning");
         }
     }
+    let renaming;
     pi.on("session_start", async (event, ctx) => {
         ctxRef = ctx;
         dataDir = extensionDataDir(ctx.agentDir);
         if (ctx.mode === "tui" && inHerdr() && ((event.reason === "startup" && !renameAttempted) || event.reason === "new")) {
             renameAttempted = true;
-            await rename(ctx, ctx.sessionManager.getSessionName?.());
+            // Not awaited: OmO runs session_start handlers one after another, so a socket round trip here held up every later module.
+            renaming = rename(ctx, ctx.sessionManager.getSessionName?.()).catch((error) => health.recordError("herdr workspace rename", error));
         }
-        if (ctx.mode !== "tui" || !inHerdr() || process.platform !== "darwin" || watcher)
+        if (ctx.mode !== "tui" || !inLegacyHerdr() || process.platform !== "darwin" || watcher)
             return;
         watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
     });
@@ -70,6 +99,8 @@ export default function herdrModule(pi, _hub) {
         await rename(ctx, event.name);
     });
     pi.on("session_shutdown", async () => {
+        await renaming;
+        renaming = undefined;
         if (watcher)
             clearInterval(watcher);
         watcher = undefined;
@@ -90,7 +121,9 @@ export default function herdrModule(pi, _hub) {
                 if (words[0] === "doctor")
                     return ctx.ui.notify(await doctorReport(), "info");
                 const policy = readHerdrConfig(dataDir).freeze;
-                ctx.ui.notify([`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"].join("\n"), "info");
+                ctx.ui.notify((inHerdrCore()
+                    ? ["Herdr.app (herdr-core): freeze watchdog not needed (it watches the terminal herdr client)", "Status reporting to Herdr.app: omo-mods reporter (OSC 7501)", "/herdr doctor checks herdr-core now"]
+                    : [`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"]).join("\n"), "info");
             }
             catch (error) {
                 ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

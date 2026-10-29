@@ -1,7 +1,9 @@
 import { health } from "../../shared/health.js";
+import { join } from "node:path";
 import { openInBrowser } from "../../shared/open.js";
+import { extensionDataDir } from "../../shared/paths.js";
 import { createManagers, managerSections } from "./section.js";
-import { forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.js";
+import { fileHashMemo, forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.js";
 const ORIGIN = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
 function skillLabel(skill) {
     const flags = [skill.enabled ? "" : "off", skill.imported ? "imported" : "", skill.shadowedBy ? "shadowed" : ""].filter(Boolean).join(", ");
@@ -30,7 +32,8 @@ export default function managerModule(pi, hub, makeManagers = createManagers) {
         if (ctx.mode === "print" || ctx.mode === "json")
             return;
         try {
-            const synced = installBundledSkills(m.skills);
+            // Hashes of unchanged skill trees are remembered, so a start with nothing to sync reads no skill files.
+            const synced = installBundledSkills(m.skills, undefined, fileHashMemo(join(extensionDataDir(ctx.agentDir), "manager", "skill-hashes.json")));
             installed = synced.installed;
             updated = synced.updated;
             if (installed.length > 0 && ctx.hasUI)

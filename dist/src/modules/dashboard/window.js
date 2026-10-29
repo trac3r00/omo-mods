@@ -31,7 +31,7 @@ export class ChatWindow {
     options;
     constructor(options) {
         this.options = options;
-        this.readSocket = options.socketPath ? socketSend(options.socketPath) : undefined;
+        this.readSocket = options.socketPath ? socketSend(options.socketPath, undefined, options.signal) : undefined;
     }
     async refresh() {
         if (this.reading)

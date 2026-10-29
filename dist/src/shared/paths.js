@@ -78,34 +78,90 @@ export function globalOmoAiCandidates() {
     }
     return candidates;
 }
-let cachedOmoVersion;
-/** The OmO version the dashboard reports: the host's own display version, else the installed omo-ai package. */
-export function omoVersion() {
-    const brand = process.env.SENPI_BRAND;
-    if (brand) {
-        try {
-            const display = JSON.parse(brand).displayVersion;
-            if (typeof display === "string" && display.trim())
-                return display.trim();
+function displayVersionOf(brand) {
+    if (!brand)
+        return undefined;
+    try {
+        const display = JSON.parse(brand).displayVersion;
+        return typeof display === "string" && display.trim() ? display.trim() : undefined;
+    }
+    catch {
+        // A malformed brand is not a version source.
+        return undefined;
+    }
+}
+/** The JSON value of `SENPI_BRAND=` in a `ps -E` command line, where entries are joined by spaces. */
+export function brandFromCommandLine(text) {
+    const at = text.indexOf(" SENPI_BRAND={");
+    if (at < 0)
+        return undefined;
+    const start = at + " SENPI_BRAND=".length;
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        if (inString) {
+            if (char === "\\")
+                i++;
+            else if (char === '"')
+                inString = false;
         }
-        catch {
-            // A malformed brand is not a version source; the installed package below still is.
+        else if (char === '"')
+            inString = true;
+        else if (char === "{")
+            depth++;
+        else if (char === "}" && --depth === 0)
+            return text.slice(start, i + 1);
+    }
+    return undefined;
+}
+/**
+ * The brand OmO's launcher gave this process. The engine reads SENPI_BRAND and then deletes it from
+ * process.env, so it is read back from the environment the process started with.
+ */
+function launchBrand() {
+    try {
+        if (process.platform === "linux") {
+            const entry = readFileSync("/proc/self/environ", "utf8").split("\0").find((line) => line.startsWith("SENPI_BRAND="));
+            return entry?.slice("SENPI_BRAND=".length);
+        }
+        if (process.platform === "darwin") {
+            return brandFromCommandLine(execFileSync("ps", ["-E", "-ww", "-o", "command=", "-p", String(process.pid)], { encoding: "utf8", timeout: 2_000 }));
         }
     }
-    if (cachedOmoVersion !== undefined)
-        return cachedOmoVersion || undefined;
+    catch {
+        // Unreadable: the installed package is the remaining source.
+    }
+    return undefined;
+}
+function installedOmoVersion() {
     const root = omoAiRoot();
-    if (root) {
-        try {
-            const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
-            if (typeof version === "string" && version.trim())
-                return (cachedOmoVersion = version.trim());
-        }
-        catch {
-            // An unreadable manifest means unknown, not a guess.
-        }
+    if (!root)
+        return "";
+    try {
+        const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+        return typeof version === "string" ? version.trim() : "";
     }
-    return (cachedOmoVersion = "");
+    catch {
+        // An unreadable manifest means unknown, not a guess.
+        return "";
+    }
+}
+// Held on globalThis: a /reload re-imports this module, and an OmO update installed since the process
+// started must not change the answer, because the running engine is still the version it launched with.
+const RUNNING_VERSION = Symbol.for("omo-mods.runningOmoVersion");
+/**
+ * The OmO version this process is running: the display version its launcher passed in, else the installed
+ * omo-ai package as it was when first asked (at extension load, so the version that started). Fixed for
+ * the life of the process, so the dashboard never reports an update as running before a restart.
+ */
+export function omoVersion() {
+    const fromEnv = displayVersionOf(process.env.SENPI_BRAND);
+    if (fromEnv)
+        return fromEnv;
+    const holder = globalThis;
+    holder[RUNNING_VERSION] ??= displayVersionOf(launchBrand()) ?? installedOmoVersion();
+    return holder[RUNNING_VERSION] || undefined;
 }
 export function omoAiRoot() {
     if (process.env.OMO_AI_ROOT)

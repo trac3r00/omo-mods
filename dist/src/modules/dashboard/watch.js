@@ -11,6 +11,7 @@ import { sessionIdentityPath } from "../usage/store.js";
 import { readJson } from "../usage/util.js";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.js";
 import { agentTabLabel, closeAgentPanes, jobTabLabel, showAgentPane, showJobPane } from "./agents.js";
+import { inboxDir, postMessage as postAgentMessage, takeReceipt } from "./agent-inbox.js";
 import { isJobKey, jobKey, readJobs } from "./jobs.js";
 import { AutoSizer, dashboardSize, onTerminalResize } from "./autosize.js";
 import { CLOCK_ROWS, clockPaneStatePath, hudPaneStatePath, readDashboardConfig, rosterPaneStatePath, readOwner, readSlots, slotsPath, SIZE_LIMITS } from "./config.js";
@@ -556,6 +557,74 @@ const PAGE_DOWN = "\x1b[6~";
  * One subagent's live work, filling the tab the dashboard opened for it; it follows reassignment on
  * its own, keeps the tab's label in step with the agent's state, and leads back to the OmO session's tab.
  */
+/**
+ * The input of a subagent's tab, which works like OmO's own: typed text is a message to that subagent,
+ * Enter sends it through the session's inbox, and the line under it shows how the send went.
+ */
+export function agentChat(options, clock = Date.now) {
+    let draft = "";
+    let note;
+    let waiting;
+    const clean = (text) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
+    const send = (taskId) => {
+        const text = draft.trim();
+        if (!text)
+            return false;
+        const dir = inboxDir(options.dataDir, options.ownerPane);
+        waiting = { id: postAgentMessage(dir, taskId, text, clock()), dir, at: clock() };
+        draft = "";
+        note = { text: "sending…" };
+        return true;
+    };
+    return {
+        composer(now) {
+            if (waiting) {
+                const receipt = takeReceipt(waiting.dir, waiting.id);
+                if (receipt) {
+                    waiting = undefined;
+                    note = receipt.ok
+                        ? { text: receipt.via === "agent" ? "sent to the agent" : "sent through OmO, which passes it on (and resumes a finished agent)", until: now + 8_000 }
+                        : { text: `not sent: ${receipt.error ?? "unknown error"}`, error: true, until: now + 15_000 };
+                }
+                else if (now - waiting.at > 15_000)
+                    note = { text: "waiting for OmO to pick it up (is the session closed?)", error: true };
+            }
+            if (note?.until !== undefined && now > note.until)
+                note = undefined;
+            return { draft, ...(note ? { note: note.text, ...(note.error ? { error: true } : {}) } : {}) };
+        },
+        /** `sent` after Enter sent a message, `close` when ctrl+c meets an empty input. */
+        key(key, taskId) {
+            if (key === "\u0003") {
+                if (!draft)
+                    return "close";
+                draft = "";
+                return undefined;
+            }
+            if (key.includes("\x1b[200~")) {
+                draft += clean(key.replace(/\x1b\[20[01]~/g, ""));
+                return undefined;
+            }
+            if (key === "\x1b")
+                draft = "";
+            else if (key === "\x7f" || key === "\b")
+                draft = Array.from(draft).slice(0, -1).join("");
+            else if (key === "\x17")
+                draft = draft.replace(/\S*\s*$/, "");
+            else if (key === "\x15")
+                draft = "";
+            else if (key.startsWith("\x1b"))
+                return undefined;
+            else {
+                const [typed, ...rest] = key.split("\r");
+                draft += clean(typed ?? "");
+                if (rest.length > 0)
+                    return send(taskId) ? "sent" : undefined;
+            }
+            return undefined;
+        },
+    };
+}
 export function agentPaneRenderer(options) {
     const clock = () => options.now?.() ?? Date.now();
     const owner = owners(options);
@@ -586,6 +655,7 @@ export function agentPaneRenderer(options) {
             .catch(() => undefined);
     };
     const page = () => Math.max(1, Math.floor((options.rows?.() ?? 14) / 2));
+    const chat = agentChat(options, clock);
     return {
         render(width, frame) {
             const now = clock();
@@ -615,20 +685,52 @@ export function agentPaneRenderer(options) {
             title(task ? `${label.slice(0, 1)} ${agentLabel(task)}` : label);
             labelTab(mine?.tabId, label);
             animating = task?.state === "running" || (task?.view?.feed.some((item) => item.kind === "tool" && item.status === "running") ?? false);
-            const out = renderAgentPane({ ...(task ? { task } : {}), now, scroll, ended }, width, options.rows?.() ?? 14, frame);
+            const out = renderAgentPane({ ...(task ? { task } : {}), now, scroll, ended, ...(task ? { composer: chat.composer(now) } : {}) }, width, options.rows?.() ?? 14, frame);
             maxScroll = out.maxScroll;
             return out.lines;
         },
         onKey(key) {
-            if (key === "q") {
-                // q closes this agent's tab, not just its view; the sync forgets tabs that are gone.
+            const closeTab = () => {
+                // Closes this agent's tab, not just its view; the sync forgets tabs that are gone.
                 const tabId = slot()?.tabId;
                 if (tabId)
                     void herdr.closeTab(tabId).catch(() => undefined);
                 else if (options.selfPane)
                     void herdr.close(options.selfPane).catch(() => undefined);
                 return "quit";
+            };
+            const taskId = slot()?.taskId ?? "";
+            if (taskId && !isJobKey(taskId)) {
+                const scrollKeys = {
+                    "\x1b[A": () => (scroll = Math.min(maxScroll, scroll + 1)),
+                    "\x1b[B": () => (scroll = Math.max(0, scroll - 1)),
+                    [PAGE_UP]: () => (scroll = Math.min(maxScroll, scroll + page())),
+                    [PAGE_DOWN]: () => (scroll = Math.max(0, scroll - page())),
+                    "\x1b[H": () => (scroll = maxScroll),
+                    "\x1b[F": () => (scroll = 0),
+                };
+                const scrolled = scrollKeys[key];
+                if (scrolled) {
+                    scrolled();
+                    return undefined;
+                }
+                if (key.startsWith("\x1b[<")) {
+                    for (const { x, row } of clickedCells(key))
+                        if (row === (options.rows?.() ?? 14) - 1 && x < 8)
+                            backToOmo();
+                    return undefined;
+                }
+                if (key === "\x0f") {
+                    backToOmo();
+                    return undefined;
+                }
+                const outcome = chat.key(key, taskId);
+                if (outcome === "sent")
+                    scroll = 0;
+                return outcome === "close" ? closeTab() : undefined;
             }
+            if (key === "q")
+                return closeTab();
             if (key === "\u0003")
                 return "quit";
             if (key === "o")

@@ -1,6 +1,9 @@
+import { openSync, writeSync } from "node:fs";
 import { taskDirs } from "./modules/activity/collect.js";
+import { CoreReporter } from "./modules/herdr/core-reporter.js";
 import { countRunningChildren, HerdrReporter } from "./modules/herdr/reporter.js";
 import { inHerdr } from "./shared/herdr.js";
+import { inHerdrCore } from "./shared/herdr-core.js";
 import { socketSend } from "./shared/herdr-socket.js";
 import { safeInterval } from "./shared/timers.js";
 const POLL_MS = 4_000;
@@ -19,7 +22,80 @@ function isBlockedEvent(data) {
  * the pane. Nothing here is awaited on session start: a slow Herdr socket must not stall the
  * extension startup chain.
  */
+let tty;
+/**
+ * Writes straight to the controlling terminal: OmO takes over process.stdout and diverts writes that
+ * are not its own frames, so a status record sent there never reaches herdr-core.
+ */
+export function writeTerminal(sequence) {
+    try {
+        tty ??= openSync("/dev/tty", "w");
+        writeSync(tty, sequence);
+    }
+    catch {
+        process.stdout.write(sequence);
+    }
+}
+/** Herdr.app (herdr-core) reads agent status from OSC 7501 records the program writes to its own terminal. */
+export function herdrCoreReporter(pi, write = writeTerminal) {
+    let reporter;
+    let poll;
+    const unsubscribe = [];
+    const refresh = (ctx) => {
+        if (!reporter)
+            return;
+        reporter.setTurn(!ctx.isIdle());
+        reporter.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
+        reporter.publish();
+    };
+    pi.on("session_start", async (_event, ctx) => {
+        if (ctx.mode !== "tui" || reporter)
+            return;
+        const active = new CoreReporter(write);
+        reporter = active;
+        refresh(ctx);
+        unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
+            if (!isBlockedEvent(data))
+                return;
+            active.setBlocked(data.id, data.active, data.label);
+            active.publish();
+        }), pi.events.on("terminal_monitor_state", (data) => {
+            const count = data?.activeCount;
+            if (typeof count !== "number")
+                return;
+            active.setMonitors(count);
+            active.publish();
+        }), pi.events.on("wake_source_state", (data) => {
+            const event = data;
+            if (typeof event?.source !== "string" || typeof event.activeCount !== "number")
+                return;
+            active.setWakeSource(event.source, event.activeCount);
+            active.publish();
+        }));
+        poll = safeInterval("herdr-core reporter", async () => refresh(ctx), POLL_MS);
+    });
+    pi.on("agent_start", async () => {
+        if (!reporter)
+            return;
+        reporter.setTurn(true);
+        reporter.publish();
+    });
+    pi.on("agent_end", async (_event, ctx) => refresh(ctx));
+    pi.on("agent_settled", async (_event, ctx) => refresh(ctx));
+    pi.on("session_shutdown", async (event) => {
+        if (poll)
+            clearInterval(poll);
+        poll = undefined;
+        for (const off of unsubscribe.splice(0))
+            off();
+        if (event.reason === "quit")
+            reporter?.clear();
+        reporter = undefined;
+    });
+}
 export default function herdrOmoReporter(pi) {
+    if (inHerdrCore())
+        return herdrCoreReporter(pi);
     const socketPath = process.env.HERDR_SOCKET_PATH;
     const paneId = process.env.HERDR_PANE_ID;
     if (!inHerdr() || !socketPath || !paneId)
