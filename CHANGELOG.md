@@ -12,6 +12,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Independent OpenCode Go recovery gateway on port 44772 by default, routing
+  all four supported Go API families while preserving native model metadata.
 - Herdr.app (herdr-core) support. omo-mods detects terminal herdr
   (`HERDR_ENV` + `HERDR_PANE_ID`) or Herdr.app (`HC_TERMINAL_ID`), and runs the
   dashboard, activity, runner and timer panes, sibling agents, space naming,
@@ -163,6 +165,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   updates only omo-mods. Installer dependencies use public npm rather than a
   machine's private registry.
 
+- Go compaction through the local gateway gets a bounded 110-second startup
+  window without changing the shorter normal-turn retry policy.
+- Go compaction requests receive the current conversation's session header
+  through the shared provider-header hook without replacing caller headers.
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
 - Explicit OmO `--rebind` migrations stay in their selected checkout instead of

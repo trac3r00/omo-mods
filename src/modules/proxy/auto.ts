@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
-import { proxyAlive, readProxyState, type ProxyState } from "./state.ts";
+import { proxyAlive, readProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
 
 export interface EnsureProxyOptions {
 	agentDir?: string;
 	port?: number;
+	provider?: ProxyProvider;
 	spawnDetached?: (argv: readonly string[]) => number;
 	waitMs?: number;
 	now?: () => number;
@@ -44,8 +45,8 @@ export function useProxyFor(result: EnsureProxyResult, registry: RegistryLike | 
 }
 
 /** URL of the live proxy recorded in state, or undefined when none is running. */
-export function proxyUrlFromState(agentDir?: string): string | undefined {
-	const state = readProxyState(agentDir);
+export function proxyUrlFromState(agentDir?: string, provider: ProxyProvider = "opengateway"): string | undefined {
+	const state = readProxyState(agentDir, provider);
 	return state && proxyAlive(state) ? state.url : undefined;
 }
 
@@ -70,16 +71,18 @@ export function proxyCliEntry(): string {
 	return join(extensionPackageRoot(), "dist", "bin", "omo-mods.js");
 }
 
-export function proxyArgv(port?: number): string[] {
+export function proxyArgv(port?: number, provider: ProxyProvider = "opengateway", agentDir?: string): string[] {
 	const argv = [process.execPath, proxyCliEntry(), "proxy", "start"];
 	if (port !== undefined) argv.push("--port", String(port));
+	if (provider !== "opengateway") argv.push("--provider", provider);
+	if (provider === "opencode-go" && agentDir !== undefined) argv.push("--agent-dir", agentDir);
 	return argv;
 }
 
-async function waitForLive(agentDir: string | undefined, waitMs: number, now: () => number): Promise<ProxyState | undefined> {
+async function waitForLive(agentDir: string | undefined, provider: ProxyProvider, waitMs: number, now: () => number): Promise<ProxyState | undefined> {
 	const deadline = now() + waitMs;
 	for (;;) {
-		const state = readProxyState(agentDir);
+		const state = readProxyState(agentDir, provider);
 		if (state && proxyAlive(state)) return state;
 		if (now() >= deadline) return undefined;
 		await delay(POLL_MS);
@@ -92,14 +95,15 @@ async function waitForLive(agentDir: string | undefined, waitMs: number, now: ()
  * session itself working.
  */
 export async function ensureProxy(options: EnsureProxyOptions = {}): Promise<EnsureProxyResult> {
-	const existing = readProxyState(options.agentDir);
+	const provider = options.provider ?? "opengateway";
+	const existing = readProxyState(options.agentDir, provider);
 	if (existing && proxyAlive(existing)) {
 		return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
 	}
 	try {
-		const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port));
+		const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port, provider, options.agentDir));
 		if (pid === 0) return { status: "unavailable", reason: "spawn reported no pid" };
-		const state = await waitForLive(options.agentDir, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
+		const state = await waitForLive(options.agentDir, provider, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
 		if (!state) return { status: "unavailable", reason: "no live state file appeared" };
 		return { status: "running", url: state.url, port: state.port, pid: state.pid, started: true };
 	} catch (error) {
