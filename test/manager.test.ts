@@ -78,6 +78,7 @@ describe("SkillManager", () => {
 			"apple-home",
 			"apple-suite",
 			"apple-tv",
+			"apps-handoff",
 			"appshot",
 			"browser-aside",
 			"claude-design",

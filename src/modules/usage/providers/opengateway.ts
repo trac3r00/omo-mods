@@ -277,7 +277,10 @@ export async function readOpenGatewayBalance(
 	} finally {
 		clearTimeout(deadline);
 		signal?.removeEventListener("abort", abort);
-		await Promise.race([browser.close().catch(() => undefined), new Promise((r) => setTimeout(r, 5_000))]);
+		// The 5 s cap is cleared once close() wins, so a finished read leaves no timer running behind it.
+		let closeCap: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([browser.close().catch(() => undefined), new Promise((r) => { closeCap = setTimeout(r, 5_000); })]);
+		clearTimeout(closeCap);
 		// close() can hang with the page; the Chrome it started must not outlive the read and lock the profile.
 		if (chromePid !== undefined && openGatewayProfilePid(profile) === chromePid) await endProcess(chromePid);
 	}

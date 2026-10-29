@@ -124,6 +124,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	const rt = new UsageRuntime();
 	const run = createUsageActions(rt);
 	let pollTimer: ReturnType<typeof setInterval> | undefined;
+	let firstPoll: ReturnType<typeof setTimeout> | undefined;
+	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
 	let stopAuthWatch: (() => void) | undefined;
 	// One instance serves every session in the multi-session host; polling stops with the last one.
 	let liveSessions = 0;
@@ -233,7 +235,11 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			})();
 		}
 		if (!rt.interactive) return;
-		await rt.refreshIdentity(ctx);
+		// In the background: session_start handlers run one after another, and the dashboard panes open only after this one returns.
+		guarded("usage identity at start", async () => {
+			await rt.refreshIdentity(ctx);
+			rt.updateStatus(ctx);
+		})();
 		stopAuthWatch?.();
 		let syncing = false;
 		let pending = false;
@@ -265,11 +271,16 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		});
 		authWatch.unref();
 		stopAuthWatch = () => { stopped = true; authWatch.close(); };
-		try {
-			updateModelCatalog(parts.store, ctx.modelRegistry, Date.now());
-		} catch {
-			// Catalog snapshots are informational.
-		}
+		// Catalog snapshots are informational; taken once startup has settled (it walks every model and writes a file).
+		if (catalogTimer) clearTimeout(catalogTimer);
+		catalogTimer = safeTimeout("usage model catalog", () => {
+			catalogTimer = undefined;
+			try {
+				updateModelCatalog(parts.store, ctx.modelRegistry, Date.now());
+			} catch {
+				// A failed snapshot keeps the previous one.
+			}
+		}, 2_000);
 		guarded("proxy settle", async () => {
 			await ensureProxy({ agentDir: parts.store.agentDir });
 			await rt.refreshIdentity(ctx);
@@ -277,7 +288,10 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		})();
 		if (!pollTimer) {
 			pollTimer = safeInterval("usage poll", () => tick(), 60_000);
-			safeTimeout("usage first poll", () => tick(true), 1_500);
+			firstPoll = safeTimeout("usage first poll", () => {
+				firstPoll = undefined;
+				return tick(true);
+			}, 1_500);
 		}
 		rt.updateStatus(ctx);
 	});
@@ -350,6 +364,10 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		stopAuthWatch = undefined;
 		if (pollTimer) clearInterval(pollTimer);
 		pollTimer = undefined;
+		if (firstPoll) clearTimeout(firstPoll);
+		firstPoll = undefined;
+		if (catalogTimer) clearTimeout(catalogTimer);
+		catalogTimer = undefined;
 		for (const timer of readingTimers.values()) clearTimeout(timer);
 		readingTimers.clear();
 	});

@@ -1,9 +1,11 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
+import { join } from "node:path";
 import { openInBrowser } from "../../shared/open.ts";
+import { extensionDataDir } from "../../shared/paths.ts";
 import { createManagers, managerSections, type Managers } from "./section.ts";
-import { forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.ts";
+import { fileHashMemo, forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.ts";
 import type { SkillEntry } from "./skills.ts";
 
 const ORIGIN: Record<string, string> = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
@@ -36,7 +38,8 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 		// IDEs and companion apps drive; one-shot print/json runs (subagent children among them) do not.
 		if (ctx.mode === "print" || ctx.mode === "json") return;
 		try {
-			const synced = installBundledSkills(m.skills);
+			// Hashes of unchanged skill trees are remembered, so a start with nothing to sync reads no skill files.
+			const synced = installBundledSkills(m.skills, undefined, fileHashMemo(join(extensionDataDir(ctx.agentDir), "manager", "skill-hashes.json")));
 			installed = synced.installed;
 			updated = synced.updated;
 			if (installed.length > 0 && ctx.hasUI) ctx.ui.notify(`omo-mods installed ${installed.join(", ")} into ~/.agents/skills`, "info");
