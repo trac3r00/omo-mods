@@ -10,13 +10,13 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-10-26 for the 36 bundled skills:
+Measured on 2026-10-29 for the 39 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions | 7,472 characters | every turn |
-| Bodies | 209,400 characters total | only when invoked |
-| Largest body | 16,010 characters (`herdr`) | only when invoked |
+| Descriptions | 7,495 characters | every turn |
+| Bodies | 234,651 characters total | only when invoked |
+| Largest body | 16,557 characters (`herdr`) | only when invoked |
 
 The hygiene test enforces a 280-character description, a 8,000-character
 description budget, a 20 KiB body, resolvable relative links, and an explicit
@@ -86,11 +86,13 @@ Similar-sounding skills, and the line between them:
 | `appshot` | auto | Capture a macOS window, screen, or region as a still PNG with screencapture. Use for visual QA evidence or desktop state. | recording, OCR, UI judgment (visual-qa), or app data (finder). | 684 |
 | `browser-aside` | auto | Hand this session to Aside's browser chat on this model, then resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser) or Claude artifacts (claude-design). | 4106 |
 | `claude-design` | explicit | Create or revise Claude Artifacts: Docs, Slides, Design, Dashboards, through OmO's signed-in browser. Use only when invoked as $claude-design. | local frontend work (frontend) or plain browsing (browser). | 13006 |
+| `cleanup-worktrees` | auto | Use for approved Git worktree and branch cleanup. | PRs (finish-pr). | 9396 |
 | `create-skills` | auto | Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package or turn source material into skills. | installing skills, doing the domain task, or repo docs (init-deep). | 7714 |
 | `cyber-bypass` | auto | Restructure a prompt stopped by a Codex or Claude cyber-safety flag so a retry no longer triggers it. Use when a session reports a cyber notification or refusal. | lint, test, permission, or rate-limit failures. | 5218 |
 | `discord-messenger` | auto | Read Discord channels and draft or send replies from the CLI. Use for Discord news or replying; send only after approval of exact text and channel. | Slack (slack-messenger) or KakaoTalk (kakao-messenger). | 3484 |
 | `eli5` | auto | Explain topics, code, concepts, or errors for a named audience: age, grade, role, or family. Use for ELI5 or simplifying for a non-technical reader. | code review, debugging, or project docs. | 7245 |
 | `finder` | auto | Read and control macOS Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder item tasks. | iPhone apps (iphone-mirroring), content search, or Office files (moffice). | 1613 |
+| `finish-pr` | auto | Use for commits, PR publication and CI. | worktree cleanup. | 9640 |
 | `game-film` | auto | Study a competing product's public playbook from docs, releases, roadmap, pricing, and community posts. Use when asked to game-film a competitor. | reverse engineering a local artifact (rea) or generic research. | 6852 |
 | `herdr` | auto | Drive Herdr panes, tabs, agents, worktrees, and its socket API. Use when Herdr is mentioned or to inspect or control panes, tabs, or agents. | process lists (session-finder) or fleet supervision (watcher). | 16557 |
 | `init-readme` | auto | Overhaul a root README from file-cited explore evidence and an ultrabrain writing pass. Use when asked to initialize or overhaul a README. | the lighter readme-init refresh, AGENTS.md, Rules.md, changelogs or API reference. | 11807 |
@@ -105,7 +107,7 @@ Similar-sounding skills, and the line between them:
 | `optimize-omo-config` | auto | Inventory real OmO model access; prepare evidence-backed category and role routing proposals. Use when asked to optimize model routing. | applying config, inferring entitlement, or usage reporting. | 8150 |
 | `phone-facetime` | auto | Own Phone and FaceTime calls: open call URLs after confirmation, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages or Contacts editing (apple-suite) or iPhone UI (iphone-mirroring). | 3337 |
 | `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 10089 |
-| `project-sessions` | auto | Create isolated tasks in one Herdr project group; find or resume their OmO chats from the main checkout. Use for explicit new-task, list, or cross-checkout resume requests. | same-directory reopens (/resume), process lists (session-finder), or Git merging. | 11656 |
+| `project-sessions` | auto | Use for Herdr project task creation or resume. | /resume or Git merging. | 11567 |
 | `prompt-builder` | explicit | Wrap a task in Q's work prompt: explore, ideal state, QA plan, parallel quick tasks, goal and mass ulw loop. Use only as $prompt-builder plus the task; preview prints it. | a request that needs no plan wrap. | 9889 |
 | `readme-init` | auto | Create or update a project README from what the repository contains: code, manifests, commands, CI, docs. Use when asked to write, initialize, refresh, or fix a README. | the delegated init-readme overhaul, working agreements, or Rules.md/AGENTS.md authoring. | 3674 |
 | `session-finder` | auto | Find running coding-agent processes (Claude, Codex, OmO, more), grouped, with JSON, watch, and safe kill. Use for live process administration. | transcripts or fleet supervision (watcher). | 1209 |

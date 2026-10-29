@@ -63,7 +63,7 @@ describe("Worktrees", () => {
 		const agent = await w.create({ task: "add b file", cwd: repo, workspaceId: "w1", command: ["omo", "add b file"], id: "x1" });
 		expect(agent.branch).toBe("omo/add-b-file-x1");
 		expect(calls[0]).toContain("--workspace");
-		expect(calls[1]).toEqual(["pane", "run", "w9-1", "env OMO_MODS_WORKTREE_SESSION=1 omo 'add b file'"]);
+		expect(calls[1]).toEqual(["pane", "run", "w9-1", "omo 'add b file'"]);
 		expect(w.registry.resolve("1")?.id).toBe("x1");
 		expect(w.registry.resolve(agent.branch)?.id).toBe("x1");
 
@@ -123,7 +123,7 @@ describe("Worktrees", () => {
 		git(repo, "add", ".");
 		git(repo, "commit", "-qm", "client directory");
 		const agent = await w.create({ task: "client session", cwd: subdir, command: ["claude"], id: "s1" });
-		expect(calls[1]).toEqual(["pane", "run", "w9-1", `cd ${join(agent.path, "client")} && env OMO_MODS_WORKTREE_SESSION=1 claude`]);
+		expect(calls[1]).toEqual(["pane", "run", "w9-1", `cd ${join(agent.path, "client")} && claude`]);
 	});
 
 	test("attached task images are retained in the worktree and passed to the new session", async () => {

@@ -1,9 +1,9 @@
 ---
 name: project-sessions
-description: "Create isolated tasks in one Herdr project group; find or resume their OmO chats from the main checkout. Use for explicit new-task, list, or cross-checkout resume requests. Not for /resume, process lists, or Git merging."
+description: "Use for Herdr project task creation or resume. Not for /resume or Git merging."
 compatibility: "Requires OmO, Git, Herdr for interactive resume, and the coding-agent-sessions skill with Python 3.11+ for discovery."
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
   status: "unbenchmarked"
 ---
 
@@ -170,8 +170,7 @@ that same task workspace with `--cwd "$SESSION_CWD" --no-focus`. Sessions record
 in the main checkout use the existing main workspace instead.
 
 In the verified shell, use `herdr pane run` to start the resolved OmO launcher with
-`--session` and the exact absolute transcript path. Preserve
-`OMO_MODS_WORKTREE_SESSION=1` in a task checkout to bypass recursive isolation.
+`--session` and the exact absolute transcript path.
 Shell-quote every argument; do not interpolate task text into a shell command.
 
 Do not use `--continue`, an ambiguous UUID prefix, `--fork`, `--rebind`, or a shared

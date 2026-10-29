@@ -34,10 +34,6 @@ else if (process.argv[2] === "setup") {
     const { setupCommand } = await import("../src/modules/setup.js");
     process.exitCode = await setupCommand(process.argv.slice(3));
 }
-else if (process.argv[2] === "worktree") {
-    const { worktreeCommand } = await import("../src/modules/worktrees/launch.js");
-    process.exitCode = await worktreeCommand(process.argv.slice(3));
-}
 else if (process.argv[2] === "export-setup" || process.argv[2] === "import-setup") {
     process.exitCode = await setupBundleCommand(process.argv[2], process.argv.slice(3));
 }
@@ -122,7 +118,6 @@ async function dashboardMain() {
   omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
   omo-mods update [--ref BRANCH|TAG]                     Update omo-mods through the public installer (not OmO itself)
-  omo-mods worktree launch -- CLIENT [args...]          Open an interactive coding client directly in a new Herdr worktree space
   omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
   omo-mods upgrade [version|latest|beta|installed|reviewed] [--no-wait|--force|--when-idle] [--allow-unreviewed]  Update OmO and apply reviewed repairs; explicit --allow-unreviewed permits stock OmO without repairs
