@@ -3,6 +3,7 @@ import type { Hub, HubSection } from "./hub/hub.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
+import { isEarly } from "./shared/early-start.ts";
 import { refreshOmoVersionInfo } from "./shared/version.ts";
 
 export const MODULES = MODULE_INFO;
@@ -61,7 +62,31 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 		await hub.close();
 	});
 
-	for (const { id } of MODULE_INFO) loaded.get(id)?.(pi, hub);
+	// OmO awaits session_start handlers back to back, so the modules' synchronous startup work used to add up to one
+	// long event-loop block. Each module's handler first yields a macrotask, letting input and rendering run in between.
+	// Handlers marked early() (the dashboard's pane start) run first, so panes do not wait for every other module.
+	type Handler = (...args: unknown[]) => unknown;
+	const on = pi.on.bind(pi) as unknown as (event: string, handler: Handler) => void;
+	const starts: Handler[] = [];
+	const modulePi = new Proxy(pi, {
+		get(target, key) {
+			if (key === "on") {
+				return (event: string, handler: Handler) => {
+					if (event === "session_start") starts.push(handler);
+					else on(event, handler);
+				};
+			}
+			const value = Reflect.get(target, key) as unknown;
+			return typeof value === "function" ? (value as Handler).bind(target) : value;
+		},
+	});
+	for (const { id } of MODULE_INFO) loaded.get(id)?.(modulePi, hub);
+	for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
+		on("session_start", async (...args: unknown[]) => {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			return handler(...args);
+		});
+	}
 	if (enabled.has("dashboard")) {
 		let dashboardLog: typeof import("./modules/dashboard/log.ts") | undefined;
 		pi.on("tool_result", async (event) => {
