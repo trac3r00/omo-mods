@@ -83,7 +83,7 @@ test("fresh installation clones locally and runs setup through the wrapper", asy
 	expect(await box.git(box.checkout, "rev-parse", "HEAD")).toBe(await box.git(box.origin, "rev-parse", "HEAD"));
 	expect(readFileSync(join(box.path, "cli-args"), "utf8").trim().split("\n")).toEqual(["setup", "--replace"]);
 	expect(readFileSync(join(box.path, "omo-args"), "utf8").trim().split("\n")).toEqual(["install", box.checkout]);
-	expect(readFileSync(join(box.path, "package-args"), "utf8").trim().split("\n")).toEqual(["install", "--production", "--frozen-lockfile"]);
+	expect(readFileSync(join(box.path, "package-args"), "utf8").trim().split("\n")).toEqual(["install", "--production", "--frozen-lockfile", "--registry", "https://registry.npmjs.org/"]);
 });
 
 test("linked worktree updates despite its .git file", async () => {
