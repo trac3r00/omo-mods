@@ -182,10 +182,15 @@ export function mergeAliases(accounts) {
         else
             groups.push({ account, aliases: [], ...(k ? { key: k } : {}) });
     }
+    // The default login leads (also when it is an alias of the shown one); the rest keep their order.
     const order = new Map(accounts.map((a, i) => [a, i]));
-    return groups.sort((a, b) => (order.get(a.account) ?? 0) - (order.get(b.account) ?? 0)).map(({ account, aliases }) => ({ account, aliases }));
+    const isDefault = (g) => g.account.label === "default" || g.account.account === "default" || g.aliases.includes("default");
+    return groups
+        .sort((a, b) => Number(isDefault(b)) - Number(isDefault(a)) || (order.get(a.account) ?? 0) - (order.get(b.account) ?? 0))
+        .map(({ account, aliases }) => ({ account, aliases }));
 }
-const KIND_ORDER = { "5h": 0, daily: 1, weekly: 2, monthly: 3, other: 4 };
+/** Window order on every quota line: 5h, then week, then the rest. */
+const KIND_ORDER = { "5h": 0, weekly: 1, daily: 2, monthly: 3, other: 4 };
 /** Plan capacity relative to the provider's base plan: ChatGPT Pro is 20x Plus and Pro Lite 5x, Claude Max is 5x or 20x Pro. Unknown plans count as 1. */
 const PLAN_WEIGHT = {
     "chatgpt-subscription": { plus: 1, prolite: 5, pro: 20 },
@@ -249,7 +254,7 @@ export function accountBreakdownLines(provider, width, now, mode = "used") {
         const used = Math.max(0, Math.min(100, share.usedPercent));
         const tone = used < 50 ? c.ok : used < 80 ? c.warn : c.bad;
         const kind = kinds.size > 1 ? c.dim(` ${WINDOW_SHORT[share.kind] ?? share.kind}`) : "";
-        return `${account.active ? c.bold(name) : name} ${tone(percentText(used, mode))}${kind}${blocked}`;
+        return `${account.active ? c.bold(name) : name} ${tone(percentText(used, mode))}${kind}${fiveHourNote(account, share.kind, mode)}${blocked}`;
     });
     const lines = [];
     let line = `  ${c.teal("↳")} ${lead}`;
@@ -279,8 +284,17 @@ function lastingWindows(windows) {
     const lasting = windows.filter((window) => window.kind === "weekly" || window.kind === "monthly");
     return lasting.length ? lasting : [...windows];
 }
+/** Every reported window in KIND_ORDER: the 5-hour window, then week, then day, month and the rest. */
+function byKind(windows) {
+    return [...windows].sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9));
+}
+/** " · 5h 40.0%" for an account whose overall share is a longer window but which also reports a 5-hour one. */
+function fiveHourNote(account, shownKind, mode) {
+    const window = account.windows.find((w) => w.kind === "5h");
+    return window && shownKind !== "5h" ? c.dim(` 5h ${percentText(window.usedPercent, mode)}`) : "";
+}
 /**
- * One bar per week or month quota window for every account of every connected provider, then a credit
+ * One bar per quota window (5h, week, then the rest) for every account of every connected provider, then a credit
  * bar per API-key provider (`compact` keeps only each provider's active account), so the tightest window
  * and its reset are readable at a glance. Bars measure % used unless `mode` is `left`.
  */
@@ -301,7 +315,7 @@ export function quotaLines(quota, width, now, compact = false, mode = "used", in
         if (provider.accounts.length > 1)
             lines.push(...quotaIdentity(provider, width));
         if (merged.length > 1) {
-            lastingWindows(pooledWindows(merged.map((m) => m.account))).forEach((pool, index) => {
+            pooledWindows(merged.map((m) => m.account)).forEach((pool, index) => {
                 const reset = pool.resetsAt ? c.dim(` · ${formatDuration(pool.resetsAt - now)}`) : "";
                 const kind = pad(c.dim(WINDOW_SHORT[pool.kind] ?? pool.label.slice(0, 6)), 6);
                 const head = index === 0 ? `   ${c.teal("Σ")} ${pad(c.bold("total"), labelWidth)}` : `     ${" ".repeat(labelWidth)}`;
@@ -318,7 +332,7 @@ export function quotaLines(quota, width, now, compact = false, mode = "used", in
                 continue;
             }
             const plan = account.plan ? c.dim(` · ${account.plan}`) : "";
-            lastingWindows(account.windows).forEach((window, index) => {
+            byKind(account.windows.filter((w) => w.id !== "extra_usage")).forEach((window, index) => {
                 const reset = window.resetsAt ? c.dim(` · ${formatDuration(window.resetsAt - now)}`) : "";
                 const kind = pad(c.dim(WINDOW_SHORT[window.kind] ?? window.label.slice(0, 6)), 6);
                 const head = index === 0 ? `   ${mark} ${name}` : `     ${" ".repeat(labelWidth)}`;
@@ -444,8 +458,9 @@ export function quotaSummaryLines(quota, width, now, mode = "used", interact = {
     const pct = (used) => pad(percentText(used, mode), 6);
     for (const provider of quota.providers) {
         const merged = mergeAliases(provider.accounts);
-        const pools = lastingWindows(pooledWindows(merged.map((m) => m.account)));
-        const tight = [...pools].sort((a, b) => b.usedPercent - a.usedPercent)[0];
+        // The headline stays the tightest budget that lasts; the 5-hour window (and any other) follows it.
+        const pools = pooledWindows(merged.map((m) => m.account));
+        const tight = [...lastingWindows(pools)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
         const compact = interact.identity === false;
         const account = compact ? [
             provider.lastUsed ? `last ${provider.lastUsed}` : "",
@@ -1014,10 +1029,21 @@ function feedLines(feed, width, frame) {
 }
 /** The agent tab's footer; its first 8 cells ("  ← OmO") are the click target back to the session's tab. */
 export const agentPaneControls = "  ← OmO  · o back to OmO · q close tab · ↑↓ scroll · G live";
+export const agentChatControls = "  ← OmO  · enter send · esc clear · ↑↓ PgUp PgDn scroll · ctrl+o OmO · ctrl+c close";
+/** The input line: the end of the draft stays in view, as the cursor is there. */
+export function composerLine(draft, width) {
+    const text = draft.replace(/\n/g, " ⏎ ");
+    const room = Math.max(1, width - 4);
+    const shown = visibleWidth(text) > room ? `…${text.slice(-(room - 1))}` : text;
+    return `${c.accent(" ›")} ${shown}${c.accent("▏")}`;
+}
 export function renderAgentPane(input, width, height, frame = 0) {
-    const { task } = input;
-    const controls = truncateToWidth(c.faint(agentPaneControls), width);
-    const finish = (lines) => [...fit(lines, width, Math.max(0, height - 1)), controls].slice(0, height);
+    const { task, composer } = input;
+    const controls = composer
+        ? truncateToWidth(composer.note ? `${c.faint("  ← OmO  · ")}${composer.error ? c.warn(composer.note) : c.dim(composer.note)}` : c.faint(agentChatControls), width)
+        : truncateToWidth(c.faint(agentPaneControls), width);
+    const footer = composer ? [c.faint("─".repeat(width)), composerLine(composer.draft, width), controls] : [controls];
+    const finish = (lines) => [...fit(lines, width, Math.max(0, height - footer.length)), ...footer].slice(0, height);
     if (!task)
         return { lines: finish([` ${c.accent("◆")} ${c.bold("Subagent")}`, "", c.dim(" waiting for the next subagent of this session…")]), maxScroll: 0 };
     const u = task.view?.usage;
@@ -1039,7 +1065,7 @@ export function renderAgentPane(input, width, height, frame = 0) {
     if (input.ended)
         header.push(c.warn(" the session that owned this subagent has ended"));
     const feed = feedLines(task.view?.feed ?? [], width, frame);
-    const rows = Math.max(1, height - header.length - 2);
+    const rows = Math.max(1, height - header.length - 1 - footer.length);
     const maxScroll = Math.max(0, feed.length - rows);
     const scroll = Math.min(input.scroll, maxScroll);
     const rule = scroll > 0 ? spread(c.faint("─".repeat(3)), c.warn(` ↑ ${scroll} lines back · G live `), width) : c.faint("─".repeat(width));

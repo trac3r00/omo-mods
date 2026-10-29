@@ -295,14 +295,21 @@ export default function asideModule(pi: ExtensionAPI): void {
 		return verdict;
 	};
 
+	let compatTimer: ReturnType<typeof setTimeout> | undefined;
 	pi.on("session_start", async (_event, ctx) => {
 		dataDir = join(extensionDataDir(ctx.agentDir), "aside");
 		if (isSessionHost()) return;
 		recover().catch((error: unknown) => health.recordError("aside recovery", error));
-		safeTimeout("aside compatibility check", () => checkAsideApp(), COMPAT_DELAY_MS);
+		if (compatTimer) clearTimeout(compatTimer);
+		compatTimer = safeTimeout("aside compatibility check", () => {
+			compatTimer = undefined;
+			return checkAsideApp();
+		}, COMPAT_DELAY_MS);
 	});
 
 	pi.on("session_shutdown", async () => {
+		if (compatTimer) clearTimeout(compatTimer);
+		compatTimer = undefined;
 		await finish("shutdown");
 	});
 

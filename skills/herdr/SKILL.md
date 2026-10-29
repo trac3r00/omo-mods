@@ -48,6 +48,14 @@ test "${HERDR_ENV:-}" = 1 && echo "inside a Herdr pane: $HERDR_PANE_ID" || echo 
   `--pane`/`--workspace`/`--tab` IDs, or target a saved machine with
   `--machine <label>`, and never infer targets from sidebar order.
 
+**Herdr.app instead?** If `HC_TERMINAL_ID` is set (with `HC_SCOPE`, `HC_TERMINAL_SOCKET`)
+and `HERDR_ENV` is not, you're in Herdr.app, a macOS window over herdr-core. That's a
+different program: terminals are addressed `t7`, the window is driven by `herdr-app`
+(`ls`, `status`, `commands`, `do <cmd>`) and terminals by `hc` (`ls`, `get`, `send`, `keys`,
+`interrupt`, `wait`). This skill's `herdr` commands don't apply there. Read the built-in
+manuals with `herdr-app --skill` and `hc --skill`. If both env sets exist, terminal herdr
+is the host.
+
 Never run bare `herdr` for discovery: it launches or attaches the interactive TUI. Use
 `herdr --help`, `herdr <group> --help`, and `herdr <group> <sub> --help`. Likewise never
 probe a mutating command by omitting arguments - `herdr workspace create` is valid with

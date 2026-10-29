@@ -1,6 +1,6 @@
 ---
 name: project-sessions
-description: "Create isolated tasks under one Herdr project group; find or resume their OmO conversations from the main checkout. Use for explicit new-task, list, or cross-checkout resume requests. Not for /resume, process lists, or Git merging."
+description: "Create isolated tasks in one Herdr project group; find or resume their OmO chats from the main checkout. Use for explicit new-task, list, or cross-checkout resume requests. Not for /resume, process lists, or Git merging."
 compatibility: "Requires OmO, Git, Herdr for interactive resume, and the coding-agent-sessions skill with Python 3.11+ for discovery."
 metadata:
   version: "0.2.1"
@@ -69,6 +69,10 @@ Check `HERDR_ENV` first. When it is `1`, record the caller's workspace, tab, pan
 and working directory. Otherwise discover the server read-only and use only
 explicit target IDs. Check `herdr status --json` and installed subcommand help
 before relying on version-sensitive syntax.
+
+Under Herdr.app (`HC_TERMINAL_ID` set, `HERDR_ENV` unset) the `herdr` CLI does not reach the window.
+Open task spaces with `herdr-app do space.new` or `tab.new`, and use hc terminal
+addresses (`t7`) wherever this skill says pane ID. See `herdr-app --skill`.
 
 Resolve the existing main-project workspace with `herdr worktree list` and
 workspace inventory. Match common Git directory / `worktree.repo_key`, not labels.

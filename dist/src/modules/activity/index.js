@@ -5,7 +5,7 @@ import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { readDashboardConfig } from "../dashboard/config.js";
 import { collectActivity, collectTasks, sessionTasks, taskDirs } from "./collect.js";
 import { health } from "../../shared/health.js";
-import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
+import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.js";
 import { safeInterval } from "../../shared/timers.js";
 import { activityPaneSpec } from "./pane.js";
 import { renderActivity } from "./render.js";
@@ -19,7 +19,7 @@ export default function activityModule(pi, hub) {
     async function showPane(ctx, quiet) {
         if (!dataDir)
             return;
-        const { paneId, created } = await pane().ensure(activityPaneSpec(process.env.HERDR_PANE_ID, ctx.agentDir));
+        const { paneId, created } = await pane().ensure(activityPaneSpec(ownPaneId(), ctx.agentDir));
         if (!quiet || created)
             ctx.ui.notify(created ? `Background activity is live in pane ${paneId}` : `Activity pane ${paneId} is already open`, "info");
     }

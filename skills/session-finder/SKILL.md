@@ -1,6 +1,6 @@
 ---
 name: session-finder
-description: "Find running coding-agent processes (Claude, Codex, OmO, OpenCode, Hermes, Cursor, Gemini, aider), grouped, with JSON, watch, and safe kill. Use for live process administration. Not for transcripts or fleet supervision (watcher)."
+description: "Find running coding-agent processes (Claude, Codex, OmO, more), grouped, with JSON, watch, and safe kill. Use for live process administration. Not for transcripts or fleet supervision (watcher)."
 when_to_use: "Use when the user asks which coding agents are running, which client owns a process, whether an OmO host is alive, or to inspect a stuck live agent. For past sessions or transcript history, use OmO's native coding-agent-sessions skill instead; this skill does not read transcripts."
 version: 1.1.1
 license: MIT

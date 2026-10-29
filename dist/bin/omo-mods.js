@@ -14,6 +14,10 @@ else if (process.argv[2] === "repair") {
     const { repairCommand } = await import("../src/modules/repair/index.js");
     process.exitCode = await repairCommand(process.argv.slice(3));
 }
+else if (process.argv[2] === "hotfix") {
+    const [{ hotfixCommand }, { locateRepairEngine }, { resolveAgentDir }] = await Promise.all([import("../src/modules/repair/hotfix.js"), import("../src/modules/repair/engine.js"), import("../src/shared/paths.js")]);
+    process.exitCode = await hotfixCommand(process.argv.slice(3), () => locateRepairEngine(), resolveAgentDir());
+}
 else if (process.argv[2] === "upgrade") {
     const { upgradeCommand } = await import("../src/modules/repair/upgrade.js");
     process.exitCode = await upgradeCommand(process.argv.slice(3));
@@ -85,7 +89,7 @@ async function setupBundleCommand(command, args) {
     }
 }
 async function dashboardMain() {
-    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
+    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr, inHerdrCore }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
         import("../src/hub/hub.js"), import("../src/modules/activity/collect.js"),
         import("../src/modules/activity/control-room.js"), import("../src/modules/activity/detail.js"),
         import("../src/modules/activity/render.js"), import("../src/modules/activity/section.js"),
@@ -118,6 +122,7 @@ async function dashboardMain() {
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
   omo-mods upgrade [version|latest|beta|installed] [--no-wait|--force|--when-idle]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it; installed --when-idle is the unattended re-apply sessions start
   omo-mods repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
+  omo-mods hotfix status|apply|revert [--engine-root PATH]   Engine performance hotfixes; applied automatically at session start and again after every OmO update
   omo-mods slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-mods discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
   omo-mods proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
@@ -424,6 +429,10 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                 const dataDir = extensionDataDir(agentDir);
                 if (arg === "doctor" || arg === undefined) {
                     process.stdout.write(`${await doctorReport()}\n`);
+                    return 0;
+                }
+                if ((arg === "recover" || arg === "watch") && inHerdrCore()) {
+                    process.stdout.write("Herdr.app (herdr-core) draws its own window; the freeze watchdog only applies to the terminal herdr client. omo-mods herdr doctor checks herdr-core.\n");
                     return 0;
                 }
                 if (arg === "recover" || arg === "watch") {

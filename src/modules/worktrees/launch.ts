@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { basename, resolve } from "node:path";
+import { inHerdr } from "../../shared/herdr.ts";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { defaultGit, defaultHerdr, WorktreeRegistry, Worktrees, WORKTREE_SESSION_ENV, type CreateOptions, type GitRunner, type WorktreeAgent } from "./core.ts";
 
@@ -38,7 +39,7 @@ export function interactiveLaunch(client: string, args: readonly string[]): bool
 export async function launchAgent(command: readonly string[], options: LaunchOptions): Promise<number> {
 	const [client, ...args] = command;
 	if (!client) throw new Error("usage: omo-mods worktree launch -- <client> [args...]");
-	if (options.env.HERDR_ENV !== "1" || !options.env.HERDR_PANE_ID || options.env[WORKTREE_SESSION_ENV] === "1" || !interactiveLaunch(client, args)) {
+	if (!inHerdr(options.env, []) || options.env[WORKTREE_SESSION_ENV] === "1" || !interactiveLaunch(client, args)) {
 		return options.run(command);
 	}
 	let cwd = options.cwd;

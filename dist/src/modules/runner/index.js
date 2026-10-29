@@ -1,10 +1,10 @@
 import { join } from "node:path";
-import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.js";
+import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
 import { configPath, readRunnerConfig } from "./config.js";
 import { probeAll } from "./remote.js";
 import { statusLines } from "./cli.js";
-export function switcherPaneSpec(ownerPane = process.env.HERDR_PANE_ID, agentDir = resolveAgentDir()) {
+export function switcherPaneSpec(ownerPane = ownPaneId(), agentDir = resolveAgentDir()) {
     return { title: "OmO Runners", command: [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "runner", "switch", ...(ownerPane ? ["--owner", ownerPane] : []), "--agent-dir", agentDir], size: "side" };
 }
 export function switcherPaneStatePath(dataDir) {
@@ -37,7 +37,7 @@ export default function runnerModule(pi, _hub) {
                     ctx.ui.notify((await pane.close()) ? "Runner pane closed" : "No runner pane open", "info");
                     return;
                 }
-                const { paneId, created } = await pane.ensure(switcherPaneSpec(process.env.HERDR_PANE_ID, ctx.agentDir));
+                const { paneId, created } = await pane.ensure(switcherPaneSpec(ownPaneId(), ctx.agentDir));
                 ctx.ui.notify(created ? `Runner switcher is live in pane ${paneId}` : `Runner pane ${paneId} is already open`, "info");
             }
             catch (error) {

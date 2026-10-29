@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkOmoUpdate, compareReleaseVersions } from "../src/shared/omo-update.ts";
-import { omoVersionLabel, readOmoVersionInfo, refreshOmoVersionInfo } from "../src/shared/version.ts";
+import { brandFromCommandLine, omoVersion } from "../src/shared/paths.ts";
+import { omoVersionLabel, readOmoVersionInfo, refreshOmoVersionInfo, versionCachePath } from "../src/shared/version.ts";
 
 const dirs: string[] = [];
 const previousBrand = process.env.SENPI_BRAND;
@@ -22,6 +23,43 @@ function tempCache(): string {
 function branded(version: string): void {
 	process.env.SENPI_BRAND = JSON.stringify({ name: "OmO", displayVersion: version });
 }
+
+describe("running OmO version", () => {
+	test("sessions on different OmO versions keep separate update-check caches", () => {
+		expect(versionCachePath("5.1.48")).not.toBe(versionCachePath("5.1.51"));
+		expect(versionCachePath("5.1.48")).toEndWith("version-5.1.48.json");
+		expect(versionCachePath("../x")).toEndWith("version-.._x.json");
+	});
+
+	test("the launch brand is read back from a ps -E command line, braces and quotes inside strings included", () => {
+		const brand = JSON.stringify({ name: "OmO", displayVersion: "5.1.48", note: "a } and a \" inside", update: { command: "bun add -g omo-ai" } });
+		const line = `/bin/bun /x/cli.js --extension /p TERM=xterm SENPI_BRAND=${brand} SHELL=/bin/zsh`;
+		expect(brandFromCommandLine(line)).toBe(brand);
+		expect(brandFromCommandLine("/bin/bun /x/cli.js TERM=xterm")).toBeUndefined();
+	});
+
+	test("an OmO update installed after the process started does not change the version it reports", () => {
+		const holder = globalThis as unknown as Record<symbol, string | undefined>;
+		const key = Symbol.for("omo-mods.runningOmoVersion");
+		const saved = { brand: process.env.SENPI_BRAND, root: process.env.OMO_AI_ROOT, held: holder[key] };
+		const root = mkdtempSync(join(tmpdir(), "omo-mods-omo-ai-"));
+		dirs.push(root);
+		try {
+			delete process.env.SENPI_BRAND;
+			process.env.OMO_AI_ROOT = root;
+			holder[key] = undefined;
+			writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.48" }));
+			expect(omoVersion()).toBe("5.1.48");
+			writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.51" }));
+			expect(omoVersion()).toBe("5.1.48");
+		} finally {
+			holder[key] = saved.held;
+			if (saved.root === undefined) delete process.env.OMO_AI_ROOT;
+			else process.env.OMO_AI_ROOT = saved.root;
+			if (saved.brand !== undefined) process.env.SENPI_BRAND = saved.brand;
+		}
+	});
+});
 
 describe("OmO update check", () => {
 	test("orders stable releases and refuses to order prereleases", () => {

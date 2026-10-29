@@ -281,14 +281,23 @@ export default function asideModule(pi) {
         health.set("aside-app", verdict.ok, verdict.detail);
         return verdict;
     };
+    let compatTimer;
     pi.on("session_start", async (_event, ctx) => {
         dataDir = join(extensionDataDir(ctx.agentDir), "aside");
         if (isSessionHost())
             return;
         recover().catch((error) => health.recordError("aside recovery", error));
-        safeTimeout("aside compatibility check", () => checkAsideApp(), COMPAT_DELAY_MS);
+        if (compatTimer)
+            clearTimeout(compatTimer);
+        compatTimer = safeTimeout("aside compatibility check", () => {
+            compatTimer = undefined;
+            return checkAsideApp();
+        }, COMPAT_DELAY_MS);
     });
     pi.on("session_shutdown", async () => {
+        if (compatTimer)
+            clearTimeout(compatTimer);
+        compatTimer = undefined;
         await finish("shutdown");
     });
     pi.registerTool({

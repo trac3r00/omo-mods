@@ -1,0 +1,278 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+
+type BunParser = { Transpiler: new (options: { loader: "js" }) => { transformSync(code: string): string } };
+
+/**
+ * Parses without running. Under Bun the in-process transpiler; elsewhere `node --check`, but never through a
+ * `node` that is really Bun (bun's node shim ignores --check and executes the file, engine code included).
+ */
+export async function parseCheck(path: string): Promise<void> {
+	const bun = (globalThis as { Bun?: BunParser }).Bun;
+	if (bun) {
+		new bun.Transpiler({ loader: "js" }).transformSync(readFileSync(path, "utf8"));
+		return;
+	}
+	const { stdout } = await run("node", ["-p", "typeof Bun"]);
+	if (stdout.trim() !== "undefined") throw new Error("no parser available: `node` on PATH is Bun");
+	await run("node", ["--check", path]);
+}
+
+/**
+ * Engine hotfixes keyed by content, not by version. A reviewed recipe (recipes/) is exact bytes for one engine
+ * release, so an OmO update leaves it behind; a hotfix is one exact `before` -> `after` edit per bundle file
+ * that applies to any release whose code still contains `before` exactly once, and to nothing else. A file is
+ * replaced atomically (temp + rename), which running OmO processes never notice: they parsed it at start.
+ */
+export interface HotfixEdit {
+	readonly before: string;
+	readonly after: string;
+}
+
+export interface Hotfix {
+	readonly id: string;
+	readonly summary: string;
+	readonly dir: string;
+	readonly edits: readonly HotfixEdit[];
+}
+
+export const HOTFIXES: readonly Hotfix[] = [
+	{
+		id: "mcp-schema-cache",
+		summary: "MCP catalog cache read no longer compiles every cached tool schema at startup (fixes a 10-20 s TUI freeze with large MCP catalogs); tools are still checked when offered and validated when called",
+		dir: join("dist", "bundle", "chunks"),
+		edits: [
+			{
+				before: "(!modern||hasSupportedModernToolSchemas(tool))&&tools.push(tool)}return tools}",
+				after: "tools.push(tool)}return tools}",
+			},
+		],
+	},
+];
+
+export type HotfixState = "applied" | "pending" | "not-applicable" | "conflict";
+
+export interface HotfixFileStatus {
+	readonly path: string;
+	readonly pending: readonly HotfixEdit[];
+}
+
+export interface HotfixStatus {
+	readonly id: string;
+	readonly state: HotfixState;
+	readonly detail: string;
+	readonly files: readonly HotfixFileStatus[];
+}
+
+const count = (text: string, needle: string): number => text.split(needle).length - 1;
+const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+export function defaultHotfixStateRoot(): string {
+	return join(homedir(), ".local", "state", "omo-mods", "hotfix");
+}
+
+/**
+ * Where one hotfix stands in one file. `null`: the file has nothing to do with it. Every edit must be either
+ * present exactly once as `before` (to apply) or already applied (`after` present, `before` gone); anything
+ * else (twice, half-changed) is a conflict and nothing is written.
+ */
+export function classify(text: string, edits: readonly HotfixEdit[]): { pending: HotfixEdit[] } | "conflict" | null {
+	let touched = false;
+	const pending: HotfixEdit[] = [];
+	for (const edit of edits) {
+		const before = count(text, edit.before);
+		const after = count(text, edit.after);
+		if (before === 0 && after === 0) continue;
+		touched = true;
+		if (before === 1) pending.push(edit);
+		else if (before > 1 || after === 0) return "conflict";
+	}
+	if (!touched) return null;
+	// A file that holds only some of the edits' anchors is not the code the hotfix was reviewed against.
+	const seen = edits.filter((edit) => text.includes(edit.before) || text.includes(edit.after)).length;
+	return seen === edits.length ? { pending } : "conflict";
+}
+
+function engineVersion(engineRoot: string): string {
+	try {
+		const version = (JSON.parse(readFileSync(join(engineRoot, "package.json"), "utf8")) as { version?: unknown }).version;
+		return typeof version === "string" ? version : "unknown";
+	} catch {
+		return "unknown";
+	}
+}
+
+async function scan(engineRoot: string, hotfix: Hotfix): Promise<{ files: Array<HotfixFileStatus & { text: string }>; conflicts: string[] }> {
+	const dir = join(engineRoot, hotfix.dir);
+	const files: Array<HotfixFileStatus & { text: string }> = [];
+	const conflicts: string[] = [];
+	if (!existsSync(dir)) return { files, conflicts };
+	const anchors = hotfix.edits.flatMap((edit) => [edit.before, edit.after]);
+	for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".js")).sort()) {
+		const path = join(dir, name);
+		const text = await readFile(path, "utf8");
+		if (!anchors.some((anchor) => text.includes(anchor))) continue;
+		const result = classify(text, hotfix.edits);
+		if (result === "conflict") conflicts.push(path);
+		else if (result) files.push({ path, pending: result.pending, text });
+	}
+	return { files, conflicts };
+}
+
+export async function hotfixStatus(engineRoot: string, hotfix: Hotfix): Promise<HotfixStatus> {
+	const { files, conflicts } = await scan(engineRoot, hotfix);
+	const listed = files.map(({ path, pending }) => ({ path, pending }));
+	if (conflicts.length) return { id: hotfix.id, state: "conflict", detail: `unexpected code in ${conflicts.map((path) => basename(path)).join(", ")}; left unchanged`, files: listed };
+	if (files.length === 0) return { id: hotfix.id, state: "not-applicable", detail: `engine ${engineVersion(engineRoot)} does not contain the code this hotfix changes`, files: listed };
+	const pending = files.filter((file) => file.pending.length > 0);
+	if (pending.length === 0) return { id: hotfix.id, state: "applied", detail: `applied to ${files.map((file) => basename(file.path)).join(", ")}`, files: listed };
+	return { id: hotfix.id, state: "pending", detail: `to apply in ${pending.map((file) => basename(file.path)).join(", ")}`, files: listed };
+}
+
+export interface HotfixOptions {
+	readonly stateRoot?: string;
+	readonly check?: (path: string) => Promise<void>;
+}
+
+function backupPath(stateRoot: string, engineRoot: string, path: string): string {
+	return join(stateRoot, engineVersion(engineRoot), `${basename(path)}.${digest(path).slice(0, 12)}.orig`);
+}
+
+/** Applies every pending edit. The original bytes are kept first; a result that does not parse is never installed. */
+export async function applyHotfix(engineRoot: string, hotfix: Hotfix, options: HotfixOptions = {}): Promise<HotfixStatus> {
+	const stateRoot = options.stateRoot ?? defaultHotfixStateRoot();
+	const check = options.check ?? parseCheck;
+	const { files, conflicts } = await scan(engineRoot, hotfix);
+	if (conflicts.length) return hotfixStatus(engineRoot, hotfix);
+	for (const file of files.filter((entry) => entry.pending.length > 0)) {
+		const backup = backupPath(stateRoot, engineRoot, file.path);
+		mkdirSync(dirname(backup), { recursive: true, mode: 0o700 });
+		if (!existsSync(backup)) writeFileSync(backup, file.text, { mode: 0o600 });
+		let output = file.text;
+		for (const edit of file.pending) output = output.replace(edit.before, () => edit.after);
+		const temp = join(dirname(file.path), `.${basename(file.path)}.omo-hotfix-${process.pid}.tmp`);
+		try {
+			writeFileSync(temp, output, { mode: statSync(file.path).mode & 0o777 });
+			await check(temp);
+			// Re-read right before the swap: an update that replaced the file meanwhile wins.
+			if (readFileSync(file.path, "utf8") !== file.text) continue;
+			renameSync(temp, file.path);
+		} finally {
+			if (existsSync(temp)) unlinkSync(temp);
+		}
+	}
+	return hotfixStatus(engineRoot, hotfix);
+}
+
+/** Puts back the original bytes of files that still hold exactly this hotfix's output. */
+export async function revertHotfix(engineRoot: string, hotfix: Hotfix, options: HotfixOptions = {}): Promise<HotfixStatus> {
+	const stateRoot = options.stateRoot ?? defaultHotfixStateRoot();
+	const { files } = await scan(engineRoot, hotfix);
+	for (const file of files.filter((entry) => entry.pending.length === 0)) {
+		const backup = backupPath(stateRoot, engineRoot, file.path);
+		if (!existsSync(backup)) continue;
+		const original = readFileSync(backup, "utf8");
+		let expected = original;
+		for (const edit of hotfix.edits) expected = expected.replace(edit.before, () => edit.after);
+		if (expected !== file.text) continue;
+		const temp = join(dirname(file.path), `.${basename(file.path)}.omo-hotfix-${process.pid}.tmp`);
+		try {
+			writeFileSync(temp, original, { mode: statSync(file.path).mode & 0o777 });
+			renameSync(temp, file.path);
+		} finally {
+			if (existsSync(temp)) unlinkSync(temp);
+		}
+	}
+	return hotfixStatus(engineRoot, hotfix);
+}
+
+/**
+ * OmO does not run the engine from where the package manager put it: each launch runs from a snapshot under
+ * `<agentDir>/runtime/<build>-<install>`, copied once per engine build and marked with the install it came
+ * from. The install and every snapshot of it are patched, so the running copy and later copies agree.
+ */
+export function hotfixTargets(engineRoot: string, agentDir: string | undefined): string[] {
+	const targets = [engineRoot];
+	const runtime = agentDir ? join(agentDir, "runtime") : undefined;
+	if (!runtime || !existsSync(runtime)) return targets;
+	const install = realpathSync(engineRoot);
+	for (const name of readdirSync(runtime).sort()) {
+		const dir = join(runtime, name);
+		try {
+			const marker = JSON.parse(readFileSync(join(dir, "runtime-snapshot.json"), "utf8")) as { installPackageDir?: unknown };
+			if (typeof marker.installPackageDir === "string" && existsSync(marker.installPackageDir) && realpathSync(marker.installPackageDir) === install) targets.push(dir);
+		} catch {
+			// Not a snapshot (lock, claims, staging): skipped.
+		}
+	}
+	return targets;
+}
+
+function combine(id: string, statuses: readonly HotfixStatus[]): HotfixStatus {
+	const files = statuses.flatMap((status) => status.files);
+	const worst = (["conflict", "pending", "applied"] as const).find((state) => statuses.some((status) => status.state === state)) ?? "not-applicable";
+	const detail = statuses.filter((status) => status.state === worst).map((status) => status.detail).join("; ");
+	return { id, state: worst, detail: `${detail} (${statuses.filter((status) => status.state !== "not-applicable").length} engine cop${statuses.length === 1 ? "y" : "ies"})`, files };
+}
+
+export async function forTargets(targets: readonly string[], hotfix: Hotfix, action: (root: string, hotfix: Hotfix) => Promise<HotfixStatus>): Promise<HotfixStatus> {
+	const statuses: HotfixStatus[] = [];
+	for (const root of targets) statuses.push(await action(root, hotfix));
+	return combine(hotfix.id, statuses);
+}
+
+/**
+ * Session-start entry: applies what is pending and reports one line per hotfix. A chunk directory's mtime moves
+ * whenever an update, a new snapshot or a hotfix replaces a file in it, so an unchanged stamp skips reading the
+ * multi-MB bundles.
+ */
+export async function ensureHotfixes(engineRoot: string, dataDir: string, agentDir: string | undefined, options: HotfixOptions = {}): Promise<HotfixStatus[]> {
+	const stampPath = join(dataDir, "hotfix.json");
+	const targets = hotfixTargets(engineRoot, agentDir);
+	const stamp = (): string => targets.flatMap((root) => HOTFIXES.map((hotfix) => {
+		const dir = join(root, hotfix.dir);
+		return `${root}/${hotfix.id}:${existsSync(dir) ? statSync(dir).mtimeMs : 0}`;
+	})).join("|");
+	try {
+		const saved = JSON.parse(readFileSync(stampPath, "utf8")) as { stamp?: string; statuses?: HotfixStatus[] };
+		if (saved.stamp === stamp() && Array.isArray(saved.statuses)) return saved.statuses;
+	} catch {
+		// No or unreadable stamp: inspect the engine.
+	}
+	const statuses: HotfixStatus[] = [];
+	for (const hotfix of HOTFIXES) statuses.push(await forTargets(targets, hotfix, (root, fix) => applyHotfix(root, fix, options)));
+	mkdirSync(dataDir, { recursive: true });
+	writeFileSync(stampPath, JSON.stringify({ stamp: stamp(), statuses: statuses.map(({ id, state, detail }) => ({ id, state, detail, files: [] })) }));
+	return statuses;
+}
+
+export async function hotfixCommand(argv: readonly string[], locate: () => string, agentDir: string | undefined): Promise<number> {
+	const usage = "omo-mods hotfix status|apply|revert [--engine-root PATH]";
+	const [action, flag, root, ...extra] = argv;
+	if (!action || !["status", "apply", "revert"].includes(action) || (flag !== undefined && (flag !== "--engine-root" || !root)) || extra.length) {
+		process.stderr.write(`${usage}\n`);
+		return 1;
+	}
+	try {
+		const engineRoot = root ?? locate();
+		const targets = hotfixTargets(engineRoot, agentDir);
+		let failed = false;
+		for (const hotfix of HOTFIXES) {
+			const status = await forTargets(targets, hotfix, action === "apply" ? (target, fix) => applyHotfix(target, fix) : action === "revert" ? (target, fix) => revertHotfix(target, fix) : hotfixStatus);
+			process.stdout.write(`${hotfix.id}: ${status.state} - ${status.detail}\n`);
+			if (status.state === "conflict" || (action === "apply" && status.state === "pending")) failed = true;
+		}
+		process.stdout.write(`Engine: ${targets.join("\n        ")}\n`);
+		return failed ? 2 : 0;
+	} catch (error) {
+		process.stderr.write(`Hotfix refused: ${error instanceof Error ? error.message : String(error)}\n`);
+		return 1;
+	}
+}

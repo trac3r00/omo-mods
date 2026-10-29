@@ -2,10 +2,11 @@ import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { coreRunner, inHerdrCore } from "../../shared/herdr-core.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 const run = promisify(execFile);
 export const defaultGit = async (cwd, args) => (await run("git", args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
-export const defaultHerdr = async (args) => (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout;
+export const defaultHerdr = async (args) => (inHerdrCore() ? coreRunner()(args) : (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout);
 export const INCLUDE_FILE = ".worktreeinclude";
 export const WORKTREE_SESSION_ENV = "OMO_MODS_WORKTREE_SESSION";
 export function slugify(task) {

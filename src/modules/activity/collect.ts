@@ -1,14 +1,12 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, type Dirent, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { defaultRunner, inHerdr } from "../../shared/herdr.ts";
 import { isRecord, readJson } from "../usage/util.ts";
 import { type SessionLocator, statsFromRecord, type TaskLive, type TaskStats } from "./detail.ts";
 import { addWorkflowTasks } from "./workflows.ts";
 
-const run = promisify(execFile);
 
 export type TaskState = "running" | "queued" | "done" | "failed" | "cancelled" | "interrupted" | "stale";
 
@@ -318,10 +316,9 @@ export function sessionTasks(tasks: readonly TaskActivity[], sessionId: string, 
 }
 
 export async function collectAgents(): Promise<{ agents: AgentActivity[]; error?: string }> {
-	if (process.env.HERDR_ENV !== "1") return { agents: [], error: "not running inside Herdr" };
+	if (!inHerdr()) return { agents: [], error: "not running inside Herdr" };
 	try {
-		const { stdout } = await run("herdr", ["agent", "list"], { timeout: 4_000 });
-		const parsed: unknown = JSON.parse(stdout);
+		const parsed: unknown = JSON.parse(await defaultRunner(["agent", "list"]));
 		const list = isRecord(parsed) && isRecord(parsed.result) && Array.isArray(parsed.result.agents) ? parsed.result.agents : [];
 		return {
 			agents: list.flatMap((a): AgentActivity[] =>
@@ -347,5 +344,5 @@ export async function collectAgents(): Promise<{ agents: AgentActivity[]; error?
 
 export async function collectActivity(now = Date.now(), live?: LiveSource): Promise<ActivitySnapshot> {
 	const { agents, error } = await collectAgents();
-	return { at: now, tasks: withLive(collectTasks(now), live), agents, herdr: process.env.HERDR_ENV === "1", ...(error ? { herdrError: error } : {}) };
+	return { at: now, tasks: withLive(collectTasks(now), live), agents, herdr: inHerdr(), ...(error ? { herdrError: error } : {}) };
 }

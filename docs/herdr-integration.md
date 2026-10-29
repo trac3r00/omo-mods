@@ -134,6 +134,50 @@ subagents or unloading restores the latest native task widget.
 - Popups are session resources, not ordinary panes: they have no pane ID and
   cannot replace the existing tiled agent views without a lifecycle change.
 
+## Herdr.app (herdr-core)
+
+Herdr.app (macOS, 0.1.7) is a window over herdr-core (`hc`, 0.1.13), a different
+program from terminal herdr 0.9.x. A pane process there gets `HC_TERMINAL_ID`
+(plus `HC_SCOPE`, `HC_TERMINAL_SOCKET`) instead of `HERDR_ENV`/`HERDR_PANE_ID`.
+`src/shared/herdr-core.ts` detects the host: terminal herdr when
+`HERDR_ENV=1` and `HERDR_PANE_ID` are set (it wins if both are), Herdr.app when
+`HC_TERMINAL_ID` is set, otherwise none.
+
+| Legacy herdr call | Under Herdr.app |
+| --- | --- |
+| `pane split` beside the owner pane | `herdr-app do pane.split`, then focus restored |
+| pane ids `w1:p1` | hc terminal addresses (`t7`) |
+| `pane close` at quit | terminal closed at quit |
+| `agent list` | `hc ls` + `herdr-app ls` (agents = terminals that report a status) |
+| `agent focus` | `herdr-app do agent.focus` |
+| `agent prompt` / `pane run` | `hc send` |
+| `agent send-keys esc` | `hc interrupt` |
+| `pane.report_agent` | OSC 7501 (`ESC]7501;state=working:app=pi:msg=...BEL`) |
+| workspace rename | renames the session's Herdr.app space |
+| `worktree create` (`/parallel`) | `git worktree add` into `<repo>-worktrees/<slug>`, opened as a new space |
+| `notification show` | macOS notification |
+
+Status states are working, blocked (kind question or permission) and idle,
+under app name `pi`, so the agents list, badges and `hc wait` see OmO. The
+status is cleared (`state=clear`) when OmO quits, so the shell left behind is
+no longer listed as an agent.
+
+Limits:
+
+- herdr-app splits evenly and has no cell-based resize. omo-mods reads the tab's
+  pane tree (`doc.get herdr-app` over `hc connect`) and sets each split's share
+  as weights with `layout.resize`, the same field a drag writes. A split gives
+  the new pane the requested share, and auto-size (`pane size`) moves the
+  nearest split along the axis. Sizes apply when the window next draws that tab.
+- `zoom on|off` isn't honoured; the toggle works.
+- The freeze watchdog (`/herdr freeze`, `omo-mods herdr recover|watch`) only
+  covers terminal herdr's client. `/herdr doctor` and `omo-mods herdr doctor`
+  report herdr-core health instead.
+
+Binaries: `HC_BIN_PATH`, else `hc`/`herdr-core` on PATH, else
+`~/.local/bin/herdr-core`; `HERDR_APP_BIN_PATH`, else `herdr-app` on PATH,
+else `~/.local/bin/herdr-app`. `HERDR_BIN_PATH` still selects terminal herdr.
+
 ## Sources
 
 - https://herdr.dev/docs/cli-reference/

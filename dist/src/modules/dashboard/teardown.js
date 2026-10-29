@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Herdr as HerdrClient, ManagedPane } from "../../shared/herdr.js";
 import { processAlive } from "../herdr/runtime.js";
 import { closeAgentPanes } from "./agents.js";
@@ -26,6 +29,94 @@ export async function closeSessionPanes(herdr, dataDir) {
         huds: panes.slice(0, 4).some((result) => result.status === "fulfilled" && result.value),
         agents: agents.status === "fulfilled" ? agents.value : 0,
         errors: [agents, ...panes].flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
+    };
+}
+/** A pane view (`omo-mods.ts|js <view> ... --owner PANE`) that belongs to the OmO session in `ownerPane`. */
+export function isSessionPaneView(argv, ownerPane) {
+    const owner = argv.indexOf("--owner");
+    return owner >= 0 && argv[owner + 1] === ownerPane && argv.some((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
+}
+/** `ps -o etime` reads `[[dd-]hh:]mm:ss`; the start is now minus that, to the second. */
+export function startFromElapsed(elapsed, now) {
+    const match = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/.exec(elapsed);
+    if (!match)
+        return undefined;
+    const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+    return now - ((Number(days) * 24 + Number(hours)) * 3_600 + Number(minutes) * 60 + Number(seconds)) * 1_000;
+}
+function processStartedAt(pid) {
+    try {
+        return startFromElapsed(execFileSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000 }), Date.now());
+    }
+    catch {
+        return undefined;
+    }
+}
+function newestMtime(dir) {
+    let newest = 0;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory())
+            newest = Math.max(newest, newestMtime(path));
+        else if (/\.(ts|js|mjs|json|html)$/.test(entry.name))
+            newest = Math.max(newest, statSync(path).mtimeMs);
+    }
+    return newest;
+}
+/** The view's code is `bin/omo-mods.ts` beside `src/` (a checkout) or `dist/bin/omo-mods.js` beside `dist/src/`. */
+function viewCodeChangedAt(argv) {
+    const entry = argv.find((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
+    if (!entry)
+        return undefined;
+    const root = dirname(dirname(entry));
+    try {
+        return Math.max(newestMtime(join(root, "bin")), newestMtime(join(root, "src")));
+    }
+    catch {
+        return undefined;
+    }
+}
+/**
+ * Restarts, in place, the pane views the OmO session in `herdr.selfPane` opened (HUD, clock, roster, agent
+ * tabs, timer and the rest) that run code older than what is on disk, so `/omo-mods reload` brings them onto
+ * the current code without closing the dashboard; a view started after the last change is left running.
+ * Each view is stopped with SIGTERM (its own handler restores the terminal), then the same command line runs
+ * again in the same pane. The panes restart together; one that fails is returned and leaves the others alone.
+ */
+export async function restartSessionPanes(herdr, deps = {}) {
+    const ownerPane = herdr.selfPane;
+    if (!ownerPane)
+        return { restarted: 0, current: 0, errors: [] };
+    const startedAt = deps.startedAt ?? processStartedAt;
+    const codeChangedAt = deps.codeChangedAt ?? viewCodeChangedAt;
+    let current = 0;
+    const alive = deps.alive ?? processAlive;
+    const kill = deps.kill ?? ((pid) => process.kill(pid, "SIGTERM"));
+    const wait = deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const panes = (await herdr.paneIds()).filter((id) => id !== ownerPane);
+    const results = await Promise.allSettled(panes.map(async (paneId) => {
+        const view = (await herdr.foreground(paneId)).find((p) => isSessionPaneView(p.argv, ownerPane));
+        if (!view)
+            return false;
+        const started = startedAt(view.pid);
+        const changed = codeChangedAt(view.argv);
+        // ps reports whole seconds: a view counts as current only when it started a full second after the change.
+        if (started !== undefined && changed !== undefined && started >= changed + 1_000) {
+            current++;
+            return false;
+        }
+        kill(view.pid);
+        for (let i = 0; i < 60 && alive(view.pid); i++)
+            await wait(50);
+        if (alive(view.pid))
+            throw new Error(`the pane view in ${paneId} did not stop`);
+        await herdr.relaunch(paneId, view.argv);
+        return true;
+    }));
+    return {
+        restarted: results.filter((result) => result.status === "fulfilled" && result.value).length,
+        current,
+        errors: results.flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
     };
 }
 export const ORPHAN_GRACE_MS = 5_000;

@@ -1,11 +1,66 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../modules/usage/util.js";
-import { isSessionHost } from "./paths.js";
+import { coreRunner, inHerdrCore, inLegacyHerdr } from "./herdr-core.js";
+import { socketSend } from "./herdr-socket.js";
+export { herdrHost, inHerdrCore, inLegacyHerdr } from "./herdr-core.js";
 const execFileAsync = promisify(execFile);
-export const defaultRunner = async (args) => (await execFileAsync(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 8_000 })).stdout;
+/** Inside Herdr.app the same command lines go to herdr-core and herdr-app instead of the `herdr` CLI. */
+export const defaultRunner = async (args) => inHerdrCore() ? coreRunner()(args) : (await execFileAsync(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 8_000 })).stdout;
+/** defaultRunner whose calls end when `signal` aborts, so a closing session leaves no Herdr call (or its timeout) running. */
+export function abortableRunner(signal) {
+    return async (args) => (inHerdrCore() ? coreRunner({ signal })(args) : (await execFileAsync(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 8_000, signal })).stdout);
+}
+/** The session's own pane: HERDR_PANE_ID in the terminal multiplexer, the terminal address (HC_TERMINAL_ID) in Herdr.app. */
+export function ownPaneId(env = process.env) {
+    return inHerdrCore(env) ? env.HC_TERMINAL_ID : env.HERDR_PANE_ID;
+}
+/** The CLI calls that open panes, as Herdr API socket requests; any other command line is left to the CLI. */
+export function socketCall(args) {
+    const [group, verb, ...rest] = args;
+    if (group !== "pane")
+        return undefined;
+    if ((verb === "layout" || verb === "process-info") && rest.length === 2 && rest[0] === "--pane") {
+        return { method: verb === "layout" ? "pane.layout" : "pane.process_info", params: { pane_id: rest[1] }, mutates: false };
+    }
+    if (verb === "get" && rest.length === 1)
+        return { method: "pane.get", params: { pane_id: rest[0] }, mutates: false };
+    if (verb === "rename" && rest.length === 2)
+        return { method: "pane.rename", params: { pane_id: rest[0], label: rest[1] }, mutates: true };
+    // `pane run` sends the text and Enter as one input; the socket's send_input does the same.
+    if (verb === "run" && rest.length === 2)
+        return { method: "pane.send_input", params: { pane_id: rest[0], text: rest[1], keys: ["enter"] }, mutates: true };
+    if (verb === "split" && rest.length === 7 && rest[0] === "--pane" && rest[2] === "--direction" && rest[4] === "--ratio" && rest[6] === "--no-focus") {
+        const ratio = Number(rest[5]);
+        if ((rest[3] === "right" || rest[3] === "down") && Number.isFinite(ratio)) {
+            return { method: "pane.split", params: { target_pane_id: rest[1], direction: rest[3], ratio, focus: false }, mutates: true };
+        }
+    }
+    return undefined;
+}
+/**
+ * Pane calls over Herdr's API socket instead of a `herdr` process each: a CLI spawn costs 20-70 ms, more on a busy
+ * machine, and opening the dashboard takes about fifteen of them in a row. Replies keep the CLI's `{ result }` shape.
+ * A failed read is asked again through the CLI, which reports the real error; a failed change is not repeated,
+ * since the socket may have carried it out (a second split would open a second pane).
+ */
+export function socketRunner(socketPath, cli, signal) {
+    const send = socketSend(socketPath, 3_000, signal);
+    return async (args) => {
+        const call = socketCall(args);
+        if (!call)
+            return cli(args);
+        const result = await send(call.method, call.params);
+        if (result !== undefined)
+            return JSON.stringify({ result });
+        if (call.mutates)
+            throw new Error(`herdr ${args.slice(0, 2).join(" ")} failed over the API socket`);
+        return cli(args);
+    };
+}
+/** Running in a Herdr pane: the terminal multiplexer's or Herdr.app's (herdr-core). */
 export function inHerdr(env = process.env, argv = process.argv) {
-    return !isSessionHost(argv) && env.HERDR_ENV === "1" && typeof env.HERDR_PANE_ID === "string" && env.HERDR_PANE_ID !== "";
+    return inLegacyHerdr(env, argv) || inHerdrCore(env, argv);
 }
 /** Terminal cells are about twice as tall as wide, so a pane is visually wide when columns exceed twice its rows. */
 export function chooseDirection(rect) {
@@ -27,22 +82,56 @@ function clamp(value, min, max) {
 export function shellLine(argv) {
     return argv.map((part) => (/^[\w./:=@%+-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`)).join(" ");
 }
+/**
+ * Herdr.app starts a new pane in its space's folder, not the session's, and that folder may since have
+ * been moved or deleted; a pane command then starts from this session's own directory instead.
+ */
+function inDirectory(command) {
+    let cwd;
+    try {
+        cwd = process.cwd();
+    }
+    catch {
+        cwd = undefined;
+    }
+    return cwd ? `cd ${shellLine([cwd])} && ${shellLine(command)}` : shellLine(command);
+}
+function abortableWait(signal) {
+    return (ms) => new Promise((resolve) => {
+        if (signal?.aborted)
+            return resolve();
+        const timer = setTimeout(done, ms);
+        function done() {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", done);
+            resolve();
+        }
+        signal?.addEventListener("abort", done, { once: true });
+    });
+}
 export class Herdr {
     run;
     selfPane;
     startPollMs;
     startAttempts;
     wait;
-    constructor(run = defaultRunner, selfPane = process.env.HERDR_PANE_ID, options = {}) {
-        this.run = run;
+    signal;
+    core;
+    constructor(run = defaultRunner, selfPane = ownPaneId(), options = {}) {
+        this.signal = options.signal;
+        this.core = options.core ?? (run === defaultRunner && inHerdrCore());
+        const cli = run === defaultRunner && options.signal ? abortableRunner(options.signal) : run;
+        const socketPath = inLegacyHerdr() ? process.env.HERDR_SOCKET_PATH : undefined;
+        this.run = run === defaultRunner && socketPath ? socketRunner(socketPath, cli, options.signal) : cli;
         this.selfPane = selfPane;
         this.startPollMs = options.startPollMs ?? 250;
         this.startAttempts = options.startAttempts ?? 12;
-        this.wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        this.wait = options.wait ?? abortableWait(options.signal);
     }
     /** True once a foreground process in the pane carries `marker` on its command line. */
     async started(paneId, marker) {
         for (let attempt = 0; attempt < this.startAttempts; attempt++) {
+            this.signal?.throwIfAborted();
             const info = await this.json(["pane", "process-info", "--pane", paneId]).catch(() => ({}));
             const processes = isRecord(info.process_info) && Array.isArray(info.process_info.foreground_processes) ? info.process_info.foreground_processes : [];
             if (processes.some((p) => isRecord(p) && Array.isArray(p.argv) && p.argv.includes(marker)))
@@ -87,6 +176,8 @@ export class Herdr {
      * Returns the size reached.
      */
     async resizeTo(paneId, axis, cells, edge = "start") {
+        if (this.core)
+            return this.resizeInApp(paneId, axis, cells);
         let reached;
         for (let attempt = 0; attempt < 3; attempt++) {
             const { area, rects } = await this.tabLayout(paneId);
@@ -104,6 +195,28 @@ export class Herdr {
         }
         return reached;
     }
+    /** Herdr.app sizes a pane by its share of the split, set in one call; the window applies it on its next frame. */
+    async resizeInApp(paneId, axis, cells) {
+        const measure = async () => {
+            const rect = (await this.tabLayout(paneId)).rects[paneId];
+            return rect ? (axis === "width" ? rect.width : rect.height) : undefined;
+        };
+        await this.run(["pane", "size", "--pane", paneId, "--axis", axis, "--cells", String(Math.round(cells))]);
+        return measure();
+    }
+    /**
+     * Herdr.app splits evenly and a share only approximates cells, so once a new pane runs it is sized to
+     * what the split asked for: `cells` for the new pane, or what `ratio` leaves the pane it split from.
+     */
+    settleSplit(options, from, paneId, direction, rect, ratio) {
+        const axis = direction === "right" ? "width" : "height";
+        const span = direction === "right" ? rect.width : rect.height;
+        if (options.cells)
+            return this.resizeTo(paneId, axis, options.cells);
+        if (options.ratio !== undefined)
+            return this.resizeTo(from, axis, Math.round((1 - options.ratio) * span));
+        return this.resizeTo(paneId, axis, Math.round(ratio * span));
+    }
     async alive(paneId) {
         try {
             const pane = (await this.json(["pane", "get", paneId])).pane;
@@ -115,6 +228,16 @@ export class Herdr {
     }
     /** Splits beside this session's own pane (never the pane the user happens to focus), picking the direction from its shape. */
     async split(options) {
+        const { started, ...pane } = await this.splitLaunching(options);
+        await started;
+        return pane;
+    }
+    /**
+     * Like split(), but returns once the pane exists and its command was sent; `started` settles when the
+     * command is confirmed running. A pane's shell takes about a second to start, so callers that open
+     * several panes split them all first and await the starts together instead of paying that second per pane.
+     */
+    async splitLaunching(options) {
         const from = options.from ?? this.selfPane;
         if (!from)
             throw new Error("not running inside Herdr");
@@ -127,12 +250,16 @@ export class Herdr {
         if (!paneId)
             throw new Error("herdr did not report the new pane id");
         await this.run(["pane", "rename", paneId, options.title]).catch(() => "");
-        await this.launch(paneId, options.command);
-        return { paneId, direction };
+        const started = this.launch(paneId, options.command);
+        // Handled here so a pane whose start is awaited later never counts as an unhandled rejection meanwhile.
+        started.catch(() => undefined);
+        if (this.core)
+            void started.then(() => this.settleSplit(options, from, paneId, direction, rect, ratio)).catch(() => undefined);
+        return { paneId, direction, started };
     }
     /** Runs `command` in a fresh pane and waits until it is really running there. */
     async launch(paneId, command) {
-        const line = shellLine(command);
+        const line = this.core ? inDirectory(command) : shellLine(command);
         const marker = command[1] ?? command[0] ?? "";
         await this.run(["pane", "run", paneId, line]);
         // Herdr 0.9.1 can drop input sent to a fresh --no-focus pane before its shell is ready (herdr#4537).
@@ -178,6 +305,21 @@ export class Herdr {
     }
     async renameTab(tabId, label) {
         await this.run(["tab", "rename", tabId, label]);
+    }
+    /** Every pane Herdr knows, across workspaces and tabs. */
+    async paneIds() {
+        const list = (await this.json(["pane", "list"])).panes;
+        return (Array.isArray(list) ? list : []).flatMap((pane) => (isRecord(pane) && typeof pane.pane_id === "string" ? [pane.pane_id] : []));
+    }
+    /** The processes in a pane's foreground, with their command lines. */
+    async foreground(paneId) {
+        const info = await this.json(["pane", "process-info", "--pane", paneId]);
+        const processes = isRecord(info.process_info) && Array.isArray(info.process_info.foreground_processes) ? info.process_info.foreground_processes : [];
+        return processes.flatMap((p) => isRecord(p) && typeof p.pid === "number" && Array.isArray(p.argv) && p.argv.every((part) => typeof part === "string") ? [{ pid: p.pid, argv: p.argv }] : []);
+    }
+    /** Runs `command` again in a pane whose earlier command has exited, and waits until it is running. */
+    async relaunch(paneId, command) {
+        await this.launch(paneId, command);
     }
     async paneOfProcess(pid) {
         const list = (await this.json(["pane", "list"])).panes;
@@ -248,6 +390,15 @@ export class ManagedPane {
         const { paneId } = await this.herdr.split(spec);
         this.write({ ...this.read(), [this.owner()]: { paneId, openedAt: Date.now() } });
         return { paneId, created: true };
+    }
+    /** ensure() without waiting for a new pane's command to start; `started` settles once it runs (at once for a reused pane). */
+    async ensureLaunching(spec) {
+        const known = this.read()[this.owner()]?.paneId;
+        if (known && (await this.herdr.alive(known)))
+            return { paneId: known, created: false, started: Promise.resolve() };
+        const { paneId, started } = await this.herdr.splitLaunching(spec);
+        this.write({ ...this.read(), [this.owner()]: { paneId, openedAt: Date.now() } });
+        return { paneId, created: true, started };
     }
     async current() {
         const known = this.read()[this.owner()]?.paneId;

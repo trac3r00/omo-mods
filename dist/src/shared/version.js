@@ -7,8 +7,9 @@ const DISPLAY_MS = 24 * 60 * 60_000;
 const RETRY_MS = 30_000;
 const inflight = new Map();
 const lastAttempt = new Map();
-export function versionCachePath() {
-    return join(extensionStateDir(), "version.json");
+/** One cache per running version: sessions launched on different OmO versions must not overwrite each other's update check. */
+export function versionCachePath(current = omoVersion()) {
+    return join(extensionStateDir(), current ? `version-${current.replace(/[^\w.-]/g, "_")}.json` : "version.json");
 }
 function readCache(path) {
     try {

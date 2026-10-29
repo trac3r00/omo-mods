@@ -97,11 +97,12 @@ function accountOverview(accounts) {
     const windows = account.windows.filter((window) => window.id !== "extra_usage");
     const lasting = windows.filter((window) => window.kind === "weekly" || window.kind === "monthly");
     const tightest = [...(lasting.length ? lasting : windows)].sort((a, b) => b.usedPercent - a.usedPercent)[0];
-    return { account, tightest };
+    const fiveHour = windows.find((window) => window.kind === "5h");
+    return { account, tightest, fiveHour: fiveHour && fiveHour !== tightest ? fiveHour : undefined };
   });
   const usable = accounts.filter((account) => account.tier === "included" && !account.error && !account.blockedByUs).length;
-  const summary = snapshots.map(({ account, tightest }) => account.label + " " + (tightest ? pct(tightest.usedPercent) : "–")).join(" · ");
-  const rows = snapshots.map(({ account, tightest }) => '<div class="overview-row"><b>' + esc(account.label) + "</b><span>" + (tightest ? pct(tightest.usedPercent) + " used" : "No usage reading") + "</span><small>Most-used window: " + esc(tightest ? tightest.kind : "unknown") + "</small></div>").join("");
+  const summary = snapshots.map(({ account, tightest, fiveHour }) => account.label + " " + (tightest ? pct(tightest.usedPercent) : "–") + (fiveHour ? " (5h " + pct(fiveHour.usedPercent) + ")" : "")).join(" · ");
+  const rows = snapshots.map(({ account, tightest, fiveHour }) => '<div class="overview-row"><b>' + esc(account.label) + "</b><span>" + (tightest ? pct(tightest.usedPercent) + " used" : "No usage reading") + (fiveHour ? " · 5h " + pct(fiveHour.usedPercent) : "") + "</span><small>Most-used window: " + esc(tightest ? tightest.kind : "unknown") + "</small></div>").join("");
   return { usable: usable + "/" + accounts.length + " usable", disclosure: '<details class="disc acct-overview"><summary title="Tightest window usage: ' + esc(summary) + '">' + icon("chevron", 16, "chev") + '<span class="overview-copy">' + esc(summary) + '</span></summary><div class="disc-body">' + rows + "</div></details>" };
 }
 

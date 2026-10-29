@@ -6,11 +6,13 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { type Feature, type Health, health } from "../../shared/health.ts";
 import { inHerdr } from "../../shared/herdr.ts";
+import { hcBin, inHerdrCore } from "../../shared/herdr-core.ts";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.ts";
 import { PoolAdapter, type RegistryLike } from "../usage/pool.ts";
 import { readJson, writeJsonAtomic } from "../usage/util.ts";
 import { startupRepairStatus } from "../repair/index.ts";
+import { ensureHotfixes } from "../repair/hotfix.ts";
 import type { RepairStatus } from "../repair/engine.ts";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair, type AutoRepairAction, type AutoRepairRecord } from "../repair/auto.ts";
 import { processAlive } from "../herdr/runtime.ts";
@@ -19,9 +21,11 @@ import { engineVersions, findEngineDir, type EngineVersions } from "./seams.ts";
 
 const STATUS_KEY = "omo-mods.guard";
 const STARTUP_NOTICE_MS = 1_500;
+const HOTFIX_DELAY_MS = 3_000;
 const run = promisify(execFile);
 let repairReport = "Runtime repairs: not inspected yet.";
 let repairState = "unknown";
+let hotfixReport = "Engine hotfixes: not inspected yet.";
 
 export interface GuardInput {
 	seams: readonly ContractResult[];
@@ -134,6 +138,16 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 		refreshStatus();
 	});
 
+	// The startup notice is a one-shot timer; a session closed before it fires must not leave it behind.
+	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+	let hotfixTimer: ReturnType<typeof setTimeout> | undefined;
+	pi.on("session_shutdown", async () => {
+		if (noticeTimer) clearTimeout(noticeTimer);
+		noticeTimer = undefined;
+		if (hotfixTimer) clearTimeout(hotfixTimer);
+		hotfixTimer = undefined;
+	});
+
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
 		const engineDir = (deps.findEngine ?? findEngineDir)(process.argv[1]);
@@ -148,7 +162,13 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 		// into session_start never rendered), so the repair notice waits until startup has settled.
 		const coverageWarning = repair.scope !== "account-routing" ? repairNotice(repair) : undefined;
 		const noticeText = text ?? coverageWarning;
-		if (ctx.hasUI && noticeText) safeTimeout("guard repair notice", () => ctx.ui.notify(noticeText, coverageWarning ? "warning" : level), STARTUP_NOTICE_MS);
+		if (ctx.hasUI && noticeText) {
+			if (noticeTimer) clearTimeout(noticeTimer);
+			noticeTimer = safeTimeout("guard repair notice", () => {
+				noticeTimer = undefined;
+				ctx.ui.notify(noticeText, coverageWarning ? "warning" : level);
+			}, STARTUP_NOTICE_MS);
+		}
 		if (!engineDir) health.recordError("engine contract", "engine not found: dependency checks skipped");
 		try {
 			applyChecks(health, {
@@ -168,14 +188,29 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 			writeJsonAtomic(statePath, { notified: versions.senpi });
 		}
 		refreshStatus();
+		// Re-applied after every OmO update, off the startup path: the bundle files are read only when the engine changed.
+		if (engineDir) {
+			if (hotfixTimer) clearTimeout(hotfixTimer);
+			const dataDir = extensionDataDir(ctx.agentDir);
+			hotfixTimer = safeTimeout("engine hotfixes", async () => {
+				hotfixTimer = undefined;
+				const statuses = await ensureHotfixes(engineDir, dataDir, ctx.agentDir);
+				hotfixReport = statuses.map((status) => `Engine hotfix ${status.id}: ${status.state} - ${status.detail}`).join("\n");
+				for (const status of statuses) if (status.state === "conflict" || status.state === "pending") health.recordError("engine hotfix", `${status.id}: ${status.detail}`);
+			}, HOTFIX_DELAY_MS);
+		}
+		// Checked in the background: OmO runs session_start handlers one after another, so a busy Herdr
+		// must not hold up every module after this one (the dashboard panes among them) for up to 4 s.
 		if (inHerdr()) {
-			try {
-				await run("herdr", ["--version"], { timeout: 4_000 });
-				if (health.enabled("herdr")) health.set("herdr", true, "ok");
-			} catch {
-				health.set("herdr", false, "herdr CLI not reachable from this session");
-				refreshStatus();
-			}
+			const core = inHerdrCore();
+			run(core ? hcBin() : process.env.HERDR_BIN_PATH || "herdr", ["--version"], { timeout: 4_000 })
+				.then(() => {
+					if (health.enabled("herdr")) health.set("herdr", true, "ok");
+				})
+				.catch(() => {
+					health.set("herdr", false, core ? "herdr-core (hc) not reachable from this session" : "herdr CLI not reachable from this session");
+					refreshStatus();
+				});
 		}
 	});
 }
@@ -183,5 +218,5 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 export function healthReport(): string {
 	const checks = health.all().map((check) => `${check.ok ? "✓" : "✗"} ${check.feature}${check.ok ? "" : ` - ${check.detail}`}`);
 	const errors = health.recentErrors().map((error) => `! ${new Date(error.at).toLocaleTimeString()} ${error.scope}: ${error.message}`);
-	return [...checks, repairReport, ...(errors.length ? ["", "Background errors:", ...errors] : [])].join("\n");
+	return [...checks, repairReport, hotfixReport, ...(errors.length ? ["", "Background errors:", ...errors] : [])].join("\n");
 }

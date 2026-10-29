@@ -1,6 +1,7 @@
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.js";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.js";
+import { isEarly } from "./shared/early-start.js";
 import { refreshOmoVersionInfo } from "./shared/version.js";
 export const MODULES = MODULE_INFO;
 const TABS = ["chat", "usage", "skills", "activity", "setup"];
@@ -58,8 +59,30 @@ export default async function omoMods(pi) {
     pi.on("session_shutdown", async () => {
         await hub.close();
     });
+    const on = pi.on.bind(pi);
+    const starts = [];
+    const modulePi = new Proxy(pi, {
+        get(target, key) {
+            if (key === "on") {
+                return (event, handler) => {
+                    if (event === "session_start")
+                        starts.push(handler);
+                    else
+                        on(event, handler);
+                };
+            }
+            const value = Reflect.get(target, key);
+            return typeof value === "function" ? value.bind(target) : value;
+        },
+    });
     for (const { id } of MODULE_INFO)
-        loaded.get(id)?.(pi, hub);
+        loaded.get(id)?.(modulePi, hub);
+    for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
+        on("session_start", async (...args) => {
+            await new Promise((resolve) => setImmediate(resolve));
+            return handler(...args);
+        });
+    }
     if (enabled.has("dashboard")) {
         let dashboardLog;
         pi.on("tool_result", async (event) => {
