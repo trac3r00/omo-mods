@@ -159,6 +159,9 @@ private npm registry; the public npm package stopped at 0.3.0.
   refuses the peak window; it forwards both discounted windows.
 - Cursor Auto no longer appears as a quota, OpenGateway login no longer reports a false `$0`, and
   a 100% subscription names its reset, extra-usage state, and applicable reset-credit fraction.
+- `/mods update` downloads the omo-mods installer from GitHub with curl and
+  updates only omo-mods. Installer dependencies use public npm rather than a
+  machine's private registry.
 
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.

@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 export interface UpdateDeps {
 	root: string;
 	version(root: string): string;
-	/** Fast-forwards the git checkout at `root` and refreshes its runtime dependencies. */
+	/** Runs the GitHub installer for omo-mods only. */
 	gitUpdate(root: string): Promise<{ code: number; output: string }>;
 	reload(): Promise<void>;
 	notify(text: string, level: "info" | "warning" | "error"): void;
@@ -39,20 +39,15 @@ export function packageVersion(root: string): string {
 
 const run = promisify(execFile);
 
-/** `git pull --ff-only`, then `bun install --production` (npm when bun is missing) for the one runtime dependency. */
-export async function gitUpdateCheckout(root: string): Promise<{ code: number; output: string }> {
+/** Download completely before executing, so a failed curl cannot run a partial installer. */
+export async function gitUpdateCheckout(root: string, execute: (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; stderr: string }> = run): Promise<{ code: number; output: string }> {
 	let output = "";
 	try {
-		const pull = await run("git", ["-C", root, "pull", "--ff-only", "--quiet"], { timeout: 120_000 });
-		output += pull.stdout + pull.stderr;
-		try {
-			const deps = await run("bun", ["install", "--production", "--frozen-lockfile"], { cwd: root, timeout: 180_000 });
-			output += deps.stdout + deps.stderr;
-		} catch (error) {
-			if ((error as { code?: unknown }).code !== "ENOENT") throw error;
-			const deps = await run("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], { cwd: root, timeout: 180_000 });
-			output += deps.stdout + deps.stderr;
-		}
+		const result = await execute("bash", ["-c",
+			'headers=(); if command -v gh >/dev/null 2>&1 && token=$(gh auth token 2>/dev/null); then headers=(-H "Authorization: Bearer $token"); fi; installer=$(curl -fsSL --connect-timeout 15 --max-time 120 "${headers[@]}" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh) && bash -c "$installer" -- --dir "$1"',
+			"omo-mods-update", root,
+		], { timeout: 300_000 });
+		output += result.stdout + result.stderr;
 		return { code: 0, output };
 	} catch (error) {
 		const failure = error as { code?: number | string; stdout?: string; stderr?: string; message: string };
