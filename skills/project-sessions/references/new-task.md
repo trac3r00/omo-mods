@@ -61,12 +61,11 @@ Use the host's safe shell quoting to submit this argument sequence with
 `herdr pane run` to that exact pane:
 
 ```text
-env OMO_MODS_WORKTREE_SESSION=1 <resolved-omo> --name <task-label>
+<resolved-omo> --name <task-label>
 ```
 
-The environment marker is omo-mods' existing recursion guard for its automatic
-worktree launch wrappers. Keep it local to the child process. An absolute OmO
-launcher avoids substituting a plain Pi installation or a shell function.
+An absolute OmO launcher avoids substituting a plain Pi installation or a shell
+function.
 Do not use `--continue`, `--resume`, `--session`, `--fork`, or `--rebind` for a
 fresh task. Do not set model overrides or alter credentials.
 

@@ -12,7 +12,19 @@ DIR="${OMO_MODS_DIR:-$HOME/.omo/mods/omo-mods}"
 BIN_DIR="${OMO_MODS_BIN_DIR:-$HOME/.local/bin}"
 UNINSTALL=0
 
+usage() {
+	printf '%s\n' 'Usage: bash install.sh [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH] [--uninstall]'
+}
+
 while [ $# -gt 0 ]; do
+	case "$1" in
+		--ref|--dir|--repo)
+			if [ $# -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+				usage >&2
+				exit 2
+			fi
+			;;
+	esac
 	case "$1" in
 		--ref) REF="$2"; shift 2 ;;
 		--dir) DIR="$2"; shift 2 ;;
@@ -30,9 +42,9 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
 need git "to fetch omo-mods"
 need omo "install OmO first: https://github.com/code-yeongyu/oh-my-openagent"
 if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
-	RUNTIME="node"
+	RUNTIME="$(command -v node)"
 elif command -v bun >/dev/null 2>&1; then
-	RUNTIME="bun"
+	RUNTIME="$(command -v bun)"
 else
 	die "Node.js 24+ or Bun is required to run the omo-mods CLI"
 fi
@@ -58,11 +70,23 @@ clone() {
 	die "could not clone $REPO ($REF). For a private repository run 'gh auth login' first, or set up an SSH key for GitHub."
 }
 
-if [ -d "$DIR/.git" ]; then
+if [ -e "$DIR/.git" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
 	say "updating $DIR"
-	git -C "$DIR" fetch --quiet origin
-	git -C "$DIR" checkout --quiet "$REF"
-	git -C "$DIR" pull --quiet --ff-only || die "$DIR has local changes that block a fast-forward; resolve them, then run this again"
+	if git -C "$DIR" ls-remote --exit-code --heads origin "refs/heads/$REF" >/dev/null; then
+		git -C "$DIR" fetch --quiet --no-tags origin "refs/heads/$REF"
+		if git -C "$DIR" show-ref --verify --quiet "refs/heads/$REF"; then
+			git -C "$DIR" merge-base --is-ancestor "refs/heads/$REF" FETCH_HEAD ||
+				die "$DIR has local commits that block a fast-forward; resolve them, then run this again"
+			git -C "$DIR" checkout --quiet "$REF" --
+		else
+			git -C "$DIR" checkout --quiet --no-track -b "$REF" FETCH_HEAD
+		fi
+		git -C "$DIR" -c merge.autostash=false merge --quiet --ff-only FETCH_HEAD ||
+			die "$DIR has local changes that block a fast-forward; resolve them, then run this again"
+	else
+		git -C "$DIR" fetch --quiet --no-tags origin "refs/tags/$REF"
+		git -C "$DIR" checkout --quiet --detach FETCH_HEAD
+	fi
 elif [ -e "$DIR" ]; then
 	die "$DIR exists and is not a git checkout; move it aside or pass --dir"
 else
@@ -82,10 +106,18 @@ else
 fi
 
 mkdir -p "$BIN_DIR"
-cat > "$BIN_DIR/omo-mods" <<EOF
-#!/bin/sh
-exec $RUNTIME "$DIR/dist/bin/omo-mods.js" "\$@"
-EOF
+shell_quote() {
+	printf "'"
+	printf '%s' "$1" | sed "s/'/'\\\\''/g"
+	printf "'"
+}
+{
+	printf '#!/bin/sh\nexec '
+	shell_quote "$RUNTIME"
+	printf ' '
+	shell_quote "$DIR/dist/bin/omo-mods.js"
+	printf ' "$@"\n'
+} > "$BIN_DIR/omo-mods"
 chmod +x "$BIN_DIR/omo-mods"
 
 "$BIN_DIR/omo-mods" setup --replace

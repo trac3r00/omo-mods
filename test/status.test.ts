@@ -82,3 +82,28 @@ test("the CLI answers --version with the package version", async () => {
 	const { stdout } = await promisify(execFile)(process.execPath, [join(repo, "bin", "omo-mods.ts"), "--version"], { timeout: 20_000 });
 	expect(stdout.trim()).toBe(`omo-mods ${version}`);
 }, 25_000);
+
+test("status reports unreadable registration settings without crashing diagnostics", async () => {
+	const { root, agentDir, engine } = fixture();
+	writeFileSync(join(agentDir, "settings.json"), "{");
+	const report = await collectStatus({ root, agentDir, engineRoot: () => engine, repair: repairState("patched") });
+	expect(report.problems).toBe(1);
+	expect(report.extension.registrationError).toBeDefined();
+});
+
+test("an untested engine is advisory when its runtime is healthy", async () => {
+	const { root, agentDir, engine } = fixture();
+	writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [root] }));
+	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.10.19" }));
+	const report = await collectStatus({ root, agentDir, engineRoot: () => engine, repair: repairState("fixed") });
+	expect(report.omo).toMatchObject({ tested: false, repair: "fixed" });
+	expect(report.problems).toBe(0);
+});
+
+test("status includes npm registrations when detecting duplicate copies", async () => {
+	const { root, agentDir, engine } = fixture();
+	writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [root, "npm:omo-mods@0.7.0"] }));
+	const report = await collectStatus({ root, agentDir, engineRoot: () => engine, repair: repairState("patched") });
+	expect(report.extension.otherCopies).toEqual(["npm:omo-mods@0.7.0"]);
+	expect(report.problems).toBe(1);
+});

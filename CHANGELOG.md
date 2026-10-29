@@ -123,15 +123,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `tv-detox` skill: guided Android TV / Google TV cleanup over adb
   and optional install of the upstream TV Detox home screen
   (github.com/Ansub/tv-detox, MIT) pinned to a reviewed commit.
+- `omo-mods doctor` provides read-only registration, runtime-repair and actual
+  engine-contract diagnostics, including unreviewed OmO builds.
+- `omo-mods upgrade reviewed` selects the newest reviewed build offline;
+  `--allow-unreviewed` explicitly permits a manual stock-OmO upgrade without
+  applying unsupported repairs.
 - `init-readme` skill: `$init-readme <repo>` writes a professional root
   README from parallel `explore` agents' file-cited evidence (AGENTS.md is a
   lead to confirm, not a source), a `writing` agent draft against a fixed
   section standard, executed commands, and an `ultrabrain` gate that must
   answer `VERDICT: APPROVED` before `README.md` is written.
-- Interactive coding-client launches can start directly in isolated Herdr
-  worktree spaces through `scripts/agent-worktree.zsh`; linked checkouts,
-  repository subdirectories, task images, and explicit resume commands retain
-  their intended behavior.
 - Herdr workspace labels follow session task titles without duplicate renames.
 - `claude-design` skill for direct OmO browser workflows across Docs,
   Slides/PowerPoint, Design and Dashboard: type-specific briefs, prompting,
@@ -151,6 +152,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `anti-bs`, `game-film`, and `side-hustle` skills for order audits, competitor game films, and
   lawful no-capital income plans, with explicit evidence and approval boundaries.
 
+### Removed
+
+- Automatic Herdr worktree launches, the `worktree launch` CLI, and the zsh
+  wrapper setup. Coding clients stay in their chosen directory; explicit
+  `/parallel` worktree operations remain available. Remove any old
+  `scripts/agent-worktree.zsh` source line from `.zshrc` before updating.
+
 ### Fixed
 
 - OpenGateway window notifications now use one notice listing every scheduled
@@ -169,6 +177,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   window without changing the shorter normal-turn retry policy.
 - Go compaction requests receive the current conversation's session header
   through the shared provider-header hook without replacing caller headers.
+- Setup replacement detects older npm registrations instead of loading two
+  copies. Status reports malformed registration settings without crashing and
+  treats an untested engine version alone as advisory.
+- Installer updates support linked worktrees and pinned release tags, preserve
+  divergent/local work, and reject missing option values.
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
 - Explicit OmO `--rebind` migrations stay in their selected checkout instead of

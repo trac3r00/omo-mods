@@ -10,6 +10,10 @@ else if (process.argv[2] === "status") {
     const { statusCommand } = await import("../src/modules/status.js");
     process.exitCode = await statusCommand(process.argv.slice(3));
 }
+else if (process.argv[2] === "doctor") {
+    const { doctorCommand } = await import("../src/modules/doctor.js");
+    process.exitCode = await doctorCommand(process.argv.slice(3));
+}
 else if (process.argv[2] === "repair") {
     const { repairCommand } = await import("../src/modules/repair/index.js");
     process.exitCode = await repairCommand(process.argv.slice(3));
@@ -29,10 +33,6 @@ else if (process.argv[2] === "update") {
 else if (process.argv[2] === "setup") {
     const { setupCommand } = await import("../src/modules/setup.js");
     process.exitCode = await setupCommand(process.argv.slice(3));
-}
-else if (process.argv[2] === "worktree") {
-    const { worktreeCommand } = await import("../src/modules/worktrees/launch.js");
-    process.exitCode = await worktreeCommand(process.argv.slice(3));
 }
 else if (process.argv[2] === "export-setup" || process.argv[2] === "import-setup") {
     process.exitCode = await setupBundleCommand(process.argv[2], process.argv.slice(3));
@@ -107,6 +107,7 @@ async function dashboardMain() {
 
   omo-mods --version                                    Print this extension's version
   omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
+  omo-mods doctor [--json] [--engine-root PATH]         Read-only registration, repair and engine-contract diagnostics, including unreviewed builds
   omo-mods web [usage|skills|activity|setup]            Open the dashboard in your browser (chat needs a running OmO: /mods chat)
   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
   omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
@@ -117,10 +118,9 @@ async function dashboardMain() {
   omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
   omo-mods update [--ref BRANCH|TAG]                     Update omo-mods through the public installer (not OmO itself)
-  omo-mods worktree launch -- CLIENT [args...]          Open an interactive coding client directly in a new Herdr worktree space
   omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
-  omo-mods upgrade [version|latest|beta|installed] [--no-wait|--force|--when-idle]  Update OmO (bun or npm, whichever owns it) and re-apply the runtime repairs in one step; waits for OmO to close, --force (or f while waiting) closes it; installed --when-idle is the unattended re-apply sessions start
+  omo-mods upgrade [version|latest|beta|installed|reviewed] [--no-wait|--force|--when-idle] [--allow-unreviewed]  Update OmO and apply reviewed repairs; explicit --allow-unreviewed permits stock OmO without repairs
   omo-mods repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
   omo-mods hotfix status|apply|revert [--engine-root PATH]   Engine performance hotfixes; applied automatically at session start and again after every OmO update
   omo-mods slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval

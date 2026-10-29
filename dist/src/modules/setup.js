@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { extensionPackageRoot, omoCommand, PACKAGE_NAME, resolveAgentDir } from "../shared/paths.js";
 /** Local-path package entries in OmO's settings that point at some copy of omo-mods, resolved like OmO resolves them. */
 export function registeredCopies(agentDir) {
-    return registeredEntries(agentDir).map((entry) => entry.real);
+    return registeredEntries(agentDir).flatMap((entry) => entry.real ? [entry.real] : []);
 }
 /** Each registered copy as OmO resolves its entry (`path`, what `omo remove` matches) and its real path (for comparing copies). */
 export function registeredEntries(agentDir) {
@@ -15,7 +15,13 @@ export function registeredEntries(agentDir) {
     const copies = [];
     for (const entry of packages) {
         const source = typeof entry === "string" ? entry : entry.source;
-        if (!source || /^(npm|git|https?|ssh):/.test(source))
+        if (!source)
+            continue;
+        if (/^npm:omo-mods(?:@[^/]+)?$/.test(source)) {
+            copies.push({ path: source });
+            continue;
+        }
+        if (/^(npm|git|https?|ssh):/.test(source))
             continue;
         const path = isAbsolute(source) ? source : resolve(dirname(settingsPath), source);
         const manifest = join(path, "package.json");
