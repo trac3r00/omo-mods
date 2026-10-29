@@ -14,18 +14,23 @@ type PackageEntry = string | { source?: string };
 
 /** Local-path package entries in OmO's settings that point at some copy of omo-mods, resolved like OmO resolves them. */
 export function registeredCopies(agentDir: string): string[] {
-	return registeredEntries(agentDir).map((entry) => entry.real);
+	return registeredEntries(agentDir).flatMap((entry) => entry.real ? [entry.real] : []);
 }
 
 /** Each registered copy as OmO resolves its entry (`path`, what `omo remove` matches) and its real path (for comparing copies). */
-export function registeredEntries(agentDir: string): Array<{ path: string; real: string }> {
+export function registeredEntries(agentDir: string): Array<{ path: string; real?: string }> {
 	const settingsPath = join(agentDir, "settings.json");
 	if (!existsSync(settingsPath)) return [];
 	const packages = (JSON.parse(readFileSync(settingsPath, "utf8")) as { packages?: PackageEntry[] }).packages ?? [];
-	const copies: Array<{ path: string; real: string }> = [];
+	const copies: Array<{ path: string; real?: string }> = [];
 	for (const entry of packages) {
 		const source = typeof entry === "string" ? entry : entry.source;
-		if (!source || /^(npm|git|https?|ssh):/.test(source)) continue;
+		if (!source) continue;
+		if (/^npm:omo-mods(?:@[^/]+)?$/.test(source)) {
+			copies.push({ path: source });
+			continue;
+		}
+		if (/^(npm|git|https?|ssh):/.test(source)) continue;
 		const path = isAbsolute(source) ? source : resolve(dirname(settingsPath), source);
 		const manifest = join(path, "package.json");
 		if (!existsSync(manifest)) continue;

@@ -6,7 +6,7 @@ import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
 import { engineVersions } from "./guard/seams.ts";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./repair/catalog.ts";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
-import { registeredCopies } from "./setup.ts";
+import { registeredEntries } from "./setup.ts";
 
 const run = promisify(execFile);
 
@@ -45,7 +45,7 @@ export interface StatusDeps {
 }
 
 export interface StatusReport {
-	extension: { version: string; root: string; registered: boolean; otherCopies: string[] };
+	extension: { version: string; root: string; registered: boolean; otherCopies: string[]; registrationError?: string };
 	latest?: { version: string; registry: string; newer: boolean } | { error: string };
 	omo?: { version?: string; engine: string; tested: boolean; reviewed: boolean; repair: RepairStatus["state"]; repairScope?: RepairStatus["scope"]; accountRouting: RepairStatus["state"]; repairDetail: string } | { error: string };
 	problems: number;
@@ -59,8 +59,13 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 	const version = packageVersion(deps.root);
 	// OmO's settings list resolved paths (as setup registers them), so a symlinked install must compare by its real path.
 	const root = realpathSync(deps.root);
-	const copies = registeredCopies(deps.agentDir);
-	const extension = { version, root, registered: copies.includes(root), otherCopies: copies.filter((copy) => copy !== root) };
+	let extension: StatusReport["extension"] = { version, root, registered: false, otherCopies: [] };
+	try {
+		const entries = registeredEntries(deps.agentDir);
+		extension = { version, root, registered: entries.some((entry) => entry.real === root), otherCopies: entries.filter((entry) => entry.real !== root).map((entry) => entry.path) };
+	} catch (error) {
+		extension.registrationError = errorText(error);
+	}
 	let latest: StatusReport["latest"];
 	if (deps.latest) {
 		try {
@@ -82,7 +87,7 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 		omo = { error: errorText(error) };
 	}
 	const repairOk = omo && !("error" in omo) && (omo.repair === "patched" || omo.repair === "fixed");
-	const problems = [!extension.registered, extension.otherCopies.length > 0, !omo || "error" in omo, omo && !("error" in omo) && !omo.tested, !repairOk].filter(Boolean).length;
+	const problems = [!extension.registered, extension.otherCopies.length > 0, !omo || "error" in omo, !repairOk].filter(Boolean).length;
 	return { extension, ...(latest ? { latest } : {}), ...(omo ? { omo } : {}), problems };
 }
 
@@ -91,7 +96,9 @@ export function renderStatus(report: StatusReport): string[] {
 	const warn = (text: string): string => `  ! ${text}`;
 	const { extension, latest, omo } = report;
 	const lines = [`omo-mods ${extension.version}  (${extension.root})`];
-	lines.push(extension.registered ? ok("registered with OmO") : warn("not registered with OmO; run: omo-mods setup"));
+	lines.push(extension.registrationError
+		? warn(`could not inspect registration: ${extension.registrationError}; fix settings.json before running setup`)
+		: extension.registered ? ok("registered with OmO") : warn("not registered with OmO; run: omo-mods setup"));
 	for (const other of extension.otherCopies) lines.push(warn(`another copy is registered and would load twice: ${other} (omo remove ${other})`));
 	if (latest && "error" in latest) lines.push(warn(`could not check for updates: ${latest.error}`));
 	else if (latest?.newer) lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or install.sh again`));
@@ -103,7 +110,7 @@ export function renderStatus(report: StatusReport): string[] {
 	lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
 	lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
 	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
-	else if (!omo.reviewed) lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); see: omo-mods upgrade`));
+	else if (!omo.reviewed) lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); stock OmO remains usable. Run omo-mods update to get new recipes, or omo-mods upgrade reviewed to use a reviewed build`));
 	else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
 	else lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
 	if (omo.repairScope === "account-management") lines.push(warn("Anthropic account-management mods only; full Codex/Claude account-routing repairs are not covered."));
@@ -130,14 +137,19 @@ export async function statusCommand(argv: readonly string[], overrides: Partial<
 		process.stdout.write(`${USAGE}\nShows this extension's version, whether it is registered with OmO, whether a newer version is published (skip with --offline), and the installed OmO with its tested and runtime-repair state.\n`);
 		return unknown.length && !argv.includes("--help") && !argv.includes("-h") ? 2 : 0;
 	}
-	const report = await collectStatus({
-		root: extensionPackageRoot(),
-		agentDir: resolveAgentDir(),
-		...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
-		engineRoot: () => locateRepairEngine(),
-		repair: (engineRoot) => repairStatus({ engineRoot, recipes: RECIPES }),
-		...overrides,
-	});
-	process.stdout.write(argv.includes("--json") ? `${JSON.stringify(report, null, 2)}\n` : `${renderStatus(report).join("\n")}\n`);
-	return report.problems > 0 ? 1 : 0;
+	try {
+		const report = await collectStatus({
+			root: extensionPackageRoot(),
+			agentDir: resolveAgentDir(),
+			...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
+			engineRoot: () => locateRepairEngine(),
+			repair: (engineRoot) => repairStatus({ engineRoot, recipes: RECIPES }),
+			...overrides,
+		});
+		process.stdout.write(argv.includes("--json") ? `${JSON.stringify(report, null, 2)}\n` : `${renderStatus(report).join("\n")}\n`);
+		return report.problems > 0 ? 1 : 0;
+	} catch (error) {
+		process.stderr.write(`Status failed: ${errorText(error)}\n`);
+		return 1;
+	}
 }
