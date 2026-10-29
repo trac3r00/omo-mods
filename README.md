@@ -116,14 +116,18 @@ OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the sta
 
 ## Troubleshooting
 
-Start with `omo-mods status`: it exits 1 when something needs attention and says what to run.
+Start with `omo-mods doctor`: it checks registration, repair state and the installed
+engine's actual contracts without loading the dashboard, changing files or using
+the network. `--json` emits machine-readable results; `--engine-root PATH` checks
+a particular installation. `omo-mods status` also checks for extension updates.
+Both exit 1 when something needs attention; an untested version alone is advisory.
 
 | Symptom | What to do |
 | --- | --- |
 | `not registered with OmO` | `omo-mods setup` |
 | `another copy is registered and would load twice` | `omo remove <that path>`, keep one copy |
 | `runtime repairs pristine` or `outdated` (often after an OmO update) | Nothing: they are re-applied automatically once every OmO window is closed (footer: `re-applied when OmO closes`; log in `~/.omo/agent/omo-mods/repair/auto.log`). With `OMO_MODS_AUTO_REPAIR=0`: close OmO, then `omo-mods repair apply` |
-| `no reviewed runtime repairs for this OmO` | Move OmO to a reviewed version with `omo-mods upgrade`, or wait for a release that supports yours |
+| `no reviewed runtime repairs for this OmO` | Compatible extension features still run. Try `omo-mods update` for new recipes, or `omo-mods upgrade reviewed` for the newest reviewed OmO |
 | `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/mods health`) |
 | `omo-mods: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
 | Dashboard panes do not open | They need OmO inside Herdr and a window of at least 128×36 cells; `/dashboard status` |
@@ -187,10 +191,11 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | --- | --- |
 | `omo-mods --version` | Print this extension's version |
 | `omo-mods status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
+| `omo-mods doctor [--json] [--offline] [--engine-root PATH]` | Read-only local registration, repair and engine-contract checks, including unreviewed OmO builds |
 | `omo-mods setup [--replace]` | Register this copy with OmO (install.sh runs it); `--replace` unregisters other copies (files are kept) |
 | `omo-mods export-setup [-o FILE] [--with-credentials]` | Pack this machine's OmO setup (models and roles, settings, providers, MCP servers, custom skills) into a `.tar.gz` with secrets redacted; `--with-credentials` adds `auth.json` |
 | `omo-mods import-setup <FILE\|DIR> [--dry-run] [--with-credentials]` | Apply an exported setup: backs up what it changes, never overwrites your skills or providers, lists values to fill in |
-| `omo-mods upgrade [version\|latest\|beta\|installed] [--no-wait\|--force\|--when-idle]` | Update OmO and re-apply the runtime repairs in one step; `installed --when-idle` is the unattended re-apply sessions start by themselves |
+| `omo-mods upgrade [version\|latest\|beta\|installed\|reviewed] [--no-wait\|--force\|--when-idle] [--allow-unreviewed]` | Update OmO and apply reviewed repairs; explicit manual opt-in permits a stock unreviewed release |
 | `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
 | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
@@ -221,11 +226,16 @@ battery. The commands are there for when you want to steer.
 **Updating OmO:** close OmO, then in a terminal run
 
 ```sh
-omo-mods upgrade            # latest release; or: omo-mods upgrade 5.1.28 / beta
+omo-mods upgrade reviewed   # newest release with a reviewed repair recipe
+omo-mods upgrade latest --allow-unreviewed  # explicitly accept stock OmO if no recipe exists
 ```
 
-It refuses a version that has no reviewed repair recipe before changing
-anything, waits until you have closed every OmO window (it stops OmO's
+Without `--allow-unreviewed`, it refuses a version that has no reviewed repair recipe
+before changing anything and prints the working alternatives. `reviewed` selects
+the newest catalog entry without a registry lookup. The explicit
+`--allow-unreviewed` option installs an unreviewed release without applying or
+claiming runtime repairs; it cannot be used by unattended `--when-idle` jobs.
+The upgrade waits until you have closed every OmO window (it stops OmO's
 background services itself once no window is left), installs with the package
 manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),

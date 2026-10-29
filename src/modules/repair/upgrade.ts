@@ -166,7 +166,7 @@ export function listenForKeys(onKey: (key: string) => void): (() => void) | unde
 	};
 }
 
-const USAGE = "omo-mods upgrade [version|latest|beta|installed] [--no-wait | --force | --when-idle]";
+const USAGE = "omo-mods upgrade [version|latest|beta|installed|reviewed] [--no-wait | --force | --when-idle] [--allow-unreviewed]";
 
 /** --when-idle runs unattended in the background: it polls gently and gives up after a day rather than lingering. */
 const IDLE_POLL_MS = 15_000;
@@ -184,22 +184,40 @@ const FORCE_ROUNDS = 3;
 const pidOf = (line: string): number => Number(/^\s*(\d+)/.exec(line)?.[1]);
 
 /**
- * Moves OmO to a version that has a reviewed repair recipe and applies it in the same maintenance
- * window: an update alone would leave OmO's stock account code running until the repair is re-applied.
+ * Moves OmO and applies a reviewed repair in the same maintenance window. Explicit manual
+ * --allow-unreviewed upgrades may install stock OmO instead, without applying any recipe.
  */
 export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Promise<number> {
+	if (argv.includes("--help") || argv.includes("-h")) {
+		deps.write(`${USAGE}\n\nreviewed selects the newest locally reviewed release without a registry lookup.\n--allow-unreviewed permits a manual stock OmO upgrade without runtime repairs; it cannot be combined with --when-idle.\n--no-wait refuses while OmO is open; --force closes it; --when-idle waits unattended without closing windows.\n`);
+		return 0;
+	}
 	const noWait = argv.includes("--no-wait");
 	const force = argv.includes("--force");
 	const whenIdle = argv.includes("--when-idle");
+	const allowUnreviewed = argv.includes("--allow-unreviewed");
 	const specs = argv.filter((arg) => !arg.startsWith("--"));
-	const flags = ["--no-wait", "--force", "--when-idle"];
-	if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && !flags.includes(arg)) || [noWait, force, whenIdle].filter(Boolean).length > 1) throw new Error(USAGE);
+	const flags = ["--no-wait", "--force", "--when-idle", "--allow-unreviewed"];
+	if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && !flags.includes(arg)) || [noWait, force, whenIdle].filter(Boolean).length > 1 || (allowUnreviewed && whenIdle)) throw new Error(USAGE);
 	const spec = specs[0] ?? "latest";
-	const target = spec === "installed" ? deps.current().version : await deps.resolveVersion(spec);
+	const target = spec === "reviewed" ? [...deps.reviewedVersions].sort((a, b) => {
+		const [coreA, preA] = a.split("-");
+		const [coreB, preB] = b.split("-");
+		const core = (coreA ?? "").localeCompare(coreB ?? "", "en", { numeric: true });
+		if (core !== 0) return core;
+		if (preA === undefined || preB === undefined) return preA === preB ? 0 : preA === undefined ? 1 : -1;
+		return a.localeCompare(b, "en", { numeric: true });
+	}).at(-1) : spec === "installed" ? deps.current().version : await deps.resolveVersion(spec);
+	if (target === undefined) {
+		deps.write("No reviewed OmO releases are available in this omo-mods checkout. Nothing was changed.\n");
+		return 2;
+	}
+	const reviewed = deps.reviewedVersions.includes(target);
+	const applyRepair = reviewed || (spec === "installed" && deps.maintainableVersions.includes(target));
 	const pollMs = whenIdle ? IDLE_POLL_MS : 2_000;
 	const giveUpAt = whenIdle ? Date.now() + IDLE_DEADLINE_MS : Number.POSITIVE_INFINITY;
-	if (!(spec === "installed" ? deps.maintainableVersions : deps.reviewedVersions).includes(target)) {
-		deps.write(`omo-ai ${target} has no reviewed repair recipe yet (reviewed: ${deps.reviewedVersions.join(", ")}). Nothing was changed: on ${target} the Codex/Claude account fixes would not be active.\n`);
+	if (!applyRepair && !allowUnreviewed) {
+		deps.write(`omo-ai ${target} has no reviewed repair recipe yet (reviewed: ${deps.reviewedVersions.join(", ")}). Nothing was changed: on ${target} the Codex/Claude account fixes would not be active.\nRun omo-mods upgrade reviewed for the newest reviewed build, or omo-mods upgrade ${target} --allow-unreviewed to install stock OmO without runtime repairs.\n`);
 		return 2;
 	}
 	const current = deps.current();
@@ -325,7 +343,7 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 			await deps.wait(pollMs);
 		}
 		keysDone();
-		if (current.version === target) deps.write(`omo-ai ${target} is already installed; applying the repair.\n`);
+		if (current.version === target) deps.write(`omo-ai ${target} is already installed; ${applyRepair ? "applying the repair" : "leaving runtime files unchanged"}.\n`);
 		else {
 			deps.write(`Installing omo-ai ${target} with ${current.manager} into ${current.prefix} (was ${current.version}) ...\n`);
 			await deps.install(current, target);
@@ -335,13 +353,15 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 			const late = await deps.consumers();
 			if (late.length > 0 && !(await forceClose(late))) return 1;
 		}
-		const result = await deps.apply();
-		appliedScope = result.scope;
-		if (result.state !== "patched" && result.state !== "fixed") {
-			deps.write(`Runtime repairs: ${result.state}. ${result.detail}\n`);
-			return 2;
+		if (applyRepair) {
+			const result = await deps.apply();
+			appliedScope = result.scope;
+			if (result.state !== "patched" && result.state !== "fixed") {
+				deps.write(`Runtime repairs: ${result.state}. ${result.detail}\n`);
+				return 2;
+			}
+			deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
 		}
-		deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
 	} finally {
 		keysDone();
 		process.off("SIGINT", interrupted);
@@ -351,7 +371,9 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 	const coverage = appliedScope === "account-routing" ? "the repaired Codex/Claude account code"
 		: appliedScope === "account-management" ? "the Anthropic account-management mods; full Codex/Claude routing repairs are not covered"
 		: "runtime mods with unreported coverage";
-	deps.write(`Done: OmO ${target} is running ${coverage}. Start OmO again.\n`);
+	deps.write(applyRepair
+		? `Done: OmO ${target} is running ${coverage}. Start OmO again.\n`
+		: `Done: OmO ${target} is installed without runtime repairs. No reviewed recipe is available; the Codex/Claude account fixes are not active. Start OmO again.\n`);
 	return 0;
 }
 

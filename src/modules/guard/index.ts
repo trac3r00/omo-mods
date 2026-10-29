@@ -86,7 +86,7 @@ export function repairNotice(repair: RepairStatus): string | undefined {
 	}
 	if (repair.scope !== "account-routing" && (repair.state === "patched" || repair.state === "fixed")) return "Runtime mods are present, but their account-routing coverage is unverified.";
 	if (repair.state === "patched" || repair.state === "fixed") return undefined;
-	if (repair.state === "unsupported") return "Codex/Claude account fixes are off: this OmO build has no reviewed repair yet, so OmO's stock account code is running. Run `omo-mods upgrade` in a terminal to see supported builds.";
+	if (repair.state === "unsupported") return `Runtime repairs are unavailable: ${repair.detail}. Other compatible extension features keep running. Run \`omo-mods doctor\` for local checks, \`omo-mods update\` for new recipes, or \`omo-mods upgrade reviewed\` to use a reviewed OmO build.`;
 	return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 
