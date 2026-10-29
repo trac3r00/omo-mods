@@ -79,4 +79,19 @@ describe("omo-mods setup", () => {
 		const d = deps(box.path, box.path, ["npm:omo-mods", "git:github.com/x/omo-mods"]);
 		expect(registeredCopies(d.agentDir)).toEqual([]);
 	});
+
+	test("replaces npm registrations rather than loading two copies", async () => {
+		using box = sandbox();
+		const root = copy(box.path, "checkout");
+		const d = deps(box.path, root, ["npm:omo-mods@0.7.0", "npm:unrelated"]);
+		expect(await setupOmoMods(["--replace"], d)).toBe(0);
+		expect(d.calls).toEqual([`install ${root}`, "remove npm:omo-mods@0.7.0"]);
+	});
+
+	test("reports registry copies when replacement was not requested", async () => {
+		using box = sandbox();
+		const root = copy(box.path, "checkout");
+		const d = deps(box.path, root, [{ source: "npm:omo-mods" }]);
+		expect(await setupOmoMods([], d)).toBe(3);
+	});
 });

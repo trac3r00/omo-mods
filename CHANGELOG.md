@@ -121,6 +121,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `tv-detox` skill: guided Android TV / Google TV cleanup over adb
   and optional install of the upstream TV Detox home screen
   (github.com/Ansub/tv-detox, MIT) pinned to a reviewed commit.
+- `omo-mods doctor` provides read-only registration, runtime-repair and actual
+  engine-contract diagnostics, including unreviewed OmO builds.
+- `omo-mods upgrade reviewed` selects the newest reviewed build offline;
+  `--allow-unreviewed` explicitly permits a manual stock-OmO upgrade without
+  applying unsupported repairs.
 - `init-readme` skill: `$init-readme <repo>` writes a professional root
   README from parallel `explore` agents' file-cited evidence (AGENTS.md is a
   lead to confirm, not a source), a `writing` agent draft against a fixed
@@ -163,6 +168,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   updates only omo-mods. Installer dependencies use public npm rather than a
   machine's private registry.
 
+- Setup replacement detects older npm registrations instead of loading two
+  copies. Status reports malformed registration settings without crashing and
+  treats an untested engine version alone as advisory.
+- Installer updates support linked worktrees and pinned release tags, preserve
+  divergent/local work, and reject missing option values.
 - Go quota polling reads every native account slot, so an expired default key
   cannot hide another subscription's remaining quota.
 - Explicit OmO `--rebind` migrations stay in their selected checkout instead of

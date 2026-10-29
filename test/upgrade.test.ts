@@ -28,6 +28,16 @@ function deps(overrides: Partial<UpgradeDeps> & { running?: string[][] } = {}): 
 }
 
 describe("omo-mods upgrade", () => {
+	test("--allow-unreviewed preserves maintenance of installed scoped mods", async () => {
+		const d = deps({
+			current: () => ({ version: "5.1.45", prefix: "/prefix", manager: "npm" }),
+			maintainableVersions: ["5.1.45"],
+			apply: async () => { d.calls.push("apply"); return { engineRoot: "/engine", state: "patched", scope: "account-management", changed: 7, detail: "" }; },
+		});
+		expect(await upgradeOmo(["installed", "--allow-unreviewed"], d)).toBe(0);
+		expect(d.calls).toEqual(["apply"]);
+	});
+
 	test("installed scoped mods are maintained without enrolling that release for full upgrades", async () => {
 		const d = deps({
 			current: () => ({ version: "5.1.45", prefix: "/prefix", manager: "npm" }),
@@ -63,6 +73,78 @@ describe("omo-mods upgrade", () => {
 		const d = deps();
 		expect(await upgradeOmo(["5.0.0-0.beta.91"], d)).toBe(2);
 		expect(d.calls).toEqual([]);
+	});
+
+	test("--allow-unreviewed installs an unreviewed latest without calling repair", async () => {
+		const d = deps({ resolveVersion: async () => "5.1.29" });
+		expect(await upgradeOmo(["latest", "--allow-unreviewed"], d)).toBe(0);
+		expect(d.calls).toEqual(["install /prefix 5.1.29"]);
+	});
+
+	test("--allow-unreviewed does not bypass repair on a reviewed release", async () => {
+		const d = deps();
+		expect(await upgradeOmo(["--allow-unreviewed"], d)).toBe(0);
+		expect(d.calls).toEqual(["install /prefix 5.0.0-0.beta.90", "apply"]);
+	});
+
+	test("--allow-unreviewed leaves an already installed unreviewed release untouched", async () => {
+		const d = deps({ current: () => ({ version: "5.1.29", prefix: "/prefix", manager: "npm" }) });
+		expect(await upgradeOmo(["installed", "--allow-unreviewed"], d)).toBe(0);
+		expect(d.calls).toEqual([]);
+	});
+
+	test("--allow-unreviewed cannot be used by an automatic idle job", async () => {
+		const d = deps({
+			resolveVersion: async () => { throw new Error("registry must not be queried"); },
+			current: () => { throw new Error("installation must not be queried"); },
+		});
+		await expect(upgradeOmo(["installed", "--allow-unreviewed", "--when-idle"], d)).rejects.toThrow("--when-idle");
+		expect(d.calls).toEqual([]);
+	});
+
+	test("an unreviewed installed version remains refused for automatic repair", async () => {
+		const d = deps({ current: () => ({ version: "5.1.29", prefix: "/prefix", manager: "npm" }) });
+		expect(await upgradeOmo(["installed", "--when-idle"], d)).toBe(2);
+		expect(d.calls).toEqual([]);
+	});
+
+	test.each([
+		[["5.1.28", "5.1.9", "5.1.24"], "5.1.28"],
+		[["5.0.0-0.beta.90", "5.0.0-0.beta.88"], "5.0.0-0.beta.90"],
+		[["5.1.28-beta.2", "5.1.28", "5.1.28-beta.10"], "5.1.28"],
+		[["2026.10.10-10", "2026.10.10-6"], "2026.10.10-10"],
+	])("reviewed selects newest from %j without registry access", async (reviewedVersions, newest) => {
+		const d = deps({
+			reviewedVersions,
+			resolveVersion: async () => { throw new Error("registry must not be queried"); },
+		});
+		expect(await upgradeOmo(["reviewed"], d)).toBe(0);
+		expect(d.calls).toEqual([`install /prefix ${newest}`, "apply"]);
+	});
+
+	test("reviewed with no recipes refuses before inspecting or changing the installation", async () => {
+		const d = deps({
+			reviewedVersions: [],
+			resolveVersion: async () => { throw new Error("registry must not be queried"); },
+			current: () => { throw new Error("installation must not be queried"); },
+		});
+		expect(await upgradeOmo(["reviewed"], d)).toBe(2);
+		expect(d.calls).toEqual([]);
+	});
+
+	test("--help returns without installed or remote version resolution", async () => {
+		const d = deps({
+			resolveVersion: async () => { throw new Error("registry must not be queried"); },
+			current: () => { throw new Error("installation must not be queried"); },
+		});
+		expect(await upgradeOmo(["--help"], d)).toBe(0);
+		expect(d.calls).toEqual([]);
+	});
+
+	test("unreviewed manual upgrades still wait until OmO exits", async () => {
+		const d = deps({ running: [["4242 omo"], []], resolveVersion: async () => "5.1.29" });
+		expect(await upgradeOmo(["--allow-unreviewed"], d)).toBe(0);
+		expect(d.calls).toEqual(["wait", "install /prefix 5.1.29"]);
 	});
 
 	test("waits until OmO has exited before touching the installation", async () => {
