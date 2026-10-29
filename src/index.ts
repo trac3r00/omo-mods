@@ -14,7 +14,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	const dataDir = extensionDataDir(resolveAgentDir());
 	const moduleIds = MODULE_INFO.map(({ id }) => id);
 	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
-	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void>();
+	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
 	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
 		const module = await MODULE_LOADERS[id]?.();
 		if (module) loaded.set(id, module.default);
@@ -80,7 +80,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			return typeof value === "function" ? (value as Handler).bind(target) : value;
 		},
 	});
-	for (const { id } of MODULE_INFO) loaded.get(id)?.(modulePi, hub);
+	for (const { id } of MODULE_INFO) await loaded.get(id)?.(modulePi, hub);
 	for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
 		on("session_start", async (...args: unknown[]) => {
 			await new Promise<void>((resolve) => setImmediate(resolve));

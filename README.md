@@ -23,6 +23,7 @@ caches, not more background model calls.
 | --- | --- | --- |
 | Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
 | Models | **model-blacklist** | Ordered model exclusion patterns with `!` exceptions, without category overrides. `/model-blacklist status` lists blocked models. [Configuration and manual-selection limitation](docs/model-blacklist.md). |
+| Models | **daybreak** | Daybreak Blue and Red in the native OpenAI API and ChatGPT subscription catalogs, without per-machine model setup. Requires the account's approved Daybreak access. [Access and troubleshooting](docs/daybreak.md). |
 | Chat | **chat** | OmO in your browser, and on your phone over Tailscale (`/mods remote on`). Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
 | Awareness | **activity**, **herdr** | A live Herdr pane with your background tasks and every sibling agent (OmO, Codex, Claude); jump to, steer or interrupt any of them. A Herdr freeze watchdog with automatic recovery. Works in terminal herdr and in Herdr.app (herdr-core). |
 | Throughput | **parallel**, **backlog** | Agents on their own branches in isolated git worktrees, with review, feedback and merge. A backlog that starts tasks by itself when subscription quota would otherwise reset unused. |

@@ -3,22 +3,27 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
+import type { Provider } from "@earendil-works/pi-ai";
+import { AuthStorage } from "../.host/senpi/dist/core/auth-storage.js";
+import { ModelRegistry } from "../.host/senpi/dist/core/model-registry.js";
+import { resolveCliModel } from "../.host/senpi/dist/core/model-resolver.js";
 import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import omoMods from "../src/index.ts";
 import { enabledModules, LITE_MODULES } from "../src/shared/modules-config.ts";
 
-function fakePi(commands: Set<string>, tools: Set<string>): ExtensionAPI {
+function fakePi(commands: Set<string>, tools: Set<string>, providers: Map<string, Provider>): ExtensionAPI {
 	return new Proxy({}, {
 		get: (_target, key) => {
 			if (key === "events") return { on: () => () => {}, emit: () => {} };
 			if (key === "registerCommand") return (name: string) => commands.add(name);
 			if (key === "registerTool") return (tool: { name: string }) => tools.add(tool.name);
+			if (key === "registerProvider") return (provider: Provider) => providers.set(provider.id, provider);
 			return () => {};
 		},
 	}) as ExtensionAPI;
 }
 
-async function registerWithProfile(profile: "full" | "lite", disabled = "", tools = new Set<string>()): Promise<Set<string>> {
+async function registerWithProfile(profile: "full" | "lite", disabled = "", tools = new Set<string>(), providers = new Map<string, Provider>()): Promise<Set<string>> {
 	const agentDir = mkdtempSync(join(tmpdir(), "omo-mods-test-"));
 	const dataDir = join(agentDir, "omo-mods");
 	mkdirSync(dataDir, { recursive: true });
@@ -29,7 +34,7 @@ async function registerWithProfile(profile: "full" | "lite", disabled = "", tool
 	process.env.OMO_MODS_DISABLE = disabled;
 	const commands = new Set<string>();
 	try {
-		await omoMods(fakePi(commands, tools));
+		await omoMods(fakePi(commands, tools, providers));
 		return commands;
 	} finally {
 		if (previousAgentDir === undefined) delete process.env.OMO_CODING_AGENT_DIR;
@@ -65,6 +70,26 @@ test("lite entrypoint registers only the selected modules", async () => {
 
 	const disabledUsage = await registerWithProfile("lite", "usage");
 	expect(disabledUsage.has("usage")).toBe(false);
+});
+
+test.each(["full", "lite"] as const)("%s registers Daybreak before initial CLI model resolution", async (profile) => {
+	// Given: no session_start event or per-machine model definitions.
+	const providers = new Map<string, Provider>();
+	const registry = ModelRegistry.inMemory(AuthStorage.inMemory());
+	// When
+	await registerWithProfile(profile, "", new Set(), providers);
+	for (const provider of providers.values()) {
+		await registry.modelRuntime.registerNativeProvider(provider, { refresh: false });
+	}
+	// Then: the real CLI resolver can select both aliases on either lane at startup.
+	for (const provider of ["openai", "chatgpt-subscription"]) {
+		for (const id of ["gpt-daybreak-blue-latest", "gpt-daybreak-red-latest"]) {
+			const resolved = resolveCliModel({ cliProvider: provider, cliModel: id, modelRuntime: registry.modelRuntime });
+			expect(resolved.error).toBeUndefined();
+			expect(resolved.model?.id).toBe(id);
+			expect(resolved.model?.provider).toBe(provider);
+		}
+	}
 });
 
 test("installed entrypoint exposes media tools only when the module is enabled", async () => {

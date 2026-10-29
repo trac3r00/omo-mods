@@ -76,7 +76,7 @@ export default async function omoMods(pi) {
         },
     });
     for (const { id } of MODULE_INFO)
-        loaded.get(id)?.(modulePi, hub);
+        await loaded.get(id)?.(modulePi, hub);
     for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
         on("session_start", async (...args) => {
             await new Promise((resolve) => setImmediate(resolve));
