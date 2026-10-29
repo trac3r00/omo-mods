@@ -1,7 +1,10 @@
+import { openSync, writeSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { taskDirs } from "./modules/activity/collect.ts";
+import { CoreReporter } from "./modules/herdr/core-reporter.ts";
 import { countRunningChildren, HerdrReporter, type SessionRef } from "./modules/herdr/reporter.ts";
 import { inHerdr } from "./shared/herdr.ts";
+import { inHerdrCore } from "./shared/herdr-core.ts";
 import { socketSend } from "./shared/herdr-socket.ts";
 import { safeInterval } from "./shared/timers.ts";
 
@@ -24,7 +27,79 @@ function isBlockedEvent(data: unknown): data is { id: string; active: boolean; l
  * the pane. Nothing here is awaited on session start: a slow Herdr socket must not stall the
  * extension startup chain.
  */
+let tty: number | undefined;
+
+/**
+ * Writes straight to the controlling terminal: OmO takes over process.stdout and diverts writes that
+ * are not its own frames, so a status record sent there never reaches herdr-core.
+ */
+export function writeTerminal(sequence: string): void {
+	try {
+		tty ??= openSync("/dev/tty", "w");
+		writeSync(tty, sequence);
+	} catch {
+		process.stdout.write(sequence);
+	}
+}
+
+/** Herdr.app (herdr-core) reads agent status from OSC 7501 records the program writes to its own terminal. */
+export function herdrCoreReporter(pi: ExtensionAPI, write: (sequence: string) => void = writeTerminal): void {
+	let reporter: CoreReporter | undefined;
+	let poll: ReturnType<typeof setInterval> | undefined;
+	const unsubscribe: Array<() => void> = [];
+	const refresh = (ctx: ExtensionContext): void => {
+		if (!reporter) return;
+		reporter.setTurn(!ctx.isIdle());
+		reporter.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
+		reporter.publish();
+	};
+
+	pi.on("session_start", async (_event, ctx) => {
+		if (ctx.mode !== "tui" || reporter) return;
+		const active = new CoreReporter(write);
+		reporter = active;
+		refresh(ctx);
+		unsubscribe.push(
+			pi.events.on("herdr:blocked", (data: unknown) => {
+				if (!isBlockedEvent(data)) return;
+				active.setBlocked(data.id, data.active, data.label);
+				active.publish();
+			}),
+			pi.events.on("terminal_monitor_state", (data: unknown) => {
+				const count = (data as { activeCount?: unknown } | null)?.activeCount;
+				if (typeof count !== "number") return;
+				active.setMonitors(count);
+				active.publish();
+			}),
+			pi.events.on("wake_source_state", (data: unknown) => {
+				const event = data as { source?: unknown; activeCount?: unknown } | null;
+				if (typeof event?.source !== "string" || typeof event.activeCount !== "number") return;
+				active.setWakeSource(event.source, event.activeCount);
+				active.publish();
+			}),
+		);
+		poll = safeInterval("herdr-core reporter", async () => refresh(ctx), POLL_MS);
+	});
+
+	pi.on("agent_start", async () => {
+		if (!reporter) return;
+		reporter.setTurn(true);
+		reporter.publish();
+	});
+	pi.on("agent_end", async (_event, ctx) => refresh(ctx));
+	(pi.on as unknown as (event: string, handler: (event: unknown, ctx: ExtensionContext) => Promise<void>) => void)("agent_settled", async (_event, ctx) => refresh(ctx));
+
+	pi.on("session_shutdown", async (event) => {
+		if (poll) clearInterval(poll);
+		poll = undefined;
+		for (const off of unsubscribe.splice(0)) off();
+		if ((event as { reason?: string }).reason === "quit") reporter?.clear();
+		reporter = undefined;
+	});
+}
+
 export default function herdrOmoReporter(pi: ExtensionAPI): void {
+	if (inHerdrCore()) return herdrCoreReporter(pi);
 	const socketPath = process.env.HERDR_SOCKET_PATH;
 	const paneId = process.env.HERDR_PANE_ID;
 	if (!inHerdr() || !socketPath || !paneId) return;

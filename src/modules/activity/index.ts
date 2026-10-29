@@ -7,7 +7,7 @@ import { readJson, writeJsonAtomic } from "../usage/util.ts";
 import { readDashboardConfig } from "../dashboard/config.ts";
 import { collectActivity, collectTasks, sessionTasks, taskDirs } from "./collect.ts";
 import { health } from "../../shared/health.ts";
-import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
+import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { activityPaneSpec } from "./pane.ts";
 import { renderActivity } from "./render.ts";
@@ -28,7 +28,7 @@ export default function activityModule(pi: ExtensionAPI, hub: Hub): void {
 
 	async function showPane(ctx: ExtensionContext, quiet: boolean): Promise<void> {
 		if (!dataDir) return;
-		const { paneId, created } = await pane().ensure(activityPaneSpec(process.env.HERDR_PANE_ID, ctx.agentDir));
+		const { paneId, created } = await pane().ensure(activityPaneSpec(ownPaneId(), ctx.agentDir));
 		if (!quiet || created) ctx.ui.notify(created ? `Background activity is live in pane ${paneId}` : `Activity pane ${paneId} is already open`, "info");
 	}
 

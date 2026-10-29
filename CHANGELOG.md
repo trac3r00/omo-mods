@@ -10,6 +10,50 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- Herdr.app (herdr-core) support. omo-mods detects terminal herdr
+  (`HERDR_ENV` + `HERDR_PANE_ID`) or Herdr.app (`HC_TERMINAL_ID`), and runs the
+  dashboard, activity, runner and timer panes, sibling agents, space naming,
+  `/parallel` and notifications through `herdr-app` and `hc`. Status reaches
+  Herdr.app as OSC 7501 records (app `pi`). Dashboard panes are sized by split
+  weights (`layout.resize`), so they open at their intended sizes and auto-size
+  works; zoom on/off isn't available there, and `/herdr doctor` reports
+  herdr-core health. New overrides:
+  `HC_BIN_PATH`, `HERDR_APP_BIN_PATH`.
+- `apps-handoff` skill: `$apps-handoff <thread-id>` continues an OmO desktop
+  (omo-apps) thread in a new CLI terminal (a Herdr tab, or Terminal.app) on the
+  same session file, so its whole history, cwd and goal come along. A thread
+  the desktop still holds is released through native `omo daemon adopt`; one
+  already open in a terminal is reported instead of opened twice.
+- `omo-mods hotfix status|apply|revert`: content-anchored engine hotfixes that
+  are re-applied by the next session after every OmO update.
+
+### Fixed
+
+- The 10-20 s freeze at every OmO start (prompt unresponsive, dashboard panes
+  late) after updating to engine 2026.10.27-1. The engine compiled every cached
+  MCP tool schema at startup, twice; a large catalog (the `rea` sidecar caches
+  207 tools / 3.4 MB of schemas) froze the event loop. The `mcp-schema-cache`
+  hotfix drops that redundant compile (tools are still checked when offered and
+  validated when called) in the installed engine and the runtime snapshot OmO
+  actually runs. The first launch after an update still pays once, because
+  OmO takes a fresh engine snapshot before extensions load.
+- omo-mods' own startup no longer adds up to one long block: each module's
+  `session_start` handler yields to the event loop first, the Herdr workspace
+  rename and the usage identity refresh run in the background, the informational
+  model-catalog snapshot waits 2 s, bundled-skill sync reuses remembered tree
+  hashes, and the dashboard starts its panes first, ahead of the other modules
+  (`early()` session_start handlers) and before its first layout read.
+- Opening the dashboard panes talks to Herdr over its API socket instead of
+  spawning a `herdr` process for each of its ~15 calls (layout, get,
+  process-info, split, rename, run). A failed read falls back to the CLI; a
+  failed change is never repeated, so a pane is never opened twice.
+  Measured on 5 cold Herdr launches on a quiet machine: `session_start`
+  8.5-12 s -> 1.4-1.6 s, longest stall 7-12 s -> 0.31-0.40 s, all dashboard
+  panes running ~15 s -> 2.25-2.53 s. The dashboard waits for its pane splits
+  (at most 1.5 s) before the other modules start, not for the panes' shells.
+
 ### Removed
 
 - The five model working-agreement skills (`opus-init`, `fable-init`,

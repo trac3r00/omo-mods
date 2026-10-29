@@ -24,7 +24,7 @@ caches, not more background model calls.
 | Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
 | Models | **model-blacklist** | Ordered model exclusion patterns with `!` exceptions, without category overrides. `/model-blacklist status` lists blocked models. [Configuration and manual-selection limitation](docs/model-blacklist.md). |
 | Chat | **chat** | OmO in your browser, and on your phone over Tailscale (`/mods remote on`). Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
-| Awareness | **activity**, **herdr** | A live Herdr pane with your background tasks and every sibling agent (OmO, Codex, Claude); jump to, steer or interrupt any of them. A Herdr freeze watchdog with automatic recovery. |
+| Awareness | **activity**, **herdr** | A live Herdr pane with your background tasks and every sibling agent (OmO, Codex, Claude); jump to, steer or interrupt any of them. A Herdr freeze watchdog with automatic recovery. Works in terminal herdr and in Herdr.app (herdr-core). |
 | Throughput | **parallel**, **backlog** | Agents on their own branches in isolated git worktrees, with review, feedback and merge. A backlog that starts tasks by itself when subscription quota would otherwise reset unused. |
 | Control | **control**, **notify** | `/pause`, `/timer`, a stuck-turn watchdog, low-battery pause and resume after wake. Push to ntfy or Pushover and shell hooks for blocked, done, paused, stall, incident and cap events. |
 | Messaging | **slack**, **discord**, **kakao** | Read chats and draft replies from the CLI through official APIs (desktop app as fallback); Slack can also open conversations and preview/confirm status or DND changes. Sending and status/DND changes need your explicit approval; no test messages, ever. |
@@ -165,7 +165,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
 | `/backlog` | Tasks that start by themselves as `/parallel` agents when subscription quota would reset unused; `/backlog add [--model p/m] <task>`, `run <n>`, `remove <n>`, `auto on\|off [min%]` |
 | `/parallel <task>` | Starts an OmO agent on its own branch in a new git worktree and Herdr workspace; `/parallel list`, `review <n>`, `feedback <n> <msg>`, `merge <n>`, `discard <n>` |
-| `/herdr` | Herdr window health; `/herdr doctor` checks the window now, `/herdr freeze recover\|notify\|off` sets the freeze watchdog |
+| `/herdr` | Herdr window health; `/herdr doctor` checks the window now (herdr-core health under Herdr.app), `/herdr freeze recover\|notify\|off` sets the freeze watchdog (terminal herdr only) |
 | `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>` |
 | `/activity` | Opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity auto on\|off` |
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
@@ -191,7 +191,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `omo-mods proxy start\|stop\|status [--port N]` | Local OpenAI-compatible proxy for OpenGateway that forwards scheduled ultrafast models while they bill any discount (peak or off-peak) and answers `429` + `Retry-After` when one would bill list price or more |
 | `omo-mods activity [--watch]` | Background tasks and Herdr agents |
 | `omo-mods timer [--watch]` | The running OmO timer |
-| `omo-mods herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously |
+| `omo-mods herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously; under Herdr.app, `doctor` reports herdr-core health |
 | `omo-mods slack …`, `omo-mods discord …` | Messaging from the terminal (sends need approval) |
 | `omo-mods aside-mcp` | Read-only MCP server that Aside starts itself |
 | `omo-mods dashboard …` | Herdr pane views; `/dashboard` opens them, you do not run these by hand |
@@ -426,7 +426,8 @@ Session and Quota take the width their content needs and Todo gets the rest; in 
 - **Agent tabs:** each running agent opens in its own Herdr tab in the background (your focus stays where it is), so your session's tab keeps its layout however many agents run. The tab is labelled with the agent's state and name (`▶ librarian`), and shows its work as it happens: what it says, every tool call with its arguments and whether it succeeded, and messages sent to it. A header shows its model, tokens, cost, cache hit rate, context use and todo progress.
 - **Background job tabs:** a running monitor or background command gets a tab of its own the same way (`◉ description` for a monitor, `▶ description` for a command). The tab shows what it runs, its filter and deadline, how often it fired, and what it reported to OmO: each monitor event, and a finished command's final output. It closes when the job ends. Eval cells and DAG runs open only when you click them.
 - **Going to an agent or job:** click it in the roster, or press `1`-`9` there (numbering runs on from the agents into the jobs), and its tab comes to the front. A finished one's tab opened this way stays until you close it.
-- **Keys in an agent tab:** ↑↓ (or j/k) scroll back, PgUp/PgDn (b/space) page, `G` follows live again, `o` (or clicking `← OmO`) goes back to your session's tab, `q` closes the tab.
+- **Talk to an agent in its tab:** the tab has an input line like the main chat. Type a message and press Enter: a running agent gets it straight away, and a finished one is resumed by OmO (`task_send`) with your message. The line under the input says whether it was sent to the agent, passed on through OmO, or why it failed, and the message then shows in the agent's feed. Your OmO session delivers it, so it must be running.
+- **Keys in an agent tab:** typing goes into the message (Enter sends, Esc clears, ctrl+w deletes a word, pasting keeps line breaks); ↑↓ scroll back, PgUp/PgDn page, Home/End jump to the top or back to live, ctrl+o (or clicking `← OmO`) goes back to your session's tab, ctrl+c clears the input or, when it is empty, closes the tab. Job tabs keep the single-key controls: ↑↓ (or j/k) scroll, PgUp/PgDn (b/space) page, `G` live, `o` back, `q` close.
 - **When an agent finishes,** its tab closes at once, so a finished screen is never mistaken for live work.
 - **Closing the column:** `q` in the roster closes the column and the agents' tabs.
 - **When OmO exits,** every pane and tab of its dashboard closes with it: at once when you quit (`/exit`, Ctrl+C twice), and about 6 seconds after the process is gone when OmO is killed or crashes. `/reload` and switching sessions keep them.
@@ -474,6 +475,21 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 - **Size:** status strips such as the timer stay compact.
 - **Reuse:** panes are reused while open and re-created if you close them. Each OmO session keeps track of its own panes.
 
+### Herdr.app (herdr-core)
+
+omo-mods also runs inside [Herdr.app](https://herdr.dev), the macOS window over herdr-core (`hc`). herdr-core is a different program from the terminal `herdr`: terminals are addressed like `t7`, the window is driven by the `herdr-app` CLI and terminals by `hc`. omo-mods picks the host from the pane's environment: `HERDR_ENV=1` with `HERDR_PANE_ID` means terminal herdr, `HC_TERMINAL_ID` means Herdr.app. If both are set, terminal herdr wins.
+
+The same features work through a translation layer:
+
+- Dashboard, activity, runner and timer panes split beside the session's own pane (`herdr-app do pane.split`, focus restored) and close at quit. Pane ids are hc terminal addresses.
+- Panes are sized by their share of each split (the same weights a drag sets, through `herdr-app do layout.resize`, read from herdr-core's `herdr-app` document), so the dashboard opens at its intended sizes and auto-size keeps them. A new pane's size shows once the window draws that tab. `zoom on|off` isn't honoured; the toggle works.
+- Sibling agents come from `hc ls` plus `herdr-app ls`. Focus uses `herdr-app do agent.focus`, steering `hc send`, interrupt `hc interrupt`.
+- Space naming renames the session's Herdr.app space. `/parallel` runs `git worktree add` into `<repo>-worktrees/<slug>` and opens it as a new space.
+- Notifications go through macOS notifications.
+- OmO reports working, blocked (question or permission) and idle as OSC 7501 records under the app name `pi`, so Herdr.app's agent list, badges and `hc wait` see it.
+
+Binaries: `HC_BIN_PATH` (else `hc` or `herdr-core` on PATH, else `~/.local/bin/herdr-core`) and `HERDR_APP_BIN_PATH` (else `herdr-app` on PATH, else `~/.local/bin/herdr-app`). `HERDR_BIN_PATH` still selects the terminal herdr CLI.
+
 ### parallel: agents in their own worktrees
 
 To isolate coding clients **before they start**, source `scripts/agent-worktree.zsh` from your `.zshrc`. Inside Herdr, fresh interactive launches of `omo`, `pi`, `claude`, `codex`, `opencode`, `gemini`, `kimi`, `grok`, and `hermes` open a new worktree space immediately, without waiting for a prompt. Outside a Git repository or outside Herdr, commands run normally. The integration preserves arguments and uses the repository parent even when launched from a linked checkout; the new branch starts from the invoking checkout's commit. Help, version, supported management/headless commands, and explicit conversation resumes stay in place. Restart the shell or source the script to activate it in an existing terminal.
@@ -490,6 +506,8 @@ The underlying entrypoint accepts any client executable: `omo-mods worktree laun
 - `/parallel discard <n>` removes the worktree and its branch after asking.
 
 ### herdr: status reporting and the freeze watchdog
+
+Under Herdr.app, status goes out as OSC 7501 records (see above), and the freeze watchdog doesn't apply: it watches terminal herdr's client only. There, `/herdr doctor` and `omo-mods herdr doctor` report herdr-core health instead.
 
 - **Accurate status.** The extension replaces OmO's built-in Herdr reporter. It reports working, blocked and idle, counting background tasks and monitors. It uses whatever agent label Herdr detected, because Herdr ignores reports under a different label, and with OmO's Claude Code sidecar the pane reads as `claude`.
 - **Freeze watchdog (macOS).** Herdr 0.9.1's window process can stop drawing and stop reading input while the server stays healthy (herdr issues #4540 and #3213). Every 10 seconds the watchdog checks whether the window has stopped reading its socket. A window that has been waiting on a notification helper (`terminal-notifier` or `osascript`) for a few seconds is checked right away. It confirms with two stack samples and saves the evidence under `~/.omo/agent/omo-mods/herdr/freezes/`. When the window is stuck on a notification helper, the watchdog ends only the helper, so the window unfreezes where it is. Otherwise it ends the frozen window and runs `herdr` again in the same Terminal or iTerm2 tab. Either way, your panes and agents keep running in the server. `/herdr freeze notify` only alerts, and `off` disables it.

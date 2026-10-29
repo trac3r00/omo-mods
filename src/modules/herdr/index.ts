@@ -3,7 +3,8 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
-import { inHerdr } from "../../shared/herdr.ts";
+import { defaultRunner, inHerdr } from "../../shared/herdr.ts";
+import { coreRunner, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.ts";
 import { socketSend } from "../../shared/herdr-socket.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
@@ -12,7 +13,21 @@ import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, t
 
 const WATCH_MS = 10_000;
 
+/** Herdr.app draws its window itself instead of attaching a terminal client, so the legacy freeze checks do not apply there. */
+export async function coreDoctorReport(run: (args: string[]) => Promise<string> = coreRunner()): Promise<string> {
+	const lines = ["Herdr.app (herdr-core): the freeze watchdog only watches the terminal herdr client, so it is off here."];
+	const core = await run(["--version"]).then((v) => v.trim(), (error: unknown) => `not reachable (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
+	lines.push(`herdr-core: ${core}`);
+	const own = process.env.HC_TERMINAL_ID;
+	if (own) {
+		const pane = await run(["pane", "get", own]).then(() => "live", (error: unknown) => `unavailable (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
+		lines.push(`This session's terminal ${own}: ${pane}`);
+	}
+	return lines.join("\n");
+}
+
 export async function doctorReport(): Promise<string> {
+	if (inHerdrCore()) return coreDoctorReport();
 	const clients = await probeClients();
 	if (clients.length === 0) return "No attached Herdr window found (Herdr not running, or not macOS).";
 	const lines: string[] = [];
@@ -34,9 +49,19 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
 
 	async function rename(ctx: ExtensionContext, name?: string): Promise<void> {
+		const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
+		if (inHerdrCore()) {
+			const own = process.env.HC_TERMINAL_ID;
+			if (!own || !label || label === lastLabel) return;
+			const pane: unknown = JSON.parse(await defaultRunner(["pane", "get", own]));
+			const space = typeof pane === "object" && pane !== null ? (pane as { result?: { pane?: { workspace_id?: unknown } } }).result?.pane?.workspace_id : undefined;
+			if (typeof space !== "string") return;
+			await defaultRunner(["workspace", "rename", space, label]);
+			lastLabel = label;
+			return;
+		}
 		const workspaceId = process.env.HERDR_WORKSPACE_ID;
 		const socketPath = process.env.HERDR_SOCKET_PATH;
-		const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
 		if (!workspaceId || !socketPath || !label || label === lastLabel) return;
 		if (await socketSend(socketPath)("workspace.rename", { workspace_id: workspaceId, label })) lastLabel = label;
 	}
@@ -54,14 +79,16 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 		}
 	}
 
+	let renaming: Promise<void> | undefined;
 	pi.on("session_start", async (event, ctx) => {
 		ctxRef = ctx;
 		dataDir = extensionDataDir(ctx.agentDir);
 		if (ctx.mode === "tui" && inHerdr() && ((event.reason === "startup" && !renameAttempted) || event.reason === "new")) {
 			renameAttempted = true;
-			await rename(ctx, ctx.sessionManager.getSessionName?.());
+			// Not awaited: OmO runs session_start handlers one after another, so a socket round trip here held up every later module.
+			renaming = rename(ctx, ctx.sessionManager.getSessionName?.()).catch((error: unknown) => health.recordError("herdr workspace rename", error));
 		}
-		if (ctx.mode !== "tui" || !inHerdr() || process.platform !== "darwin" || watcher) return;
+		if (ctx.mode !== "tui" || !inLegacyHerdr() || process.platform !== "darwin" || watcher) return;
 		watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
 	});
 
@@ -71,6 +98,8 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	});
 
 	pi.on("session_shutdown", async () => {
+		await renaming;
+		renaming = undefined;
 		if (watcher) clearInterval(watcher);
 		watcher = undefined;
 		ctxRef = undefined;
@@ -91,7 +120,10 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 				if (words[0] === "doctor") return ctx.ui.notify(await doctorReport(), "info");
 				const policy = readHerdrConfig(dataDir).freeze;
 				ctx.ui.notify(
-					[`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"].join("\n"),
+					(inHerdrCore()
+						? ["Herdr.app (herdr-core): freeze watchdog not needed (it watches the terminal herdr client)", "Status reporting to Herdr.app: omo-mods reporter (OSC 7501)", "/herdr doctor checks herdr-core now"]
+						: [`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"]
+					).join("\n"),
 					"info",
 				);
 			} catch (error) {

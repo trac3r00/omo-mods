@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { actionsPaneSpec, actionsPaneStatePath, dashboardDir, readDashboardConfig, writeDashboardConfig } from "../src/modules/dashboard/config.ts";
-import { closeSessionPanes } from "../src/modules/dashboard/teardown.ts";
+import { closeSessionPanes, isSessionPaneView, restartSessionPanes, startFromElapsed } from "../src/modules/dashboard/teardown.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 
 const dirs: string[] = [];
@@ -63,5 +63,71 @@ describe("actions pane wiring", () => {
 		expect(closed).toEqual(["w1:p50"]);
 		expect(alive.has("w2:p50")).toBe(true);
 		expect(alive.has("w1:p1")).toBe(true);
+	});
+
+	test("#given panes of several sessions #when this session runs /omo-mods reload #then only its own views on older code are stopped and run again in place", async () => {
+		const view = (name: string, owner: string): string[] => ["/bin/bun", "/x/omo-mods/bin/omo-mods.ts", "dashboard", name, "--owner", owner, "--agent-dir", "/a"];
+		const panes = new Map<string, { pid: number; argv: string[] } | undefined>([
+			["w1:p1", { pid: 10, argv: ["omo"] }],
+			["w1:p50", { pid: 50, argv: view("clock", "w1:p1") }],
+			["w3:p7", { pid: 70, argv: view("agent", "w1:p1") }],
+			["w2:p50", { pid: 51, argv: view("clock", "w2:p1") }],
+			["w1:p60", { pid: 60, argv: ["vim", "--owner", "w1:p1"] }],
+		]);
+		const killed: number[] = [];
+		const runs: string[][] = [];
+		let nextPid = 100;
+		const run = async (args: string[]): Promise<string> => {
+			const [group, verb] = args;
+			if (group === "pane" && verb === "list") return JSON.stringify({ result: { panes: [...panes.keys()].map((pane_id) => ({ pane_id })) } });
+			if (group === "pane" && verb === "process-info") {
+				const current = panes.get(args[3] ?? "");
+				return JSON.stringify({ result: { process_info: { foreground_processes: current ? [current] : [] } } });
+			}
+			if (group === "pane" && verb === "run") {
+				runs.push(args.slice(2));
+				const before = [...panes.entries()].find(([id]) => id === args[2]);
+				if (before) panes.set(args[2] ?? "", { pid: nextPid++, argv: view(args[3]?.includes("agent") ? "agent" : "clock", "w1:p1") });
+			}
+			return "{}";
+		};
+		const result = await restartSessionPanes(new Herdr(run, "w1:p1"), {
+			kill: (pid) => {
+				killed.push(pid);
+				for (const [id, p] of panes) if (p?.pid === pid) panes.set(id, undefined);
+			},
+			alive: (pid) => [...panes.values()].some((p) => p?.pid === pid),
+			wait: async () => undefined,
+			// Code last changed at 10 000; the clock view (pid 50) started before it, the agent view (pid 70) after.
+			codeChangedAt: () => 10_000,
+			startedAt: (pid) => (pid === 70 ? 20_000 : 5_000),
+		});
+		expect(result).toEqual({ restarted: 1, current: 1, errors: [] });
+		expect(killed).toEqual([50]);
+		expect(runs.map(([pane]) => pane)).toEqual(["w1:p50"]);
+		expect(runs.find(([pane]) => pane === "w1:p50")?.[1]).toBe("/bin/bun /x/omo-mods/bin/omo-mods.ts dashboard clock --owner w1:p1 --agent-dir /a");
+		expect(isSessionPaneView(view("roster", "w1:p1"), "w1:p1")).toBe(true);
+		expect(isSessionPaneView(["node", "/x/dist/bin/omo-mods.js", "timer", "--watch", "--owner", "w1:p1"], "w1:p1")).toBe(true);
+		expect(isSessionPaneView(view("roster", "w1:p12"), "w1:p1")).toBe(false);
+	});
+
+	test("#given a pane view that ignores SIGTERM #when restarting #then it is reported and left running", async () => {
+		const argv = ["/bin/bun", "/x/bin/omo-mods.ts", "dashboard", "clock", "--owner", "w1:p1"];
+		const run = async (args: string[]): Promise<string> => {
+			if (args[1] === "list") return JSON.stringify({ result: { panes: [{ pane_id: "w1:p50" }] } });
+			if (args[1] === "process-info") return JSON.stringify({ result: { process_info: { foreground_processes: [{ pid: 50, argv }] } } });
+			if (args[1] === "run") throw new Error("must not run over a live view");
+			return "{}";
+		};
+		const result = await restartSessionPanes(new Herdr(run, "w1:p1"), { kill: () => undefined, alive: () => true, wait: async () => undefined, startedAt: () => undefined, codeChangedAt: () => 10_000 });
+		expect(result.restarted).toBe(0);
+		expect(String(result.errors[0])).toContain("did not stop");
+	});
+
+	test("#given ps elapsed times #when reading a view's start #then minutes, hours and days all count", () => {
+		expect(startFromElapsed("01:05", 100_000)).toBe(35_000);
+		expect(startFromElapsed(" 2:00:00\n", 10_000_000)).toBe(2_800_000);
+		expect(startFromElapsed("1-00:00:00", 100_000_000)).toBe(13_600_000);
+		expect(startFromElapsed("garbage", 1)).toBeUndefined();
 	});
 });

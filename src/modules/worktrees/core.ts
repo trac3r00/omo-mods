@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { coreRunner, inHerdrCore } from "../../shared/herdr-core.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 
 const run = promisify(execFile);
@@ -10,7 +11,7 @@ export type GitRunner = (cwd: string, args: string[]) => Promise<string>;
 export type HerdrCall = (args: string[]) => Promise<string>;
 
 export const defaultGit: GitRunner = async (cwd, args) => (await run("git", args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
-export const defaultHerdr: HerdrCall = async (args) => (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout;
+export const defaultHerdr: HerdrCall = async (args) => (inHerdrCore() ? coreRunner()(args) : (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout);
 
 export interface WorktreeAgent {
 	id: string;

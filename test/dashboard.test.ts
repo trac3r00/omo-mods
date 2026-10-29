@@ -300,19 +300,42 @@ describe("bottom strip", () => {
 		expect(strip(quotaLines({ providers: [], api: [fresh] }, 90, 0))).toMatch(/credit\s+░+ 0\.0%/);
 	});
 
-	test("only week and month windows are drawn, a provider with just a short window keeps it, and a stale reading hides its error text", () => {
+	test("every window is drawn shortest first, the 5h window included, and a stale reading hides its error text", () => {
 		const short = provider("opencode-go", "OpenCode Go", [{ label: "default", windows: [["Session (5h)", "5h", 40]] }]);
 		const stale = { ...OPENROUTER, provider: "opengateway", label: "OpenGateway", plan: "Browser: Team Personal", refreshError: "CDP pipe client closed" };
 		const lines = strip(quotaLines({ providers: [...PROVIDERS, short], api: [stale] }, 90, 0)).split("\n");
 		const after = (title: string): string => lines[lines.findIndex((line) => line.includes(title)) + 1] ?? "";
-		expect(after("Claude")).toMatch(/default\s+week/);
+		const claude = lines.findIndex((line) => line.includes("Claude"));
+		expect(lines[claude + 1]).toMatch(/default\s+5h\s+\S+ 2\.0%/);
+		expect(lines[claude + 2]).toMatch(/^\s+week\s+\S+ 93\.0%/);
 		expect(after("OpenCode Go")).toMatch(/default\s+5h/);
-		expect(lines.filter((line) => /\s5h\s/.test(line))).toHaveLength(1);
+		expect(lines.filter((line) => /\s5h\s/.test(line))).toHaveLength(2);
+		// The summary headline stays the lasting budget; the 5h reading follows it.
+		expect(strip(quotaSummaryLines({ providers: PROVIDERS, api: [] }, 90, 0))).toMatch(/Claude\s+week\s+\S+ 93\.0%\s+· 3h 0m · 5h 2\.0%/);
 		const text = lines.join("\n");
 		expect(text).toContain("$16.69 left · stale");
 		expect(text).not.toContain("CDP pipe client closed");
 		expect(text).not.toContain("Browser:");
 		expect(strip(quotaSummaryLines({ providers: PROVIDERS, api: [stale] }, 90, 0))).not.toContain("Browser:");
+	});
+
+	test("the default account comes first and the others keep their order, each listing 5h, then week, then the rest", () => {
+		const claude = provider("anthropic-subscription", "Claude", [
+			{ label: "rtcminseo", active: true, windows: [["Monthly", "monthly", 10], ["Weekly", "weekly", 4], ["Session (5h)", "5h", 11]] },
+			{ label: "zeta", windows: [["Weekly", "weekly", 20]] },
+			{ label: "default", windows: [["Weekly", "weekly", 79], ["Session (5h)", "5h", 100]] },
+		]);
+		const lines = strip(quotaLines({ providers: [claude], api: [] }, 100, 0)).split("\n");
+		const row = (pattern: RegExp): number => lines.findIndex((line) => pattern.test(line));
+		expect(row(/\bdefault\s+5h/)).toBeLessThan(row(/rtcminseo\s+5h/));
+		expect(row(/rtcminseo\s+5h/)).toBeLessThan(row(/\bzeta\s+week/));
+		const mine = row(/rtcminseo\s+5h/);
+		expect(lines[mine + 1]).toMatch(/^\s+week\s/);
+		expect(lines[mine + 2]).toMatch(/^\s+month\s/);
+		const total = row(/Σ total/);
+		expect(lines[total]).toMatch(/total\s+5h/);
+		expect(lines[total + 1]).toMatch(/^\s+week\s/);
+		expect(lines[total + 2]).toMatch(/^\s+month\s/);
 	});
 
 	test("a balance-only credit draws a full exhausted bar once it is empty, never a guessed share while funded, and an account's plan tier sits on its row", () => {
@@ -831,7 +854,10 @@ describe("pane processes", () => {
 		expect(calls.filter((args) => args[0] === "tab" && args[1] === "rename")).toHaveLength(1);
 		expect(pane.onKey("\x1b[<0;3;12M")).toBeUndefined();
 		expect(await focused.promise).toEqual(["tab", "focus", "w1:t1"]);
-		expect(pane.onKey("q")).toBe("quit");
+		// Letters are typed into the message to the subagent, as in OmO's input; ctrl+c on an empty input closes the tab.
+		expect(pane.onKey("q")).toBeUndefined();
+		expect(pane.onKey("\x7f")).toBeUndefined();
+		expect(pane.onKey("\u0003")).toBe("quit");
 		expect(await closed.promise).toEqual(["tab", "close", "w1:t4"]);
 		expect(calls.some((args) => args[0] === "pane" && args[1] === "close")).toBe(false);
 	}, 5_000);
@@ -882,7 +908,7 @@ describe("pane processes", () => {
 		expect(text).toContain("working on mine");
 		expect(text).toContain("hit 75%");
 		expect(renames.filter((args) => args[1] === "rename").at(-1)).toEqual(["pane", "rename", "w1:p9", "▶ do mine"]);
-		expect(later.onKey("q")).toBe("quit");
+		expect(later.onKey("\u0003")).toBe("quit");
 		expect(later.onKey("\x1b[<0;3;12M")).toBeUndefined();
 		writeSlots(dataDir, "w1:p1", [{ paneId: "w1:p9", taskId: "anon", assignedAt: 2 }]);
 		const anon = strip(agentPaneRenderer({ ...base, rows: () => 12, selfPane: "w1:p9" }).render(90, 0));

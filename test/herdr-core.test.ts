@@ -1,0 +1,356 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { blockKind, CoreReporter } from "../src/modules/herdr/core-reporter.ts";
+import { coreRunner, hcBin, herdrAppBin, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights } from "../src/shared/herdr-core.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+	const dir = mkdtempSync(join(tmpdir(), "omo-mods-herdr-core-"));
+	dirs.push(dir);
+	return dir;
+}
+
+const argv = ["/usr/bin/bun", "run.ts"];
+const block = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+const tabDoc = (root: unknown): string => JSON.stringify({ spaces: [{ id: "sp1", tabs: [{ id: "tb1", root }] }] });
+const appLs = JSON.stringify({
+	spaces: [{
+		id: "sp1",
+		name: "omo-mods",
+		tabs: [{
+			id: "tb1",
+			name: "1",
+			terminals: [
+				{ terminal: "t8", pane: "p8", status: "working", app: "pi" },
+				{ terminal: "t9", pane: "p9", status: null, app: null },
+			],
+		}],
+	}],
+});
+
+describe("Herdr core host and terminal parsing", () => {
+	test("selects the legacy host before core and excludes session hosts", () => {
+		expect(herdrHost({ HERDR_ENV: "1", HERDR_PANE_ID: "p1" }, argv)).toBe("legacy");
+		expect(herdrHost({ HC_TERMINAL_ID: "t8" }, argv)).toBe("core");
+		expect(herdrHost({ HERDR_ENV: "1", HERDR_PANE_ID: "p1", HC_TERMINAL_ID: "t8" }, argv)).toBe("legacy");
+		expect(herdrHost({}, argv)).toBeUndefined();
+		expect(herdrHost({ HC_TERMINAL_ID: "t8" }, [...argv, "--mode", "rpc"])).toBeUndefined();
+	});
+
+	test("uses explicit binary overrides and falls back when PATH is empty", () => {
+		const emptyPath = tempDir();
+		expect(hcBin({ HC_BIN_PATH: "/custom/hc", PATH: emptyPath })).toBe("/custom/hc");
+		expect(herdrAppBin({ HERDR_APP_BIN_PATH: "/custom/herdr-app", PATH: emptyPath })).toBe("/custom/herdr-app");
+		expect(hcBin({ PATH: emptyPath })).toMatch(/\.local\/bin\/herdr-core$/);
+		expect(herdrAppBin({ PATH: emptyPath })).toMatch(/\.local\/bin\/herdr-app$/);
+		expect(hcBin({ PATH: emptyPath.split(delimiter).join(delimiter) })).toMatch(/\.local\/bin\/herdr-core$/);
+	});
+
+	test("parses app terminals and core terminal fields", () => {
+		expect(parseAppLs(appLs)).toEqual([
+			{ terminal: "t8", pane: "p8", tabId: "tb1", tabName: "1", spaceId: "sp1", spaceName: "omo-mods", status: "working", app: "pi" },
+			{ terminal: "t9", pane: "p9", tabId: "tb1", tabName: "1", spaceId: "sp1", spaceName: "omo-mods", status: null, app: null },
+		]);
+		expect(parseCoreTerminal({ address: "t8", state: "live", labels: { "herdr.tab": "tb1" }, foreground: { pid: 12, argv: ["pi"] } }))
+			.toEqual({ address: "t8", state: "live", labels: { "herdr.tab": "tb1" }, foreground: { pid: 12, argv: ["pi"] } });
+	});
+});
+
+describe("OSC 7501 status records", () => {
+	test("emits the exact status format and sanitizes messages", () => {
+		expect(osc7501({ state: "working", app: "pi", msg: "2 subagents running" }))
+			.toBe("\u001b]7501;state=working:app=pi:msg=2 subagents running\u0007");
+		const sequence = osc7501({ state: "working", msg: "first:second\nthird\u001b" });
+		expect(sequence).not.toMatch(/msg=[^:\u0000-\u001f\u007f-\u009f]*:/);
+		expect(sequence.slice("\u001b]7501;".length, -1)).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+		expect(sequence).toContain("msg=first -second third");
+	});
+
+	test("emits kind only when blocked and clamps progress", () => {
+		expect(osc7501({ state: "working", kind: "permission" })).not.toContain("kind=");
+		expect(osc7501({ state: "blocked", kind: "question" })).toContain(":kind=question");
+		expect(osc7501({ state: "working", progress: -5 })).toContain(":progress=0");
+		expect(osc7501({ state: "working", progress: 150 })).toContain(":progress=100");
+	});
+});
+
+describe("legacy command lines over Herdr.app", () => {
+	test("gets live terminals and foreground process information from hc", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				return JSON.stringify({ address: "t8", state: "live", labels: { "herdr.tab": "tb1", "herdr.space": "sp1" }, foreground: { pid: 31, argv: ["pi", "--resume"] } });
+			},
+		});
+		expect(JSON.parse(await run(["pane", "get", "t8"]))).toEqual({ result: { pane: { pane_id: "t8", tab_id: "tb1", workspace_id: "sp1" } } });
+		expect(calls[0]).toEqual({ program: "hc", args: ["get", "t8", "--json"] });
+		expect(JSON.parse(await run(["pane", "process-info", "--pane", "t8"]))).toEqual({
+			result: { process_info: { foreground_processes: [{ pid: 31, argv: ["pi", "--resume"] }] } },
+		});
+		expect(calls[1]).toEqual({ program: "hc", args: ["get", "t8", "--json"] });
+		const finished = coreRunner({ exec: async () => JSON.stringify({ address: "t8", state: "finished" }) });
+		await expect(finished(["pane", "get", "t8"])).rejects.toThrow("terminal t8 is finished");
+	});
+
+	test("splits and restores prior focus with the legacy result shape", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "doc") return tabDoc({ id: "r1", type: "row", children: [block("p8", "t8"), block("p10", "t10")] });
+				if (program === "app" && args[0] === "ls") return appLs;
+				if (program === "app" && args[0] === "status") return JSON.stringify({ focused_pane: "p9" });
+				if (program === "app" && args[0] === "do" && args[1] === "pane.split") return JSON.stringify({ terminal: "t10", pane: "p10" });
+				return "{}";
+			},
+		});
+		expect(JSON.parse(await run(["pane", "split", "--pane", "t8", "--direction", "right", "--ratio", "0.64", "--no-focus"])))
+			.toEqual({ result: { pane: { pane_id: "t10" } } });
+		expect(calls.map(({ program, args }) => [program, ...args])).toEqual([
+			["app", "ls"],
+			["app", "status"],
+			["app", "do", "pane.split", JSON.stringify({ direction: "right", pane: "p8" })],
+			["app", "do", "pane.focus", JSON.stringify({ pane: "p9" })],
+			["doc", "herdr-app"],
+			// The original pane keeps 64% of the split, the new pane 36%, as weights of a two-pane split (sum 2).
+			["app", "do", "layout.resize", JSON.stringify({ id: "p8", weight: 1.28 })],
+			["app", "do", "layout.resize", JSON.stringify({ id: "p10", weight: 0.72 })],
+		]);
+	});
+
+	test("reports the tab's real area from its pane tree", async () => {
+		const sizes: Record<string, [number, number]> = { t8: [150, 34], t9: [50, 10], t10: [50, 24], t11: [201, 9] };
+		const run = coreRunner({
+			exec: async (program, args) => {
+				if (program === "doc") return tabDoc({ id: "c0", type: "column", children: [{ id: "r1", type: "row", children: [block("p8", "t8"), { id: "c1", type: "column", children: [block("p9", "t9"), block("p10", "t10")] }] }, block("p11", "t11")] });
+				if (program === "hc" && args[0] === "get") return JSON.stringify({ address: args[1], state: "live", cols: sizes[args[1] ?? ""]?.[0], rows: sizes[args[1] ?? ""]?.[1], labels: {} });
+				if (program === "app" && args[0] === "status") return JSON.stringify({ focused_pane: "p8" });
+				if (program === "app" && args[0] === "ls") return appLs;
+				return "{}";
+			},
+		});
+		const layout = JSON.parse(await run(["pane", "layout", "--pane", "t8"])).result.layout;
+		expect(layout.area).toEqual({ width: 201, height: 43 });
+		expect(layout.panes).toHaveLength(4);
+		expect(layout.focused_pane_id).toBe("t8");
+	});
+
+	test("sizes a pane through the nearest split along the axis, keeping its siblings' proportions", async () => {
+		const calls: string[][] = [];
+		const sizes: Record<string, [number, number]> = { t8: [150, 34], t9: [50, 17], t10: [50, 17], t11: [201, 9] };
+		const run = coreRunner({
+			wait: async () => undefined,
+			exec: async (program, args) => {
+				calls.push([program, ...args]);
+				if (program === "doc") return tabDoc({ id: "c0", type: "column", children: [{ id: "r1", type: "row", size: { weight: 1.5 }, children: [block("p8", "t8"), { id: "c1", type: "column", children: [block("p9", "t9"), block("p10", "t10")] }] }, { ...block("p11", "t11"), size: { weight: 0.5 } }] });
+				if (program === "hc" && args[0] === "get") return JSON.stringify({ address: args[1], state: "live", cols: sizes[args[1] ?? ""]?.[0], rows: sizes[args[1] ?? ""]?.[1], labels: {} });
+				return "{}";
+			},
+		});
+		// The clock pane (t9) is 50 wide; its width is set on the column holding it, the row's right side.
+		await run(["pane", "size", "--pane", "t9", "--axis", "width", "--cells", "40"]);
+		expect(calls.filter((c) => c[2] === "layout.resize").map((c) => JSON.parse(c[3] ?? "{}"))).toEqual([{ id: "p8", weight: 1.6 }, { id: "c1", weight: 0.4 }]);
+		calls.length = 0;
+		// Its height is shared with the roster below it.
+		await run(["pane", "size", "--pane", "t9", "--axis", "height", "--cells", "8"]);
+		expect(calls.filter((c) => c[2] === "layout.resize").map((c) => JSON.parse(c[3] ?? "{}"))).toEqual([{ id: "p9", weight: 0.4706 }, { id: "p10", weight: 1.5294 }]);
+	});
+
+	test("corrects a size the window drew short or long until it lands on the exact cells", async () => {
+		const resizes: Array<{ id: string; weight: number }> = [];
+		const rows: Record<string, number> = { t8: 34, t11: 9 };
+		// What the window draws for each successive weight it is given for the strip (p11): first one row long, then exact.
+		const drawn = [11, 10];
+		const run = coreRunner({
+			wait: async () => undefined,
+			exec: async (program, args) => {
+				if (program === "doc") return tabDoc({ id: "c0", type: "column", children: [block("p8", "t8"), block("p11", "t11")] });
+				if (program === "hc" && args[0] === "get") return JSON.stringify({ address: args[1], state: "live", cols: 201, rows: rows[args[1] ?? ""], labels: {} });
+				if (program === "app" && args[1] === "layout.resize") {
+					const change = JSON.parse(args[2] ?? "{}") as { id: string; weight: number };
+					resizes.push(change);
+					if (change.id === "p11") rows.t11 = drawn.shift() ?? rows.t11 ?? 0;
+				}
+				return "{}";
+			},
+		});
+		const reply = JSON.parse(await run(["pane", "size", "--pane", "t11", "--axis", "height", "--cells", "10"]));
+		expect(reply.result.reached).toBe(10);
+		// Two rounds: the second asks for one row less than wanted to cancel the first round's overshoot.
+		expect(resizes.filter((r) => r.id === "p11")).toHaveLength(2);
+		const [first, second] = resizes.filter((r) => r.id === "p11").map((r) => r.weight);
+		expect(second).toBeLessThan(first ?? 0);
+	});
+
+	test("leaves a pane alone when it already has the wanted cells, and stops when the window is not drawing", async () => {
+		const calls: string[][] = [];
+		const run = coreRunner({
+			wait: async () => undefined,
+			exec: async (program, args) => {
+				calls.push([program, ...args]);
+				if (program === "doc") return tabDoc({ id: "c0", type: "column", children: [block("p8", "t8"), block("p11", "t11")] });
+				if (program === "hc" && args[0] === "get") return JSON.stringify({ address: args[1], state: "live", cols: 201, rows: args[1] === "t11" ? 9 : 34, labels: {} });
+				return "{}";
+			},
+		});
+		await run(["pane", "size", "--pane", "t11", "--axis", "height", "--cells", "9"]);
+		expect(calls.some((c) => c[2] === "layout.resize")).toBe(false);
+		await run(["pane", "size", "--pane", "t11", "--axis", "height", "--cells", "12"]);
+		// One round of weights, then nothing more: the size never changed, so the window is not drawing this tab.
+		expect(calls.filter((c) => c[2] === "layout.resize")).toHaveLength(2);
+	});
+
+	test("shareWeights keeps the total and the siblings' proportions", () => {
+		const container = parseTabNode({ id: "r", type: "row", children: [{ ...block("a", "t1"), size: { weight: 2 } }, block("b", "t2"), block("c", "t3")] });
+		if (!container) throw new Error("fixture did not parse");
+		const weights = shareWeights(container, container.children[2] as NonNullable<(typeof container.children)[number]>, 0.5);
+		expect(weights).toEqual([{ id: "a", weight: 1.3333 }, { id: "b", weight: 0.6667 }, { id: "c", weight: 2 }]);
+	});
+
+	test("maps run, close, agent focus, prompt, and escape to app or hc", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "app" && args[0] === "ls") return appLs;
+				return "{}";
+			},
+		});
+		await run(["pane", "run", "t10", "omo-mods x"]);
+		expect(calls.at(-1)).toEqual({ program: "hc", args: ["send", "t10", "omo-mods x"] });
+		await run(["pane", "close", "t8"]);
+		expect(calls.at(-1)).toEqual({ program: "app", args: ["do", "pane.close", JSON.stringify({ pane: "p8" })] });
+		await run(["pane", "close", "t10"]);
+		expect(calls.at(-1)).toEqual({ program: "hc", args: ["kill", "t10"] });
+		await run(["agent", "focus", "t9"]);
+		expect(calls.at(-1)).toEqual({ program: "app", args: ["do", "agent.focus", JSON.stringify({ terminal: "t9" })] });
+		await run(["agent", "prompt", "t9", "hi"]);
+		expect(calls.at(-1)).toEqual({ program: "hc", args: ["send", "t9", "hi"] });
+		await run(["agent", "send-keys", "t9", "esc"]);
+		expect(calls.at(-1)).toEqual({ program: "hc", args: ["interrupt", "t9"] });
+	});
+
+	test("lists only live terminals with an app status", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "hc") return JSON.stringify({ terminals: [
+					{ address: "t8", state: "live", agent: "bun", cwd: "/x" },
+					{ address: "t9", state: "live", agent: "zsh" },
+				] });
+				if (args[0] === "ls") return appLs;
+				if (args[0] === "status") return JSON.stringify({ focused_pane: "p8" });
+				return "{}";
+			},
+		});
+		expect(JSON.parse(await run(["agent", "list"]))).toEqual({
+			result: { agents: [{
+				pane_id: "t8", agent: "pi", agent_status: "working", display_agent: "omo-mods",
+				cwd: "/x", focused: true, workspace_id: "sp1",
+			}] },
+		});
+		expect(calls.map(({ program, args }) => [program, ...args])).toEqual([["hc", "ls", "--json"], ["app", "ls"], ["app", "status"]]);
+	});
+
+	test("creates tabs, renames workspaces, and rejects unsupported worktree shape", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "app" && args[0] === "status") return JSON.stringify({ focused_pane: "p8" });
+				if (program === "app" && args[0] === "do" && args[1] === "tab.new") return JSON.stringify({ tab: "tb2", terminal: "t12" });
+				return "{}";
+			},
+		});
+		expect(JSON.parse(await run(["tab", "create", "--label", "x", "--no-focus"]))).toEqual({
+			result: { tab: { tab_id: "tb2" }, root_pane: { pane_id: "t12" } },
+		});
+		expect(calls.map(({ program, args }) => [program, ...args])).toEqual([
+			["app", "status"],
+			["app", "do", "tab.new", JSON.stringify({ name: "x" })],
+			["app", "do", "pane.focus", JSON.stringify({ pane: "p8" })],
+		]);
+		await run(["workspace", "rename", "sp1", "name"]);
+		expect(calls.at(-1)).toEqual({ program: "app", args: ["do", "space.rename", JSON.stringify({ id: "sp1", name: "name" })] });
+		await expect(run(["worktree", "create", "--workspace", "sp1"])).rejects.toThrow("not_git_worktree");
+	});
+
+	test("creates a git worktree and Herdr.app space, rolling git back on app error", async () => {
+		const gitCalls: Array<{ cwd: string; args: readonly string[] }> = [];
+		const appCalls: string[][] = [];
+		let failSpace = false;
+		const run = coreRunner({
+			exec: async (program, args) => {
+				if (program === "app") {
+					appCalls.push([...args]);
+					if (args[0] === "status") return JSON.stringify({ focused_pane: "p8" });
+					if (args[0] === "do" && args[1] === "space.new" && failSpace) return JSON.stringify({ error: "x" });
+					if (args[0] === "do" && args[1] === "space.new") return JSON.stringify({ space: "sp2", terminal: "t20" });
+				}
+				return "{}";
+			},
+			git: async (cwd, args) => { gitCalls.push({ cwd, args }); return ""; },
+		});
+		const command = ["worktree", "create", "--cwd", "/repo", "--branch", "omo/a", "--base", "abc", "--label", "a-1", "--no-focus", "--trust-repository"];
+		const result = JSON.parse(await run(command));
+		expect(gitCalls).toEqual([{ cwd: "/repo", args: ["worktree", "add", "-b", "omo/a", "/repo-worktrees/a-1", "abc"] }]);
+		expect(appCalls).toEqual([
+			["status"],
+			["do", "space.new", JSON.stringify({ name: "a-1", folder: "/repo-worktrees/a-1" })],
+			["do", "pane.focus", JSON.stringify({ pane: "p8" })],
+		]);
+		expect(result.result.workspace).toEqual({ workspace_id: "sp2", worktree: { checkout_path: "/repo-worktrees/a-1" } });
+		failSpace = true;
+		await expect(run(command)).rejects.toThrow("x");
+		expect(gitCalls.slice(1)).toEqual([
+			{ cwd: "/repo", args: ["worktree", "add", "-b", "omo/a", "/repo-worktrees/a-1", "abc"] },
+			{ cwd: "/repo", args: ["worktree", "remove", "--force", "/repo-worktrees/a-1"] },
+			{ cwd: "/repo", args: ["branch", "-D", "omo/a"] },
+		]);
+	});
+
+	test("surfaces app errors and rejects unknown commands", async () => {
+		const broken = coreRunner({ exec: async () => JSON.stringify({ error: "boom" }) });
+		await expect(broken(["workspace", "rename", "sp1", "name"])).rejects.toThrow("boom");
+		await expect(broken(["foo", "bar"])).rejects.toThrow("not supported in Herdr.app");
+	});
+});
+
+describe("CoreReporter", () => {
+	test("publishes only changed states unless forced", () => {
+		const writes: string[] = [];
+		const reporter = new CoreReporter((sequence) => writes.push(sequence));
+		reporter.publish();
+		reporter.publish();
+		expect(writes).toHaveLength(1);
+		reporter.setTurn(true);
+		reporter.publish();
+		expect(writes.at(-1)).toContain("state=working");
+		reporter.setBlocked("ask-user", true, "Pick one");
+		reporter.publish();
+		expect(writes.at(-1)).toContain("state=blocked:app=pi:kind=question");
+		expect(writes.at(-1)).toContain("msg=Pick one");
+		expect(blockKind("perm", "Allow edit?")).toBe("permission");
+		const count = writes.length;
+		reporter.publish(true);
+		expect(writes).toHaveLength(count + 1);
+	});
+
+	test("clear removes the status, and the next publish reports again", () => {
+		const writes: string[] = [];
+		const reporter = new CoreReporter((sequence) => writes.push(sequence));
+		reporter.publish();
+		reporter.clear();
+		expect(writes.at(-1)).toBe("\u001b]7501;state=clear\u0007");
+		reporter.publish();
+		expect(writes.at(-1)).toContain("state=idle:app=pi");
+	});
+});

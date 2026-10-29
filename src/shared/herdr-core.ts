@@ -1,0 +1,564 @@
+import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { isRecord } from "../modules/usage/util.ts";
+import { isSessionHost } from "./paths.ts";
+
+/**
+ * Herdr.app support. Herdr.app is a window over herdr-core (`hc`), a different program from the
+ * terminal multiplexer `herdr`: terminals are addressed `t7`, the window is driven by `herdr-app`,
+ * and a pane's process gets HC_TERMINAL_ID instead of HERDR_ENV/HERDR_PANE_ID. Inside herdr-core,
+ * the legacy pane calls the rest of omo-mods makes are translated here, with the terminal
+ * address standing in for the pane id.
+ */
+
+const execFileAsync = promisify(execFile);
+
+export type HerdrHost = "legacy" | "core";
+
+export function inHerdrCore(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = process.argv): boolean {
+	return !isSessionHost(argv) && typeof env.HC_TERMINAL_ID === "string" && env.HC_TERMINAL_ID !== "" && !(env.HERDR_ENV === "1" && env.HERDR_PANE_ID);
+}
+
+export function inLegacyHerdr(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = process.argv): boolean {
+	return !isSessionHost(argv) && env.HERDR_ENV === "1" && typeof env.HERDR_PANE_ID === "string" && env.HERDR_PANE_ID !== "";
+}
+
+/** The Herdr this session runs in: the terminal multiplexer, herdr-core (Herdr.app), or none. Legacy wins when a legacy pane runs inside an hc terminal. */
+export function herdrHost(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = process.argv): HerdrHost | undefined {
+	if (inLegacyHerdr(env, argv)) return "legacy";
+	if (inHerdrCore(env, argv)) return "core";
+	return undefined;
+}
+
+function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
+	for (const dir of (env.PATH ?? "").split(delimiter)) {
+		if (!dir) continue;
+		const candidate = join(dir, name);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
+export function hcBin(env: NodeJS.ProcessEnv = process.env): string {
+	return env.HC_BIN_PATH || onPath("hc", env) || onPath("herdr-core", env) || join(homedir(), ".local", "bin", "herdr-core");
+}
+
+export function herdrAppBin(env: NodeJS.ProcessEnv = process.env): string {
+	return env.HERDR_APP_BIN_PATH || onPath("herdr-app", env) || join(homedir(), ".local", "bin", "herdr-app");
+}
+
+/** `doc` reads one herdr-core document (args[0] is its name) and prints it as JSON; Herdr.app keeps its spaces, tabs and pane tree in `herdr-app`. */
+export type CoreExec = (program: "hc" | "app" | "doc", args: readonly string[], signal?: AbortSignal) => Promise<string>;
+
+async function readCoreDoc(name: string, signal?: AbortSignal): Promise<string> {
+	const child = spawn(hcBin(), ["connect"], { stdio: ["pipe", "pipe", "ignore"], ...(signal ? { signal } : {}) });
+	const timer = setTimeout(() => child.kill(), 5_000);
+	try {
+		child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.get", params: { name } })}\n`);
+		let buffered = "";
+		for await (const chunk of child.stdout) {
+			buffered += String(chunk);
+			const line = buffered.split("\n").find((l) => l.includes('"id":1'));
+			if (!line) continue;
+			const reply: unknown = JSON.parse(line);
+			if (isRecord(reply) && isRecord(reply.result)) return JSON.stringify(reply.result.value ?? null);
+			throw new Error(`herdr-core doc.get ${name} failed`);
+		}
+		throw new Error(`herdr-core closed before answering doc.get ${name}`);
+	} finally {
+		clearTimeout(timer);
+		child.kill();
+	}
+}
+
+export const defaultCoreExec: CoreExec = async (program, args, signal) =>
+	program === "doc"
+		? readCoreDoc(args[0] ?? "", signal)
+		: (await execFileAsync(program === "hc" ? hcBin() : herdrAppBin(), [...args], { timeout: 8_000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) })).stdout;
+
+/** One node of a Herdr.app tab: rows and columns of panes. Siblings share their split by weight (1 unless sized). */
+export interface TabNode {
+	id: string;
+	type: string;
+	weight: number;
+	terminal?: string;
+	children: TabNode[];
+}
+
+export function parseTabNode(value: unknown): TabNode | undefined {
+	if (!isRecord(value) || typeof value.id !== "string" || typeof value.type !== "string") return undefined;
+	const weight = isRecord(value.size) && typeof value.size.weight === "number" && value.size.weight > 0 ? value.size.weight : 1;
+	const terminal = isRecord(value.content) && typeof value.content.terminal === "string" ? value.content.terminal : undefined;
+	const children = (Array.isArray(value.children) ? value.children : []).flatMap((child) => parseTabNode(child) ?? []);
+	return { id: value.id, type: value.type, weight, ...(terminal ? { terminal } : {}), children };
+}
+
+/** The nodes from `node` down to the pane showing `terminal`, or undefined when it is not there. */
+export function pathTo(node: TabNode, terminal: string): TabNode[] | undefined {
+	if (node.terminal === terminal) return [node];
+	for (const child of node.children) {
+		const below = pathTo(child, terminal);
+		if (below) return [node, ...below];
+	}
+	return undefined;
+}
+
+/** The root of the Herdr.app tab that shows `terminal`, from the `herdr-app` document. */
+export function tabShowing(doc: unknown, terminal: string): TabNode | undefined {
+	for (const space of isRecord(doc) && Array.isArray(doc.spaces) ? doc.spaces : []) {
+		for (const tab of isRecord(space) && Array.isArray(space.tabs) ? space.tabs : []) {
+			const root = isRecord(tab) ? parseTabNode(tab.root) : undefined;
+			if (root && pathTo(root, terminal)) return root;
+		}
+	}
+	return undefined;
+}
+
+export function terminalsOf(node: TabNode): string[] {
+	return node.terminal ? [node.terminal] : node.children.flatMap(terminalsOf);
+}
+
+/** A node's size in cells: panes side by side in a row add their widths, stacked in a column their heights. */
+export function nodeSpan(node: TabNode, sizes: ReadonlyMap<string, { width: number; height: number }>): { width: number; height: number } {
+	if (node.terminal) return sizes.get(node.terminal) ?? { width: 0, height: 0 };
+	const spans = node.children.map((child) => nodeSpan(child, sizes));
+	const sum = (axis: "width" | "height"): number => spans.reduce((total, span) => total + span[axis], 0);
+	const max = (axis: "width" | "height"): number => spans.reduce((top, span) => Math.max(top, span[axis]), 0);
+	return node.type === "column" ? { width: max("width"), height: sum("height") } : { width: sum("width"), height: max("height") };
+}
+
+/**
+ * Weights that give `child` the `share` of `container` along its split and scale its siblings to
+ * keep their proportions, with the container's total weight unchanged.
+ */
+export function shareWeights(container: TabNode, child: TabNode, share: number): Array<{ id: string; weight: number }> {
+	const total = container.children.reduce((sum, c) => sum + c.weight, 0);
+	const wanted = Math.min(0.95, Math.max(0.05, share)) * total;
+	const rest = total - child.weight;
+	return container.children.map((c) => ({ id: c.id, weight: Number((c.id === child.id ? wanted : rest > 0 ? (c.weight * (total - wanted)) / rest : (total - wanted) / (container.children.length - 1)).toFixed(4)) }));
+}
+
+export interface AppTerminal {
+	terminal: string;
+	pane: string;
+	tabId: string;
+	tabName: string;
+	spaceId: string;
+	spaceName: string;
+	status: string | null;
+	app: string | null;
+}
+
+export function parseAppLs(text: string): AppTerminal[] {
+	const doc: unknown = JSON.parse(text);
+	const out: AppTerminal[] = [];
+	for (const space of isRecord(doc) && Array.isArray(doc.spaces) ? doc.spaces : []) {
+		if (!isRecord(space) || typeof space.id !== "string") continue;
+		for (const tab of Array.isArray(space.tabs) ? space.tabs : []) {
+			if (!isRecord(tab) || typeof tab.id !== "string") continue;
+			for (const t of Array.isArray(tab.terminals) ? tab.terminals : []) {
+				if (!isRecord(t) || typeof t.terminal !== "string" || typeof t.pane !== "string") continue;
+				out.push({
+					terminal: t.terminal,
+					pane: t.pane,
+					tabId: tab.id,
+					tabName: typeof tab.name === "string" ? tab.name : "",
+					spaceId: space.id,
+					spaceName: typeof space.name === "string" ? space.name : "",
+					status: typeof t.status === "string" ? t.status : null,
+					app: typeof t.app === "string" ? t.app : null,
+				});
+			}
+		}
+	}
+	return out;
+}
+
+export interface CoreTerminal {
+	address: string;
+	state: string;
+	cols?: number;
+	rows?: number;
+	cwd?: string;
+	labels: Record<string, string>;
+	foreground?: { pid: number; argv: string[] };
+	status?: { state?: string; app?: string; kind?: string };
+	title?: string;
+	parent?: string | null;
+}
+
+export function parseCoreTerminal(value: unknown): CoreTerminal | undefined {
+	if (!isRecord(value) || typeof value.address !== "string") return undefined;
+	const labels: Record<string, string> = {};
+	if (isRecord(value.labels)) for (const [k, v] of Object.entries(value.labels)) if (typeof v === "string") labels[k] = v;
+	const fg = isRecord(value.foreground) ? value.foreground : undefined;
+	const argv = fg && Array.isArray(fg.argv) && fg.argv.every((a) => typeof a === "string") ? (fg.argv as string[]) : undefined;
+	const status = isRecord(value.status) ? value.status : undefined;
+	return {
+		address: value.address,
+		state: typeof value.state === "string" ? value.state : "unknown",
+		...(typeof value.cols === "number" ? { cols: value.cols } : {}),
+		...(typeof value.rows === "number" ? { rows: value.rows } : {}),
+		...(typeof value.cwd === "string" ? { cwd: value.cwd } : {}),
+		labels,
+		...(fg && typeof fg.pid === "number" && argv ? { foreground: { pid: fg.pid, argv } } : {}),
+		...(status
+			? {
+					status: {
+						...(typeof status.state === "string" ? { state: status.state } : {}),
+						...(typeof status.app === "string" ? { app: status.app } : {}),
+						...(typeof status.kind === "string" ? { kind: status.kind } : {}),
+					},
+				}
+			: {}),
+		...(typeof value.title === "string" ? { title: value.title } : {}),
+		...(typeof value.parent === "string" || value.parent === null ? { parent: value.parent as string | null } : {}),
+	};
+}
+
+/** `clear` removes the status, so a shell left after the agent quits no longer shows as an agent. */
+export type CoreState = "idle" | "working" | "done" | "blocked" | "error" | "clear";
+export type CoreBlockKind = "permission" | "question" | "auth";
+
+export interface CoreStatus {
+	state: CoreState;
+	app?: string;
+	kind?: CoreBlockKind;
+	progress?: number;
+	msg?: string;
+}
+
+/**
+ * One OSC 7501 status record, the way herdr-core reads a program's status: `ESC ] 7501 ; key=value:key=value BEL`.
+ * Values may not carry `:` (the field separator) or control characters, so a message is flattened to one safe line.
+ */
+export function osc7501(status: CoreStatus): string {
+	const clean = (text: string): string =>
+		text
+			.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+			.replace(/:/g, " -")
+			.replace(/\s+/g, " ")
+			.trim()
+			.slice(0, 200);
+	const fields = [`state=${status.state}`];
+	if (status.app) fields.push(`app=${clean(status.app)}`);
+	if (status.kind && status.state === "blocked") fields.push(`kind=${status.kind}`);
+	if (typeof status.progress === "number" && Number.isFinite(status.progress)) fields.push(`progress=${Math.max(0, Math.min(100, Math.round(status.progress)))}`);
+	const msg = status.msg ? clean(status.msg) : "";
+	if (msg) fields.push(`msg=${msg}`);
+	return `\u001b]7501;${fields.join(":")}\u0007`;
+}
+
+function ok(result: unknown): string {
+	return JSON.stringify({ result });
+}
+
+function flag(args: readonly string[], name: string): string | undefined {
+	const at = args.indexOf(name);
+	return at >= 0 ? args[at + 1] : undefined;
+}
+
+export interface CoreRunnerOptions {
+	exec?: CoreExec;
+	git?: (cwd: string, args: readonly string[]) => Promise<string>;
+	signal?: AbortSignal;
+	notify?: (title: string, body: string) => Promise<void>;
+	/** Pause between checks for the window's redraw while sizing a pane. */
+	wait?: (ms: number) => Promise<void>;
+}
+
+const defaultNotify = async (title: string, body: string): Promise<void> => {
+	if (process.platform !== "darwin") return;
+	const quote = (text: string): string => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+	await execFileAsync("osascript", ["-e", `display notification ${quote(body)} with title ${quote(title)}`], { timeout: 5_000 }).catch(() => undefined);
+};
+
+/**
+ * Runs the legacy `herdr` pane/tab/agent command lines against herdr-core and Herdr.app, and answers in
+ * the legacy `{ result }` shapes, so the Herdr client and everything on it work unchanged. Pane ids are
+ * terminal addresses. Calls that change the window put focus back where the person had it, since
+ * herdr-app focuses whatever it creates and legacy callers ask for `--no-focus`.
+ */
+export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) => Promise<string> {
+	const exec = options.exec ?? defaultCoreExec;
+	const notify = options.notify ?? defaultNotify;
+	const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+	const git = options.git ?? (async (cwd: string, args: readonly string[]) => (await execFileAsync("git", [...args], { cwd, timeout: 30_000 })).stdout);
+	const hc = (args: readonly string[]): Promise<string> => exec("hc", args, options.signal);
+	const app = (args: readonly string[]): Promise<string> => exec("app", args, options.signal);
+	const appDo = async (command: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
+		const out: unknown = JSON.parse(await app(["do", command, JSON.stringify(params)]));
+		if (isRecord(out) && typeof out.error === "string") throw new Error(`herdr-app ${command}: ${out.error}`);
+		return isRecord(out) ? out : {};
+	};
+	const terminals = async (): Promise<AppTerminal[]> => parseAppLs(await app(["ls"]));
+	const get = async (address: string): Promise<CoreTerminal> => {
+		const terminal = parseCoreTerminal(JSON.parse(await hc(["get", address, "--json"])));
+		if (!terminal) throw new Error(`herdr-core has no terminal ${address}`);
+		return terminal;
+	};
+	const paneOf = async (address: string): Promise<AppTerminal | undefined> => (await terminals()).find((t) => t.terminal === address);
+	const focused = async (): Promise<string | undefined> => {
+		const status: unknown = JSON.parse(await app(["status"]));
+		return isRecord(status) && typeof status.focused_pane === "string" ? status.focused_pane : undefined;
+	};
+	const restoreFocus = async (pane: string | undefined): Promise<void> => {
+		if (pane) await appDo("pane.focus", { pane }).catch(() => undefined);
+	};
+	const tabTree = async (address: string): Promise<TabNode | undefined> => tabShowing(JSON.parse(await exec("doc", ["herdr-app"], options.signal)), address);
+	const sizesOf = async (addresses: readonly string[]): Promise<Map<string, { width: number; height: number }>> => {
+		const sizes = new Map<string, { width: number; height: number }>();
+		for (const address of addresses) {
+			const t = await get(address).catch(() => undefined);
+			if (t?.cols && t.rows) sizes.set(address, { width: t.cols, height: t.rows });
+		}
+		return sizes;
+	};
+	const applyWeights = async (weights: ReadonlyArray<{ id: string; weight: number }>): Promise<void> => {
+		for (const { id, weight } of weights) await appDo("layout.resize", { id, weight });
+	};
+	/** The new pane gets `share` of the space the pane it split from had; herdr-app itself always splits evenly. */
+	const sizeSplit = async (from: string, created: string, share: number): Promise<void> => {
+		const path = pathTo((await tabTree(created)) ?? { id: "", type: "", weight: 1, children: [] }, created);
+		const parent = path?.at(-2);
+		const origin = parent?.children.find((c) => c.terminal === from);
+		const fresh = path?.at(-1);
+		if (!parent || !origin || !fresh) return;
+		const pair = parent.children.length === 2 ? 2 : origin.weight + fresh.weight;
+		await applyWeights([
+			{ id: origin.id, weight: Number((pair * (1 - share)).toFixed(4)) },
+			{ id: fresh.id, weight: Number((pair * share).toFixed(4)) },
+		]);
+	};
+
+	return async (args) => {
+		const [group, verb, ...rest] = args;
+		if (group === "--version") return hc(["--version"]);
+		if (group === "pane") {
+			if (verb === "get" && rest[0]) {
+				const t = await get(rest[0]);
+				if (t.state !== "live") throw new Error(`terminal ${rest[0]} is ${t.state}`);
+				return ok({ pane: { pane_id: t.address, ...(t.labels["herdr.tab"] ? { tab_id: t.labels["herdr.tab"] } : {}), ...(t.labels["herdr.space"] ? { workspace_id: t.labels["herdr.space"] } : {}) } });
+			}
+			if (verb === "process-info" && rest[0] === "--pane" && rest[1]) {
+				const t = await get(rest[1]);
+				return ok({ process_info: { foreground_processes: t.foreground ? [t.foreground] : [] } });
+			}
+			if (verb === "layout" && rest[0] === "--pane" && rest[1]) {
+				const self = rest[1];
+				const tree = await tabTree(self).catch(() => undefined);
+				if (tree) {
+					const sizes = await sizesOf(terminalsOf(tree));
+					const panes = [...sizes].map(([pane_id, rect]) => ({ pane_id, rect }));
+					const focus = await focused().catch(() => undefined);
+					const focusedTerminal = focus ? (await terminals().catch(() => [] as AppTerminal[])).find((t) => t.pane === focus)?.terminal : undefined;
+					return ok({ layout: { area: nodeSpan(tree, sizes), panes, zoomed: false, ...(focusedTerminal && sizes.has(focusedTerminal) ? { focused_pane_id: focusedTerminal } : {}) } });
+				}
+				const all = await terminals();
+				const tabId = all.find((t) => t.terminal === self)?.tabId;
+				const inTab = tabId ? all.filter((t) => t.tabId === tabId) : [];
+				const addresses = inTab.length ? inTab.map((t) => t.terminal) : [self];
+				const panes = [];
+				for (const address of addresses) {
+					const t = await get(address).catch(() => undefined);
+					if (t?.cols && t.rows) panes.push({ pane_id: address, rect: { width: t.cols, height: t.rows } });
+				}
+				// herdr-core reports each terminal's size, not where it sits; the tab is at least as wide as all of them side by side.
+				const width = panes.reduce((sum, p) => sum + p.rect.width, 0);
+				const height = panes.reduce((max, p) => Math.max(max, p.rect.height), 0);
+				const focus = await focused().catch(() => undefined);
+				const focusedTerminal = inTab.find((t) => t.pane === focus)?.terminal;
+				return ok({ layout: { area: { width, height }, panes, zoomed: false, ...(focusedTerminal ? { focused_pane_id: focusedTerminal } : {}) } });
+			}
+			if (verb === "split") {
+				const from = flag(rest, "--pane");
+				const direction = flag(rest, "--direction") === "down" ? "down" : "right";
+				const target = from ? await paneOf(from) : undefined;
+				if (!target) throw new Error(`herdr-app has no pane for terminal ${from ?? "?"}`);
+				const before = rest.includes("--no-focus") ? await focused().catch(() => undefined) : undefined;
+				const created = await appDo("pane.split", { direction, pane: target.pane });
+				await restoreFocus(before);
+				if (typeof created.terminal !== "string") throw new Error("herdr-app did not report the new terminal");
+				// Legacy --ratio is the share the original pane keeps.
+				const keep = Number(flag(rest, "--ratio"));
+				if (from && Number.isFinite(keep) && keep > 0 && keep < 1) await sizeSplit(from, created.terminal, 1 - keep).catch(() => undefined);
+				return ok({ pane: { pane_id: created.terminal } });
+			}
+			if (verb === "size") {
+				const address = flag(rest, "--pane");
+				const axis = flag(rest, "--axis") === "height" ? "height" : "width";
+				const cells = Number(flag(rest, "--cells"));
+				if (!address || !Number.isFinite(cells)) throw new Error("herdr pane size needs --pane, --axis and --cells");
+				const measure = async (): Promise<number | undefined> => {
+					const t = await get(address).catch(() => undefined);
+					return axis === "width" ? t?.cols : t?.rows;
+				};
+				// Weights share the window's pixels, and each pane's header and border take some of them, so the
+				// cells a share gives are only known once drawn: apply, measure the redraw, correct, as terminal herdr's resize does.
+				let reached = await measure();
+				let target = cells;
+				for (let round = 0; round < 4 && reached !== undefined && Math.abs(reached - cells) >= 1; round++) {
+					const tree = await tabTree(address);
+					const path = tree ? pathTo(tree, address) : undefined;
+					if (!tree || !path) throw new Error(`herdr-app has no pane for terminal ${address}`);
+					// The nearest split along the axis is the one whose border moves.
+					const splitType = axis === "width" ? "row" : "column";
+					const at = path.findLastIndex((node, index) => index < path.length - 1 && node.type === splitType && node.children.length > 1);
+					const container = path[at];
+					const child = path[at + 1];
+					if (!container || !child) break;
+					const sizes = await sizesOf(terminalsOf(container));
+					const span = nodeSpan(container, sizes)[axis];
+					if (span <= 0) break;
+					const extra = nodeSpan(child, sizes)[axis] - reached;
+					await applyWeights(shareWeights(container, child, (target + extra) / span));
+					const before = reached;
+					for (let poll = 0; poll < 10 && reached === before; poll++) {
+						await wait(100);
+						reached = await measure();
+					}
+					// Unchanged: the window is not drawing this tab now; the share stays saved and applies when it does.
+					if (reached === undefined || reached === before) break;
+					target += cells - reached;
+				}
+				return ok({ ...(reached !== undefined ? { reached } : {}) });
+			}
+			if (verb === "rename") return ok({});
+			if (verb === "resize") return ok({});
+			if ((verb === "run" || verb === "send-text") && rest[0] && rest[1] !== undefined) {
+				// hc has no type-without-Enter; send-text is only reached as the fallback of an agent prompt, which hc send already covers.
+				await hc(["send", rest[0], rest[1]]);
+				return ok({});
+			}
+			if (verb === "send-keys" && rest[0]) {
+				await hc(["keys", rest[0], ...rest.slice(1)]);
+				return ok({});
+			}
+			if (verb === "close" && rest[0]) {
+				const target = await paneOf(rest[0]);
+				if (target) await appDo("pane.close", { pane: target.pane });
+				else await hc(["kill", rest[0]]);
+				return ok({});
+			}
+			if (verb === "zoom" && rest[0]) {
+				const target = await paneOf(rest[0]);
+				if (!target) throw new Error(`herdr-app has no pane for terminal ${rest[0]}`);
+				// herdr-app can only toggle and does not expose whether a pane is zoomed, so an explicit on/off cannot be honoured safely.
+				if (rest[1] === "--toggle" || rest[1] === undefined) await appDo("pane.zoom", { pane: target.pane });
+				return ok({});
+			}
+			if (verb === "list") {
+				const list: unknown = JSON.parse(await hc(["ls", "--json"]));
+				const live = isRecord(list) && Array.isArray(list.terminals) ? list.terminals : [];
+				return ok({ panes: live.flatMap((t) => (isRecord(t) && typeof t.address === "string" && t.state === "live" ? [{ pane_id: t.address }] : [])) });
+			}
+		}
+		if (group === "agent" && verb === "list") {
+			const list: unknown = JSON.parse(await hc(["ls", "--json"]));
+			const live = (isRecord(list) && Array.isArray(list.terminals) ? list.terminals : []).filter((t): t is Record<string, unknown> => isRecord(t) && typeof t.address === "string" && t.state === "live");
+			const shown = await terminals().catch(() => [] as AppTerminal[]);
+			const focus = shown.length ? await focused().catch(() => undefined) : undefined;
+			const agents = live.flatMap((t) => {
+				const address = t.address as string;
+				const inWindow = shown.find((s) => s.terminal === address);
+				// An agent is a terminal whose program reports a status, as in Herdr.app's own agents list.
+				if (!inWindow?.status) return [];
+				return [{
+					pane_id: address,
+					agent: inWindow.app ?? (typeof t.agent === "string" ? t.agent : "agent"),
+					agent_status: inWindow.status,
+					display_agent: inWindow.tabName && !/^\d+$/.test(inWindow.tabName) ? `${inWindow.spaceName} / ${inWindow.tabName}` : inWindow.spaceName || address,
+					...(typeof t.cwd === "string" ? { cwd: t.cwd } : {}),
+					focused: focus !== undefined && inWindow.pane === focus,
+					workspace_id: inWindow.spaceId,
+				}];
+			});
+			return ok({ agents });
+		}
+		if (group === "agent" && verb === "get" && rest[0]) {
+			const t = await get(rest[0]);
+			return ok({ agent: { pane_id: t.address, ...(t.status?.app ? { agent: t.status.app } : {}), ...(t.status?.state ? { agent_status: t.status.state } : {}) } });
+		}
+		if (group === "agent" && rest[0]) {
+			if (verb === "focus") {
+				await appDo("agent.focus", { terminal: rest[0] });
+				return ok({});
+			}
+			if (verb === "prompt" && rest[1] !== undefined) {
+				await hc(["send", rest[0], rest[1]]);
+				return ok({});
+			}
+			if (verb === "send-keys") {
+				if (rest[1] === "esc") await hc(["interrupt", rest[0]]);
+				else await hc(["keys", rest[0], ...rest.slice(1)]);
+				return ok({});
+			}
+		}
+		if (group === "tab") {
+			if (verb === "create") {
+				const before = rest.includes("--no-focus") ? await focused().catch(() => undefined) : undefined;
+				const space = flag(rest, "--workspace");
+				const folder = flag(rest, "--cwd");
+				const name = flag(rest, "--label");
+				const created = await appDo("tab.new", { ...(name ? { name } : {}), ...(space ? { space } : {}), ...(folder ? { folder } : {}) });
+				await restoreFocus(before);
+				if (typeof created.tab !== "string" || typeof created.terminal !== "string") throw new Error("herdr-app did not report the new tab");
+				return ok({ tab: { tab_id: created.tab }, root_pane: { pane_id: created.terminal } });
+			}
+			if (verb === "close" && rest[0]) {
+				await appDo("tab.close", { id: rest[0], confirmed: true });
+				return ok({});
+			}
+			if (verb === "focus" && rest[0]) {
+				await appDo("tab.select", { id: rest[0] });
+				return ok({});
+			}
+			if (verb === "rename" && rest[0] && rest[1] !== undefined) {
+				await appDo("tab.rename", { id: rest[0], name: rest[1] });
+				return ok({});
+			}
+		}
+		if (group === "workspace" && verb === "rename" && rest[0] && rest[1] !== undefined) {
+			await appDo("space.rename", { id: rest[0], name: rest[1] });
+			return ok({});
+		}
+		if (group === "workspace" && verb === "focus" && rest[0]) {
+			await appDo("space.select", { id: rest[0] });
+			return ok({});
+		}
+		if (group === "worktree" && verb === "create") {
+			const cwd = flag(rest, "--cwd");
+			const branch = flag(rest, "--branch");
+			const base = flag(rest, "--base");
+			const label = flag(rest, "--label");
+			// Herdr.app spaces are not tied to a checkout, so a worktree is made from the repository folder instead of from a space.
+			if (!cwd) throw new Error("not_git_worktree: Herdr.app makes worktrees from the repository folder");
+			if (!branch || !base || !label) throw new Error("herdr worktree create needs --branch, --base and --label");
+			const path = join(dirname(cwd), `${basename(cwd)}-worktrees`, label);
+			await git(cwd, ["worktree", "add", "-b", branch, path, base]);
+			const before = rest.includes("--no-focus") ? await focused().catch(() => undefined) : undefined;
+			const created = await appDo("space.new", { name: label, folder: path }).catch(async (error: unknown) => {
+				await git(cwd, ["worktree", "remove", "--force", path]).catch(() => "");
+				await git(cwd, ["branch", "-D", branch]).catch(() => "");
+				throw error;
+			});
+			await restoreFocus(before);
+			if (typeof created.space !== "string" || typeof created.terminal !== "string") throw new Error("herdr-app did not report the new space");
+			return ok({ workspace: { workspace_id: created.space, worktree: { checkout_path: path } }, root_pane: { pane_id: created.terminal, cwd: path } });
+		}
+		if (group === "worktree" && verb === "remove") {
+			const space = flag(rest, "--workspace");
+			if (space) await appDo("space.close", { id: space, confirmed: true }).catch(() => undefined);
+			// The checkout itself is removed with git by the caller's fallback, which knows its path.
+			throw new Error("herdr-core does not manage git worktrees");
+		}
+		if (group === "notification" && verb === "show") {
+			await notify(rest[0] ?? "OmO", flag(rest, "--body") ?? "");
+			return ok({});
+		}
+		throw new Error(`not supported in Herdr.app (herdr-core): herdr ${args.slice(0, 2).join(" ")}`);
+	};
+}

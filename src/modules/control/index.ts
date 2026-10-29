@@ -5,7 +5,7 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
-import { Herdr, inHerdr, ManagedPane } from "../../shared/herdr.ts";
+import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.ts";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
@@ -303,7 +303,8 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 				ctx.ui.notify(`Timer set · OmO ${action}s at ${formatWallClock(state.deadline, now)} (${formatRemaining(state.deadline - now)})`, "info");
 				if (inHerdr()) {
 					const bin = join(extensionPackageRoot(), "bin", "omo-mods.ts");
-					const owner = process.env.HERDR_PANE_ID ? ["--owner", process.env.HERDR_PANE_ID] : [];
+					const ownPane = ownPaneId();
+					const owner = ownPane ? ["--owner", ownPane] : [];
 					await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
 				}
 			} catch (error) {

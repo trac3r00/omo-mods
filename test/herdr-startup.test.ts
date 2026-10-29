@@ -70,6 +70,8 @@ test("startup labels normalize whitespace and stay short", async () => {
 	const { calls, ctx, emit } = await fixture();
 	ctx.cwd = `/projects/  a\n${"long-project-".repeat(8)}  `;
 	await emit("session_start");
+	// The rename runs off the startup path; shutdown waits for it.
+	await emit("session_shutdown");
 	expect(calls[0]?.params.label).toBe(`a ${"long-project-".repeat(8)}`.slice(0, 32));
 });
 
@@ -85,6 +87,7 @@ test("new sessions name their workspace from the task title", async () => {
 	const { calls, emit, title } = await fixture();
 	await title("Fix startup automation");
 	await emit("session_start", "new");
+	await emit("session_shutdown");
 	expect(calls).toEqual([{ method: "workspace.rename", params: { workspace_id: "w9", label: "Fix startup automation" } }]);
 });
 

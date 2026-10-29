@@ -12,6 +12,8 @@ interface ChatWindowOptions {
 	readonly error: (message: string) => void;
 	readonly redraw: () => void;
 	readonly compactEnabled?: () => boolean;
+	/** Ends an in-flight layout read when the session closes. */
+	readonly signal?: AbortSignal;
 }
 
 /** Herdr layout checks: quick right after a change (maximize, restore, resize), then a slower steady pace. */
@@ -46,7 +48,7 @@ export class ChatWindow implements Component {
 
 	constructor(options: ChatWindowOptions) {
 		this.options = options;
-		this.readSocket = options.socketPath ? socketSend(options.socketPath) : undefined;
+		this.readSocket = options.socketPath ? socketSend(options.socketPath, undefined, options.signal) : undefined;
 	}
 
 	async refresh(): Promise<void> {
