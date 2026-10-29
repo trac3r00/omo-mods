@@ -99,6 +99,12 @@ const EXTENSION_BUILD = ((): number | undefined => {
 
 const isRouted = (provider: string | undefined): provider is string => provider !== undefined && (ROUTED_PROVIDERS as readonly string[]).includes(provider);
 
+export function useGoProxyFor(registry: ExtensionContext["modelRegistry"], agentDir: string): boolean {
+	if (!registry.getProvider("opencode-go")) return false;
+	installGoProxyRouting(registry.modelRuntime, agentDir);
+	return true;
+}
+
 export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	pi.on("before_provider_headers", (event, ctx) => {
 		applyGoSessionHeader(event.headers, ctx.model?.provider, ctx.sessionManager.getSessionId());
@@ -152,6 +158,26 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			await new StatusCache(store.path("status.json")).refresh(["claude", "openai"], Date.now(), STATUS_REFRESH_MS);
 		} catch (error) {
 			store.appendEvent({ at: Date.now(), kind: "error", reason: `provider status refresh failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
+		const knownModels = Object.values(store.models());
+		const goModelsAvailable = knownModels.some((model) => model.provider === "opencode-go" && model.available)
+			|| (rt.lastCtx?.modelRegistry.getAll().some((model) => model.provider === "opencode-go") ?? false);
+		if (goModelsAvailable && rt.lastCtx?.mode !== "json") {
+			try {
+				const proxy = await ensureProxy({ agentDir: store.agentDir, provider: "opencode-go" });
+				if (proxy.status === "running") {
+					if (rt.lastCtx && useGoProxyFor(rt.lastCtx.modelRegistry, store.agentDir)) {
+						if (proxy.started) rt.lastCtx?.ui.notify(`OpenCode Go proxy restarted on ${proxy.url}.`, "info");
+					} else if (rt.lastCtx?.hasUI) {
+						rt.lastCtx.ui.notify("OpenCode Go proxy is running but native streaming could not be preserved; traffic goes direct.", "warning");
+					}
+				} else if (proxy.status === "unavailable") {
+					if (rt.lastCtx?.hasUI) rt.lastCtx.ui.notify(`OpenCode Go proxy unavailable (${proxy.reason}); traffic goes direct.`, "warning");
+				}
+			} catch (error) {
+				if (rt.lastCtx?.hasUI) rt.lastCtx.ui.notify(`OpenCode Go proxy recovery failed (${error instanceof Error ? error.message : String(error)}); traffic goes direct.`, "warning");
+				// Go proxy recovery is advisory; polling must keep going.
+			}
 		}
 		if (Object.values(store.models()).some((model) => model.provider === "opengateway")) {
 			try {
@@ -213,6 +239,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		void refreshOmoVersionInfo().catch(() => undefined);
 		const { parts, created } = rt.init(ctx);
 		syncWindowBanner(ctx, ctx.model);
+		const hasGoModels = ctx.modelRegistry.getAll().some((model) => model.provider === "opencode-go")
+			|| Object.values(parts.store.models()).some((model) => model.provider === "opencode-go");
 		const modelRuntime = ctx.modelRegistry.modelRuntime;
 		if (modelRuntime) {
 		if (ctx.mode !== "json") installGoProxyRouting(modelRuntime, parts.store.agentDir);
@@ -223,14 +251,30 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 			return rt.dashboard();
 		}, action: run });
 		rt.interactive = ctx.mode === "tui" || ctx.mode === "rpc" || (ctx.mode as string) === "app-server";
-		if (ctx.mode !== "json") {
-			guarded("proxy auto-start", async () => {
-				const result = await ensureProxy({ agentDir: parts.store.agentDir });
+		const registry = ctx.modelRegistry as unknown as { registerProvider(name: string, config: { baseUrl?: string }): void };
+		if (ctx.mode !== "json" && hasGoModels) {
+			guarded("OpenCode Go proxy auto-start", async () => {
+				try {
+					const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opencode-go" });
+					if (result.status === "unavailable") {
+						if (ctx.hasUI) ctx.ui.notify(`OpenCode Go proxy unavailable (${result.reason}); traffic goes direct.`, "warning");
+					}
+					const applied = useGoProxyFor(ctx.modelRegistry, parts.store.agentDir);
+					if (!applied && ctx.hasUI) ctx.ui.notify("OpenCode Go proxy could not preserve native streaming; traffic goes direct.", "warning");
+					else if (result.status === "running" && applied && ctx.hasUI) ctx.ui.notify(`OpenCode Go proxy on ${result.url}: supported Go APIs use the gateway.`, "info");
+				} catch (error) {
+					if (ctx.hasUI) ctx.ui.notify(`OpenCode Go proxy unavailable (${error instanceof Error ? error.message : String(error)}); traffic goes direct.`, "warning");
+				}
+			})();
+		}
+		if (ctx.mode !== "json" && Object.values(parts.store.models()).some((model) => model.provider === "opengateway")) {
+			guarded("OpenGateway proxy auto-start", async () => {
+				const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opengateway" });
 				if (result.status === "unavailable") {
 					if (ctx.hasUI) ctx.ui.notify(`Local proxy unavailable (${result.reason}); OpenGateway traffic goes direct.`, "warning");
 					return;
 				}
-				const applied = useProxyFor(result, ctx.modelRegistry as unknown as { registerProvider(name: string, config: { baseUrl?: string }): void });
+				const applied = useProxyFor(result, registry, ["opengateway"]);
 				if (applied.length > 0 && ctx.hasUI) ctx.ui.notify(`Local proxy on ${result.url}: ${applied.join(", ")} traffic is gated to discounted windows.`, "info");
 			})();
 		}

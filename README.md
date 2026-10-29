@@ -199,7 +199,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
 | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
-| `omo-mods proxy start\|stop\|status [--port N]` | Local OpenAI-compatible proxy for OpenGateway that forwards scheduled ultrafast models while they bill any discount (peak or off-peak) and answers `429` + `Retry-After` when one would bill list price or more |
+| `omo-mods proxy start\|stop\|status [--provider opencode-go] [--port N]` | OpenGateway proxy: forwards scheduled ultrafast models at any discount, returns `429` + `Retry-After` at list price or above; `--provider opencode-go` selects the independent Go recovery gateway |
 | `omo-mods activity [--watch]` | Background tasks and Herdr agents |
 | `omo-mods timer [--watch]` | The running OmO timer |
 | `omo-mods herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously; under Herdr.app, `doctor` reports herdr-core health |
@@ -326,6 +326,7 @@ OpenGateway bills its ultrafast models at two discounts: a smaller one during pe
 
 - `omo-mods proxy start` listens on `http://127.0.0.1:44771` (override `OMO_PROXY_PORT`). Both scheduled windows are below list price, so both are forwarded; a scheduled (or `gatedModels`) model that would bill list price or more gets `429` with `Retry-After` until its next discount instead, so OmO's fallback chains pick another model. Models without a schedule, `/v1/models`, health checks and other traffic stream through untouched.
 - `omo-mods proxy status` reports the running endpoint and how many models are gated; `omo-mods proxy stop` ends it.
+
 - The upstream key comes from `OPENGATEWAY_API_KEY` or the `opengateway` entry in OmO's `auth.json` and is never logged. `OMO_PROXY_PRICES_URL` overrides the price table and `OMO_PROXY_UPSTREAM` the data plane.
 - Point any OpenAI-compatible client at `http://127.0.0.1:44771/v1` instead of `https://apis.opengateway.ai/v1`.
 
@@ -334,6 +335,50 @@ OpenGateway bills its ultrafast models at two discounts: a smaller one during pe
 - Times are shown in your system time zone with a countdown, and name the weekday when the change is not today (e.g. `Sun 21:00 EDT (in 21h 47m)`).
 
 Inside OmO, `/usage opengateway status` shows the balance, the proxy state and each scheduled model's current discount with the next change in local time; `/usage opengateway prices [filter]` lists live prices.
+
+### OpenCode Go recovery gateway
+
+`omo-mods proxy start --provider opencode-go` starts an independent local gateway
+on `http://127.0.0.1:44772` by default (`OMO_GO_PROXY_PORT` overrides the port).
+Its local `/v1/...` routes forward to
+`https://opencode.ai/inference/go/openai/v1/...`; for example,
+`/v1/chat/completions` reaches the official DeepSeek chat endpoint. Set
+`OMO_GO_PROXY_UPSTREAM` to override the upstream base
+(`https://opencode.ai/inference/go/openai` by default). When caller authorization
+is absent, the Go credential comes from `OPENCODE_GO_API_KEY`, then
+`OPENCODE_API_KEY`, then the `opencode-go` entry in OmO's `auth.json`.
+Use `omo-mods proxy status --provider opencode-go` to inspect it and
+`omo-mods proxy stop --provider opencode-go` to stop it.
+OpenGateway retains its own listener, state and
+pricing gate; Go requests are never routed through it.
+
+In interactive sessions, when an `opencode-go` model is present in the registry
+or catalog, startup waits for the Go gateway before returning from the session
+startup handler, in the background so it does not delay other modules. All four
+supported Go APIs use the gateway when it advertises their capabilities:
+OpenAI Completions, OpenAI Responses, Anthropic Messages and Google Generative AI.
+Models retain their native API handlers and catalog metadata. The native Go provider still supplies request
+authentication, `User-Agent` and `x-opencode-session`; the gateway adds its
+configured key only when caller authorization is absent. JSON mode does not
+auto-start or redirect the gateway. If startup fails, a warning says Go traffic
+remains direct; periodic recovery restarts the Go proxy when needed without
+changing OpenGateway pricing.
+
+Before response data begins, the gateway makes at most two attempts, each with a
+35-second total deadline for normal turns. Native auxiliary requests such as
+compaction use one 110-second startup window, leaving room inside the native
+120-second minimum compaction budget rather than restarting a slow prefill.
+The extension marks only loopback Go `runtime.stream` requests; normal
+`streamSimple` calls retain their shorter policy, and the internal marker is
+removed before forwarding upstream. It retries transient connection failures, selected
+server errors and an initial SSE error. After the first data event—including
+reasoning, text or tool data—there is no retry, to avoid duplicating output.
+Exhausted pre-output timeouts and transport failures return a structured JSON
+failure; final upstream HTTP errors retain their status. After output begins, an
+upstream interruption is reported as a failure rather than a successful
+truncated response. This is best-effort recovery, not exactly-once delivery:
+failures after output cannot be replayed, and local fixtures do not establish
+upstream availability.
 
 ### Messaging: Slack, Discord and KakaoTalk
 

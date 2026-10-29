@@ -126,6 +126,7 @@ async function dashboardMain() {
   omo-mods slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-mods discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
   omo-mods proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)
+  omo-mods proxy start|stop|status --provider opencode-go [--port N]  Separate OpenCode Go gateway with bounded pre-output retries
   omo-mods aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
 Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;

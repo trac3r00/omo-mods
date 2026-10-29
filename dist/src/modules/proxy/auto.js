@@ -27,8 +27,8 @@ export function useProxyFor(result, registry, providers = PROXIED_PROVIDERS) {
     return applied;
 }
 /** URL of the live proxy recorded in state, or undefined when none is running. */
-export function proxyUrlFromState(agentDir) {
-    const state = readProxyState(agentDir);
+export function proxyUrlFromState(agentDir, provider = "opengateway") {
+    const state = readProxyState(agentDir, provider);
     return state && proxyAlive(state) ? state.url : undefined;
 }
 const WAIT_MS = 5_000;
@@ -48,16 +48,20 @@ function defaultSpawn(argv) {
 export function proxyCliEntry() {
     return join(extensionPackageRoot(), "dist", "bin", "omo-mods.js");
 }
-export function proxyArgv(port) {
+export function proxyArgv(port, provider = "opengateway", agentDir) {
     const argv = [process.execPath, proxyCliEntry(), "proxy", "start"];
     if (port !== undefined)
         argv.push("--port", String(port));
+    if (provider !== "opengateway")
+        argv.push("--provider", provider);
+    if (provider === "opencode-go" && agentDir !== undefined)
+        argv.push("--agent-dir", agentDir);
     return argv;
 }
-async function waitForLive(agentDir, waitMs, now) {
+async function waitForLive(agentDir, provider, waitMs, now) {
     const deadline = now() + waitMs;
     for (;;) {
-        const state = readProxyState(agentDir);
+        const state = readProxyState(agentDir, provider);
         if (state && proxyAlive(state))
             return state;
         if (now() >= deadline)
@@ -71,15 +75,16 @@ async function waitForLive(agentDir, waitMs, now) {
  * session itself working.
  */
 export async function ensureProxy(options = {}) {
-    const existing = readProxyState(options.agentDir);
+    const provider = options.provider ?? "opengateway";
+    const existing = readProxyState(options.agentDir, provider);
     if (existing && proxyAlive(existing)) {
         return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
     }
     try {
-        const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port));
+        const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port, provider, options.agentDir));
         if (pid === 0)
             return { status: "unavailable", reason: "spawn reported no pid" };
-        const state = await waitForLive(options.agentDir, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
+        const state = await waitForLive(options.agentDir, provider, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
         if (!state)
             return { status: "unavailable", reason: "no live state file appeared" };
         return { status: "running", url: state.url, port: state.port, pid: state.pid, started: true };

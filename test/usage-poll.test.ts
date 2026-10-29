@@ -34,7 +34,7 @@ test("polling survives one of two sessions shutting down and stops with the last
 	const handlers = new Map<string, Handler>();
 	const pi = { on: (name: string, fn: Handler) => handlers.set(name, fn), registerCommand: () => undefined };
 	usageModule(pi as never, new Hub(0));
-	const ctx = { agentDir, cwd: agentDir, mode: "rpc", hasUI: false, modelRegistry: {}, sessionManager: { getSessionId: () => "s1", getSessionDir: () => agentDir, getSessionFile: () => undefined, getSessionName: () => undefined }, ui: { notify: () => undefined, setStatus: () => undefined } };
+	const ctx = { agentDir, cwd: agentDir, mode: "rpc", hasUI: false, modelRegistry: { getAll: () => [] }, sessionManager: { getSessionId: () => "s1", getSessionDir: () => agentDir, getSessionFile: () => undefined, getSessionName: () => undefined }, ui: { notify: () => undefined, setStatus: () => undefined } };
 	const start = handlers.get("session_start");
 	const stop = handlers.get("session_shutdown");
 	if (!start || !stop) throw new Error("handlers missing");

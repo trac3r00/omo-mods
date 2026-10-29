@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { startProxyServer } from "./server.js";
+import { startGoProxyServer } from "./go-server.js";
+import { GO_PROXY_APIS } from "./go-routing.js";
 import { clearProxyState, proxyAlive, readProxyState, writeProxyState } from "./state.js";
-const USAGE = "usage: omo-mods proxy start [--port N] [--foreground] | stop | status";
+const USAGE = "usage: omo-mods proxy [--provider opengateway|opencode-go] start [--port N] [--agent-dir PATH] [--foreground] | [--provider opengateway|opencode-go] stop | status";
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
 function out(line) {
@@ -10,15 +12,23 @@ function out(line) {
 function err(line) {
     process.stderr.write(`${line}\n`);
 }
-function portFrom(rest) {
-    const at = rest.findIndex((arg) => arg === "--port" || arg.startsWith("--port="));
+function flagValue(argv, name) {
+    const at = argv.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
     if (at === -1)
         return undefined;
-    const flag = rest[at];
-    const raw = flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : rest[at + 1];
+    const flag = argv[at];
+    return flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : argv[at + 1];
+}
+function portFrom(rest) {
+    const raw = flagValue(rest, "--port");
+    if (raw === undefined) {
+        if (rest.includes("--port"))
+            throw new Error("proxy: invalid --port (missing)");
+        return undefined;
+    }
     const value = Number(raw);
-    if (raw === undefined || raw === "" || !Number.isInteger(value) || value < 0 || value > 65535) {
-        throw new Error(`proxy: invalid --port ${raw === undefined || raw === "" ? "(missing)" : JSON.stringify(raw)}`);
+    if (raw === "" || !Number.isInteger(value) || value < 0 || value > 65535) {
+        throw new Error(`proxy: invalid --port ${JSON.stringify(raw)}`);
     }
     return value;
 }
@@ -36,10 +46,10 @@ function waitForShutdown() {
         process.on("SIGINT", stop);
     });
 }
-async function waitForState(agentDir, predicate) {
+async function waitForState(agentDir, provider, predicate) {
     const deadline = Date.now() + WAIT_MS;
     for (;;) {
-        const state = readProxyState(agentDir);
+        const state = readProxyState(agentDir, provider);
         if (state && predicate(state))
             return state;
         if (Date.now() >= deadline)
@@ -47,35 +57,37 @@ async function waitForState(agentDir, predicate) {
         await delay(POLL_MS);
     }
 }
-async function startForeground(port, overrides) {
-    const live = readProxyState(overrides.stateDir);
+async function startForeground(port, provider, agentDir, overrides, serverAgentDir) {
+    const live = readProxyState(agentDir, provider);
     if (live && proxyAlive(live)) {
-        err(`proxy: already running at ${live.url} (pid ${live.pid})`);
+        err(`proxy (${provider}): already running at ${live.url} (pid ${live.pid})`);
         return 1;
     }
-    const server = await (overrides.startServer ?? startProxyServer)({ port });
+    const server = provider === "opencode-go"
+        ? await (overrides.startGoServer ?? startGoProxyServer)({ port, agentDir: serverAgentDir })
+        : await (overrides.startServer ?? startProxyServer)({ port });
     const url = `http://127.0.0.1:${server.port}`;
-    writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url }, overrides.stateDir);
-    out(`proxy: listening on ${url}`);
+    writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url, ...(provider === "opencode-go" ? { protocols: GO_PROXY_APIS } : {}) }, agentDir, provider);
+    out(provider === "opengateway" ? `proxy: listening on ${url}` : `proxy (${provider}): listening on ${url}`);
     try {
         await (overrides.shutdown ?? waitForShutdown)();
     }
     finally {
         await server.close();
-        const current = readProxyState(overrides.stateDir);
+        const current = readProxyState(agentDir, provider);
         if (current?.pid === process.pid)
-            clearProxyState(overrides.stateDir);
+            clearProxyState(agentDir, provider);
     }
-    out("proxy: stopped");
+    out(provider === "opengateway" ? "proxy: stopped" : `proxy (${provider}): stopped`);
     return 0;
 }
-async function startDetached(port, overrides) {
-    const live = readProxyState(overrides.stateDir);
+async function startDetached(port, provider, agentDir, overrides) {
+    const live = readProxyState(agentDir, provider);
     if (live && proxyAlive(live)) {
-        out(`proxy: running at ${live.url} (pid ${live.pid})`);
+        out(provider === "opengateway" ? `proxy: running at ${live.url} (pid ${live.pid})` : `proxy (${provider}): running at ${live.url} (pid ${live.pid})`);
         return 0;
     }
-    const childArgv = ["proxy", "start", "--foreground", ...(port !== undefined ? ["--port", String(port)] : [])];
+    const childArgv = ["proxy", "start", "--foreground", ...(port !== undefined ? ["--port", String(port)] : []), ...(provider !== "opengateway" ? ["--provider", provider] : []), ...(provider === "opencode-go" && agentDir !== undefined ? ["--agent-dir", agentDir] : [])];
     const spawnDetached = overrides.spawnDetached ?? ((argv) => {
         const entry = process.argv[1];
         if (entry === undefined)
@@ -85,23 +97,23 @@ async function startDetached(port, overrides) {
         return child.pid ?? 0;
     });
     spawnDetached(childArgv);
-    const state = await waitForState(overrides.stateDir, (candidate) => proxyAlive(candidate));
+    const state = await waitForState(agentDir, provider, (candidate) => proxyAlive(candidate));
     if (!state) {
-        err("proxy: did not start (no live state file appeared)");
+        err(`proxy (${provider}): did not start (no live state file appeared)`);
         return 1;
     }
-    out(`proxy: running at ${state.url} (pid ${state.pid})`);
+    out(provider === "opengateway" ? `proxy: running at ${state.url} (pid ${state.pid})` : `proxy (${provider}): running at ${state.url} (pid ${state.pid})`);
     return 0;
 }
-async function stopCommand(overrides) {
-    const state = readProxyState(overrides.stateDir);
+async function stopCommand(provider, agentDir) {
+    const state = readProxyState(agentDir, provider);
     if (!state) {
-        out("proxy: not running");
+        out(provider === "opengateway" ? "proxy: not running" : `proxy (${provider}): not running`);
         return 0;
     }
     if (!proxyAlive(state)) {
-        clearProxyState(overrides.stateDir);
-        out("proxy: not running (stale state cleared)");
+        clearProxyState(agentDir, provider);
+        out(provider === "opengateway" ? "proxy: not running (stale state cleared)" : `proxy (${provider}): not running (stale state cleared)`);
         return 0;
     }
     process.kill(state.pid, "SIGTERM");
@@ -109,11 +121,11 @@ async function stopCommand(overrides) {
     while (proxyAlive(state) && Date.now() < deadline)
         await delay(POLL_MS);
     if (proxyAlive(state)) {
-        err(`proxy: pid ${state.pid} did not exit`);
+        err(`proxy (${provider}): pid ${state.pid} did not exit`);
         return 1;
     }
-    clearProxyState(overrides.stateDir);
-    out("proxy: stopped");
+    clearProxyState(agentDir, provider);
+    out(provider === "opengateway" ? "proxy: stopped" : `proxy (${provider}): stopped`);
     return 0;
 }
 async function probeHealth(url, fetchImpl) {
@@ -128,20 +140,24 @@ async function probeHealth(url, fetchImpl) {
         return undefined;
     }
 }
-async function statusCommand(overrides) {
-    const state = readProxyState(overrides.stateDir);
+async function statusCommand(provider, agentDir, overrides) {
+    const state = readProxyState(agentDir, provider);
     if (!state) {
-        out("proxy: not running");
+        out(provider === "opengateway" ? "proxy: not running" : `proxy (${provider}): not running`);
         return 0;
     }
     if (!proxyAlive(state)) {
-        clearProxyState(overrides.stateDir);
-        out("proxy: not running (stale state cleared)");
+        clearProxyState(agentDir, provider);
+        out(provider === "opengateway" ? "proxy: not running (stale state cleared)" : `proxy (${provider}): not running (stale state cleared)`);
         return 0;
     }
     const health = await probeHealth(state.url, overrides.fetchImpl ?? fetch);
     if (!health) {
-        out(`proxy: unresponsive at ${state.url} (pid ${state.pid})`);
+        out(provider === "opengateway" ? `proxy: unresponsive at ${state.url} (pid ${state.pid})` : `proxy (${provider}): unresponsive at ${state.url} (pid ${state.pid})`);
+        return 0;
+    }
+    if (provider === "opencode-go") {
+        out(`proxy (${provider}): running at ${state.url} (pid ${state.pid})`);
         return 0;
     }
     const gated = Array.isArray(health.gatedModels) ? health.gatedModels.length : 0;
@@ -149,17 +165,41 @@ async function statusCommand(overrides) {
     return 0;
 }
 export async function proxyCommand(argv, overrides = {}) {
-    const [sub = "", ...rest] = argv;
+    if (argv.includes("--help") || argv.includes("-h")) {
+        out(USAGE);
+        return 0;
+    }
+    const subIndex = argv.findIndex((arg, index) => {
+        if (index > 0 && ["--provider", "--agent-dir", "--port"].includes(argv[index - 1]))
+            return false;
+        return !arg.startsWith("--") && !arg.includes("=");
+    });
+    const sub = subIndex < 0 ? "" : argv[subIndex];
+    const rest = argv.filter((_, index) => index !== subIndex);
     try {
+        if (sub === "--help" || sub === "-h") {
+            out(USAGE);
+            return 0;
+        }
+        const providerFlag = rest.findIndex((arg) => arg === "--provider" || arg.startsWith("--provider="));
+        const rawProvider = providerFlag === -1 ? "opengateway" : flagValue(rest, "--provider");
+        if (rawProvider === undefined || rawProvider === "") {
+            throw new Error("proxy: missing --provider value");
+        }
+        if (rawProvider !== "opengateway" && rawProvider !== "opencode-go") {
+            throw new Error(`proxy: unknown provider ${JSON.stringify(rawProvider)}`);
+        }
+        const provider = rawProvider;
+        const agentDir = overrides.stateDir ?? flagValue(rest, "--agent-dir");
         switch (sub) {
             case "start": {
                 const port = portFrom(rest);
-                return rest.includes("--foreground") ? startForeground(port, overrides) : startDetached(port, overrides);
+                return rest.includes("--foreground") ? startForeground(port, provider, agentDir, overrides, agentDir) : startDetached(port, provider, agentDir, overrides);
             }
             case "stop":
-                return stopCommand(overrides);
+                return stopCommand(provider, agentDir);
             case "status":
-                return statusCommand(overrides);
+                return statusCommand(provider, agentDir, overrides);
             case "help":
             case "--help":
             case "-h":
