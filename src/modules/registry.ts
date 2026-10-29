@@ -6,6 +6,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "usage", description: "Quota-aware account routing, usage tracker, and dashboard (/usage)" },
 	{ id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
 	{ id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
+	{ id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
 	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
 	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
 	{ id: "control", description: "Pause, timers, stuck-turn watchdog and laptop power safety (/pause, /timer, /watchdog)" },
@@ -28,11 +29,12 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "runner", description: "Heavy work on remote omo-runner hosts: status, run/resume in a Herdr space, pull results, session switcher pane (/runner)" },
 ];
 
-export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void }>>> = {
+export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void | Promise<void> }>>> = {
 	guard: () => import("./guard/index.ts"),
 	usage: () => import("./usage/index.ts"),
 	"model-blacklist": () => import("./model-blacklist/index.ts"),
 	"gpt-context": () => import("./gpt-context/index.ts"),
+	daybreak: () => import("./daybreak/index.ts"),
 	manager: () => import("./manager/index.ts"),
 	activity: () => import("./activity/index.ts"),
 	control: () => import("./control/index.ts"),
