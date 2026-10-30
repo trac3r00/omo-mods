@@ -106,7 +106,7 @@ export async function jumpToSession(options) {
     const recorded = options.spaces ? spaceForSession(readSpaces(options.spaces), panes, options.runner, options.session) : undefined;
     const existing = recorded ? { pane_id: recorded.paneId, workspace_id: recorded.workspaceId } : paneForSession(panes, options.runner, options.session);
     if (existing) {
-        await run(["workspace", "focus", existing.workspace_id]);
+        await run(existing.workspace_id ? ["workspace", "focus", existing.workspace_id] : ["agent", "focus", existing.pane_id]);
         return { action: "focused", paneId: existing.pane_id };
     }
     const launched = await openSpace({

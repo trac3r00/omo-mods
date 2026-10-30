@@ -74,10 +74,17 @@ async function readCoreDoc(name: string, signal?: AbortSignal): Promise<string> 
 	}
 }
 
+/** `hc wait` blocks for its own --timeout (seconds), so its call gets that long plus a margin; every other call 8 s. */
+export function hcCallTimeoutMs(program: "hc" | "app" | "doc", args: readonly string[]): number {
+	if (program !== "hc" || args[0] !== "wait") return 8_000;
+	const seconds = Number(flag(args, "--timeout"));
+	return (Number.isFinite(seconds) && seconds > 0 ? seconds : 180) * 1_000 + 15_000;
+}
+
 export const defaultCoreExec: CoreExec = async (program, args, signal) =>
 	program === "doc"
 		? readCoreDoc(args[0] ?? "", signal)
-		: (await execFileAsync(program === "hc" ? hcBin() : herdrAppBin(), [...args], { timeout: 8_000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) })).stdout;
+		: (await execFileAsync(program === "hc" ? hcBin() : herdrAppBin(), [...args], { timeout: hcCallTimeoutMs(program, args), maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) })).stdout;
 
 /** One node of a Herdr.app tab: rows and columns of panes. Siblings share their split by weight (1 unless sized). */
 export interface TabNode {
@@ -453,7 +460,26 @@ export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) =>
 			if (verb === "list") {
 				const list: unknown = JSON.parse(await hc(["ls", "--json"]));
 				const live = isRecord(list) && Array.isArray(list.terminals) ? list.terminals : [];
-				return ok({ panes: live.flatMap((t) => (isRecord(t) && typeof t.address === "string" && t.state === "live" ? [{ pane_id: t.address }] : [])) });
+				// `where` is "space / tab": the closest thing herdr-core has to the legacy pane title.
+				return ok({
+					panes: live.flatMap((t) =>
+						isRecord(t) && typeof t.address === "string" && t.state === "live"
+							? [{ pane_id: t.address, ...(typeof t.cwd === "string" ? { cwd: t.cwd } : {}), ...(typeof t.where === "string" ? { title: t.where } : {}) }]
+							: [],
+					),
+				});
+			}
+			if (verb === "wait-output") {
+				const match = flag(rest, "--match");
+				const terminal = rest.at(-1);
+				if (match === undefined || !terminal || terminal.startsWith("--")) throw new Error("herdr pane wait-output needs --match and a pane");
+				// Legacy --timeout is milliseconds; hc wait takes seconds and exits 0 on timeout, naming why it ended.
+				const ms = Number(flag(rest, "--timeout"));
+				const seconds = Number.isFinite(ms) && ms > 0 ? Math.max(1, Math.ceil(ms / 1_000)) : 180;
+				const out: unknown = JSON.parse(await hc(["wait", terminal, "--output", match, "--timeout", String(seconds), "--json"]));
+				const reason = isRecord(out) && typeof out.reason === "string" ? out.reason : "unknown";
+				if (reason !== "output") throw new Error(`terminal ${terminal} did not print ${JSON.stringify(match)} (wait ended: ${reason})`);
+				return ok({});
 			}
 		}
 		if (group === "agent" && verb === "list") {
@@ -524,6 +550,15 @@ export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) =>
 		if (group === "workspace" && verb === "rename" && rest[0] && rest[1] !== undefined) {
 			await appDo("space.rename", { id: rest[0], name: rest[1] });
 			return ok({});
+		}
+		if (group === "workspace" && verb === "create") {
+			const before = rest.includes("--no-focus") ? await focused().catch(() => undefined) : undefined;
+			const name = flag(rest, "--label");
+			const folder = flag(rest, "--cwd");
+			const created = await appDo("space.new", { ...(name ? { name } : {}), ...(folder ? { folder } : {}) });
+			await restoreFocus(before);
+			if (typeof created.space !== "string" || typeof created.terminal !== "string") throw new Error("herdr-app did not report the new space");
+			return ok({ workspace: { workspace_id: created.space }, root_pane: { pane_id: created.terminal, workspace_id: created.space } });
 		}
 		if (group === "workspace" && verb === "focus" && rest[0]) {
 			await appDo("space.select", { id: rest[0] });

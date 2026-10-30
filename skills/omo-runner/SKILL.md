@@ -85,7 +85,8 @@ Picks the runner with the fewest live sessions (then lowest load per core),
 syncs HEAD (unpushed commits travel as a bundle), the tracked diff, untracked
 files and the repo's `.omo/` state, runs `bun install` when a lockfile exists,
 opens a Herdr space whose pane is `ssh -t <runner> omo`, waits for the prompt
-and sends your text. Watch with `herdr pane read <pane>`.
+and sends your text. Watch with `herdr pane read <pane>`, or in Herdr.app
+`hc read <terminal>` (the run prints which one).
 
 To move a session that is already running here: `omo-mods runner resume <repo> <session.jsonl>`.
 
