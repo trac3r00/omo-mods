@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { inHerdrCore } from "../../shared/herdr-core.js";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, userHome, writeRunnerConfig } from "./config.js";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.js";
@@ -93,7 +94,7 @@ export async function runnerCommand(argv, deps = {}) {
                 const name = flag(rest, "--name");
                 const result = await runOnRunner({ repo, prompt, runner, ...(name ? { name } : {}), exec, log: out, spaces: spacesPath(dataDir) });
                 out(`started on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
-                out(`watch: herdr pane read ${result.paneId} | tail -20   bring back: omo-mods runner pull ${result.cwd} --to ${runner.name}`);
+                out(`watch: ${inHerdrCore() ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   bring back: omo-mods runner pull ${result.cwd} --to ${runner.name}`);
                 return 0;
             }
             case "resume": {

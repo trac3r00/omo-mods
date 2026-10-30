@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { blockKind, CoreReporter } from "../src/modules/herdr/core-reporter.ts";
-import { coreRunner, hcBin, herdrAppBin, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights } from "../src/shared/herdr-core.ts";
+import { coreRunner, hcBin, hcCallTimeoutMs, herdrAppBin, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights } from "../src/shared/herdr-core.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -352,5 +352,49 @@ describe("CoreReporter", () => {
 		expect(writes.at(-1)).toBe("\u001b]7501;state=clear\u0007");
 		reporter.publish();
 		expect(writes.at(-1)).toContain("state=idle:app=pi");
+	});
+});
+
+describe("runner command lines over Herdr.app", () => {
+	test("workspace create opens a space and keeps focus with --no-focus", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (args[0] === "status") return JSON.stringify({ focused_pane: "p1" });
+				if (args[1] === "space.new") return JSON.stringify({ space: "sp7", terminal: "t9" });
+				return "{}";
+			},
+		});
+		expect(JSON.parse(await run(["workspace", "create", "--cwd", "/r", "--label", "omo-runner-1: r", "--no-focus"]))).toEqual({
+			result: { workspace: { workspace_id: "sp7" }, root_pane: { pane_id: "t9", workspace_id: "sp7" } },
+		});
+		expect(calls.find((c) => c.args[1] === "space.new")?.args[2]).toBe(JSON.stringify({ name: "omo-runner-1: r", folder: "/r" }));
+		expect(calls.at(-1)?.args).toEqual(["do", "pane.focus", JSON.stringify({ pane: "p1" })]);
+	});
+
+	test("pane wait-output waits in hc and fails unless the text was printed", async () => {
+		let reason = "output";
+		const calls: Array<readonly string[]> = [];
+		const run = coreRunner({
+			exec: async (_program, args) => {
+				calls.push(args);
+				return JSON.stringify({ reason, terminal: "t9" });
+			},
+		});
+		await run(["pane", "wait-output", "--match", "\u276f", "--timeout", "180000", "t9"]);
+		expect(calls[0]).toEqual(["wait", "t9", "--output", "\u276f", "--timeout", "180", "--json"]);
+		reason = "timeout";
+		await expect(run(["pane", "wait-output", "--match", "\u276f", "--timeout", "500", "t9"])).rejects.toThrow("wait ended: timeout");
+		expect(calls[1]?.[5]).toBe("1");
+		expect(hcCallTimeoutMs("hc", calls[0] ?? [])).toBe(195_000);
+		expect(hcCallTimeoutMs("hc", ["ls", "--json"])).toBe(8_000);
+	});
+
+	test("pane list carries each terminal's folder and space / tab", async () => {
+		const run = coreRunner({
+			exec: async () => JSON.stringify({ terminals: [{ address: "t4", cwd: "/r", where: "omo-runner-1: r / 1", state: "live" }, { address: "t5", state: "finished" }] }),
+		});
+		expect(JSON.parse(await run(["pane", "list"]))).toEqual({ result: { panes: [{ pane_id: "t4", cwd: "/r", title: "omo-runner-1: r / 1" }] } });
 	});
 });
