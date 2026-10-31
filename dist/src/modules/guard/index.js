@@ -60,11 +60,13 @@ export function guardNotice(versions, failures, tested) {
     return `omo-mods on ${label}${why}: switched off ${off}. Everything else keeps running.`;
 }
 /**
- * Only `patched` and `fixed` mean the repaired Codex/Claude account code is what runs. Every other
- * state - including `unsupported`, what an OmO update to a build without a reviewed recipe reports -
- * means OmO's stock account code is running, so it must be said out loud rather than shown only in /mods health.
+ * Only `patched` and `fixed` mean the repaired Codex/Claude account code is what runs. A repair that went
+ * wrong is said out loud. `unsupported` - an OmO build with no reviewed recipe, where OmO's stock code runs
+ * by design - stays in the status line, /mods health and `omo-mods doctor` instead of a startup warning.
  */
 export function repairNotice(repair) {
+    if (repair.state === "unsupported")
+        return undefined;
     if (repair.scope === "account-management") {
         return `Anthropic account-management mods: ${repair.state}. Full Codex/Claude account-routing repairs are not covered by this recipe.`;
     }
@@ -72,8 +74,6 @@ export function repairNotice(repair) {
         return "Runtime mods are present, but their account-routing coverage is unverified.";
     if (repair.state === "patched" || repair.state === "fixed")
         return undefined;
-    if (repair.state === "unsupported")
-        return `Runtime repairs are unavailable: ${repair.detail}. Other compatible extension features keep running. Run \`omo-mods doctor\` for local checks, \`omo-mods update\` for new recipes, or \`omo-mods upgrade reviewed\` to use a reviewed OmO build.`;
     return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
 export function autoRepairNotice(repair, action) {
