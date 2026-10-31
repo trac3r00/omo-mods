@@ -159,10 +159,22 @@ export function leaveWhenOwnerGone(watch: OwnerWatch): () => Promise<boolean> {
 	const grace = watch.graceMs ?? ORPHAN_GRACE_MS;
 	let checkedAt = Number.NEGATIVE_INFINITY;
 	let deadSince: number | undefined;
+	let paneCheckedAt = Number.NEGATIVE_INFINITY;
+	let paneGoneSince: number | undefined;
 	return async () => {
 		const at = now();
 		if (at - checkedAt < 1_000) return false;
 		checkedAt = at;
+		// Closing an agent tab need not end its owner session or deliver terminal HUP.
+		// The view must stop even while that owner remains alive.
+		if (watch.selfPane && watch.selfPane !== watch.ownerPane && at - paneCheckedAt >= 10_000) {
+			paneCheckedAt = at;
+			const present = await (watch.herdr ?? new HerdrClient()).alive(watch.selfPane);
+			if (present) paneGoneSince = undefined;
+			else paneGoneSince ??= at;
+			// alive() also reports read errors as false; require consecutive absent readings.
+			if (paneGoneSince !== undefined && at - paneGoneSince >= grace) return true;
+		}
 		// A probe failure is not evidence the session ended: a pane that exits keeps its last frame in
 		// Herdr, so one unlucky read must never answer "gone".
 		try {

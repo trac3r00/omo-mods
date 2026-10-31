@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { remoteHome, sshTarget } from "./config.js";
 const execFileAsync = promisify(execFile);
 export const defaultExec = async (argv, options = {}) => {
@@ -91,9 +96,62 @@ recent.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
 for (const file of recent.slice(0, 12)) { const s = parse(file); if (s && !seen.has(s.id)) { seen.add(s.id); sessions.push({ ...s, live: false }); } }
 process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb: Math.round(memKb("MemAvailable") / 1024), totalMb: Math.round(memKb("MemTotal") / 1024), omoVersion, sessions }));
 `;
-export async function probeRunner(runner, exec = defaultExec, now = Date.now) {
+const inFlight = new WeakMap();
+export const PROBE_INTERVAL_MS = 30_000;
+/** All panes and CLI status readers share one runner lease and result, independent of owner/tab. */
+export function probeRunner(runner, exec = defaultExec, now = Date.now, cacheDir = exec === defaultExec ? join(extensionDataDir(resolveAgentDir()), "runner", "probes") : undefined) {
+    const key = JSON.stringify([sshTarget(runner), remoteHome(runner)]);
+    let pending = inFlight.get(exec);
+    if (!pending) {
+        pending = new Map();
+        inFlight.set(exec, pending);
+    }
+    const id = `${cacheDir ?? ""}:${key}`;
+    const previous = pending.get(id);
+    if (previous)
+        return previous.then((status) => ({ ...status, runner }));
+    const work = cachedProbe(runner, exec, now, cacheDir, key).finally(() => pending.delete(id));
+    pending.set(id, work);
+    return work;
+}
+async function cachedProbe(runner, exec, now, cacheDir, key) {
+    if (!cacheDir)
+        return runProbe(runner, exec, now);
+    mkdirSync(cacheDir, { recursive: true });
+    const file = join(cacheDir, `${createHash("sha256").update(key).digest("hex")}.json`);
+    const lock = `${file}.lock`;
+    const cached = readJson(file, undefined);
+    if (cached && now() - cached.checkedAt < PROBE_INTERVAL_MS)
+        return { ...cached, runner };
+    // Remote TERM+KILL finishes in 20s, local SSH in 25s. A crashed reader's lease expires
+    // after 60s, leaving room for connection setup as well as the remote kill grace.
+    const token = randomUUID();
+    try {
+        writeFileSync(lock, JSON.stringify(token), { flag: "wx", mode: 0o600 });
+    }
+    catch (error) {
+        if (error.code !== "EEXIST")
+            throw error;
+        if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 60_000)
+            rmSync(lock, { force: true });
+        return cached ? { ...cached, runner } : { runner, up: false, error: "probe in progress", sessions: [], checkedAt: now() };
+    }
+    try {
+        const latest = readJson(file, undefined);
+        if (latest && now() - latest.checkedAt < PROBE_INTERVAL_MS)
+            return { ...latest, runner };
+        const status = await runProbe(runner, exec, now);
+        writeJsonAtomic(file, status);
+        return status;
+    }
+    finally {
+        if (readJson(lock, undefined) === token)
+            rmSync(lock);
+    }
+}
+async function runProbe(runner, exec, now) {
     const home = remoteHome(runner);
-    const remote = `${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
+    const remote = `timeout -k 5s 15s ${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
     const result = await ssh(runner, remote, exec, { timeoutMs: 25_000 });
     if (result.code !== 0)
         return { runner, up: false, error: firstLine(result.stderr) || `ssh exit ${result.code}`, sessions: [], checkedAt: now() };
