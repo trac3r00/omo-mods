@@ -18,7 +18,8 @@ export async function updateCommand(argv: readonly string[]): Promise<number> {
 		return await new Promise<number>((done, fail) => {
 			const child = spawn("bash", [
 				"-o", "pipefail", "-c",
-				`curl -fsSL ${INSTALL_URL} | bash -s -- "$@"`,
+				// The repository is private: send the gh token, and download fully before executing.
+				`headers=(); if command -v gh >/dev/null 2>&1 && token=$(gh auth token 2>/dev/null); then headers=(-H "Authorization: Bearer $token"); fi; installer=$(curl -fsSL --connect-timeout 15 --max-time 120 "\${headers[@]}" ${INSTALL_URL}) && bash -c "$installer" -- "$@"`,
 				"omo-mods update", ...argv,
 			], {
 				stdio: "inherit",
