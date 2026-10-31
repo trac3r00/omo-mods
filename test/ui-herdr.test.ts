@@ -7,7 +7,7 @@ import { RemotePaneArranger } from "../src/modules/herdr/arranger.ts";
 import { classifySample, clientSockets, FreezeDetector, parseNetstat, recoverClient, stuckHelpers } from "../src/modules/herdr/freeze.ts";
 import { HerdrReporter, herdrAgrees, selectReport } from "../src/modules/herdr/reporter.ts";
 import { readHerdrConfig, takeLease, writeHerdrConfig } from "../src/modules/herdr/runtime.ts";
-import { coreRunner, hcCallTimeoutMs, hcEnv, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights, type CoreExec } from "../src/shared/herdr-core.ts";
+import { appWindowReady, coreRunner, hcCallTimeoutMs, hcEnv, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights, type CoreExec } from "../src/shared/herdr-core.ts";
 import { chooseDirection, Herdr, shellLine, socketCall, splitRatio } from "../src/shared/herdr.ts";
 
 const dirs: string[] = [];
@@ -309,4 +309,79 @@ test("remote pane intents cannot move terminals against a foreign or mismatched 
 		await f.make().tick();
 	}
 	expect(f.mutations).toEqual([]);
+});
+
+test("workspace create opens a Herdr.app space and gives focus back with --no-focus", async () => {
+	const calls: Array<readonly string[]> = [];
+	const run = coreRunner({
+		exec: async (program, args) => {
+			calls.push([program, ...args]);
+			if (args[0] === "status") return JSON.stringify({ focused_pane: "p1" });
+			if (args[1] === "space.new") return JSON.stringify({ space: "sp7", terminal: "t9" });
+			return "{}";
+		},
+	});
+	expect(JSON.parse(await run(["workspace", "create", "--cwd", "/r", "--label", "omo-runner-1: r", "--no-focus"]))).toEqual({
+		result: { workspace: { workspace_id: "sp7" }, root_pane: { pane_id: "t9", workspace_id: "sp7" } },
+	});
+	expect(calls.find((c) => c[2] === "space.new")?.[3]).toBe(JSON.stringify({ name: "omo-runner-1: r", folder: "/r" }));
+	expect(calls.at(-1)).toEqual(["app", "do", "pane.focus", JSON.stringify({ pane: "p1" })]);
+});
+
+test("without a Herdr window: the probe fails closed, layout and split stay on hc, and a space rename becomes a label", async () => {
+	const at = 4_000_000_000_000;
+	let probes = 0;
+	const refused = async (): Promise<string> => {
+		probes++;
+		throw new Error("herdr-app: no Herdr window at /x/herdr-app.sock: Connection refused (os error 61)");
+	};
+	expect(await appWindowReady(refused, at)).toBe(false);
+	expect(await appWindowReady(refused, at + 1_000)).toBe(false);
+	expect(probes).toBe(1);
+	expect(await appWindowReady(async () => JSON.stringify({ focused_pane: "p1" }), at + 60_000)).toBe(true);
+
+	const calls: Array<{ program: string; args: readonly string[] }> = [];
+	const run = coreRunner({
+		hasApp: async () => false,
+		exec: async (program, args) => {
+			calls.push({ program, args });
+			if (program === "doc") throw new Error("no document");
+			if (args[0] === "get") return JSON.stringify({ address: "t6", state: "live", cols: 120, rows: 40, labels: { "herdr.space": "sp9" } });
+			if (args[0] === "run") return JSON.stringify({ address: "t42", state: "live" });
+			if (args[0] === "label") return "{}";
+			throw new Error(`unexpected ${program} ${args.join(" ")}`);
+		},
+	});
+	expect(JSON.parse(await run(["pane", "layout", "--pane", "t6"])).result.layout.panes).toEqual([{ pane_id: "t6", rect: { width: 120, height: 40 } }]);
+	expect(JSON.parse(await run(["pane", "split", "--pane", "t6", "--direction", "right", "--ratio", "0.64", "--no-focus"]))).toEqual({ result: { pane: { pane_id: "t42" } } });
+	const own = process.env.HC_TERMINAL_ID;
+	process.env.HC_TERMINAL_ID = "t3";
+	try {
+		await run(["workspace", "rename", "spe81", "Verify PRs"]);
+		for (const args of [["workspace", "focus", "spe81"], ["tab", "rename", "tb1", "x"], ["tab", "focus", "tb1"], ["agent", "focus", "t3"]]) await run(args);
+	} finally {
+		if (own === undefined) delete process.env.HC_TERMINAL_ID;
+		else process.env.HC_TERMINAL_ID = own;
+	}
+	expect(calls.some((c) => c.program === "app")).toBe(false);
+	expect(calls.at(-1)).toEqual({ program: "hc", args: ["label", "t3", "omo.space.name=Verify PRs"] });
+});
+
+test("the window's arranger names a remote session's space from its label once", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "herdr-names-"));
+	dirs.push(dir);
+	const renames: unknown[] = [];
+	const exec: CoreExec = async (program, args) => {
+		if (program === "app" && args[0] === "ls") return JSON.stringify({ spaces: [{ id: "bob-mini/sp1", name: "bob-mini", tabs: [{ id: "bob-mini/tb1", terminals: [{ terminal: "bob-mini/t6", pane: "bob-mini/p6" }] }] }] });
+		if (program === "hc" && args[0] === "get") return JSON.stringify({ address: args[1], state: "live", labels: { "omo.space.name": "Verify PRs" } });
+		if (program === "app" && args[1] === "space.rename") {
+			renames.push(JSON.parse(args[2] ?? "{}"));
+			return "{}";
+		}
+		return "{}";
+	};
+	const make = () => new RemotePaneArranger(dir, { exec, hasApp: () => true, lease: () => true });
+	await make().tick();
+	await make().tick();
+	expect(renames).toEqual([{ id: "bob-mini/sp1", name: "Verify PRs" }]);
 });
