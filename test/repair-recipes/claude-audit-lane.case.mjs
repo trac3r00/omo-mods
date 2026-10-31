@@ -12,6 +12,7 @@ const accounts = await qa.load(lanePath + "accounts.js");
 const affinity = await qa.load(lanePath + "affinity.js");
 const lane = await qa.load(lanePath + "auth-lane.js");
 const { runFailover } = await qa.load(lanePath + "failover.js");
+const { AUTH_BLOCK_REPROBE_MS } = await qa.load("dist/core/credential-pool/auth-reprobe.js");
 const { classifySdkError } = await qa.load(lanePath + "errors.js");
 const { appendLoginSlot } = await qa.load("node_modules/@earendil-works/pi-ai/dist/auth/pool/slots.js");
 const { resolvePromptCacheTtlSeconds } = await qa.load("node_modules/@earendil-works/pi-ai/dist/utils/prompt-cache-ttl.js");
@@ -102,9 +103,11 @@ test("PASS: quota failover persists only the failing slot and expiry recovers it
   const recovered = [];
   await collect(lane.queryWithAuthLane(request({ createAttempt: attemptNames(recovered) })));
   assert.deepEqual(recovered, ["a"]);
-  // Expiry clears the attempt's view, not auth.json.
-  assert.equal((await store.read(provider)).accounts[0].blockedUntil, epoch + 60_000);
-  console.log("PASS_QUOTA", JSON.stringify({ attempts: names, recovered, persistedExpiry: epoch + 60_000 }));
+  // 5.1.51 persists the successful probe by clearing the stale account block.
+  const served = (await store.read(provider)).accounts[0];
+  assert.equal(served.blockedUntil, undefined);
+  assert.equal(served.blockReason, undefined);
+  console.log("PASS_QUOTA", JSON.stringify({ attempts: names, recovered, persistedExpiry: served.blockedUntil }));
 });
 
 test("a Claude session-limit reset in New York time blocks until the provider reset", async () => {
@@ -174,8 +177,9 @@ test("PASS: visible output prevents replay, auth error locks only one slot, newe
   assert.equal(attempts, 1);
   const saved = await store.read(provider);
   assert.equal(saved.accounts[0].blockReason, "auth_error");
-  assert.equal(saved.accounts[0].blockedUntil, undefined);
-  assert.equal(affinity.selectAccount(saved.accounts, { pinnedAccount: "a", now: epoch + 1e10 }).name, "b");
+  assert.equal(saved.accounts[0].blockedUntil, epoch + AUTH_BLOCK_REPROBE_MS);
+  assert.equal(affinity.selectAccount(saved.accounts, { pinnedAccount: "a", now: epoch + AUTH_BLOCK_REPROBE_MS - 1 }).name, "b");
+  assert.equal(affinity.selectAccount(saved.accounts, { pinnedAccount: "a", now: epoch + AUTH_BLOCK_REPROBE_MS }).name, "a");
   const fresh = slot("a", { access: "fresh", expires: epoch + 7_200_000 });
   const merged = appendLoginSlot(saved, accounts.upsertAccount(saved, fresh));
   assert.equal(merged.accounts[0].access, "fresh");

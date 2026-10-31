@@ -4,10 +4,25 @@
 // Needs a prepared host (`npm run link-host`). Every step runs even after a failure, so one run
 // reports everything; the exit code is 1 when any step failed. `npm run ci:hook` runs it before each push.
 import { spawn, spawnSync } from "node:child_process";
-import { readdirSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const root = join(import.meta.dir, "..");
+
+function distSnapshot(directory: string, prefix = ""): Map<string, string> {
+	const snapshot = new Map<string, string>();
+	for (const entry of readdirSync(directory, { withFileTypes: true })) {
+		const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+		const path = join(directory, entry.name);
+		if (entry.isDirectory()) {
+			for (const [file, hash] of distSnapshot(path, relative)) snapshot.set(file, hash);
+		} else if (entry.isFile()) {
+			snapshot.set(relative, createHash("sha256").update(readFileSync(path)).digest("hex"));
+		}
+	}
+	return snapshot;
+}
 
 interface Step {
 	name: string;
@@ -40,6 +55,7 @@ const skillTests = readdirSync(join(root, "skills"))
 	.map((skill) => join("skills", skill, "test"))
 	.filter((dir) => existsSync(join(root, dir)))
 	.flatMap((dir) => readdirSync(join(root, dir)).filter((f) => f.endsWith(".test.mjs")).map((f) => join(dir, f)));
+const distBeforeBuild = distSnapshot(join(root, "dist"));
 
 const steps: Step[] = [
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
@@ -47,8 +63,10 @@ const steps: Step[] = [
 		name: "build + dist parity",
 		argv: ["npm", "run", "--silent", "build"],
 		after: async () => {
-			const status = await run(["git", "status", "--porcelain", "--", "dist"]);
-			return status.out.trim() ? `dist/ differs from a fresh build; commit the rebuilt files:\n${status.out}` : undefined;
+			const after = distSnapshot(join(root, "dist"));
+			const changed = [...new Set([...distBeforeBuild.keys(), ...after.keys()])]
+				.filter((file) => distBeforeBuild.get(file) !== after.get(file));
+			return changed.length > 0 ? `build changed dist/; rebuild and commit the generated files:\n${changed.map((file) => `  ${file}`).join("\n")}` : undefined;
 		},
 	},
 	{ name: "bun tests", argv: ["bun", "test"] },

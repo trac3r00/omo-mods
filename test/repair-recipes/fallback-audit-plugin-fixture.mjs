@@ -45,10 +45,10 @@ export function pluginFixture(source, SettingsManager) {
   function invoke(name, args) {
     const functions = new Map([[name, named(name)]]);
     const values = new Map();
-    for (let attempt = 0; attempt < 40; attempt++) {
+    function evaluate(expression) {
+      for (let attempt = 0; attempt < 40; attempt++) {
       try {
-        const fn = new Function(...values.keys(), `${[...functions.values()].join("\n")}\nreturn ${name};`)(...values.values());
-        return fn(...args);
+        return new Function(...values.keys(), `${[...functions.values()].join("\n")}\nreturn (${expression});`)(...values.values());
       } catch (error) {
         if (!(error instanceof ReferenceError)) throw error;
         const missing = /^([\w$]+) is not defined$/.exec(error.message)?.[1];
@@ -58,11 +58,15 @@ export function pluginFixture(source, SettingsManager) {
           functions.set(missing, named(missing));
           continue;
         }
-        // The pure resolver reads alias/default-chain objects and a forbidden-key
-        // Set. Evaluate their literal initializers, not empty replacements.
+        // 5.1.51's default chains reference shared model constants and pure
+        // release filters. Resolve those real dependencies, never empty stand-ins.
         const identifier = missing.replaceAll("$", "\\$");
-        const init = new RegExp(`(?<![\\w$])${identifier}=(new Set\\(\\[|\\{|/)`).exec(source);
+        const init = new RegExp(`(?<![\\w$])${identifier}=(new Set\\(\\[|\\{|\\[|/|![01]\\b)`).exec(source);
         assert.ok(init, `literal initializer for ${missing}`);
+        if (/^![01]$/.test(init[1])) {
+          values.set(missing, init[1] === "!0");
+          continue;
+        }
         const open = init.index + init[0].length - 1;
         if (source[open] === "/") {
           let end = open + 1;
@@ -84,12 +88,18 @@ export function pluginFixture(source, SettingsManager) {
           continue;
         }
         const isSet = init[1].startsWith("new Set");
-        const end = balanced(open, isSet ? "[" : "{", isSet ? "]" : "}");
-        const literal = new Function(`return (${source.slice(open, end)});`)();
+        const isArray = source[open] === "[";
+        const end = balanced(open, isArray ? "[" : "{", isArray ? "]" : "}");
+        const literal = evaluate(source.slice(open, end));
         values.set(missing, isSet ? new Set(literal) : literal);
       }
+      }
+      throw new Error("Plugin pure-function dependency graph did not settle");
     }
-    throw new Error("Plugin pure-function dependency graph did not settle");
+    // Invoke inside evaluate so dependencies first read by the function body
+    // use the same bounded resolver as dependencies inside literal initializers.
+    values.set("__fixtureArgs", args);
+    return evaluate(`${name}(...__fixtureArgs)`);
   }
   const resolver = containing("\\.modelOverride", body =>
     body.includes("availableAgents") && body.includes("getAvailable"));
