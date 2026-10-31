@@ -8,6 +8,7 @@ const { DefaultResourceLoader } = await qa.load("dist/core/resource-loader.js");
 const { SettingsManager } = await qa.load("dist/core/settings-manager.js");
 const { SessionManager } = await qa.load("dist/core/session-manager.js");
 const { streamInternalModel } = await qa.load("dist/core/internal-model-request.js");
+const { streamWithCredentialRotation } = await qa.load("dist/core/credential-pool/rotation-stream.js");
 const { SelectorCooldowns } = await qa.load("dist/core/retry-fallback/cooldown.js");
 const { lazyStream } = await qa.load("node_modules/@earendil-works/pi-ai/dist/index.js");
 const { classifyCredentialFailure } = await qa.load("dist/core/credential-pool/classify.js");
@@ -218,6 +219,41 @@ test("D4: temporary quota-reader outage must not move a warm account", async t =
   assert.deepEqual(trace(f), [`${primary}/a`], "unknown quota pauses rather than authorizing generation");
   assert.equal(result.stopReason, "error");
   assert.ok(result.errorMessage.startsWith("senpi:no-turn-retry:"));
+});
+
+test("D13: model-scoped cooldown on a pinned Codex account must preserve its healthy sibling", async t => {
+  const f = await setup(t, { pinned: "a" });
+  const sources = await f.runtime.credentialRotationSources(f.model, { sessionId: "model-cooldown" });
+  assert.ok(sources, "the real model runtime exposes the stored Codex account pool");
+  const now = Date.now();
+  sources.now = () => now;
+  const account = sources.credential.accounts.find(slot => slot.name === "a");
+  assert.ok(account);
+  const revision = await sources.repository.storedCredentialRevision(sources.providerId, account.name, {
+    key: account.key, access: account.access, refresh: account.refresh,
+  });
+  const blockedUntil = now + 60_000;
+  await sources.repository.mutateSlotState(sources.providerId, "stored", account.name, current => ({
+    ...current,
+    credentialRevision: revision,
+    modelBlocks: { ...(current?.modelBlocks ?? {}), [f.model.id]: { blockedUntil } },
+  }));
+  sources.getCodexUsage = async () => quota();
+  const attempts = [];
+  const stream = streamWithCredentialRotation({
+    sources, modelId: f.model.id, affinityKey: "model-cooldown",
+    runAttempt: async slot => ({
+      async *[Symbol.asyncIterator]() {
+        attempts.push(slot.name);
+        yield { type: "done", reason: "stop", message: message(f.model) };
+      },
+    }),
+  });
+  for await (const _event of stream) {}
+  const state = await sources.repository.listSlots(sources.providerId, "stored");
+  t.diagnostic(`selected=${JSON.stringify(attempts)}; modelBlock=${state.a?.modelBlocks?.[f.model.id]?.blockedUntil}`);
+  assert.deepEqual(attempts, ["b"], "the model-blocked pin is unavailable, but its unblocked sibling can serve");
+  assert.equal(state.a?.modelBlocks?.[f.model.id]?.blockedUntil, blockedUntil, "success on b must preserve a's separate model cooldown");
 });
 
 test("control: main session pause blocks 503 model fallback", async t => {

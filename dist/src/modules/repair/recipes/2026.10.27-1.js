@@ -19,7 +19,7 @@ export const recipe = {
         {
             "path": "dist/core/credential-pool/rotation-stream.js",
             "beforeSha256": "b711bd77d8237e196b943f9fe5fc411275adad472ec5a801aa77a7183a3c2812",
-            "afterSha256": "3c062973085d9ed357516f4efe748c550f7c1dda5abf889215103a9215ece386",
+            "afterSha256": "92d9a9ed56904aea37f5067a019a655ee2f1c749987ac7bc99ddb107def371fe",
             "edits": [
                 {
                     "before": "ort { createHash, randomUUID } from \"node:crypto\";\nimport { applyAccountOrder, rendezvousOrder } from \"@earendil-works/pi-ai/auth/pool/select\";\n",
@@ -88,6 +88,21 @@ export const recipe = {
                 {
                     "before": "            admitted = await admitCodexQuota(sources, inventory);\n",
                     "after": "            admitted = await admitCodexQuota(sources, inventory);\n            // WHAM proved every account exhausted, rather than an unknown quota or a busy lease.\n            // Preserve that account-wide verdict for the native model-fallback controller.\n            if (admitted.length > 0 && admitted.every((slot) =>\n                slot.blockReason === \"account_disabled\" && slot.quotaUnavailable === false))\n                throw new Error(\"No credential slots available: ChatGPT usage limit has been reached\");\n"
+                },
+                {
+                    "before": "return admitted.filter((slot) => slots.some((candidate) => candidate.name === slot.name && candidate.lane === slot.lane));",
+                    "after": "const admittedBySlot = new Map(admitted.map((slot) => [`${slot.lane}\\0${slot.name}`, slot]));\n            return slots.flatMap((candidate) => {\n                const assessment = admittedBySlot.get(`${candidate.lane}\\0${candidate.name}`);\n                if (!assessment)\n                    return [];\n                return [{\n                    ...candidate,\n                    ...(assessment.quotaTier === undefined ? {} : { quotaTier: assessment.quotaTier }),\n                    ...(assessment.quotaUnavailable === undefined ? {} : { quotaUnavailable: assessment.quotaUnavailable }),\n                    ...(assessment.quotaAdmissionFailed === undefined ? {} : { quotaAdmissionFailed: assessment.quotaAdmissionFailed }),\n                    ...(assessment.blockReason === \"account_disabled\" ? { blockReason: assessment.blockReason } : {}),\n                }];\n            });"
+                }
+            ],
+            "superseded": [
+                {
+                    "afterSha256": "3c062973085d9ed357516f4efe748c550f7c1dda5abf889215103a9215ece386",
+                    "edits": [
+                        {
+                            "before": "return admitted.filter((slot) => slots.some((candidate) => candidate.name === slot.name && candidate.lane === slot.lane));",
+                            "after": "const admittedBySlot = new Map(admitted.map((slot) => [`${slot.lane}\\0${slot.name}`, slot]));\n            return slots.flatMap((candidate) => {\n                const assessment = admittedBySlot.get(`${candidate.lane}\\0${candidate.name}`);\n                if (!assessment)\n                    return [];\n                return [{\n                    ...candidate,\n                    ...(assessment.quotaTier === undefined ? {} : { quotaTier: assessment.quotaTier }),\n                    ...(assessment.quotaUnavailable === undefined ? {} : { quotaUnavailable: assessment.quotaUnavailable }),\n                    ...(assessment.quotaAdmissionFailed === undefined ? {} : { quotaAdmissionFailed: assessment.quotaAdmissionFailed }),\n                    ...(assessment.blockReason === \"account_disabled\" ? { blockReason: assessment.blockReason } : {}),\n                }];\n            });"
+                        }
+                    ]
                 }
             ]
         },

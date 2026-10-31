@@ -21,7 +21,7 @@ management, and request health handling remain in place.
 | Apply and status | Recipe applies; status reports `patched` with `account-routing` coverage. |
 | Idempotence | A second apply changes zero files. |
 | Revert | All original file bytes are restored exactly. |
-| Behavior suite on the copy | 198 passed, zero failed; two pre-existing conditional skill-cap skips. Includes the entitlement-vs-exhaustion, account rotation, recovery and thinking-rung cases. |
+| Behavior suite on the copy | 199 passed, zero failed; two pre-existing conditional skill-cap skips. Includes entitlement-vs-exhaustion, account rotation, recovery, thinking-rung, and D13 model-scoped cooldown cases. |
 | Startup smoke, offline | Bundled Senpi and OmO CLI `--version` and `--help` checks passed with network access blocked. |
 | Repository gate | `bun scripts/ci.ts`: typecheck, build plus dist parity, Bun tests, and bundled skill tests all pass. |
 
@@ -32,6 +32,13 @@ usage. The corresponding regression and native-preservation cases are in
 `native-fallback-20261027.case.mjs`, `fallback-audit-engine.case.mjs`, and
 the other `fallback-audit-*.case.mjs` files. The account-management behavior
 is exercised by `account-management-20261027.case.mjs`.
+
+D13 covers a pinned account with a live block for the requested model while
+another account remains healthy. The pre-fix recipe selected the pinned
+account and its successful response cleared the block. The corrected join
+keeps the model-aware candidate fields while applying quota annotations from
+the full inventory; the isolated post-fix trace selects the healthy sibling
+and retains the cooldown on the pinned account.
 
 No installed runtime files were changed during qualification. This report
 records a disposable-copy qualification, not installation on a live OmO

@@ -13,8 +13,9 @@ Preimages were derived from the existing, unpatched installed reference at
 `/Users/cminseo/.bun/install/global/node_modules/omo-ai`, read-only. No install,
 pack, downgrade, or live repair was used. These are installed-reference bytes,
 not a claim of fresh npm tarball provenance. The retained payloads are
-`../patches/account-routing-2026.10.27-1.json` and
-`../patches/account-management-2026.10.27-1.json`.
+`../patches/account-routing-2026.10.27-1.json`,
+`../patches/account-management-2026.10.27-1.json`, and
+`../patches/account-routing-health-2026.10.27-1.json`.
 
 Generation (stdout applied with apply_patch; all hashes come from the tool):
 
@@ -22,18 +23,21 @@ Generation (stdout applied with apply_patch; all hashes come from the tool):
 node scripts/recipe-amend.ts 2026.10.27-1 "$ENGINE" --new \
   --scope account-routing --omo-version 5.1.51 --stdout \
   src/modules/repair/patches/account-routing-2026.10.27-1.json \
-  src/modules/repair/patches/account-management-2026.10.27-1.json
+  src/modules/repair/patches/account-management-2026.10.27-1.json \
+  src/modules/repair/patches/account-routing-health-2026.10.27-1.json
 ```
 
 The combined recipe contains 45 files (including four new helper files)
-and 342 bounded edits. Of the 311 legacy routing edits, 227 are
+and 343 bounded edits. Of the 311 legacy routing edits, 227 are
 unchanged, 77 are semantically rebased, and 7 are dropped because the native
 compaction resolver now provides them. The two additional rebases carry the
 native session identity into both remote-compaction header paths. One
 additional bounded edit keeps the new `accountFallback=false` selector
 consistent with CLI/sticky affinity. Seven further bounded edits resolve the
 native suppression conflict described below; the internal request helper
-also understands thinking rungs.
+also understands thinking rungs. One final health-join edit preserves
+model-specific cooldown overlays when full-inventory quota assessments are
+merged back into request candidates.
 Thirty of the 31 scoped management edits carry over unchanged; its launcher
 snapshot bypass is deduplicated with the routing launcher edit. There are no
 superseded entries: no recipe for this exact build was previously released.
@@ -184,6 +188,12 @@ would discard those protections, so it was rejected.
   still controls which accounts may be used. The billing fixture now provides
   another provider and verifies that the exhausted provider's sibling model
   is bypassed rather than requiring the obsolete same-provider switch.
+- Quota admission is computed on the full account inventory so a concurrent
+  probe lease cannot hide usable quota. Joining that assessment back to the
+  request candidates now retains each model-aware slot object and overlays
+  only quota fields. Without this, the join discarded a pinned account's live
+  model-specific cooldown; the D13 regression proves the healthy sibling is
+  selected and the blocked account's cooldown survives the successful turn.
 
 The original 14 failures and their dispositions are individually recorded in
 the qualification report. Fixture-only changes supply required absolute
