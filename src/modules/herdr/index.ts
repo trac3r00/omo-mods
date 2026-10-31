@@ -4,10 +4,11 @@ import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { defaultRunner, inHerdr } from "../../shared/herdr.ts";
-import { coreRunner, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.ts";
+import { coreRunner, hasApp, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.ts";
 import { socketSend } from "../../shared/herdr-socket.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
+import { RemotePaneArranger } from "./arranger.ts";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.ts";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig, type FreezePolicy } from "./runtime.ts";
 
@@ -44,6 +45,8 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	let dataDir: string | undefined;
 	let ctxRef: ExtensionContext | undefined;
 	let watcher: ReturnType<typeof setInterval> | undefined;
+	let arrangerTimer: ReturnType<typeof setInterval> | undefined;
+	let arranger: RemotePaneArranger | undefined;
 	let renameAttempted = false;
 	let lastLabel: string | undefined;
 	const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
@@ -83,10 +86,20 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("session_start", async (event, ctx) => {
 		ctxRef = ctx;
 		dataDir = extensionDataDir(ctx.agentDir);
-		if (ctx.mode === "tui" && inHerdr() && ((event.reason === "startup" && !renameAttempted) || event.reason === "new")) {
+		const title = ctx.sessionManager.getSessionName?.();
+		// A reload, resume or fork keeps the space name unless the session already has a task title: the space may have
+		// been named by hand, but a titled session whose space was never renamed (e.g. the module arrived by reload) catches up.
+		const catchUp = Boolean(title) && (event.reason === "reload" || event.reason === "resume" || event.reason === "fork");
+		if (ctx.mode === "tui" && inHerdr() && ((event.reason === "startup" && !renameAttempted) || event.reason === "new" || catchUp)) {
 			renameAttempted = true;
 			// Not awaited: OmO runs session_start handlers one after another, so a socket round trip here held up every later module.
-			renaming = rename(ctx, ctx.sessionManager.getSessionName?.()).catch((error: unknown) => health.recordError("herdr workspace rename", error));
+			renaming = rename(ctx, title).catch((error: unknown) => health.recordError("herdr workspace rename", error));
+		}
+		// The arranger serves the window, not this session's terminal: the shared RPC host has no HC_TERMINAL_ID.
+		// It only uses hc/herdr-app, so engine-seam health (renaming/reporting/watchdog) does not gate it.
+		if (ctx.mode === "tui" && hasApp() && !arrangerTimer) {
+			arranger = new RemotePaneArranger(dataDir);
+			arrangerTimer = safeInterval("herdr remote pane arranger", () => arranger?.tick(), 3_000);
 		}
 		if (ctx.mode !== "tui" || !inLegacyHerdr() || process.platform !== "darwin" || watcher) return;
 		watcher = safeInterval("herdr freeze watchdog", tick, WATCH_MS);
@@ -94,10 +107,16 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	pi.on("session_info_changed", async (event, ctx) => {
 		if (ctx.mode !== "tui" || !inHerdr() || !ctxRef) return;
+		// The startup rename runs unawaited; let it land first so it cannot overwrite the task title with the folder name.
+		await renaming;
 		await rename(ctx, event.name);
 	});
 
 	pi.on("session_shutdown", async () => {
+		if (arrangerTimer) clearInterval(arrangerTimer);
+		arrangerTimer = undefined;
+		await arranger?.settled();
+		arranger = undefined;
 		await renaming;
 		renaming = undefined;
 		if (watcher) clearInterval(watcher);

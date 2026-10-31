@@ -1,5 +1,8 @@
 import { type CoreBlockKind, osc7501 } from "../../shared/herdr-core.ts";
-import { REPORTER_AGENT, type ReporterState, selectReport } from "./reporter.ts";
+import { type ReporterState, selectReport } from "./reporter.ts";
+
+/** The app name Herdr.app shows (and picks the OmO icon from); terminal herdr still knows OmO as "pi". */
+export const CORE_REPORTER_APP = "omo";
 
 export function blockKind(id: string, label: string | undefined): CoreBlockKind {
 	return /permission|approv|allow/i.test(`${id} ${label ?? ""}`) ? "permission" : "question";
@@ -23,7 +26,7 @@ export class CoreReporter {
 		const report = selectReport(this.state);
 		const first = this.state.blocked.entries().next();
 		const kind = report.state === "blocked" && !first.done ? blockKind(first.value[0], first.value[1]) : undefined;
-		return osc7501({ state: report.state, app: REPORTER_AGENT, ...(kind ? { kind } : {}), ...(report.message ? { msg: report.message } : {}) });
+		return osc7501({ state: report.state, app: CORE_REPORTER_APP, ...(kind ? { kind } : {}), ...(report.message ? { msg: report.message } : {}) });
 	}
 
 	publish(force = false): void {

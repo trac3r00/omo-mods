@@ -43,11 +43,14 @@ export function hcBin(env = process.env) {
 export function herdrAppBin(env = process.env) {
     return env.HERDR_APP_BIN_PATH || onPath("herdr-app", env) || join(homedir(), ".local", "bin", "herdr-app");
 }
-async function readCoreDoc(name, signal) {
+export function hasApp() {
+    return existsSync(herdrAppBin());
+}
+async function readCoreDoc(name, signal, on) {
     const child = spawn(hcBin(), ["connect"], { stdio: ["pipe", "pipe", "ignore"], ...(signal ? { signal } : {}) });
     const timer = setTimeout(() => child.kill(), 5_000);
     try {
-        child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.get", params: { name } })}\n`);
+        child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.get", params: { name, ...(on ? { on } : {}) } })}\n`);
         let buffered = "";
         for await (const chunk of child.stdout) {
             buffered += String(chunk);
@@ -66,6 +69,18 @@ async function readCoreDoc(name, signal) {
         child.kill();
     }
 }
+/**
+ * The environment for one `hc` call. Sent from inside an hc terminal, `hc send` wraps the text as a message from
+ * that terminal (`<hc from="t20">/reload</hc>`), which the receiving program no longer sees as a slash command.
+ * A slash command is for the program, not a message to its agent, so it goes without the sender's terminal id.
+ */
+export function hcEnv(args, env = process.env) {
+    const text = args[0] === "send" ? args.at(-1) : undefined;
+    if (!text?.trimStart().startsWith("/") || env.HC_TERMINAL_ID === undefined)
+        return env;
+    const { HC_TERMINAL_ID: _sender, ...rest } = env;
+    return rest;
+}
 /** `hc wait` blocks for its own --timeout (seconds), so its call gets that long plus a margin; every other call 8 s. */
 export function hcCallTimeoutMs(program, args) {
     if (program !== "hc" || args[0] !== "wait")
@@ -74,8 +89,8 @@ export function hcCallTimeoutMs(program, args) {
     return (Number.isFinite(seconds) && seconds > 0 ? seconds : 180) * 1_000 + 15_000;
 }
 export const defaultCoreExec = async (program, args, signal) => program === "doc"
-    ? readCoreDoc(args[0] ?? "", signal)
-    : (await execFileAsync(program === "hc" ? hcBin() : herdrAppBin(), [...args], { timeout: hcCallTimeoutMs(program, args), maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) })).stdout;
+    ? readCoreDoc(args[0] ?? "", signal, args[1])
+    : (await execFileAsync(program === "hc" ? hcBin() : herdrAppBin(), [...args], { timeout: hcCallTimeoutMs(program, args), maxBuffer: 16 * 1024 * 1024, ...(program === "hc" ? { env: hcEnv(args) } : {}), ...(signal ? { signal } : {}) })).stdout;
 export function parseTabNode(value) {
     if (!isRecord(value) || typeof value.id !== "string" || typeof value.type !== "string")
         return undefined;
@@ -127,6 +142,29 @@ export function shareWeights(container, child, share) {
     const wanted = Math.min(0.95, Math.max(0.05, share)) * total;
     const rest = total - child.weight;
     return container.children.map((c) => ({ id: c.id, weight: Number((c.id === child.id ? wanted : rest > 0 ? (c.weight * (total - wanted)) / rest : (total - wanted) / (container.children.length - 1)).toFixed(4)) }));
+}
+/** Size a newly split pair; `share` is the new terminal's share of the original pane. */
+export async function sizeCoreSplit(exec, from, created, share, signal) {
+    const slash = created.indexOf("/");
+    const machine = slash >= 0 ? created.slice(0, slash) : undefined;
+    const local = (address) => machine && address.startsWith(`${machine}/`) ? address.slice(machine.length + 1) : address;
+    const tree = tabShowing(JSON.parse(await exec("doc", ["herdr-app", ...(machine ? [machine] : [])], signal)), local(created));
+    const path = tree ? pathTo(tree, local(created)) : undefined;
+    const parent = path?.at(-2);
+    const origin = parent?.children.find((c) => c.terminal === local(from));
+    const fresh = path?.at(-1);
+    if (!parent || !origin || !fresh)
+        return false;
+    const pair = parent.children.length === 2 ? 2 : origin.weight + fresh.weight;
+    for (const { id, weight } of [
+        { id: origin.id, weight: Number((pair * (1 - share)).toFixed(4)) },
+        { id: fresh.id, weight: Number((pair * share).toFixed(4)) },
+    ]) {
+        const out = JSON.parse(await exec("app", ["do", "layout.resize", JSON.stringify({ id: machine ? `${machine}/${id}` : id, weight })], signal));
+        if (isRecord(out) && typeof out.error === "string")
+            throw new Error(`herdr-app layout.resize: ${out.error}`);
+    }
+    return true;
 }
 export function parseAppLs(text) {
     const doc = JSON.parse(text);
@@ -217,6 +255,29 @@ function flag(args, name) {
     const at = args.indexOf(name);
     return at >= 0 ? args[at + 1] : undefined;
 }
+const WINDOW_PROBE_MS = 10_000;
+let windowProbe;
+/**
+ * Whether a Herdr.app window answers on this machine. The `herdr-app` command alone is not one: a machine reached
+ * through `hc machine` may have it installed with no window running, and every herdr-app call there fails with
+ * "no Herdr window". The answer is kept for a few seconds, since a pane opening asks several times.
+ */
+export async function appWindowReady(exec, now = Date.now()) {
+    if (!exec && !hasApp())
+        return false;
+    if (windowProbe && now >= windowProbe.at && now - windowProbe.at < WINDOW_PROBE_MS)
+        return windowProbe.ready;
+    let ready;
+    try {
+        const status = JSON.parse(await (exec ?? defaultCoreExec)("app", ["status"]));
+        ready = !(isRecord(status) && typeof status.error === "string");
+    }
+    catch {
+        ready = false;
+    }
+    windowProbe = { at: now, ready };
+    return ready;
+}
 const defaultNotify = async (title, body) => {
     if (process.platform !== "darwin")
         return;
@@ -231,6 +292,7 @@ const defaultNotify = async (title, body) => {
  */
 export function coreRunner(options = {}) {
     const exec = options.exec ?? defaultCoreExec;
+    const appAvailable = async () => (options.hasApp ? options.hasApp() : options.exec ? true : appWindowReady());
     const notify = options.notify ?? defaultNotify;
     const wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     const git = options.git ?? (async (cwd, args) => (await execFileAsync("git", [...args], { cwd, timeout: 30_000 })).stdout);
@@ -272,20 +334,6 @@ export function coreRunner(options = {}) {
         for (const { id, weight } of weights)
             await appDo("layout.resize", { id, weight });
     };
-    /** The new pane gets `share` of the space the pane it split from had; herdr-app itself always splits evenly. */
-    const sizeSplit = async (from, created, share) => {
-        const path = pathTo((await tabTree(created)) ?? { id: "", type: "", weight: 1, children: [] }, created);
-        const parent = path?.at(-2);
-        const origin = parent?.children.find((c) => c.terminal === from);
-        const fresh = path?.at(-1);
-        if (!parent || !origin || !fresh)
-            return;
-        const pair = parent.children.length === 2 ? 2 : origin.weight + fresh.weight;
-        await applyWeights([
-            { id: origin.id, weight: Number((pair * (1 - share)).toFixed(4)) },
-            { id: fresh.id, weight: Number((pair * share).toFixed(4)) },
-        ]);
-    };
     return async (args) => {
         const [group, verb, ...rest] = args;
         if (group === "--version")
@@ -311,6 +359,12 @@ export function coreRunner(options = {}) {
                     const focusedTerminal = focus ? (await terminals().catch(() => [])).find((t) => t.pane === focus)?.terminal : undefined;
                     return ok({ layout: { area: nodeSpan(tree, sizes), panes, zoomed: false, ...(focusedTerminal && sizes.has(focusedTerminal) ? { focused_pane_id: focusedTerminal } : {}) } });
                 }
+                if (!(await appAvailable())) {
+                    // No window on this machine: herdr-core knows each terminal's size but not the tab around it.
+                    const t = await get(self);
+                    const rect = { width: t.cols ?? 0, height: t.rows ?? 0 };
+                    return ok({ layout: { area: rect, panes: [{ pane_id: self, rect }], zoomed: false } });
+                }
                 const all = await terminals();
                 const tabId = all.find((t) => t.terminal === self)?.tabId;
                 const inTab = tabId ? all.filter((t) => t.tabId === tabId) : [];
@@ -328,6 +382,24 @@ export function coreRunner(options = {}) {
                 const focusedTerminal = inTab.find((t) => t.pane === focus)?.terminal;
                 return ok({ layout: { area: { width, height }, panes, zoomed: false, ...(focusedTerminal ? { focused_pane_id: focusedTerminal } : {}) } });
             }
+            if (verb === "split" && !(await appAvailable())) {
+                // No window here (a remote machine): a terminal labelled with the session's space and tab is shown in that tab.
+                const from = flag(rest, "--pane");
+                const own = from ? await get(from) : undefined;
+                const space = own?.labels["herdr.space"];
+                if (!space || !from)
+                    throw new Error(`terminal ${from ?? "?"} is not shown in a Herdr window`);
+                const tab = own?.labels["herdr.tab"];
+                const direction = flag(rest, "--direction") === "down" ? "down" : "right";
+                const ratio = flag(rest, "--ratio");
+                const created = JSON.parse(await hc(["run", "--bg", "--json", "--label", `herdr.space=${space}`, ...(tab ? ["--label", `herdr.tab=${tab}`] : []),
+                    "--label", `omo.split.from=${from}`, "--label", `omo.split.direction=${direction}`, ...(ratio !== undefined ? ["--label", `omo.split.ratio=${ratio}`] : []),
+                    "--label", `omo.owner=${from}`, "--", process.env.SHELL || "/bin/zsh"]));
+                const address = isRecord(created) && typeof created.address === "string" ? created.address : undefined;
+                if (!address)
+                    throw new Error("hc did not report the new terminal");
+                return ok({ pane: { pane_id: address } });
+            }
             if (verb === "split") {
                 const from = flag(rest, "--pane");
                 const direction = flag(rest, "--direction") === "down" ? "down" : "right";
@@ -342,7 +414,7 @@ export function coreRunner(options = {}) {
                 // Legacy --ratio is the share the original pane keeps.
                 const keep = Number(flag(rest, "--ratio"));
                 if (from && Number.isFinite(keep) && keep > 0 && keep < 1)
-                    await sizeSplit(from, created.terminal, 1 - keep).catch(() => undefined);
+                    await sizeCoreSplit(exec, from, created.terminal, 1 - keep, options.signal).catch(() => undefined);
                 return ok({ pane: { pane_id: created.terminal } });
             }
             if (verb === "size") {
@@ -403,7 +475,7 @@ export function coreRunner(options = {}) {
                 return ok({});
             }
             if (verb === "close" && rest[0]) {
-                const target = await paneOf(rest[0]);
+                const target = (await appAvailable()) ? await paneOf(rest[0]) : undefined;
                 if (target)
                     await appDo("pane.close", { pane: target.pane });
                 else
