@@ -64,7 +64,7 @@ test("PASS: title uses parent CLI pin; internal streams fail over before output"
   try {
     const title = await generateSessionTitle({
       model, firstPrompt: "Audit Claude subscription account selection",
-      auth: {}, sessionId: "title-parent",
+      auth: {}, sessionId: "title-parent", baseOptions: { cwd: qa.fixture("title-cwd") },
       retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 },
       streamFn: (m, c, o) => streamInternalModel(
         { streamSimple: streamAnthropicSubscription }, m, c,
@@ -96,6 +96,7 @@ test("D7: compaction's fresh sessionId must inherit the affinity parent's explic
   try {
     const stream = streamInternalModel({ streamSimple: streamAnthropicSubscription }, model, context, {
       sessionId: "compaction-request-uuid", affinitySessionId: "compaction-parent", purpose: "compaction",
+      cwd: qa.fixture("compaction-cwd"),
     });
     const result = await stream.result();
     assert.equal(result.stopReason, "stop", result.errorMessage);

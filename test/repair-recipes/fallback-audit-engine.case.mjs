@@ -8,6 +8,7 @@ const { DefaultResourceLoader } = await qa.load("dist/core/resource-loader.js");
 const { SettingsManager } = await qa.load("dist/core/settings-manager.js");
 const { SessionManager } = await qa.load("dist/core/session-manager.js");
 const { streamInternalModel } = await qa.load("dist/core/internal-model-request.js");
+const { streamWithCredentialRotation } = await qa.load("dist/core/credential-pool/rotation-stream.js");
 const { SelectorCooldowns } = await qa.load("dist/core/retry-fallback/cooldown.js");
 const { lazyStream } = await qa.load("node_modules/@earendil-works/pi-ai/dist/index.js");
 const { classifyCredentialFailure } = await qa.load("dist/core/credential-pool/classify.js");
@@ -19,6 +20,7 @@ delete process.env.HERDR_SOCKET;
 delete process.env.HERDR_PANE_ID;
 const primary = "gpt-6-astra";
 const fallback = "gpt-5.6-sol";
+const alternate = "deepseek/deepseek-v4-pro-0813";
 const token = name => `test.${Buffer.from(JSON.stringify({
   "https://api.openai.com/auth": { chatgpt_account_id: name },
 })).toString("base64url")}.test`;
@@ -51,6 +53,7 @@ async function setup(t, { fail = () => undefined, usage = () => quota(), pinned 
   const accounts = ["a", "b"].map(name => ({ name, access: token(name), refresh: `synthetic-${name}`, expires: 9e12 }));
   const credentials = AuthStorage.inMemory({
     "chatgpt-subscription": { type: "oauth", ...accounts[0], ...(pinned ? { pinned } : {}), accounts },
+    openrouter: { type: "api_key", key: "synthetic-openrouter" },
   });
   const runtime = await ModelRuntime.create({ credentials, agentDir: dir, modelsPath: null, allowModelNetwork: false });
   const attempts = [];
@@ -73,6 +76,9 @@ async function setup(t, { fail = () => undefined, usage = () => quota(), pinned 
   };
   await runtime.registerNativeProvider({
     ...runtime.getProvider("chatgpt-subscription"), stream: produce, streamSimple: produce,
+  }, { refresh: false });
+  await runtime.registerNativeProvider({
+    ...runtime.getProvider("openrouter"), stream: produce, streamSimple: produce,
   }, { refresh: false });
   const resolve = runtime.credentialRotationSources.bind(runtime);
   runtime.credentialRotationSources = async (model, options) => {
@@ -133,12 +139,26 @@ test("control: parent retry policy remains session scoped across shared runtime 
 
 for (const error of ["429 rate limit", "401 unauthorized", "402 insufficient quota"]) {
   test(`control: ${error} exhausts accounts before model`, async t => {
-    const f = await setup(t, { fail: call => call.model === primary ? { error } : undefined });
+    // 5.1.51 suppresses an account-wide billing limit across this provider's
+    // models. Keep a same-provider rung first to prove it is bypassed.
+    const settings = error.startsWith("402") ? {
+      ...settingsValue, retry: { ...settingsValue.retry, fallbackChains: {
+        [`chatgpt-subscription/${primary}`]: [
+          `chatgpt-subscription/${fallback}:medium`, `openrouter/${alternate}:high`,
+        ],
+      } },
+    } : settingsValue;
+    const f = await setup(t, { settings, fail: call => call.model === primary ? { error } : undefined });
     const s = await f.session();
     await s.prompt("Audit.");
     record(t, f);
     assert.deepEqual(trace(f).slice(0, 2), [`${primary}/a`, `${primary}/b`]);
-    assert.equal(s.model.id, fallback);
+    assert.equal(s.model.id, error.startsWith("402") ? alternate : fallback);
+    if (error.startsWith("402")) {
+      assert.equal(s.model.provider, "openrouter");
+      assert.equal(f.attempts.some(call => call.model === fallback), false);
+      assert.equal(s._retryFallback.isProviderSpent("chatgpt-subscription"), true);
+    }
   });
 }
 
@@ -199,6 +219,41 @@ test("D4: temporary quota-reader outage must not move a warm account", async t =
   assert.deepEqual(trace(f), [`${primary}/a`], "unknown quota pauses rather than authorizing generation");
   assert.equal(result.stopReason, "error");
   assert.ok(result.errorMessage.startsWith("senpi:no-turn-retry:"));
+});
+
+test("D13: model-scoped cooldown on a pinned Codex account must preserve its healthy sibling", async t => {
+  const f = await setup(t, { pinned: "a" });
+  const sources = await f.runtime.credentialRotationSources(f.model, { sessionId: "model-cooldown" });
+  assert.ok(sources, "the real model runtime exposes the stored Codex account pool");
+  const now = Date.now();
+  sources.now = () => now;
+  const account = sources.credential.accounts.find(slot => slot.name === "a");
+  assert.ok(account);
+  const revision = await sources.repository.storedCredentialRevision(sources.providerId, account.name, {
+    key: account.key, access: account.access, refresh: account.refresh,
+  });
+  const blockedUntil = now + 60_000;
+  await sources.repository.mutateSlotState(sources.providerId, "stored", account.name, current => ({
+    ...current,
+    credentialRevision: revision,
+    modelBlocks: { ...(current?.modelBlocks ?? {}), [f.model.id]: { blockedUntil } },
+  }));
+  sources.getCodexUsage = async () => quota();
+  const attempts = [];
+  const stream = streamWithCredentialRotation({
+    sources, modelId: f.model.id, affinityKey: "model-cooldown",
+    runAttempt: async slot => ({
+      async *[Symbol.asyncIterator]() {
+        attempts.push(slot.name);
+        yield { type: "done", reason: "stop", message: message(f.model) };
+      },
+    }),
+  });
+  for await (const _event of stream) {}
+  const state = await sources.repository.listSlots(sources.providerId, "stored");
+  t.diagnostic(`selected=${JSON.stringify(attempts)}; modelBlock=${state.a?.modelBlocks?.[f.model.id]?.blockedUntil}`);
+  assert.deepEqual(attempts, ["b"], "the model-blocked pin is unavailable, but its unblocked sibling can serve");
+  assert.equal(state.a?.modelBlocks?.[f.model.id]?.blockedUntil, blockedUntil, "success on b must preserve a's separate model cooldown");
 });
 
 test("control: main session pause blocks 503 model fallback", async t => {
@@ -325,7 +380,7 @@ test("D8: pre-resolved non-Codex internal key must not bypass the account pool",
 });
 
 if (typeof ModelRuntime.prototype.prepareSimpleRequest === "function") {
-  test("D12: beta.90 prewarm must use the first turn's quota-admitted account", async t => {
+  test("D12: beta.90 prewarm must use the first turn's quota-admitted account", { timeout: 5000 }, async t => {
     const { buildPromptCachePrefixRequest } = await qa.load("dist/core/prompt-cache-prefix-request.js");
     const { createSessionPrewarm } = await qa.load("dist/core/extensions/builtin/cache-keepalive/session-prewarm.js");
     const f = await setup(t, { usage: name => quota(name === "a" ? 100 : 0) });
@@ -337,18 +392,30 @@ if (typeof ModelRuntime.prototype.prepareSimpleRequest === "function") {
       modelRuntime: f.runtime, getServiceTier: () => undefined,
       getBaseSystemPrompt: () => "Audit.", getBaseSystemPromptOptions: () => undefined,
     };
-    let settle, warmed;
+    let settle, warmed, activity;
+    const handlers = new Map();
     const complete = new Promise(resolve => { settle = resolve; });
-    const prewarm = createSessionPrewarm({ appendEntry: (_type, data) => settle(data) }, {
+    const prewarm = createSessionPrewarm({
+      appendEntry: (_type, data) => settle(data),
+      on: (name, handler) => handlers.set(name, handler),
+    }, {
       isPrewarmModel: () => true,
       warm: async (_model, _context, options) => {
         warmed = options.apiKey === token("a") ? "a" : "b";
         return { supported: true, usage: { input: 1, output: 0, cacheRead: 0, cacheWrite: 1 } };
       },
     });
-    prewarm.start({ model: f.model,
+    t.after(() => handlers.get("session_shutdown")());
+    prewarm.start({ model: f.model, isIdle: () => true, hasPendingMessages: () => false,
+      getPromptCacheKeepAliveSettings: () => ({ enabled: true }),
+      onUserActivity: callback => { activity = callback; return () => { activity = undefined; }; },
       getPromptCachePrefixRequest: ({ signal }) => buildPromptCachePrefixRequest(sources, signal) });
+    // Native prewarm now waits for a draft edit instead of sending at session start.
+    assert.equal(warmed, undefined);
+    assert.equal(typeof activity, "function");
+    activity("draft");
     const entry = await complete;
+    assert.equal(entry.phase, "warmed");
     await f.runtime.completeSimple(f.model, context, { sessionId: "warm" });
     t.diagnostic(`prewarm=${warmed}; phase=${entry.phase}; first-turn=${f.attempts[0].account}`);
     assert.equal(warmed, f.attempts[0].account);

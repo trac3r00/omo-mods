@@ -139,7 +139,8 @@ test("every session copy wires the recovery revision and releases before the pin
   const core = readFileSync(qa.enginePath("dist/core/agent-session.js"), "utf8");
   assert.match(core, /recoveryRevision: \(provider\) => providerRecoveryRevision\(this\._modelRuntime, provider\)/);
   const chunks = join(qa.root, "dist/bundle/chunks");
-  const sessions = readdirSync(chunks).map(name => readFileSync(join(chunks, name), "utf8")).filter(text => text.includes("async maybeRestorePrimary(revertPolicy){"));
+  const sessions = readdirSync(chunks).map(name => readFileSync(join(chunks, name), "utf8"))
+    .filter(text => /async maybeRestorePrimary\(revertPolicy(?:,boundary="turn")?\)\{/.test(text));
   assert.equal(sessions.length, 2, "the main chunk and the session worker");
   for (const text of sessions) {
     assert.match(text, /recoveryRevision:provider=>providerRecoveryRevision\(this\._modelRuntime,provider\)/);

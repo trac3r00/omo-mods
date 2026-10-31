@@ -1,5 +1,49 @@
 # Portable repair qualification
 
+## Combined account routing and Anthropic account management: OmO 5.1.51 / Senpi 2026.10.27-1
+
+The exact-build recipe `2026.10.27-1.ts` combines the full Codex/Claude
+account-routing repair with the Anthropic account-management changes. The
+reference was the existing, unpatched installed `omo-ai@5.1.51`; no package
+installation, live runtime repair, or version change was used.
+
+The old routing behavior was rebased onto OmO 5.1.51's account-wide
+`UnusableEntries`, provider suppression, and thinking-rung cooldowns. Model
+entitlement failures remain model-scoped and can fall through to a sibling
+model. Confirmed account-wide quota exhaustion uses native provider-wide
+suppression. Recovery clears the base selector without erasing independent
+thinking-rung cooldowns. Native account ordering, cooldowns, account
+management, and request health handling remain in place.
+
+| Qualification | Result |
+| --- | --- |
+| Fresh copy of the installed OmO package | Exact recipe match: omo-ai 5.1.51; Senpi, pi-ai and pi-tui 2026.10.27-1. |
+| Apply and status | Recipe applies; status reports `patched` with `account-routing` coverage. |
+| Idempotence | A second apply changes zero files. |
+| Revert | All original file bytes are restored exactly. |
+| Behavior suite on the copy | 199 passed, zero failed; two pre-existing conditional skill-cap skips. Includes entitlement-vs-exhaustion, account rotation, recovery, thinking-rung, and D13 model-scoped cooldown cases. |
+| Startup smoke, offline | Bundled Senpi and OmO CLI `--version` and `--help` checks passed with network access blocked. |
+| Repository gate | `bun scripts/ci.ts`: typecheck, build plus dist parity, Bun tests, and bundled skill tests all pass. |
+
+The native account-wide exhaustion behavior is retained; the legacy
+same-provider fallback after confirmed provider exhaustion is intentionally
+not restored. Unknown quota responses do not authorize generation or paid
+usage. The corresponding regression and native-preservation cases are in
+`native-fallback-20261027.case.mjs`, `fallback-audit-engine.case.mjs`, and
+the other `fallback-audit-*.case.mjs` files. The account-management behavior
+is exercised by `account-management-20261027.case.mjs`.
+
+D13 covers a pinned account with a live block for the requested model while
+another account remains healthy. The pre-fix recipe selected the pinned
+account and its successful response cleared the block. The corrected join
+keeps the model-aware candidate fields while applying quota annotations from
+the full inventory; the isolated post-fix trace selects the healthy sibling
+and retains the cooldown on the pinned account.
+
+No installed runtime files were changed during qualification. This report
+records a disposable-copy qualification, not installation on a live OmO
+process.
+
 ## Scoped account management (2026-10-25): OmO 5.1.45 / Senpi 2026.10.23-1
 
 This is an `account-management` mod, not qualification of the full legacy

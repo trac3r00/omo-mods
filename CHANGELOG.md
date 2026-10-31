@@ -33,6 +33,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Port the combined Codex/Claude account-routing and Anthropic account-management
+  repair to OmO 5.1.51 (Senpi 2026.10.27-1), preserving native account exhaustion
+  suppression, account-specific model cooldowns and thinking-rung cooldowns
+  while allowing model-entitlement fallback.
 - The 10-20 s freeze at every OmO start (prompt unresponsive, dashboard panes
   late) after updating to engine 2026.10.27-1. The engine compiled every cached
   MCP tool schema at startup, twice; a large catalog (the `rea` sidecar caches
