@@ -10,12 +10,12 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-10-29 for the 39 bundled skills:
+Measured on 2026-10-31 for the 40 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions | 7,495 characters | every turn |
-| Bodies | 234,651 characters total | only when invoked |
+| Descriptions | 7,768 characters | every turn |
+| Bodies | 242,152 characters total | only when invoked |
 | Largest body | 16,557 characters (`herdr`) | only when invoked |
 
 The hygiene test enforces a 280-character description, a 8,000-character
@@ -72,6 +72,7 @@ Similar-sounding skills, and the line between them:
 | Author a skill | `create-skills` | installing one, doing its domain task, repo docs (`init-deep`) |
 | Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`create-skills`), audience simplification (`eli5`) |
 | Create or refresh a project README | `init-readme` (delegated overhaul) or `readme-init` (light refresh) | the other one; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
+| Speed up, rebuild, or de-bloat tests and CI locally | `ci-test-rebuild` | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
 | Audit an answer or review completed work | `anti-bs` (invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
 
 ## Catalog
@@ -85,6 +86,7 @@ Similar-sounding skills, and the line between them:
 | `apps-handoff` | auto | Resume an OmO desktop thread in the CLI with history. Use for $apps-handoff <id>. | CLI sessions. | 6333 |
 | `appshot` | auto | Capture a macOS window, screen, or region as a still PNG with screencapture. Use for visual QA evidence or desktop state. | recording, OCR, UI judgment (visual-qa), or app data (finder). | 684 |
 | `browser-aside` | auto | Hand this session to Aside's browser chat on this model, then resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser) or Claude artifacts (claude-design). | 4106 |
+| `ci-test-rebuild` | auto | Rebuild a JS/TS repo's tests and checks to run locally with Bun: targeted pre-push gate, faster full runs, bloat removal, optional private CI box, proven by a before/after metrics table. Use when asked to speed up or de-bloat tests/CI. | one failing test (debugging). | 7436 |
 | `claude-design` | explicit | Create or revise Claude Artifacts: Docs, Slides, Design, Dashboards, through OmO's signed-in browser. Use only when invoked as $claude-design. | local frontend work (frontend) or plain browsing (browser). | 13006 |
 | `cleanup-worktrees` | auto | Use for approved Git worktree and branch cleanup. | PRs (finish-pr). | 9396 |
 | `create-skills` | auto | Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package or turn source material into skills. | installing skills, doing the domain task, or repo docs (init-deep). | 7714 |
@@ -103,7 +105,7 @@ Similar-sounding skills, and the line between them:
 | `moffice` | auto | Drive Word, Excel, and PowerPoint via macOS AppleScript: inspect, edit, create, export. Use for installed Office files or install status. | Pages/Numbers/Keynote, Notes (apple-suite), or screenshots (appshot). | 4046 |
 | `notion` | auto | Look up evidence-backed answers in a configured Notion workspace. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault), note-taking, or mere installation. | 6888 |
 | `obsidian-vault` | auto | Look up evidence-backed answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup with real notes. | note-taking, auto-indexing, or Notion (notion). | 7326 |
-| `omo-runner` | auto | Send heavy OmO work (mass-ulw, research, long runs) to remote runners and bring results back; set up the pool. Use when a long run starts or to inspect or create hosts. | fleet supervision (watcher). | 4891 |
+| `omo-runner` | auto | Send heavy OmO work (mass-ulw, research, long runs) to remote runners and bring results back; set up the pool. Use when a long run starts or to inspect or create hosts. | fleet supervision (watcher). | 4956 |
 | `optimize-omo-config` | auto | Inventory real OmO model access; prepare evidence-backed category and role routing proposals. Use when asked to optimize model routing. | applying config, inferring entitlement, or usage reporting. | 8150 |
 | `phone-facetime` | auto | Own Phone and FaceTime calls: open call URLs after confirmation, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages or Contacts editing (apple-suite) or iPhone UI (iphone-mirroring). | 3337 |
 | `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 10089 |
