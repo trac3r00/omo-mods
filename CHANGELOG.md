@@ -23,6 +23,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   works; zoom on/off isn't available there, and `/herdr doctor` reports
   herdr-core health. New overrides:
   `HC_BIN_PATH`, `HERDR_APP_BIN_PATH`.
+- `ci-test-rebuild` skill: rebuilds a JS/TS repository's tests and checks to
+  run locally with Bun (targeted pre-push gate, faster full runs, bloat
+  removal, optional private CI container on your own server) and reports a
+  measured before/after table that fails on lost tests or added bloat.
 - `apps-handoff` skill: `$apps-handoff <thread-id>` continues an OmO desktop
   (omo-apps) thread in a new CLI terminal (a Herdr tab, or Terminal.app) on the
   same session file, so its whole history, cwd and goal come along. A thread
