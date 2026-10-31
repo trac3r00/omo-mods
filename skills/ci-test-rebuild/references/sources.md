@@ -33,5 +33,12 @@ Read when checking where a rule came from or what is unverified.
   1.22 s median including SSH through the Proxmox host, 60/60 tests; failing
   test and type error pushes rejected with the remote branch unchanged;
   branch deletion ran nothing; no leftover run directories.
+- Observed 2026-10-31: in a bare repository with linked worktrees, git
+  exports `GIT_DIR` to hooks, and a test that builds its own fixture repo
+  then commits into the host branch (the pre-push gate failed and the branch
+  tip became the fixture commit). In `pre-receive`, the inherited variables
+  made such a test fail. Both hooks unset the git location variables before
+  running checks, and `bench.ts` strips them from its child processes;
+  re-run with the old and new hooks, only the old ones failed.
 - `scripts/bench.ts` parses Bun's `Ran N tests across M files.` summary
   lines; recheck the regex after a Bun output change.

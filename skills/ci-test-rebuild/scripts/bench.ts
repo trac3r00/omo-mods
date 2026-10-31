@@ -123,8 +123,12 @@ export function renderTable(rows: Row[]): string {
 
 class UsageError extends Error {}
 
+// Git exports these inside hooks; inherited, they make git ignore `cwd` and act on another repository.
+const GIT_LOCATION_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_QUARANTINE_PATH"];
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_LOCATION_VARS.includes(k)));
+
 async function sh(cmd: string[], cwd: string, timeoutMs = 60_000) {
-  const p = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
+  const p = Bun.spawn(cmd, { cwd, env: childEnv, stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code: await p.exited, text: out + err };
 }

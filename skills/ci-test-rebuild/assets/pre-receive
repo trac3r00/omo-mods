@@ -15,6 +15,8 @@ flock 9
 
 run() {
   git archive "$1" | tar -x -C "$2" || return 1
+  # The quarantine and GIT_DIR exports were needed for the export only; tests must not see this repo.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX GIT_QUARANTINE_PATH
   cd "$2" || return 1
   [ -f package.json ] || { echo "ci: no package.json"; return 1; }
   if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi || return 1

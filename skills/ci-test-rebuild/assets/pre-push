@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# Git exports these to hooks; tests that build fixture repos would otherwise commit into this one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX GIT_QUARANTINE_PATH
 base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
 changed=$(git diff --name-only --diff-filter=d "$base"...HEAD)
 [ -z "$changed" ] && exit 0

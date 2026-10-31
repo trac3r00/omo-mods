@@ -9,6 +9,8 @@ import { compare, isConfigFile, sumBunTestSummaries } from "../scripts/bench.ts"
 const SEED = 0xbe7c;
 const CASES = 300;
 const BENCH = join(import.meta.dirname, "../scripts/bench.ts");
+// Hooks export GIT_DIR and friends; fixture git commands must not inherit them and write into the host repo.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX|QUARANTINE_PATH)$/.test(k)));
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -194,14 +196,14 @@ describe("compare gates (metamorphic, generated)", () => {
 describe("bench CLI on a real repo (needs bun)", () => {
   const dir = mkdtempSync(join(tmpdir(), "bench-cli-test-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
-  const run = (args) => spawnSync("bun", [BENCH, ...args], { cwd: dir, encoding: "utf8" });
+  const run = (args, env = cleanEnv) => spawnSync("bun", [BENCH, ...args], { cwd: dir, encoding: "utf8", env });
 
   test("snap counts real bun tests; compare gates removed tests and new deps", () => {
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fx", devDependencies: {} }));
     writeFileSync(join(dir, "src/a.test.ts"), `import {test,expect} from "bun:test"; test("a",()=>expect(1).toBe(1)); test("b",()=>expect(2).toBe(2));`);
     writeFileSync(join(dir, "src/b.test.ts"), `import {test,expect} from "bun:test"; test("c",()=>expect(3).toBe(3));`);
-    assert.equal(spawnSync("sh", ["-c", "git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init"], { cwd: dir }).status, 0);
+    assert.equal(spawnSync("sh", ["-c", "git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init"], { cwd: dir, env: cleanEnv }).status, 0);
 
     assert.equal(run(["snap", "--out", "before.json", "--runs", "1", "--warmup", "0", "--cmd", "full=bun test"]).status, 0);
     const before = JSON.parse(readFileSync(join(dir, "before.json"), "utf8"));
@@ -216,6 +218,17 @@ describe("bench CLI on a real repo (needs bun)", () => {
     assert.match(cmp.stdout, /full: ran fewer tests \(3 -> 2\)/);
     assert.match(cmp.stdout, /dependency count increased/);
     assert.match(cmp.stdout, /\| metric \| before \| after \| delta \| gate \|/);
+  });
+
+  test("regression: an inherited GIT_DIR does not redirect repo metrics", () => {
+    const decoy = join(dir, "decoy.git");
+    assert.equal(spawnSync("git", ["init", "-q", "--bare", decoy], { env: cleanEnv }).status, 0);
+    assert.equal(run(["snap", "--out", "leak.json", "--runs", "1", "--warmup", "0", "--cmd", "x=true"], { ...cleanEnv, GIT_DIR: decoy }).status, 0);
+    const snap = JSON.parse(readFileSync(join(dir, "leak.json"), "utf8"));
+    const tracked = spawnSync("git", ["ls-files"], { cwd: dir, env: cleanEnv, encoding: "utf8" }).stdout.split("\n").filter(Boolean).length;
+    assert.ok(tracked > 0);
+    assert.equal(snap.repo.trackedFiles, tracked);
+    assert.notEqual(snap.head, null);
   });
 
   test("usage errors exit 2", () => {
