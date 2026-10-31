@@ -40,7 +40,9 @@ model-specific cooldown overlays when full-inventory quota assessments are
 merged back into request candidates.
 Thirty of the 31 scoped management edits carry over unchanged; its launcher
 snapshot bypass is deduplicated with the routing launcher edit. There are no
-superseded entries: no recipe for this exact build was previously released.
+other superseded entries. The one `rotation-stream.js` superseded postimage
+records the first 5.1.51 recipe, before the D13 health-join correction, so a
+copy patched with that preview can upgrade in place.
 
 ### Relocations
 
