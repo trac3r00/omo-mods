@@ -38,8 +38,8 @@ the newest OmO, newest reviewed release, all unreviewed versions, and the latest
 result. It closes the issue when the newest version is reviewed. Run
 `node scripts/upstream-check.mjs` for the same version inventory, `bun scripts/port-check.ts latest`
 for an isolated, non-writing port trial, and `bun scripts/compat.ts latest` for the conformance
-gate. A clean port is a candidate for review, not an automatically reviewed recipe. CI builds
-against the newest reviewed OmO (`upstream-check.mjs --newest-reviewed`); `latest` means the
+gate. A clean port is a candidate for review, not an automatically reviewed recipe. `npm run check`
+builds against the newest reviewed OmO (`upstream-check.mjs --newest-reviewed`); `latest` means the
 highest omo-ai dist-tag, not npm's stale `beta` tag. The catalog retains the newest two reviewed
 OmO releases: the current one and the previous port base.
 
@@ -47,7 +47,7 @@ OmO releases: the current one and the previous port base.
 
 `cut` runs `npm run check` (typecheck, build `dist/`, Bun tests, the bundled skills' Node tests) before it
 commits. The check prepares a temporary, repaired copy of the newest reviewed OmO instead of relying
-on the installed engine having been repaired. CI also fails when the committed `dist/` differs from a fresh build. Before cutting, run
+on the installed engine having been repaired. The local CI (`npm run ci`) also fails when the committed `dist/` differs from a fresh build. Before cutting, run
 `bun scripts/compat.ts latest`: it installs the latest OmO into a throwaway folder, applies its reviewed
 repair recipe, and runs the seam probes, API diff, typecheck and tests against it. Missing recipes fail
 explicitly even though the tests still run. A pass records the engine in `package.json`

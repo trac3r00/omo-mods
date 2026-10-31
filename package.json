@@ -42,6 +42,8 @@
     "test": "bun test",
     "check": "bun scripts/compat.ts --check",
     "check:linked": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
+    "ci": "bun scripts/ci.ts",
+    "ci:hook": "git config core.hooksPath .githooks",
     "compat": "bun scripts/compat.ts",
     "preflight": "bun --no-install scripts/preflight.ts"
   },
