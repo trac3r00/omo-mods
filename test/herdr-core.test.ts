@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { blockKind, CoreReporter } from "../src/modules/herdr/core-reporter.ts";
-import { coreRunner, hcBin, hcCallTimeoutMs, herdrAppBin, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights } from "../src/shared/herdr-core.ts";
+import { appWindowReady, coreRunner, hcBin, hcCallTimeoutMs, hcEnv, herdrAppBin, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights } from "../src/shared/herdr-core.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -62,10 +62,24 @@ describe("Herdr core host and terminal parsing", () => {
 	});
 });
 
+describe("hc send environment", () => {
+	test("slash commands go without the sender's terminal id so they are not wrapped as messages", () => {
+		const env = { HC_TERMINAL_ID: "t20", HC_SCOPE: "s" };
+		expect(hcEnv(["send", "t4", "/reload"], env)).toEqual({ HC_SCOPE: "s" });
+		expect(hcEnv(["send", "t4", "  /compact keep it short"], env)).toEqual({ HC_SCOPE: "s" });
+	});
+
+	test("messages and other hc calls keep the sender's terminal id", () => {
+		const env = { HC_TERMINAL_ID: "t20" };
+		expect(hcEnv(["send", "t4", "Review x.rs"], env)).toBe(env);
+		expect(hcEnv(["get", "/t4"], env)).toBe(env);
+	});
+});
+
 describe("OSC 7501 status records", () => {
 	test("emits the exact status format and sanitizes messages", () => {
-		expect(osc7501({ state: "working", app: "pi", msg: "2 subagents running" }))
-			.toBe("\u001b]7501;state=working:app=pi:msg=2 subagents running\u0007");
+		expect(osc7501({ state: "working", app: "omo", msg: "2 subagents running" }))
+			.toBe("\u001b]7501;state=working:app=omo:msg=2 subagents running\u0007");
 		const sequence = osc7501({ state: "working", msg: "first:second\nthird\u001b" });
 		expect(sequence).not.toMatch(/msg=[^:\u0000-\u001f\u007f-\u009f]*:/);
 		expect(sequence.slice("\u001b]7501;".length, -1)).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
@@ -81,6 +95,30 @@ describe("OSC 7501 status records", () => {
 });
 
 describe("legacy command lines over Herdr.app", () => {
+	test("without herdr-app (a remote machine) panes open as terminals labelled into the session's tab", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			hasApp: () => false,
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (args[0] === "get") return JSON.stringify({ address: "t6", state: "live", labels: { "herdr.space": "sp9", "herdr.tab": "tb9" } });
+				if (args[0] === "run") return JSON.stringify({ address: "t42", state: "live" });
+				return "{}";
+			},
+		});
+		expect(JSON.parse(await run(["pane", "split", "--pane", "t6", "--direction", "down", "--ratio", "0.64"]))).toEqual({ result: { pane: { pane_id: "t42" } } });
+		const started = calls.find((c) => c.args[0] === "run");
+		expect(started?.program).toBe("hc");
+		expect(started?.args.slice(0, 7)).toEqual(["run", "--bg", "--json", "--label", "herdr.space=sp9", "--label", "herdr.tab=tb9"]);
+		expect(started?.args.slice(7, -2)).toEqual(["--label", "omo.split.from=t6", "--label", "omo.split.direction=down", "--label", "omo.split.ratio=0.64", "--label", "omo.owner=t6"]);
+		await run(["pane", "split", "--pane", "t6", "--direction", "right"]);
+		expect(calls.at(-1)?.args).toContain("omo.split.direction=right");
+		expect(calls.at(-1)?.args.some((arg) => arg.startsWith("omo.split.ratio="))).toBe(false);
+		await run(["pane", "close", "t42"]);
+		expect(calls.at(-1)).toEqual({ program: "hc", args: ["kill", "t42"] });
+		expect(calls.some((c) => c.program === "app")).toBe(false);
+	});
+
 	test("gets live terminals and foreground process information from hc", async () => {
 		const calls: Array<{ program: string; args: readonly string[] }> = [];
 		const run = coreRunner({
@@ -336,7 +374,7 @@ describe("CoreReporter", () => {
 		expect(writes.at(-1)).toContain("state=working");
 		reporter.setBlocked("ask-user", true, "Pick one");
 		reporter.publish();
-		expect(writes.at(-1)).toContain("state=blocked:app=pi:kind=question");
+		expect(writes.at(-1)).toContain("state=blocked:app=omo:kind=question");
 		expect(writes.at(-1)).toContain("msg=Pick one");
 		expect(blockKind("perm", "Allow edit?")).toBe("permission");
 		const count = writes.length;
@@ -351,7 +389,7 @@ describe("CoreReporter", () => {
 		reporter.clear();
 		expect(writes.at(-1)).toBe("\u001b]7501;state=clear\u0007");
 		reporter.publish();
-		expect(writes.at(-1)).toContain("state=idle:app=pi");
+		expect(writes.at(-1)).toContain("state=idle:app=omo");
 	});
 });
 
@@ -396,5 +434,40 @@ describe("runner command lines over Herdr.app", () => {
 			exec: async () => JSON.stringify({ terminals: [{ address: "t4", cwd: "/r", where: "omo-runner-1: r / 1", state: "live" }, { address: "t5", state: "finished" }] }),
 		});
 		expect(JSON.parse(await run(["pane", "list"]))).toEqual({ result: { panes: [{ pane_id: "t4", cwd: "/r", title: "omo-runner-1: r / 1" }] } });
+	});
+});
+
+describe("a machine with herdr-app installed but no window", () => {
+	test("the window probe fails closed and its answer is reused briefly", async () => {
+		let calls = 0;
+		const refused = async (): Promise<string> => {
+			calls++;
+			throw new Error("herdr-app: no Herdr window at /x/herdr-app.sock: Connection refused (os error 61)");
+		};
+		const at = 4_000_000_000_000;
+		expect(await appWindowReady(refused, at)).toBe(false);
+		expect(await appWindowReady(refused, at + 1_000)).toBe(false);
+		expect(calls).toBe(1);
+		expect(await appWindowReady(async () => JSON.stringify({ focused_pane: "p1" }), at + 60_000)).toBe(true);
+		expect(await appWindowReady(async () => JSON.stringify({ error: "no window" }), at + 120_000)).toBe(false);
+	});
+
+	test("layout and split stay on hc, so the dashboard opens without herdr-app", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			hasApp: async () => false,
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "doc") throw new Error("no document");
+				if (args[0] === "get") return JSON.stringify({ address: "t6", state: "live", cols: 120, rows: 40, labels: { "herdr.space": "sp9" } });
+				if (args[0] === "run") return JSON.stringify({ address: "t42", state: "live" });
+				throw new Error(`unexpected ${program} ${args.join(" ")}`);
+			},
+		});
+		expect(JSON.parse(await run(["pane", "layout", "--pane", "t6"]))).toEqual({
+			result: { layout: { area: { width: 120, height: 40 }, panes: [{ pane_id: "t6", rect: { width: 120, height: 40 } }], zoomed: false } },
+		});
+		expect(JSON.parse(await run(["pane", "split", "--pane", "t6", "--direction", "right", "--ratio", "0.64", "--no-focus"]))).toEqual({ result: { pane: { pane_id: "t42" } } });
+		expect(calls.some((c) => c.program === "app")).toBe(false);
 	});
 });

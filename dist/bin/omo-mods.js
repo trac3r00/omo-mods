@@ -89,7 +89,7 @@ async function setupBundleCommand(command, args) {
     }
 }
 async function dashboardMain() {
-    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr, inHerdrCore }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
+    const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr, inHerdrCore, ownPaneId }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
         import("../src/hub/hub.js"), import("../src/modules/activity/collect.js"),
         import("../src/modules/activity/control-room.js"), import("../src/modules/activity/detail.js"),
         import("../src/modules/activity/render.js"), import("../src/modules/activity/section.js"),
@@ -325,7 +325,9 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
         const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
         const ownerFlag = paneView ? argv.indexOf("--owner") : -1;
         const ownerArg = ownerFlag >= 0 ? argv[ownerFlag + 1] : undefined;
-        const selfPane = process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {};
+        // The pane's own id: HERDR_PANE_ID in the terminal multiplexer, HC_TERMINAL_ID in Herdr.app.
+        const ownPane = ownPaneId();
+        const selfPane = ownPane ? { selfPane: ownPane } : {};
         // Panes opened by an OmO session name it with --owner and close themselves once it is gone; without it they stay.
         const leave = (ownerPane = ownerArg) => ownerPane ? leaveWhenOwnerGone({ dataDir: extensionDataDir(agentDir), ownerPane, ...selfPane }) : async () => false;
         const store = new UsageStore(agentDir);
@@ -369,7 +371,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                 return 0;
             case "dashboard": {
                 const ownerIndex = argv.indexOf("--owner");
-                const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : process.env.HERDR_PANE_ID;
+                const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : ownPane;
                 const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent", "actions"];
                 const view = views.find((name) => name === arg);
                 if (!view || !ownerPane) {
@@ -399,7 +401,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                     },
                     contextWindow: (key) => (key ? Object.values(models(store.path("models.json"))).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
                     rows: () => process.stdout.rows || 40,
-                    ...(process.env.HERDR_PANE_ID ? { selfPane: process.env.HERDR_PANE_ID } : {}),
+                    ...selfPane,
                     ...(argv.includes("--nav") ? { navigator: true } : {}),
                 };
                 const pane = view === "clock" ? clockPaneRenderer(options)
