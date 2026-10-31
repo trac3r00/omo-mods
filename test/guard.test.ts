@@ -126,9 +126,13 @@ describe("update guard", () => {
 		const status = (state: RepairStatus["state"]): RepairStatus => ({ engineRoot: "/engine", state, scope: "account-routing", changed: 0, detail: "detail" });
 		expect(repairNotice(status("patched"))).toBeUndefined();
 		expect(repairNotice(status("fixed"))).toBeUndefined();
-		for (const state of ["pristine", "mixed", "outdated", "recovery-needed", "unsupported"] as const) {
+		for (const state of ["pristine", "mixed", "outdated", "recovery-needed"] as const) {
 			expect(repairNotice(status(state))).toBeString();
 		}
+		const { scope: _scope, ...unscoped } = status("unsupported");
+		expect(repairNotice(unscoped)).toBeUndefined();
+		expect(repairNotice(status("unsupported"))).toBeUndefined();
+		expect(repairNotice({ ...status("unsupported"), scope: "account-management" })).toBeUndefined();
 	});
 });
 
