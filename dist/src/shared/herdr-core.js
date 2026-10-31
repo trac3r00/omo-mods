@@ -255,6 +255,8 @@ function flag(args, name) {
     const at = args.indexOf(name);
     return at >= 0 ? args[at + 1] : undefined;
 }
+/** Label a session without a window on its machine sets on its terminal; the window machine's arranger names the space from it. */
+export const SPACE_NAME_LABEL = "omo.space.name";
 const WINDOW_PROBE_MS = 10_000;
 let windowProbe;
 /**
@@ -483,6 +485,8 @@ export function coreRunner(options = {}) {
                 return ok({});
             }
             if (verb === "zoom" && rest[0]) {
+                if (!(await appAvailable()))
+                    return ok({});
                 const target = await paneOf(rest[0]);
                 if (!target)
                     throw new Error(`herdr-app has no pane for terminal ${rest[0]}`);
@@ -545,7 +549,8 @@ export function coreRunner(options = {}) {
         }
         if (group === "agent" && rest[0]) {
             if (verb === "focus") {
-                await appDo("agent.focus", { terminal: rest[0] });
+                if (await appAvailable())
+                    await appDo("agent.focus", { terminal: rest[0] });
                 return ok({});
             }
             if (verb === "prompt" && rest[1] !== undefined) {
@@ -577,16 +582,24 @@ export function coreRunner(options = {}) {
                 return ok({});
             }
             if (verb === "focus" && rest[0]) {
-                await appDo("tab.select", { id: rest[0] });
+                if (await appAvailable())
+                    await appDo("tab.select", { id: rest[0] });
                 return ok({});
             }
             if (verb === "rename" && rest[0] && rest[1] !== undefined) {
-                await appDo("tab.rename", { id: rest[0], name: rest[1] });
+                if (await appAvailable())
+                    await appDo("tab.rename", { id: rest[0], name: rest[1] });
                 return ok({});
             }
         }
         if (group === "workspace" && verb === "rename" && rest[0] && rest[1] !== undefined) {
-            await appDo("space.rename", { id: rest[0], name: rest[1] });
+            if (await appAvailable()) {
+                await appDo("space.rename", { id: rest[0], name: rest[1] });
+                return ok({});
+            }
+            const own = process.env.HC_TERMINAL_ID;
+            if (own)
+                await hc(["label", own, `${SPACE_NAME_LABEL}=${rest[1]}`]);
             return ok({});
         }
         if (group === "workspace" && verb === "create") {
@@ -600,7 +613,8 @@ export function coreRunner(options = {}) {
             return ok({ workspace: { workspace_id: created.space }, root_pane: { pane_id: created.terminal, workspace_id: created.space } });
         }
         if (group === "workspace" && verb === "focus" && rest[0]) {
-            await appDo("space.select", { id: rest[0] });
+            if (await appAvailable())
+                await appDo("space.select", { id: rest[0] });
             return ok({});
         }
         if (group === "worktree" && verb === "create") {

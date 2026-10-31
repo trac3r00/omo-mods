@@ -243,6 +243,7 @@ function arrangerFixture(options: { deferred?: boolean; ratio?: string; focus?: 
 				if (!options.deferred || (options.fallback && params.place === "tab")) completeKeep(params.terminal);
 				return '{"pending":true}';
 			case "layout.resize":
+			case "space.rename":
 				return "{}";
 			default:
 				throw new Error(`Unexpected mutation ${args[1]}`);
@@ -269,6 +270,17 @@ test("remote arranger parks and keeps beside its anchor, sizes the split and res
 	expect(f.calls.find((c) => c.program === "doc")?.args).toEqual(["herdr-app", "bob-mini"]);
 	expect(f.panes.has("bob-mini/t10")).toBe(true);
 	expect(readJson(join(f.dir, "herdr", "arranged.json"), {})).toEqual({ arranged: ["bob-mini/t10"] });
+});
+
+test("remote arranger names a space from its remote session's label once, then leaves hand renames alone", async () => {
+	const f = arrangerFixture();
+	Object.assign(f.labels.get("bob-mini/t6") ?? {}, { "omo.space.name": "Verify PRs 320 and 318" });
+	await f.make().tick();
+	expect(f.mutations().filter(([name]) => name === "space.rename")).toEqual([["space.rename", { id: "bob-mini/sp1", name: "Verify PRs 320 and 318" }]]);
+	f.calls.length = 0;
+	await f.make().tick();
+	expect(f.mutations().some(([name]) => name === "space.rename")).toBe(false);
+	expect(readJson<Record<string, { name?: string }>>(join(f.dir, "herdr", "space-names.json"), {})["bob-mini/t6"]?.name).toBe("Verify PRs 320 and 318");
 });
 
 test("remote arranger issues no mutations on a second tick or after recreation", async () => {
