@@ -3,6 +3,7 @@ import { isRecord, num } from "../util.ts";
 import { consoleBudgetFor, readConsoleCache, openCodePlanFor, type ConsoleCache } from "./console.ts";
 import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.ts";
 import { readOpenGatewayBalance } from "./opengateway.ts";
+import { readOpenAiUsage } from "./openai.ts";
 
 export interface ApiCreditReadContext {
 	/** The usage store's Console cache; absent in direct reader tests. */
@@ -148,6 +149,11 @@ export const API_CREDIT_READERS: readonly ApiCreditReader[] = [
 						: "Per-key usage requires an Anthropic Admin API key; showing shared local spend",
 			};
 		},
+	},
+	{
+		provider: "openai",
+		label: "OpenAI API",
+		read: (key, signal) => readOpenAiUsage(key, signal),
 	},
 	{
 		provider: "opengateway",

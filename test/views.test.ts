@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { collectTasks } from "../src/modules/activity/collect.ts";
+import { quotaSummaryLines } from "../src/modules/dashboard/render.ts";
 import { renderDashboard } from "../src/modules/usage/render.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
@@ -112,6 +113,21 @@ describe("usage views", () => {
 		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
 		expect(renderDashboard(state, 100, plain).join("\n")).toContain("OpenGateway");
 		expect(renderDashboard(state, 100, plain).join("\n")).toContain("https://opengateway.ai/billing");
+	});
+
+	test("an OpenAI API reading is its own row in /usage and the Quota pane", () => {
+		const store = seededStore();
+		store.mergeAccounts([{
+			provider: "openai", account: "default", label: "OpenAI API", source: "api",
+			windows: [], subLimits: [], models: [], tier: "included", fetchedAt: NOW,
+			spend: { daily: 1.5, monthly: 42, currency: "USD" },
+		}], NOW);
+		const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
+		expect(state.api.find(({ provider }) => provider === "openai")).toMatchObject({ label: "OpenAI API", tier: "included" });
+		const plain = { fg: (_c: string, t: string) => t, bold: (t: string) => t };
+		expect(renderDashboard(state, 100, plain).join("\n")).toContain("OpenAI API");
+		const pane = quotaSummaryLines({ providers: state.providers, api: state.api }, 60, NOW).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+		expect(pane).toContain("OpenAI API");
 	});
 
 	test("status line names the account in use, its headroom, and how many accounts still have quota", () => {

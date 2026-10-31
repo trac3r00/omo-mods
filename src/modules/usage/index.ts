@@ -19,7 +19,10 @@ import { createUsageActions } from "./actions.ts";
 import { registerUsageCommand } from "./command.ts";
 import { formatActiveModelNotice, formatWindowBanner, formatWindowNotice, type WindowBanner } from "./opengateway-notice.ts";
 import { updateModelCatalog } from "./model-catalog.ts";
-import { ROUTED_PROVIDERS } from "./pool.ts";
+import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.ts";
+import { classifyFailure } from "./classify.ts";
+import { ApiFallbackRouter } from "./openai-fallback.ts";
+import type { UsageStore } from "./store.ts";
 import { UsageRuntime } from "./runtime.ts";
 import { StatusCache } from "./providers/status.ts";
 import { registerServerErrorPause } from "./server-pause.ts";
@@ -129,6 +132,25 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	});
 	const rt = new UsageRuntime();
 	const run = createUsageActions(rt);
+	// Per session: the API switch omo-mods made, so it can switch back once ChatGPT quota returns.
+	const apiFallback = new ApiFallbackRouter<NonNullable<ExtensionContext["model"]>>((model) => pi.setModel(model));
+	pi.on("model_select", (_event, ctx) => apiFallback.noteModelSelected(ctx.sessionManager.getSessionId()));
+
+	function followSubscriptionQuota(ctx: ExtensionContext, store: UsageStore): Promise<boolean> {
+		return apiFallback.follow({
+			sessionId: ctx.sessionManager.getSessionId(),
+			model: ctx.model,
+			registry: ctx.modelRegistry,
+			store,
+			...(ctx.hasUI ? { notify: (message: string, level: "info" | "warning") => ctx.ui.notify(message, level) } : {}),
+			now: Date.now(),
+		});
+	}
+
+	async function refreshCodexIfStale(ctx: ExtensionContext): Promise<void> {
+		const { engine } = rt.init(ctx).parts;
+		if (rt.interactive && Date.now() - engine.lastRefreshed(CODEX_PROVIDER) > 90_000) await engine.refresh({ providers: [CODEX_PROVIDER], includeApi: false });
+	}
 	let pollTimer: ReturnType<typeof setInterval> | undefined;
 	let firstPoll: ReturnType<typeof setTimeout> | undefined;
 	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
@@ -372,14 +394,23 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		const { engine, store } = rt.init(ctx).parts;
 		const provider = ctx.model?.provider;
 		const config = store.config();
-		if (!isRouted(provider) || !config.steering || config.routing !== "priority") return;
-		try {
-			const report = await engine.boundary(provider, { mayFetch: rt.interactive, freshnessMs: rt.interactive ? 90_000 : Number.POSITIVE_INFINITY });
-			if (report) rt.announce([report], ctx);
-		} catch (error) {
-			store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `boundary routing failed: ${error instanceof Error ? error.message : String(error)}` });
+		const steered = isRouted(provider) && config.steering && config.routing === "priority";
+		if (steered) {
+			try {
+				const report = await engine.boundary(provider, { mayFetch: rt.interactive, freshnessMs: rt.interactive ? 90_000 : Number.POSITIVE_INFINITY });
+				if (report) rt.announce([report], ctx);
+			} catch (error) {
+				store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `boundary routing failed: ${error instanceof Error ? error.message : String(error)}` });
+			}
 		}
-		rt.updateStatus(ctx);
+		let switched = false;
+		try {
+			if (!steered && (provider === CODEX_PROVIDER || apiFallback.tracking(ctx.sessionManager.getSessionId()))) await refreshCodexIfStale(ctx);
+			switched = await followSubscriptionQuota(ctx, store);
+		} catch (error) {
+			store.appendEvent({ at: Date.now(), kind: "error", provider: CODEX_PROVIDER, reason: `OpenAI API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+		}
+		if (steered || switched) rt.updateStatus(ctx);
 	});
 
 	// OmO selects the Codex slot before building the provider payload; publish it while this turn is running.
@@ -394,8 +425,19 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		}
 	});
 
-	pi.on("agent_end", async (_event, ctx) => {
+	pi.on("agent_end", async (event, ctx) => {
 		const provider = ctx.model?.provider;
+		// A run the subscription refused for quota: switch now, so the next message already goes to the API.
+		const last = event.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string } | undefined;
+		if (provider === CODEX_PROVIDER && !event.willRetry && last?.role === "assistant" && last.stopReason === "error" && classifyFailure(last.errorMessage) === "account") {
+			const { engine, store } = rt.init(ctx).parts;
+			try {
+				await engine.refresh({ providers: [CODEX_PROVIDER], includeApi: false });
+				await followSubscriptionQuota(ctx, store);
+			} catch (error) {
+				store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `OpenAI API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+			}
+		}
 		if (isRouted(provider)) scheduleReading(provider);
 		await rt.refreshIdentity(ctx);
 		rt.updateStatus(ctx);
