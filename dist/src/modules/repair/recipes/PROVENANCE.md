@@ -1,5 +1,197 @@
 # Repair recipe provenance
 
+## Combined account routing and management: OmO 5.1.51 (2026-10-31)
+
+`2026.10.27-1.ts` is one combined `account-routing` recipe for exactly
+`omo-ai@5.1.51`, Senpi/AI/TUI `2026.10.27-1`. The engine selects exactly
+one matching recipe (it does not compose scopes), so the existing catalog
+registers this combined transaction; no selection or scope contract changed.
+Both the full 5.1.28 routing behavior and scoped 5.1.45 management behavior
+are included.
+
+Preimages were derived from the existing, unpatched installed reference at
+`/Users/cminseo/.bun/install/global/node_modules/omo-ai`, read-only. No install,
+pack, downgrade, or live repair was used. These are installed-reference bytes,
+not a claim of fresh npm tarball provenance. The retained payloads are
+`../patches/account-routing-2026.10.27-1.json` and
+`../patches/account-management-2026.10.27-1.json`.
+
+Generation (stdout applied with apply_patch; all hashes come from the tool):
+
+```sh
+node scripts/recipe-amend.ts 2026.10.27-1 "$ENGINE" --new \
+  --scope account-routing --omo-version 5.1.51 --stdout \
+  src/modules/repair/patches/account-routing-2026.10.27-1.json \
+  src/modules/repair/patches/account-management-2026.10.27-1.json
+```
+
+The combined recipe contains 45 files (including four new helper files)
+and 342 bounded edits. Of the 311 legacy routing edits, 227 are
+unchanged, 77 are semantically rebased, and 7 are dropped because the native
+compaction resolver now provides them. The two additional rebases carry the
+native session identity into both remote-compaction header paths. One
+additional bounded edit keeps the new `accountFallback=false` selector
+consistent with CLI/sticky affinity. Seven further bounded edits resolve the
+native suppression conflict described below; the internal request helper
+also understands thinking rungs.
+Thirty of the 31 scoped management edits carry over unchanged; its launcher
+snapshot bypass is deduplicated with the routing launcher edit. There are no
+superseded entries: no recipe for this exact build was previously released.
+
+### Relocations
+
+Six routing bundle paths moved (content anchors select a unique chunk):
+
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` -> `dist/bundle/chunks/chunk-ZXIAVLJV.js`.
+- `dist/bundle/chunks/chunk-ZCYTYHDN.js` -> `dist/bundle/chunks/chunk-RQ5JTXUC.js`.
+- `dist/bundle/chunks/rotation-stream-FQH63DMY.js` -> `dist/bundle/chunks/rotation-stream-2PCZWNKF.js`.
+- `dist/bundle/chunks/chunk-L4HVJWIF.js` -> `dist/bundle/chunks/chunk-5W3DTM2J.js`.
+- `dist/bundle/chunks/chunk-NTH33AXY.js` -> `dist/bundle/chunks/chunk-PDG4XWO2.js`.
+- `dist/bundle/chunks/chunk-KCVSSFOV.js` -> `dist/bundle/chunks/chunk-FDL4CF6F.js`.
+
+The two scoped management chunks move from `chunk-QG4SIVZW.js` to
+`chunk-5W3DTM2J.js` and `chunk-RWRICRZB.js` to `chunk-ZXIAVLJV.js`.
+No canonical source file disappeared; session event and compaction seams
+changed within their original files, rather than moving to another module.
+
+### Rebased and native edits
+
+Numbers below are one-based positions in each original 5.1.28 file's
+`edits` array (not positions in the flattened combined payload). Unlisted
+legacy edits are unchanged. Bundle paths here use the original names so the
+review can be reproduced directly from `2026.10.10-10.ts`.
+
+- `dist/core/credential-pool/rotation-stream.js` #1 (rebased): Retain upstream account order import while adding quota and notice helpers.
+- `dist/core/credential-pool/rotation-stream.js` #3 (rebased): Add quota admission and owned leases without removing native account order.
+- `dist/core/credential-pool/rotation-stream.js` #5 (rebased): Close owned-lease guard inside upstream best-effort health write.
+- `dist/core/credential-pool/rotation-stream.js` #6 (rebased): Keep health-store contention nonfatal during guarded block persistence and lease release.
+- `dist/core/credential-pool/classify.js` #3 (rebased): Retain provider-fault exclusion while making entitlement rejection request-scoped.
+- `dist/core/credential-pool/classify.js` #6 (rebased): Recognize revoked OAuth prose without classifying outages or 429 as auth failures.
+- `dist/core/model-runtime.js` #4 (rebased): Initialize routing state beside operations while preserving native outer-slot retirement.
+- `dist/core/agent-session.js` #5 (rebased): Keep lifecycle and capture-aware event delivery, sanitize failover notices before delivery.
+- `dist/core/agent-session.js` #14 (rebased): Reset bounded recovery budget at the native user-message boundary, not the other reset site.
+- `dist/core/agent-session.js` #17 (rebased): Insert bounded account recovery after upstream retry tiers without breaking the else-if chain.
+- `dist/core/agent-session.js` #22 (rebased): Clear routing state while preserving new session shutdown lifecycle.
+- `dist/core/agent-session.js` #26 (rebased): Preserve new user-message helpers while wiring provider recovery revision.
+- `dist/core/extensions/builtin/btw/index.js` #3 (rebased): Carry cwd into internal side-query routing.
+- `dist/core/extensions/builtin/look-at/runner.js` #4 (rebased): Retain cwd while passing selected request auth to look-at.
+- `dist/core/extensions/builtin/compaction/openai-remote.js` #3 (rebased): Use upstream session identity for compact request headers.
+- `dist/core/extensions/builtin/compaction/speculative.js` #1 (dropped as native): Native getCompactionModel resolves configured summary models for both core and builtin compaction (#830).
+- `dist/core/extensions/builtin/compaction/speculative.js` #2 (rebased): Let runtime select compaction auth while retaining native configured-model resolution.
+- `dist/core/extensions/builtin/compaction/speculative.js` #3 (rebased): Defer auth validation to internal routing, retaining native ambient checks without runtime.
+- `dist/core/extensions/builtin/compaction/index.js` #1 (dropped as native): Native getCompactionModel already resolves the configured model before local summary execution.
+- `dist/core/extensions/builtin/compaction/index.js` #2 (dropped as native): Native remote-compaction guard rejects a summary-model override because replay origin belongs to the active model.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #1 (rebased): Insert canonical helpers before the new RPC imports, retaining the module shim.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #2 (rebased): Rebase selected-auth metadata on the new emitted declaration boundary.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #3 (rebased): Keep native outer-slot retirement beside routing selection state.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #4 (rebased): Repoint the new chunk loader to canonical rotation, state store and quota modules.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #5 (rebased): Insert refresh and nonstreaming helpers at the new native method seam without removing outer-slot retirement.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #6 (rebased): Use the new slot2 binding for session-affine streaming.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #7 (rebased): Pass the actual emitted slot2 into post-refresh revision tracking.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #8 (rebased): Pass the actual emitted slot2 into post-refresh revision tracking.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #9 (rebased): Use the new slot2 binding for session-affine streaming.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #10 (rebased): Refresh selected credential revision while preserving native request limit capture.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #11 (rebased): Delegate the new remote compaction implementation to the rebased canonical module.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #13 (dropped as native): Native getCompactionModel selects configured summary models in the execution path (#830).
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #14 (rebased): Keep native selected summary model and defer auth selection to the internal runtime.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #15 (dropped as native): Native remote route already stands down for a configured summary-model override.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #17 (rebased): Delegate the cwd-aware side-query implementation to its rebased canonical module.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #18 (rebased): Delegate the newer look-at implementation to the canonical module while retaining its response handling.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #22 (rebased): Sanitize account notices at capture-aware session emission without changing lifecycle or structured events.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #23 (rebased): Unsubscribe routing notices at the new session teardown boundary.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #29 (rebased): Insert notices at the stable event case after upstream fallback prose changed.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #35 (rebased): Reset recovery budget only at the user-message boundary, excluding the additional native reset.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #40 (rebased): Clear session routing bindings while preserving native disposal work.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #45 (rebased): Rebase bounded account recovery after the new account-usage branch without breaking retry tier control flow.
+- `dist/bundle/chunks/chunk-O6YOQUVX.js` #57 (rebased): Use renamed state3 binding in provider-recovery release.
+- `dist/bundle/chunks/session-worker.js` #3 (rebased): Rebase selected-auth metadata on the new emitted declaration boundary.
+- `dist/bundle/chunks/session-worker.js` #4 (rebased): Keep native outer-slot retirement beside routing selection state.
+- `dist/bundle/chunks/session-worker.js` #5 (rebased): Repoint the new chunk loader to canonical rotation, state store and quota modules.
+- `dist/bundle/chunks/session-worker.js` #6 (rebased): Insert refresh and nonstreaming helpers at the new native method seam without removing outer-slot retirement.
+- `dist/bundle/chunks/session-worker.js` #7 (rebased): Use the new slot2 binding for session-affine streaming.
+- `dist/bundle/chunks/session-worker.js` #8 (rebased): Pass the actual emitted slot2 into post-refresh revision tracking.
+- `dist/bundle/chunks/session-worker.js` #9 (rebased): Pass the actual emitted slot2 into post-refresh revision tracking.
+- `dist/bundle/chunks/session-worker.js` #10 (rebased): Use the new slot2 binding for session-affine streaming.
+- `dist/bundle/chunks/session-worker.js` #11 (rebased): Refresh selected credential revision while preserving native request limit capture.
+- `dist/bundle/chunks/session-worker.js` #14 (rebased): Sanitize account notices at capture-aware session emission without changing lifecycle or structured events.
+- `dist/bundle/chunks/session-worker.js` #15 (rebased): Unsubscribe routing notices at the new session teardown boundary.
+- `dist/bundle/chunks/session-worker.js` #21 (rebased): Delegate the new remote compaction implementation to the rebased canonical module.
+- `dist/bundle/chunks/session-worker.js` #23 (dropped as native): Native getCompactionModel selects configured summary models in the execution path (#830).
+- `dist/bundle/chunks/session-worker.js` #24 (rebased): Keep native selected summary model and defer auth selection to the internal runtime.
+- `dist/bundle/chunks/session-worker.js` #25 (dropped as native): Native remote route already stands down for a configured summary-model override.
+- `dist/bundle/chunks/session-worker.js` #27 (rebased): Delegate the cwd-aware side-query implementation to its rebased canonical module.
+- `dist/bundle/chunks/session-worker.js` #28 (rebased): Delegate the newer look-at implementation to the canonical module while retaining its response handling.
+- `dist/bundle/chunks/session-worker.js` #29 (rebased): Insert notices at the stable event case after upstream fallback prose changed.
+- `dist/bundle/chunks/session-worker.js` #32 (rebased): Use renamed worker slot2 when adopting newly committed OAuth login material.
+- `dist/bundle/chunks/session-worker.js` #50 (rebased): Reset recovery budget only at the user-message boundary, excluding the additional native reset.
+- `dist/bundle/chunks/session-worker.js` #55 (rebased): Clear session routing bindings while preserving native disposal work.
+- `dist/bundle/chunks/session-worker.js` #60 (rebased): Rebase bounded account recovery after the new account-usage branch without breaking retry tier control flow.
+- `dist/bundle/chunks/session-worker.js` #70 (rebased): Use renamed state4 binding in provider-recovery release.
+- `dist/bundle/chunks/session-worker.js` #71 (rebased): Use the worker fallback selector to binding when saving original revision.
+- `dist/core/extensions/builtin/anthropic-subscription/affinity.js` #1 (rebased): Keep native accountOrder beneath CLI/sticky pins and legacy explicit account priority.
+- `dist/core/extensions/builtin/anthropic-subscription/failover.js` #2 (rebased): Preserve native accountFallback attempt limit and long-context retry while excluding tried accounts.
+- `dist/core/extensions/builtin/anthropic-subscription/failover.js` #4 (rebased): Persist session affinity only after upstream success-block cleanup.
+- `dist/core/extensions/builtin/anthropic-subscription/failover.js` #6 (rebased): Suppress turn replay after native transient and long-context same-account retries finish.
+- `dist/core/extensions/builtin/anthropic-subscription/failover.js` #9 (rebased): Feed clock into timezone-aware retry hints in both native model and shared usage-limit branches.
+- `dist/core/extensions/builtin/anthropic-subscription/auth-lane.js` #1 (rebased): Retain native pinSource and accountOrder while projecting automatic-pin session metadata.
+- `dist/core/extensions/builtin/anthropic-subscription/auth-lane.js` #3 (rebased): Compute sticky account without removing native accountFallback, model and long-context handling.
+- `dist/core/extensions/builtin/anthropic-subscription/auth-lane.js` #4 (rebased): Save successful automatic-pin affinity ahead of the new context-aware classifier.
+- `plugin/extensions/omo-task.js` #1 (rebased): Rebind emitted retry-settings helpers GL/JL/KL to DW/qW/jW without changing handoff policy.
+- `dist/bundle/cli.js` #1 (rebased): Bypass stale build-keyed snapshots using the new dirname binding.
+- `node_modules/@earendil-works/pi-tui/dist/tui.js` #2 (rebased): Restore mouse capture after renderer replacement while preserving native Kitty graphics probe.
+- `dist/bundle/chunks/chunk-KCVSSFOV.js` #5 (rebased): Restore capture before focus reporting without removing the new Kitty graphics probe.
+- `dist/core/credential-pool/rotation-slots.js` #1 (rebased): Reuse request-owned leases through the native best-effort probe wrapper and STORE_BUSY sentinel.
+- `dist/core/credential-pool/rotation-slots.js` #2 (rebased): Acquire stored probe through request ownership, keeping model prefilter and store-contention bypass.
+- `dist/core/credential-pool/rotation-slots.js` #5 (rebased): Apply the same lease ownership contract to environment slots.
+
+Additional compatibility edit: `anthropic-subscription/affinity.js` uses
+CLI/sticky pins in the native no-fallback candidate restriction as well as
+its ordinary selector. Native account order, accountFallback, long-context
+retry, health-store contention handling, auth re-probes, capture-aware
+notifications, and Kitty graphics probing are retained.
+
+Qualification and limits are recorded in `test/repair-recipes/REPORT.md`.
+
+### Native suppression and recovery resolution
+
+The port keeps 5.1.51's `UnusableEntries`, provider-wide account-limit keys,
+model circuits, and thinking-rung cooldowns. Restoring the 5.1.28 controller
+would discard those protections, so it was rejected.
+
+- `usage_not_included` is an entitlement refusal for the requested model, not
+  evidence that the account has spent its quota. `usageLimitScope` returns
+  `model`, allowing the next same-provider model after the pool has tried
+  the available accounts. The existing request-scoped credential block still
+  prevents permanent account damage. The canonical classifier, shared bundle
+  `chunk-DNDZPKIQ.js`, and worker classifier agree.
+- A confirmed account-wide usage limit parks the base selector even when an
+  internal caller labels the failure `hard-error`. The native provider-wide
+  suppression still skips sibling models. Credential/quota recovery clears
+  the base suppression and provider verdict without erasing independent
+  thinking-rung cooldowns. Core, shared session bundle, and worker agree.
+- When WHAM proves that every account has exhausted both included quota and
+  usable credits, rotation surfaces an account-wide usage-limit message,
+  retaining the `No credential slots available` prefix. The previous
+  admission-only `account_disabled` text lost that distinction before the
+  fallback controller. Unknown quota, existing credential blocks, and another
+  request's probe lease do not qualify as proof of exhaustion.
+- Internal calls check provider, base-selector, and clamped-rung suppression
+  before requesting generation. A same-model fallback at another thinking
+  level now sends that level, including explicit `off`, instead of replaying
+  the failed options. Observing a cooldown does not extend its deadline.
+- Native plain rate-limit and auth handling is retained: a generic `429` is
+  not by itself proof of account-wide quota exhaustion. Credential health
+  still controls which accounts may be used. The billing fixture now provides
+  another provider and verifies that the exhausted provider's sibling model
+  is bypassed rather than requiring the obsolete same-provider switch.
+
+The original 14 failures and their dispositions are individually recorded in
+the qualification report. Fixture-only changes supply required absolute
+`cwd`, assert successful-probe block cleanup and bounded auth re-probing,
+recognize the controller's new continuation-boundary parameter, drive native
+prewarm through its draft-activity event, and resolve real plugin constants
+inside default-chain initializers. No failing case was removed or skipped.
+
 ## Scoped native account management (2026-10-24)
 
 `2026.10.23-1.ts` is scoped to `account-management`, owned by OmO 5.1.45.

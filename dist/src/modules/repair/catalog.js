@@ -1,6 +1,7 @@
 import { recipe as release5124 } from "./recipes/2026.10.10-6.js";
 import { recipe as release5128 } from "./recipes/2026.10.10-10.js";
+import { recipe as release5151 } from "./recipes/2026.10.27-1.js";
 import { recipe as accountManagement5145 } from "./recipes/2026.10.23-1.js";
-// Full routing keeps its two reviewed releases; scoped native mods have independent coverage.
-export const RECIPES = [release5124, release5128, accountManagement5145];
+// Each full-routing recipe includes every reviewed account fix for its exact runtime.
+export const RECIPES = [release5124, release5128, accountManagement5145, release5151];
 export const ACCOUNT_ROUTING_RECIPES = RECIPES.filter((recipe) => recipe.scope === "account-routing");
