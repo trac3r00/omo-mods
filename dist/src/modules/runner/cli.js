@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { inHerdrCore } from "../../shared/herdr-core.js";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, userHome, writeRunnerConfig } from "./config.js";
+import { writeStatusCache } from "./handoffs.js";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.js";
 import { defaultExec, probeAll, rankRunners, ssh } from "./remote.js";
 import { pullRepo, pushRepo } from "./sync.js";
@@ -75,6 +76,8 @@ export async function runnerCommand(argv, deps = {}) {
         switch (command) {
             case "status": {
                 const statuses = await probeAll(config.runners, exec);
+                if (statuses.length > 0)
+                    writeStatusCache(dataDir, statuses);
                 if (argv.includes("--json"))
                     out(JSON.stringify(statuses, null, 2));
                 else if (statuses.length === 0)

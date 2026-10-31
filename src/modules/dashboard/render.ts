@@ -4,6 +4,7 @@ import type { AccountUsage } from "../usage/types.ts";
 import { consoleBudgetShort, consoleBudgetText } from "../usage/api-format.ts";
 import { groupApiAccounts, OPENGATEWAY_BILLING_URL, type ApiAccount, type ProviderView } from "../usage/view.ts";
 import type { WatchdogState } from "../control/watch-state.ts";
+import type { RunnerHandoff } from "../runner/handoffs.ts";
 import type { QuotaMode } from "./config.ts";
 import { contextText, FOOTER_STATUS_KEYS, formatCompactTokens, type HudSnapshot, SECTION_STATUS_KEYS, tildePath } from "./hud.ts";
 import { formatDuration, formatMoney, formatTokens, resetCreditText } from "../usage/util.ts";
@@ -629,6 +630,8 @@ export interface RosterInput extends SubagentSummary {
 	ended?: boolean;
 	/** The session's monitors, background commands, eval cells and DAG runs, listed under the agents. */
 	jobs?: readonly BackgroundJob[];
+	/** Work handed off to omo-runners, with each remote session's todo progress. */
+	runners?: readonly RunnerHandoff[];
 	/** Filled with screen row -> task id or job key for the listed rows (`OMO_ROW` for the session's own tab), so a click can open the right one. */
 	rows?: Map<number, string>;
 	/** Filled with digit key -> task id or job key; numbering runs on from the agents into the jobs. */
@@ -703,6 +706,21 @@ export function renderClock(input: ClockInput, width: number, height: number): s
 	return fit([...Array<string>(top).fill(""), ...lines], width, height);
 }
 
+/** `spread`, but a long label is cut instead of the right side, so a row's progress and age stay visible. */
+function spreadKeepRight(left: string, right: string, width: number): string {
+	return spread(truncateToWidth(left, Math.max(0, width - visibleWidth(right) - 1)), right, width);
+}
+
+/** A roster row's todo progress: a short bar and the count, or nothing before the agent has a todo list. */
+function rosterProgress(progress: { done: number; total: number }): string {
+	return progress.total > 0 ? `${progressBar(progress.done, progress.total, 5)} ${c.dim(`${progress.done}/${progress.total}`)} ` : "";
+}
+
+/** The group a subagent is listed under: its routing category, else the agent type it runs as. */
+export function agentCategory(task: SubagentView): string {
+	return task.category || task.agentType || "agent";
+}
+
 /** One roster line: a sub-heading, or a row that a click or digit key opens by `id`. */
 type RosterEntry = { sub: string } | { id: string; row: (digit: string) => string };
 
@@ -731,14 +749,16 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	const hereMark = c.accent("● here");
 	input.rows?.set(lines.length, OMO_ROW);
 	lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
-	if (tasks.length === 0 && jobs.length === 0) lines.push(c.dim(" no subagents yet · they appear here as they start"));
+	const runners = input.runners ?? [];
+	if (tasks.length === 0 && jobs.length === 0 && runners.length === 0) lines.push(c.dim(" no subagents yet · they appear here as they start"));
 	const mark = (id: string, age: string): string => (input.here === id ? hereMark : input.paneByTask[id] ? c.teal("▣") : c.faint(age));
 	const taskEntry = (task: SubagentView, indent: string): RosterEntry => ({
 		id: task.id,
 		row: (digit) => {
 			const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
 			const identity = task.dagNodeId ?? task.teamMemberName;
-			return spread(`${indent}${c.faint(digit)} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${mark(task.id, elapsed(task, input.now))} `, width);
+			const progress = task.view ? todoProgress(task.view.todos) : { done: 0, total: 0 };
+			return spreadKeepRight(`${indent}${c.faint(digit)} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${rosterProgress(progress)}${mark(task.id, elapsed(task, input.now))} `, width);
 		},
 	});
 	const heading = (title: string, note: string): string => ` ${c.accent("◆")} ${c.bold(title)} ${c.dim(note)}`;
@@ -746,7 +766,26 @@ export function renderRoster(input: RosterInput, width: number, height: number, 
 	const plain = tasks.filter((task) => !task.dagRunId && !task.teamRunId);
 	if (plain.length > 0) {
 		const bad = plain.filter((task) => task.state === "failed").length;
-		sections.push({ heading: heading("Subagents", `${plain.filter((task) => task.state === "running").length} running · ${plain.filter((task) => task.state === "done").length} done${bad ? ` · ${bad} failed` : ""}`), entries: plain.map((task) => taskEntry(task, " ")) });
+		const byCategory = new Map<string, SubagentView[]>();
+		for (const task of plain) byCategory.set(agentCategory(task), [...(byCategory.get(agentCategory(task)) ?? []), task]);
+		const entries: RosterEntry[] = [];
+		for (const [category, members] of byCategory) {
+			const live = members.filter((task) => task.state === "running").length;
+			entries.push({ sub: `  ${c.accent("◇")} ${c.bold(category)}  ${c.dim(`${members.length}${live ? ` · ${live} running` : ""}`)}` }, ...members.map((task) => taskEntry(task, " ")));
+		}
+		sections.push({ heading: heading("Subagents", `${plain.filter((task) => task.state === "running").length} running · ${plain.filter((task) => task.state === "done").length} done${bad ? ` · ${bad} failed` : ""}`), entries });
+	}
+	if (runners.length > 0) {
+		const live = runners.filter((run) => run.live).length;
+		sections.push({
+			heading: heading("Runners", `${live} running · ${runners.length - live} idle`),
+			entries: runners.map((run): RosterEntry => {
+				const icon = !run.up ? c.bad("✗") : run.live ? c.teal(SPINNER[frame % SPINNER.length] ?? "▶") : c.dim("○");
+				const what = `${run.repo}${run.workflow ? ` [${run.workflow}]` : ""}${run.title ? ` ${c.dim(run.title)}` : ""}`;
+				const age = run.live ? "" : c.faint(`${formatDuration(Math.max(0, input.now - run.lastAt))} ago`);
+				return { sub: spreadKeepRight(`   ${icon} ${c.bold(run.runner)} · ${what}`, `${rosterProgress(run.todo ?? { done: 0, total: 0 })}${age} `, width) };
+			}),
+		});
 	}
 	const runs = new Map<string, SubagentView[]>();
 	const squads = new Map<string, SubagentView[]>();
