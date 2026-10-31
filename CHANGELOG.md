@@ -10,6 +10,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Runner status scans now time out on the runner and share an in-flight lease and
+  30-second result cache across dashboard processes. Dashboard views also exit
+  after their own Herdr pane disappears, even while the owner session stays alive.
+
 ### Added
 
 - Independent OpenCode Go recovery gateway on port 44772 by default, routing

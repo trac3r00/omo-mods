@@ -1,0 +1,111 @@
+import { afterEach, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { probeAll, probeRunner, type Exec } from "../src/modules/runner/remote.ts";
+import { leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
+import { Herdr } from "../src/shared/herdr.ts";
+import { writeOwner } from "../src/modules/dashboard/config.ts";
+
+const dirs: string[] = [];
+function temporary(): string {
+	const dir = mkdtempSync(join(tmpdir(), "runner-probe-"));
+	dirs.push(dir);
+	return dir;
+}
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+test("overlapping refreshes and duplicate runners share a bounded remote scan", async () => {
+	const gate = Promise.withResolvers<{ code: number; stdout: string; stderr: string }>();
+	const calls: { argv: string[]; timeout?: number }[] = [];
+	const exec: Exec = (argv, options) => {
+		calls.push({ argv, timeout: options?.timeoutMs });
+		return gate.promise;
+	};
+	const first = probeAll([{ name: "r1" }, { name: "r1" }], exec);
+	const second = probeAll([{ name: "r1" }], exec);
+	expect(calls).toHaveLength(1);
+	expect(calls[0]?.argv.at(-1)).toStartWith("timeout -k 5s 15s ");
+	expect(calls[0]?.timeout).toBe(25_000);
+	gate.resolve({ code: 0, stdout: '{"sessions":[]}', stderr: "" });
+	expect((await first).every((status) => status.up)).toBe(true);
+	await second;
+	await probeRunner({ name: "r1" }, exec);
+	expect(calls).toHaveLength(2);
+});
+
+test("independent processes use one lease and reuse its result until the TTL expires", async () => {
+	const dir = temporary();
+	const script = `
+		import { probeRunner } from ${JSON.stringify(join(import.meta.dir, "../src/modules/runner/remote.ts"))};
+		const exec = async () => {
+			console.log("PROBE");
+			await new Promise(resolve => process.stdin.once("data", resolve));
+			return { code: 0, stdout: '{"hostname":"shared","sessions":[]}', stderr: "" };
+		};
+		console.log(JSON.stringify(await probeRunner({ name: "r1" }, exec, () => Number(process.argv[2]), process.argv[1])));
+	`;
+	const start = (at: number) => spawn(process.execPath, ["-e", script, dir, String(at)], { stdio: ["pipe", "pipe", "pipe"] });
+	const first = start(100_000);
+	const firstExit = once(first, "exit");
+	try {
+		const [chunk] = await once(first.stdout, "data");
+		expect(String(chunk)).toContain("PROBE");
+		const runOther = async (at: number): Promise<string> => {
+			const child = start(at);
+			const exit = once(child, "exit");
+			let out = "";
+			child.stdout.on("data", (data) => { out += data; });
+			// A broken lease must fail this assertion rather than hang on the fake Exec gate.
+			child.stdin.end("release");
+			expect((await exit)[0]).toBe(0);
+			return out;
+		};
+		expect(await runOther(100_000)).not.toContain("PROBE");
+		first.stdin.end("release");
+		expect((await firstExit)[0]).toBe(0);
+		expect(await runOther(129_999)).toContain('"hostname":"shared"');
+		expect(await runOther(129_999)).not.toContain("PROBE");
+		expect(await runOther(130_000)).toContain("PROBE");
+	} finally {
+		first.kill();
+	}
+});
+
+test("an abandoned lease expires without starting a second probe during takeover", async () => {
+	const dir = temporary();
+	const gate = Promise.withResolvers<{ code: number; stdout: string; stderr: string }>();
+	const firstExec: Exec = () => gate.promise;
+	const pending = probeRunner({ name: "r1" }, firstExec, () => 100_000, dir);
+	const lock = join(dir, readdirSync(dir).find((file) => file.endsWith(".lock"))!);
+	utimesSync(lock, new Date(0), new Date(0));
+	const exec: Exec = async () => ({ code: 0, stdout: '{"sessions":[]}', stderr: "" });
+	expect((await probeRunner({ name: "r1" }, exec, () => 100_000, dir)).error).toBe("probe in progress");
+	gate.resolve({ code: 0, stdout: '{"sessions":[]}', stderr: "" });
+	await pending;
+});
+
+test("a roster exits after its pane disappears while its owner remains alive", async () => {
+	const dir = temporary();
+	let at = 0;
+	let present = true;
+	const herdr = new Herdr(async () => JSON.stringify({ result: { pane: present ? { pane_id: "self" } : null } }));
+	writeOwner(dir, "owner", { pid: process.pid, sessionId: "session", sessionDir: dir, cwd: dir, updatedAt: 0 });
+	const leave = leaveWhenOwnerGone({ dataDir: dir, ownerPane: "owner", selfPane: "self", herdr, now: () => at, alive: () => true });
+	expect(await leave()).toBe(false);
+	present = false;
+	at = 10_000;
+	expect(await leave()).toBe(false);
+	at = 20_000;
+	present = true;
+	expect(await leave()).toBe(false);
+	present = false;
+	at = 30_000;
+	expect(await leave()).toBe(false);
+	at = 40_000;
+	expect(await leave()).toBe(true);
+});
