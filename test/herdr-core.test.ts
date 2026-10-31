@@ -470,4 +470,29 @@ describe("a machine with herdr-app installed but no window", () => {
 		expect(JSON.parse(await run(["pane", "split", "--pane", "t6", "--direction", "right", "--ratio", "0.64", "--no-focus"]))).toEqual({ result: { pane: { pane_id: "t42" } } });
 		expect(calls.some((c) => c.program === "app")).toBe(false);
 	});
+
+	test("a space rename becomes a label on the session's terminal; focus and tab renames are skipped", async () => {
+		const calls: Array<{ program: string; args: readonly string[] }> = [];
+		const run = coreRunner({
+			hasApp: async () => false,
+			exec: async (program, args) => {
+				calls.push({ program, args });
+				if (program === "hc" && args[0] === "label") return "{}";
+				throw new Error(`herdr-app: no Herdr window at /x/herdr-app.sock: Connection refused (os error 61)`);
+			},
+		});
+		const own = process.env.HC_TERMINAL_ID;
+		process.env.HC_TERMINAL_ID = "t3";
+		try {
+			expect(JSON.parse(await run(["workspace", "rename", "spe81", "Verify PRs 320 and 318"]))).toEqual({ result: {} });
+			await run(["workspace", "focus", "spe81"]);
+			await run(["tab", "rename", "tb1", "x"]);
+			await run(["tab", "focus", "tb1"]);
+			await run(["agent", "focus", "t3"]);
+		} finally {
+			if (own === undefined) delete process.env.HC_TERMINAL_ID;
+			else process.env.HC_TERMINAL_ID = own;
+		}
+		expect(calls).toEqual([{ program: "hc", args: ["label", "t3", "omo.space.name=Verify PRs 320 and 318"] }]);
+	});
 });

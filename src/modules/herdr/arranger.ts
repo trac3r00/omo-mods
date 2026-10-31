@@ -1,7 +1,9 @@
 import { join } from "node:path";
-import { appWindowReady, defaultCoreExec, parseAppLs, parseCoreTerminal, sizeCoreSplit, type AppTerminal, type CoreExec } from "../../shared/herdr-core.ts";
+import { appWindowReady, defaultCoreExec, parseAppLs, SPACE_NAME_LABEL, parseCoreTerminal, sizeCoreSplit, type AppTerminal, type CoreExec } from "../../shared/herdr-core.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { herdrDir, takeLease } from "./runtime.ts";
+
+const NAME_READ_MS = 30_000;
 
 interface SplitIntent {
 	readonly from: string;
@@ -52,11 +54,13 @@ export class RemotePaneArranger {
 	private readonly available: () => boolean | Promise<boolean>;
 	private readonly lease: () => boolean;
 	private readonly arranged = new Set<string>();
+	private readonly namesPath: string;
 	private pending: PendingSplit | undefined;
 	private running: Promise<void> | undefined;
 
 	constructor(dataDir: string, options: { readonly exec?: CoreExec; readonly hasApp?: () => boolean | Promise<boolean>; readonly lease?: () => boolean } = {}) {
 		this.statePath = join(herdrDir(dataDir), "arranged.json");
+		this.namesPath = join(herdrDir(dataDir), "space-names.json");
 		this.exec = options.exec ?? defaultCoreExec;
 		this.available = options.hasApp ?? (() => appWindowReady());
 		this.lease = options.lease ?? (() => takeLease(join(herdrDir(dataDir), "arranger-lease.json"), process.pid, Date.now()));
@@ -73,6 +77,36 @@ export class RemotePaneArranger {
 
 	private save(): void {
 		writeJsonAtomic(this.statePath, { arranged: [...this.arranged], ...(this.pending ? { pending: this.pending } : {}) });
+	}
+
+	/**
+	 * Names a space as its remote session asked through SPACE_NAME_LABEL. Each remote terminal's label is read at
+	 * most every NAME_READ_MS (persisted, so a lease takeover does not re-read), and a name is applied only when
+	 * the label changes, so a later rename by hand stands.
+	 */
+	private async applySpaceNames(all: readonly AppTerminal[]): Promise<void> {
+		const stored = readJson<unknown>(this.namesPath, {});
+		const reads: Record<string, { name?: string; readAt: number }> = {};
+		if (isRecord(stored)) for (const [terminal, entry] of Object.entries(stored)) {
+			if (isRecord(entry) && typeof entry.readAt === "number") reads[terminal] = { readAt: entry.readAt, ...(typeof entry.name === "string" ? { name: entry.name } : {}) };
+		}
+		const now = Date.now();
+		const next: typeof reads = {};
+		let changed = false;
+		for (const t of all) {
+			if (!t.terminal.includes("/")) continue;
+			const previous = reads[t.terminal];
+			if (previous && now >= previous.readAt && now - previous.readAt < NAME_READ_MS) {
+				next[t.terminal] = previous;
+				continue;
+			}
+			const core = parseCoreTerminal(JSON.parse(await this.exec("hc", ["get", t.terminal, "--json"])));
+			const name = core?.state === "live" ? core.labels[SPACE_NAME_LABEL] : undefined;
+			if (name && name !== previous?.name && name !== t.spaceName) await this.command("space.rename", { id: t.spaceId, name });
+			next[t.terminal] = { readAt: now, ...(name ? { name } : {}) };
+			changed = true;
+		}
+		if (changed || Object.keys(next).length !== Object.keys(reads).length) writeJsonAtomic(this.namesPath, next);
 	}
 
 	private async list(): Promise<AppTerminal[]> {
@@ -92,6 +126,7 @@ export class RemotePaneArranger {
 		if (isRecord(state) && Array.isArray(state.arranged)) for (const address of state.arranged) if (typeof address === "string") this.arranged.add(address);
 		this.pending = pendingSplit(isRecord(state) ? state.pending : undefined);
 		const all = await this.list();
+		await this.applySpaceNames(all);
 		const live = new Set(all.map((t) => t.terminal));
 		for (const address of this.arranged) if (!live.has(address)) this.arranged.delete(address);
 		if (this.pending && !live.has(this.pending.terminal)) {
