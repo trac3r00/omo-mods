@@ -48,12 +48,21 @@ const key = (cwd) => "--" + cwd.replace(/^\//, "").replace(/\//g, "-") + "--";
 const parse = (file) => {
   let text; try { text = fs.readFileSync(file, "utf8"); } catch { return undefined; }
   const lines = text.split("\n").filter(Boolean);
-  let id = "", cwd = "", title = "", workflow, last = "", lastAt = 0;
+  let id = "", cwd = "", title = "", workflow, last = "", lastAt = 0, todo;
+  const count = (v) => {
+    if (!v || typeof v !== "object") return;
+    const list = Array.isArray(v.phases) ? v.phases.flatMap((p) => (p && Array.isArray(p.tasks) ? p.tasks : [])) : Array.isArray(v.todos) ? v.todos : undefined;
+    if (!list) return;
+    const current = list.find((t) => t && t.status === "in_progress");
+    todo = { done: list.filter((t) => t && (t.status === "completed" || t.status === "abandoned" || t.status === "cancelled")).length, total: list.length, ...(current && typeof current.content === "string" ? { current: current.content.slice(0, 80) } : {}) };
+  };
   for (const raw of lines) {
     let e; try { e = JSON.parse(raw); } catch { continue; }
     if (e.type === "session") { id = e.id; cwd = e.cwd; continue; }
     if (e.type === "session_name" && typeof e.name === "string") title = e.name;
+    if (e.type === "custom" && e.customType === "senpi.todo-state") { count(e.data); continue; }
     if (e.type !== "message" || !e.message) continue;
+    if (e.message.role === "toolResult") { if (e.message.toolName === "todo" || e.message.toolName === "todowrite") count(e.message.details); continue; }
     const content = e.message.content;
     const text = typeof content === "string" ? content : Array.isArray(content) ? content.filter((p) => p && p.type === "text").map((p) => p.text).join(" ") : "";
     if (e.message.role === "user") {
@@ -65,7 +74,7 @@ const parse = (file) => {
       lastAt = typeof e.timestamp === "number" ? e.timestamp : Date.parse(e.timestamp) || lastAt;
     }
   }
-  return id ? { id, cwd, title, workflow, last, lastAt: lastAt || fs.statSync(file).mtimeMs, file } : undefined;
+  return id ? { id, cwd, title, workflow, last, lastAt: lastAt || fs.statSync(file).mtimeMs, file, todo } : undefined;
 };
 const sessions = [];
 const seen = new Set();
@@ -113,6 +122,7 @@ export function parseProbe(stdout) {
             cwd: str(s.cwd) ?? "",
             ...(str(s.workflow) ? { workflow: str(s.workflow) } : {}),
             last: str(s.last) ?? "",
+            ...(todoCount(s.todo) ? { todo: todoCount(s.todo) } : {}),
             lastAt: num(s.lastAt) ?? 0,
             ...(num(s.pid) !== undefined ? { pid: num(s.pid) } : {}),
             file: str(s.file) ?? "",
@@ -137,6 +147,14 @@ export function shellQuote(text) {
 }
 function firstLine(text) {
     return text.trim().split("\n")[0] ?? "";
+}
+function todoCount(value) {
+    if (typeof value !== "object" || value === null)
+        return undefined;
+    const { done, total, current } = value;
+    if (typeof done !== "number" || typeof total !== "number" || total <= 0 || done < 0 || done > total)
+        return undefined;
+    return { done, total, ...(typeof current === "string" && current ? { current } : {}) };
 }
 function str(value) {
     return typeof value === "string" ? value : undefined;

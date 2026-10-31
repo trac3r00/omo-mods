@@ -16,6 +16,7 @@ export interface TaskActivity {
 	summary: string;
 	state: TaskState;
 	category?: string;
+	agentType?: string;
 	model?: string;
 	startedAt?: number;
 	updatedAt: number;
@@ -88,6 +89,7 @@ export function taskFromRecord(raw: unknown, fileMtime: number, now: number): Ta
 		summary: typeof raw.task_summary === "string" ? raw.task_summary : "",
 		state,
 		...(typeof raw.category === "string" ? { category: raw.category } : {}),
+		...(typeof raw.agent_type === "string" && raw.agent_type ? { agentType: raw.agent_type } : {}),
 		...(model ? { model } : {}),
 		...(startedAt === undefined ? {} : { startedAt }),
 		updatedAt,

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { inHerdrCore } from "../../shared/herdr-core.ts";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { configPath, DEFAULT_CONFIG, findRunner, type Provider, readRunnerConfig, type RunnerConfig, type RunnerEntry, userHome, writeRunnerConfig } from "./config.ts";
+import { writeStatusCache } from "./handoffs.ts";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.ts";
 import { type Exec, defaultExec, probeAll, rankRunners, type RunnerStatus, ssh } from "./remote.ts";
 import { pullRepo, pushRepo } from "./sync.ts";
@@ -84,6 +85,7 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 		switch (command) {
 			case "status": {
 				const statuses = await probeAll(config.runners, exec);
+				if (statuses.length > 0) writeStatusCache(dataDir, statuses);
 				if (argv.includes("--json")) out(JSON.stringify(statuses, null, 2));
 				else if (statuses.length === 0) out(`no runners configured in ${path}`);
 				else out(statusLines(statuses).join("\n"));

@@ -7,6 +7,7 @@ import { type HerdrRunner, defaultRunner, Herdr, ManagedPane } from "../../share
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readWatchdogState } from "../control/watch-state.ts";
+import { HandoffWatch } from "../runner/handoffs.ts";
 import { sessionIdentityPath, type SessionIdentity } from "../usage/store.ts";
 import { readJson } from "../usage/util.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readHud } from "./hud.ts";
@@ -445,6 +446,8 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 	const size = sizerFor(options, "width");
 	const subagents = new Subagents(options);
 	const slotsOf = slotReader(options);
+	const handoffs = new HandoffWatch(options.dataDir);
+	const runnersOf = throttle(2_000, clock, () => handoffs.rows(clock()));
 	let animating = false;
 	const rows = new Map<number, string>();
 	const keys = new Map<string, string>();
@@ -533,14 +536,15 @@ export function rosterPaneRenderer(options: PaneWatchOptions): PaneRenderer {
 			jobs = doc?.sessionId === current.sessionId ? doc.jobs.filter((job) => !scope || job.endedAt === undefined || job.startedAt >= scope.startedAt) : [];
 			const running = listed.filter((task) => task.state === "running").length;
 			const background = jobs.filter((job) => job.endedAt === undefined).length;
-			animating = running > 0 || jobs.some((job) => job.kind === "background" && job.endedAt === undefined);
+			const runners = runnersOf();
+			animating = running > 0 || jobs.some((job) => job.kind === "background" && job.endedAt === undefined) || runners.some((run) => run.live);
 			title(`OmO Agents${running ? ` ${running} running` : ""}${background ? ` · ${background} background` : ""}`);
 			const slots = slotsOf();
 			const paneByTask = Object.fromEntries(slots.flatMap((slot) => (slot.taskId ? [[slot.taskId, slot.paneId]] : [])));
 			const note = notice && notice.until > now ? notice.text : undefined;
 			const tab = options.navigator ? tabOfSelf() : undefined;
 			const here = options.navigator ? slots.find((slot) => tab && slot.tabId === tab)?.taskId : OMO_ROW;
-			return renderRoster({ tasks: listed, jobs, paneByTask, limit: settings.maxAgentPanes, rows, keys, now, ended, ...(note ? { notice: note } : {}), ...(here ? { here } : {}), ...(options.navigator ? { navigator: true } : {}) }, width, options.rows?.() ?? 20, frame);
+			return renderRoster({ tasks: listed, jobs, runners, paneByTask, limit: settings.maxAgentPanes, rows, keys, now, ended, ...(note ? { notice: note } : {}), ...(here ? { here } : {}), ...(options.navigator ? { navigator: true } : {}) }, width, options.rows?.() ?? 20, frame);
 		},
 		onKey(key) {
 			if (key === "q" && options.navigator) {

@@ -629,6 +629,18 @@ export function renderClock(input, width, height) {
     const top = Math.max(0, Math.floor((height - lines.length) / 2));
     return fit([...Array(top).fill(""), ...lines], width, height);
 }
+/** `spread`, but a long label is cut instead of the right side, so a row's progress and age stay visible. */
+function spreadKeepRight(left, right, width) {
+    return spread(truncateToWidth(left, Math.max(0, width - visibleWidth(right) - 1)), right, width);
+}
+/** A roster row's todo progress: a short bar and the count, or nothing before the agent has a todo list. */
+function rosterProgress(progress) {
+    return progress.total > 0 ? `${progressBar(progress.done, progress.total, 5)} ${c.dim(`${progress.done}/${progress.total}`)} ` : "";
+}
+/** The group a subagent is listed under: its routing category, else the agent type it runs as. */
+export function agentCategory(task) {
+    return task.category || task.agentType || "agent";
+}
 export function renderRoster(input, width, height, frame = 0) {
     const { tasks } = input;
     const jobs = input.jobs ?? [];
@@ -650,7 +662,8 @@ export function renderRoster(input, width, height, frame = 0) {
     const hereMark = c.accent("● here");
     input.rows?.set(lines.length, OMO_ROW);
     lines.push(spread(` ${c.faint("0")} ${c.teal("◀")} ${c.bold("OmO")} ${c.dim("session")}`, `${input.here === OMO_ROW ? hereMark : ""} `, width));
-    if (tasks.length === 0 && jobs.length === 0)
+    const runners = input.runners ?? [];
+    if (tasks.length === 0 && jobs.length === 0 && runners.length === 0)
         lines.push(c.dim(" no subagents yet · they appear here as they start"));
     const mark = (id, age) => (input.here === id ? hereMark : input.paneByTask[id] ? c.teal("▣") : c.faint(age));
     const taskEntry = (task, indent) => ({
@@ -658,7 +671,8 @@ export function renderRoster(input, width, height, frame = 0) {
         row: (digit) => {
             const tool = task.state === "running" && task.view?.tool ? c.teal(` ▸ ${task.view.tool}`) : "";
             const identity = task.dagNodeId ?? task.teamMemberName;
-            return spread(`${indent}${c.faint(digit)} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${mark(task.id, elapsed(task, input.now))} `, width);
+            const progress = task.view ? todoProgress(task.view.todos) : { done: 0, total: 0 };
+            return spreadKeepRight(`${indent}${c.faint(digit)} ${taskIcon(task.state, frame)} ${identity ? `${identity} · ` : ""}${task.summary || agentLabel(task)}${tool}`, `${rosterProgress(progress)}${mark(task.id, elapsed(task, input.now))} `, width);
         },
     });
     const heading = (title, note) => ` ${c.accent("◆")} ${c.bold(title)} ${c.dim(note)}`;
@@ -666,7 +680,27 @@ export function renderRoster(input, width, height, frame = 0) {
     const plain = tasks.filter((task) => !task.dagRunId && !task.teamRunId);
     if (plain.length > 0) {
         const bad = plain.filter((task) => task.state === "failed").length;
-        sections.push({ heading: heading("Subagents", `${plain.filter((task) => task.state === "running").length} running · ${plain.filter((task) => task.state === "done").length} done${bad ? ` · ${bad} failed` : ""}`), entries: plain.map((task) => taskEntry(task, " ")) });
+        const byCategory = new Map();
+        for (const task of plain)
+            byCategory.set(agentCategory(task), [...(byCategory.get(agentCategory(task)) ?? []), task]);
+        const entries = [];
+        for (const [category, members] of byCategory) {
+            const live = members.filter((task) => task.state === "running").length;
+            entries.push({ sub: `  ${c.accent("◇")} ${c.bold(category)}  ${c.dim(`${members.length}${live ? ` · ${live} running` : ""}`)}` }, ...members.map((task) => taskEntry(task, " ")));
+        }
+        sections.push({ heading: heading("Subagents", `${plain.filter((task) => task.state === "running").length} running · ${plain.filter((task) => task.state === "done").length} done${bad ? ` · ${bad} failed` : ""}`), entries });
+    }
+    if (runners.length > 0) {
+        const live = runners.filter((run) => run.live).length;
+        sections.push({
+            heading: heading("Runners", `${live} running · ${runners.length - live} idle`),
+            entries: runners.map((run) => {
+                const icon = !run.up ? c.bad("✗") : run.live ? c.teal(SPINNER[frame % SPINNER.length] ?? "▶") : c.dim("○");
+                const what = `${run.repo}${run.workflow ? ` [${run.workflow}]` : ""}${run.title ? ` ${c.dim(run.title)}` : ""}`;
+                const age = run.live ? "" : c.faint(`${formatDuration(Math.max(0, input.now - run.lastAt))} ago`);
+                return { sub: spreadKeepRight(`   ${icon} ${c.bold(run.runner)} · ${what}`, `${rosterProgress(run.todo ?? { done: 0, total: 0 })}${age} `, width) };
+            }),
+        });
     }
     const runs = new Map();
     const squads = new Map();
