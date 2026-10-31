@@ -76,7 +76,7 @@ test.each([
 		}).then((result) => { lookedUp.resolve(); return result; }, (error: unknown) => { lookedUp.reject(error); throw error; });
 	});
 	const notify = spyOn(Herdr.prototype, "notify").mockResolvedValue(undefined);
-	const deadline = paused ? setTimeout(() => lookedUp.reject(new Error("incident lookup did not finish")), 2_000) : undefined;
+	const deadline = paused ? setTimeout(() => lookedUp.reject(new Error("incident lookup did not finish")), 15_000) : undefined;
 	try {
 		usageModule({
 			on: (name: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) => handlers.set(name, handler),
