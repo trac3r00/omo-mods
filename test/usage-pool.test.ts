@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import { routeProviders } from "../src/modules/usage/routing.ts";
-import { ApiFallbackRouter, decideFallback, type ModelRef } from "../src/modules/usage/openai-fallback.ts";
+import { ApiFallbackRouter, decideFallback, type ModelRef } from "../src/modules/usage/api-fallback.ts";
 import { EMPTY_BURN, neededPercent, noteRunStart, noteUsageReading } from "../src/modules/usage/burn.ts";
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
 import { accountChoices } from "../src/modules/usage/account-choices.ts";
@@ -155,18 +155,35 @@ test.each([
 	expect(decideFallback({ model: { provider: CODEX, id: "gpt-6-luna" }, fallback: undefined, accounts: [reading("a", "exhausted"), reading("b", "exhausted", extra)], apiModelReady: () => true, now: NOW, maxAgeMs: 180_000 }).kind).toBe("stay");
 });
 
-test.each([false, true])("fallback restores only its own selection, user intervened=%s", async (intervened) => {
+test.each([
+	{ ready: ["anthropic-api", "anthropic"], codex: "included", expected: { kind: "fallback", to: { provider: "anthropic-api", id: "claude-opus-5-5" } } },
+	{ ready: ["anthropic"], codex: "included", expected: { kind: "fallback", to: { provider: "anthropic", id: "claude-opus-5-5" } } },
+	{ ready: [], codex: "included", expected: { kind: "stay", reason: "no anthropic-api/claude-opus-5-5 or anthropic/claude-opus-5-5 model with a stored Anthropic API key" } },
+	{ ready: ["anthropic-api", "openai"], codex: "exhausted", claude: "included", expected: { kind: "stay" } },
+] as const)("Claude falls back to the Anthropic API only on its own exhaustion: %j", ({ ready, codex, expected, ...rest }) => {
+	const claude = "claude" in rest ? rest.claude : "exhausted";
+	const accounts = [reading("c", codex), reading("a", claude, { provider: CLAUDE }), reading("b", claude, { provider: CLAUDE })];
+	const model = { provider: CLAUDE, id: "claude-opus-5-5" };
+	expect(decideFallback({ model, fallback: undefined, accounts, apiModelReady: (provider) => (ready as readonly string[]).includes(provider), now: NOW, maxAgeMs: 180_000 })).toMatchObject(expected);
+});
+
+test.each([
+	{ subscription: CODEX, api: "openai", id: "gpt-6-luna", intervened: false },
+	{ subscription: CODEX, api: "openai", id: "gpt-6-luna", intervened: true },
+	{ subscription: CLAUDE, api: "anthropic-api", id: "claude-opus-5-5", intervened: false },
+	{ subscription: CLAUDE, api: "anthropic-api", id: "claude-opus-5-5", intervened: true },
+])("fallback restores only its own selection: %j", async ({ subscription, api: apiProvider, id, intervened }) => {
 	const s = store();
-	s.mergeAccounts([reading("a", "exhausted")], NOW);
-	const codex = { provider: CODEX, id: "gpt-6-luna" };
-	const api = { ...codex, provider: "openai" };
+	s.mergeAccounts([reading("a", "exhausted", { provider: subscription })], NOW);
+	const codex = { provider: subscription, id };
+	const api = { ...codex, provider: apiProvider };
 	const selected: ModelRef[] = [];
 	const router = new ApiFallbackRouter<ModelRef>(async (model) => { selected.push(model); router.noteModelSelected("s1"); return true; });
 	const follow = (model: ModelRef) => router.follow({ sessionId: "s1", model, registry: { find: (provider, id) => ({ provider, id }), hasConfiguredAuth: () => true }, store: s, now: NOW });
 	expect(await follow(codex)).toBe(true);
-	expect(router.tracking("s1")).toBe(true);
+	expect(router.tracking("s1")).toBe(subscription);
 	if (intervened) router.noteModelSelected("s1");
-	s.mergeAccounts([reading("a")], NOW);
+	s.mergeAccounts([reading("a", "included", { provider: subscription })], NOW);
 	expect(await follow(api)).toBe(!intervened);
 	expect(selected).toEqual(intervened ? [api] : [api, codex]);
 });

@@ -18,6 +18,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Claude subscription to Anthropic API fallback, matching the ChatGPT to
+  OpenAI one: once every Claude login is spent, the session switches to the
+  same model on `anthropic-api` (or `anthropic`) with a stored key, and back
+  when Claude quota returns.
 - Independent OpenCode Go recovery gateway on port 44772 by default, routing
   all four supported Go API families while preserving native model metadata.
 - Herdr.app (herdr-core) support. omo-mods detects terminal herdr

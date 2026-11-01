@@ -16,9 +16,9 @@ import { createUsageActions } from "./actions.js";
 import { registerUsageCommand } from "./command.js";
 import { formatActiveModelNotice, formatWindowBanner, formatWindowNotice } from "./opengateway-notice.js";
 import { updateModelCatalog } from "./model-catalog.js";
-import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
+import { ROUTED_PROVIDERS } from "./pool.js";
 import { classifyFailure } from "./classify.js";
-import { ApiFallbackRouter } from "./openai-fallback.js";
+import { ApiFallbackRouter, apiLane } from "./api-fallback.js";
 import { UsageRuntime } from "./runtime.js";
 import { StatusCache } from "./providers/status.js";
 import { registerServerErrorPause } from "./server-pause.js";
@@ -130,7 +130,7 @@ export default function usageModule(pi, hub) {
     });
     const rt = new UsageRuntime();
     const run = createUsageActions(rt);
-    // Per session: the API switch omo-mods made, so it can switch back once ChatGPT quota returns.
+    // Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
     const apiFallback = new ApiFallbackRouter((model) => pi.setModel(model));
     pi.on("model_select", (_event, ctx) => apiFallback.noteModelSelected(ctx.sessionManager.getSessionId()));
     function followSubscriptionQuota(ctx, store) {
@@ -143,10 +143,10 @@ export default function usageModule(pi, hub) {
             now: Date.now(),
         });
     }
-    async function refreshCodexIfStale(ctx) {
+    async function refreshIfStale(ctx, provider) {
         const { engine } = rt.init(ctx).parts;
-        if (rt.interactive && Date.now() - engine.lastRefreshed(CODEX_PROVIDER) > 90_000)
-            await engine.refresh({ providers: [CODEX_PROVIDER], includeApi: false });
+        if (rt.interactive && Date.now() - engine.lastRefreshed(provider) > 90_000)
+            await engine.refresh({ providers: [provider], includeApi: false });
     }
     let pollTimer;
     let firstPoll;
@@ -437,12 +437,13 @@ export default function usageModule(pi, hub) {
         }
         let switched = false;
         try {
-            if (!steered && (provider === CODEX_PROVIDER || apiFallback.tracking(ctx.sessionManager.getSessionId())))
-                await refreshCodexIfStale(ctx);
+            const subscription = apiFallback.tracking(ctx.sessionManager.getSessionId()) ?? apiLane(provider)?.subscription;
+            if (!steered && subscription)
+                await refreshIfStale(ctx, subscription);
             switched = await followSubscriptionQuota(ctx, store);
         }
         catch (error) {
-            store.appendEvent({ at: Date.now(), kind: "error", provider: CODEX_PROVIDER, reason: `OpenAI API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+            store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
         }
         if (steered || switched)
             rt.updateStatus(ctx);
@@ -464,14 +465,14 @@ export default function usageModule(pi, hub) {
         const provider = ctx.model?.provider;
         // A run the subscription refused for quota: switch now, so the next message already goes to the API.
         const last = event.messages.at(-1);
-        if (provider === CODEX_PROVIDER && !event.willRetry && last?.role === "assistant" && last.stopReason === "error" && classifyFailure(last.errorMessage) === "account") {
+        if (provider && apiLane(provider) && !event.willRetry && last?.role === "assistant" && last.stopReason === "error" && classifyFailure(last.errorMessage) === "account") {
             const { engine, store } = rt.init(ctx).parts;
             try {
-                await engine.refresh({ providers: [CODEX_PROVIDER], includeApi: false });
+                await engine.refresh({ providers: [provider], includeApi: false });
                 await followSubscriptionQuota(ctx, store);
             }
             catch (error) {
-                store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `OpenAI API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+                store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
             }
         }
         if (isRouted(provider))
