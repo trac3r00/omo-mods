@@ -149,10 +149,16 @@ test.each(["single", "disabled", "manual"] as const)("routing does not overwrite
 
 test.each([
 	{ tier: "included" }, { tier: "paid" }, { tier: "unknown" },
-	{ tier: "exhausted", error: "failed" }, { tier: "exhausted", refreshError: "failed" },
+	{ tier: "exhausted", error: "failed" }, { tier: "exhausted", refreshError: "failed", fetchedAt: NOW - 180_001 },
 	{ tier: "exhausted", fetchedAt: NOW - 180_001 },
 ] satisfies Partial<AccountUsage>[])("API fallback requires every login to be freshly exhausted: %j", (extra) => {
 	expect(decideFallback({ model: { provider: CODEX, id: "gpt-6-luna" }, fallback: undefined, accounts: [reading("a", "exhausted"), reading("b", "exhausted", extra)], apiModelReady: () => true, now: NOW, maxAgeMs: 180_000 }).kind).toBe("stay");
+});
+
+test("a failed refresh keeps a fresh exhausted reading as proof", () => {
+	const limited = { provider: CLAUDE, refreshError: "usage endpoint returned HTTP 429", fetchedAt: NOW - 60_000 };
+	const accounts = [reading("a", "exhausted", limited), reading("b", "exhausted", limited)];
+	expect(decideFallback({ model: { provider: CLAUDE, id: "claude-opus-5-5" }, fallback: undefined, accounts, apiModelReady: () => true, now: NOW, maxAgeMs: 180_000 })).toMatchObject({ kind: "fallback", to: { provider: "anthropic-api" } });
 });
 
 test.each([

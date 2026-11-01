@@ -7,13 +7,15 @@ export const API_LANES = [
 export const apiLane = (provider) => API_LANES.find((lane) => lane.subscription === provider);
 export const selector = (model) => `${model.provider}/${model.id}`;
 const sameModel = (a, b) => a?.provider === b.provider && a.id === b.id;
+// A failed refresh keeps the previous good reading (`refreshError`); it still counts until it is older
+// than `maxAgeMs`. Claude's usage endpoint answers 429 to frequent polls, most often on a spent account.
 function freshReadings(provider, accounts, now, maxAgeMs) {
-    return accounts.filter((a) => a.provider === provider && !a.error && !a.refreshError && now - a.fetchedAt <= maxAgeMs);
+    return accounts.filter((a) => a.provider === provider && !a.error && now - a.fetchedAt <= maxAgeMs);
 }
 /**
  * Every login of the subscription has a fresh reading and every one is spent: its windows are at 100%
- * and its credits or extra usage are not usable (`exhausted`). A missing, failed or stale reading of
- * any login is not proof.
+ * and its credits or extra usage are not usable (`exhausted`). A missing, failed-without-reading or
+ * stale reading of any login is not proof.
  */
 export function subscriptionExhausted(provider, accounts, now, maxAgeMs) {
     const logins = accounts.filter((a) => a.provider === provider);
