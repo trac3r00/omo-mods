@@ -1,0 +1,158 @@
+import type { ExtensionAPI } from "@code-yeongyu/senpi";
+import type { Hub, HubSection } from "./hub/hub.ts";
+import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
+import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
+import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
+import { isEarly } from "./shared/early-start.ts";
+import { refreshOmoVersionInfo } from "./shared/version.ts";
+
+export const MODULES = MODULE_INFO;
+
+const TABS = ["chat", "usage", "skills", "activity", "setup"];
+
+export default async function omoMods(pi: ExtensionAPI): Promise<void> {
+	const dataDir = extensionDataDir(resolveAgentDir());
+	const moduleIds = MODULE_INFO.map(({ id }) => id);
+	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
+	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
+	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
+		const module = await MODULE_LOADERS[id]?.();
+		if (module) loaded.set(id, module.default);
+	}));
+
+	let hubInstance: Hub | undefined;
+	let hubLoading: Promise<Hub> | undefined;
+	let hubDataDir = dataDir;
+	const sections = new Map<string, HubSection>();
+	const getHub = (): Promise<Hub> => {
+		if (hubInstance) return Promise.resolve(hubInstance);
+		hubLoading ??= import("./hub/hub.ts").then(({ Hub }) => {
+			hubInstance = new Hub();
+			hubInstance.configure(hubDataDir);
+			for (const section of sections.values()) hubInstance.register(section);
+			return hubInstance;
+		});
+		return hubLoading;
+	};
+	const hub = {
+		configure: (dir: string) => {
+			hubDataDir = dir;
+			hubInstance?.configure(dir);
+		},
+		register: (section: HubSection) => {
+			sections.set(section.id, section);
+			hubInstance?.register(section);
+		},
+		open: async (tab: Parameters<Hub["open"]>[0]) => (await getHub()).open(tab),
+		openRemote: async (...args: Parameters<Hub["openRemote"]>) => (await getHub()).openRemote(...args),
+		remoteUrl: () => hubInstance?.remoteUrl(),
+		closeRemote: async () => hubInstance?.closeRemote(),
+		close: async () => {
+			if (hubLoading) await hubLoading;
+			await hubInstance?.close();
+			hubInstance = undefined;
+			hubLoading = undefined;
+		},
+	} as unknown as Hub;
+	pi.on("session_start", async (_event, ctx) => {
+		hub.configure(extensionDataDir(ctx.agentDir));
+		void refreshOmoVersionInfo().catch(() => undefined);
+	});
+	pi.on("session_shutdown", async () => {
+		await hub.close();
+	});
+
+	// OmO awaits session_start handlers back to back, so the modules' synchronous startup work used to add up to one
+	// long event-loop block. Each module's handler first yields a macrotask, letting input and rendering run in between.
+	// Handlers marked early() (the dashboard's pane start) run first, so panes do not wait for every other module.
+	type Handler = (...args: unknown[]) => unknown;
+	const on = pi.on.bind(pi) as unknown as (event: string, handler: Handler) => void;
+	const starts: Handler[] = [];
+	const modulePi = new Proxy(pi, {
+		get(target, key) {
+			if (key === "on") {
+				return (event: string, handler: Handler) => {
+					if (event === "session_start") starts.push(handler);
+					else on(event, handler);
+				};
+			}
+			const value = Reflect.get(target, key) as unknown;
+			return typeof value === "function" ? (value as Handler).bind(target) : value;
+		},
+	});
+	for (const { id } of MODULE_INFO) await loaded.get(id)?.(modulePi, hub);
+	for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
+		on("session_start", async (...args: unknown[]) => {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			return handler(...args);
+		});
+	}
+	if (enabled.has("dashboard")) {
+		let dashboardLog: typeof import("./modules/dashboard/log.ts") | undefined;
+		pi.on("tool_result", async (event) => {
+			dashboardLog ??= await import("./modules/dashboard/log.ts");
+			const output = dashboardLog.backgroundOutput(event);
+			if (output) pi.appendEntry(dashboardLog.JOB_OUTPUT_ENTRY, output);
+		});
+	}
+
+	const command = (name: string, description: string): void => pi.registerCommand(name, {
+		description,
+		argumentHint: "[chat|usage|skills|activity|setup|health|update|reload|modules]",
+		getArgumentCompletions: (prefix) => [...TABS, "health", "update", "reload", "modules"].filter((t) => t.startsWith(prefix.trim())).map((t) => ({ value: t, label: t })),
+		handler: async (args, ctx) => {
+			const words = args.trim().split(/\s+/).filter(Boolean);
+			if (words[0] === "modules") {
+				try {
+					const config = readModulesConfig(dataDir);
+					if (words.length === 1 || words[1] === "list") {
+						const desired = enabledModules(moduleIds, config);
+						const differs = desired.size !== enabled.size || [...desired].some((id) => !enabled.has(id));
+						const rows = MODULE_INFO.map(({ id }) => `${id}: ${desired.has(id) ? "on" : "off"}`);
+						return ctx.ui.notify(`Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, "info");
+					}
+					const updated = changeModules(config, words.slice(1), moduleIds);
+					writeModulesConfig(dataDir, updated);
+					return ctx.ui.notify("Saved. /mods reload to apply.", "info");
+				} catch (error) {
+					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+				}
+			}
+			if (args.trim() === "health") {
+				const { healthReport } = await import("./modules/guard/index.ts");
+				return ctx.ui.notify(healthReport(), "info");
+			}
+			if (args.trim() === "reload") {
+				await ctx.reload();
+				return;
+			}
+			if (args.trim() === "update") {
+				const { gitUpdateCheckout, packageVersion, updateExtension } = await import("./modules/update.ts");
+				await updateExtension({
+					root: extensionPackageRoot(), version: packageVersion, gitUpdate: gitUpdateCheckout,
+					reload: () => ctx.reload(), notify: (text, level) => ctx.ui.notify(text, level),
+				});
+				return;
+			}
+			hub.configure(extensionDataDir(ctx.agentDir));
+			if (words[0] === "remote") {
+				try {
+					const { remoteCommand, remoteService } = await import("./modules/remote/index.ts");
+					return ctx.ui.notify(await remoteCommand(remoteService(hub, extensionDataDir(ctx.agentDir)), words.slice(1)), "info");
+				} catch (error) {
+					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+				}
+			}
+			const tab = TABS.includes(args.trim()) ? args.trim() : "usage";
+			try {
+				const url = await hub.open(tab);
+				const { openInBrowser } = await import("./shared/open.ts");
+				openInBrowser(url);
+				ctx.ui.notify(`OmO Mods dashboard: ${url}`, "info");
+			} catch (error) {
+				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+			}
+		},
+	});
+	command("mods", "Open the OmO Mods console (chat, usage, skills, activity, setup); /mods modules, /mods health, /mods update, /mods reload, /mods remote");
+}
