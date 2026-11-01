@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { SessionEntry } from "@code-yeongyu/senpi";
 import { Hub } from "../src/hub/hub.ts";
 import { learningCommand } from "../src/modules/learning/index.ts";
+import reaModule, { invokesRea, REA_INACTIVE } from "../src/modules/rea/index.ts";
+import { parseSkillInvocationTokens } from "../.host/senpi/dist/core/skill-invocation.js";
 import { LearningStore } from "../src/modules/learning/store.ts";
 import { assertReviewDocumentUnchanged, loadReviewDocument, ReviewDocumentError } from "../src/modules/review/document.ts";
 import { startReviewServer, type ReviewComment, type RunningReview } from "../src/modules/review/server.ts";
@@ -197,4 +199,39 @@ test.each(["success", "changed", "session", "host-error"] as const)("review subm
 		expect(sent).toEqual([comments]);
 		expect((await send(token)).status).toBe(409);
 	} else expect(sent).toEqual([]);
+});
+
+const expandedSkill = (name: string): string =>
+	`The user explicitly invoked the "${name}" skill. Follow the instructions in <skill-instruction> as binding for this request, while respecting higher-priority instructions.\n\n<skill-instruction name="${name}" location="/x/${name}/SKILL.md">\nbody\n</skill-instruction>`;
+const REA_NOT_INVOKING = ["use rea", "read /skill:rea", "/skill:reader", "$really", "$reader target", "```text\n/skill:rea\n```", "costs $rea.", "$HOME rea", "x/skill:rea"];
+const REA_INVOKING = ["/skill:rea", "/skill:rea inspect target", "$rea inspect target", "$skill:rea target", "inspect this with $rea", "$prompt-builder $rea trace export", "look at $skill:rea please"];
+
+test("rea invocation follows OmO's own skill invocation parser", () => {
+	const knownSkillNames = new Set(["rea", "reader", "prompt-builder"]);
+	for (const text of [...REA_NOT_INVOKING, ...REA_INVOKING]) {
+		const omo = parseSkillInvocationTokens(text, { knownSkillNames }).some((token) => token.name === "rea");
+		expect([text, invokesRea(text)]).toEqual([text, omo]);
+	}
+	expect(REA_INVOKING.every(invokesRea)).toBe(true);
+	expect(invokesRea(expandedSkill("rea"))).toBe(true);
+	expect(invokesRea(`${expandedSkill("prompt-builder")}\n\n${expandedSkill("rea")}`)).toBe(true);
+	expect(invokesRea(expandedSkill("reader"))).toBe(false);
+});
+
+test("rea MCP calls stay blocked per session until the skill is invoked", () => {
+	const handlers = new Map<string, (event: Record<string, unknown>) => unknown>();
+	reaModule({ on: (name: string, handler: (event: Record<string, unknown>) => unknown) => handlers.set(name, handler) } as never, new Hub());
+	const call = (toolName: string, input: Record<string, unknown> = {}) => handlers.get("tool_call")?.({ toolName, input });
+	const blocked = { block: true, reason: REA_INACTIVE };
+	expect(call("mcp_rea_open_binary")).toEqual(blocked);
+	expect(call("mcp_read_resource", { server: "rea" })).toEqual(blocked);
+	expect(call("mcp_read_resource", { server: "context7" })).toBeUndefined();
+	expect(call("read")).toBeUndefined();
+	handlers.get("input")?.({ text: "inspect this without a skill" });
+	expect(call("mcp_rea_open_binary")).toEqual(blocked);
+	handlers.get("input")?.({ text: "now inspect the fixture with $rea please" });
+	expect(call("mcp_rea_open_binary")).toBeUndefined();
+	expect(call("mcp_list_resources", { server: "rea" })).toBeUndefined();
+	handlers.get("session_start")?.({});
+	expect(call("mcp_rea_open_binary")).toEqual(blocked);
 });

@@ -24,6 +24,7 @@ export const MODULE_INFO = [
     { id: "worktrees", description: "Automatic worktree spaces for new sessions and parallel agents with diff review and merge (/parallel)" },
     { id: "console", description: "Setup tab in the /mods console: models and roles, providers and accounts, modules, setup export/import (/mods setup)" },
     { id: "runner", description: "Heavy work on remote omo-runner hosts: status, run/resume in a Herdr space, pull results, session switcher pane (/runner)" },
+    { id: "rea", description: "Keeps Rea's MCP tools blocked in each session until the rea skill is invoked ($rea, /skill:rea)" },
 ];
 export const MODULE_LOADERS = {
     guard: () => import("./guard/index.js"),
@@ -51,4 +52,5 @@ export const MODULE_LOADERS = {
     worktrees: () => import("./worktrees/index.js"),
     console: () => import("./console/index.js"),
     runner: () => import("./runner/index.js"),
+    rea: () => import("./rea/index.js"),
 };

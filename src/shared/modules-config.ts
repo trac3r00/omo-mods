@@ -11,7 +11,7 @@ export interface ModulesConfig {
 }
 
 /** What `lite` keeps: account routing, the Herdr dashboard, the console and the safety fixes; `/mods modules on <id>` adds others. */
-export const LITE_MODULES: readonly string[] = ["guard", "usage", "model-blacklist", "daybreak", "dashboard", "herdr", "todo", "handoff", "artifacts", "console"];
+export const LITE_MODULES: readonly string[] = ["guard", "usage", "model-blacklist", "daybreak", "dashboard", "herdr", "todo", "handoff", "artifacts", "console", "rea"];
 
 const DEFAULTS: ModulesConfig = { profile: "full", enabled: [], disabled: [] };
 
