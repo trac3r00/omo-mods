@@ -38,14 +38,16 @@ export type FallbackDecision =
 export const selector = (model: ModelRef): string => `${model.provider}/${model.id}`;
 const sameModel = (a: ModelRef | undefined, b: ModelRef): boolean => a?.provider === b.provider && a.id === b.id;
 
+// A failed refresh keeps the previous good reading (`refreshError`); it still counts until it is older
+// than `maxAgeMs`. Claude's usage endpoint answers 429 to frequent polls, most often on a spent account.
 function freshReadings(provider: string, accounts: readonly AccountUsage[], now: number, maxAgeMs: number): AccountUsage[] {
-	return accounts.filter((a) => a.provider === provider && !a.error && !a.refreshError && now - a.fetchedAt <= maxAgeMs);
+	return accounts.filter((a) => a.provider === provider && !a.error && now - a.fetchedAt <= maxAgeMs);
 }
 
 /**
  * Every login of the subscription has a fresh reading and every one is spent: its windows are at 100%
- * and its credits or extra usage are not usable (`exhausted`). A missing, failed or stale reading of
- * any login is not proof.
+ * and its credits or extra usage are not usable (`exhausted`). A missing, failed-without-reading or
+ * stale reading of any login is not proof.
  */
 export function subscriptionExhausted(provider: string, accounts: readonly AccountUsage[], now: number, maxAgeMs: number): boolean {
 	const logins = accounts.filter((a) => a.provider === provider);
