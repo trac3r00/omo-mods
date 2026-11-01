@@ -10,12 +10,12 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-10-31 for the 40 bundled skills:
+Measured on 2026-11-01 for the 41 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions | 7,768 characters | every turn |
-| Bodies | 242,152 characters total | only when invoked |
+| Descriptions | 7,989 characters | every turn |
+| Bodies | 247,937 characters total | only when invoked |
 | Largest body | 16,557 characters (`herdr`) | only when invoked |
 
 The hygiene test enforces a 280-character description, a 8,000-character
@@ -74,6 +74,7 @@ Similar-sounding skills, and the line between them:
 | Create or refresh a project README | `init-readme` (delegated overhaul) or `readme-init` (light refresh) | the other one; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `ci-test-rebuild` | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
 | Audit an answer or review completed work | `anti-bs` (invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
+| Reverse engineer a shipped app, binary, or package | `rea` | source-repository analysis (normal tools), web browsing (native `browser`) |
 
 ## Catalog
 
@@ -111,6 +112,7 @@ Similar-sounding skills, and the line between them:
 | `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 10089 |
 | `project-sessions` | auto | Use for Herdr project task creation or resume. | /resume or Git merging. | 11567 |
 | `prompt-builder` | explicit | Wrap a task in Q's work prompt: explore, ideal state, QA plan, parallel quick tasks, goal and mass ulw loop. Use only as $prompt-builder plus the task; preview prints it. | a request that needs no plan wrap. | 9889 |
+| `rea` | explicit | Reverse engineer a named local app or binary through the installed Rea 6.8.0+ MCP server and Rea's own workflow. Use only on $rea or /skill:rea. | source-repository analysis (normal tools) or web browsing (browser). | 5787 |
 | `readme-init` | auto | Create or update a project README from what the repository contains: code, manifests, commands, CI, docs. Use when asked to write, initialize, refresh, or fix a README. | the delegated init-readme overhaul, working agreements, or Rules.md/AGENTS.md authoring. | 3674 |
 | `session-finder` | auto | Find running coding-agent processes (Claude, Codex, OmO, more), grouped, with JSON, watch, and safe kill. Use for live process administration. | transcripts or fleet supervision (watcher). | 1209 |
 | `side-hustle` | auto | Plan lawful extra income: freelancing, authorized bug bounty, hackathons, reinvestment. Use when asked to start or grow a no-capital side hustle. | guaranteed returns, unauthorized testing, or financial advice. | 8179 |

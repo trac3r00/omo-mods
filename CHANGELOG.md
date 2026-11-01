@@ -18,6 +18,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Bundled `rea` skill for [Rea](https://github.com/morluto/rea) 6.8.0 or newer: it checks the
+  live server's version, then follows the workflow Rea ships with that version, and routes around
+  two gaps in OmO (guidance tools whose results miss their output schema, and `inspect_analysis_view`,
+  whose schema exceeds OmO's MCP limit). A new `rea` module keeps Rea's MCP tools blocked in each
+  session until the skill is invoked, including an inline `$rea`.
 - Claude subscription to Anthropic API fallback, matching the ChatGPT to
   OpenAI one: once every Claude login is spent, the session switches to the
   same model on `anthropic-api` (or `anthropic`) with a stored key, and back
