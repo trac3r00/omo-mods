@@ -1,0 +1,81 @@
+name: Upstream OmO
+
+# One rolling conformance issue tracks the gap between upstream and reviewed repairs.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Compare upstream with reviewed recipes
+        run: |
+          node scripts/upstream-check.mjs
+          node scripts/upstream-check.mjs --json > "$RUNNER_TEMP/upstream.json"
+
+      - name: Qualify the newest OmO port
+        id: port
+        run: |
+          set +e
+          bun scripts/port-check.ts latest > "$RUNNER_TEMP/port-check.txt" 2>&1
+          result=$?
+          set -e
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+
+      - name: Update the rolling conformance issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PORT_EXIT_CODE: ${{ steps.port.outputs.exit_code }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+          const status = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/upstream.json`, "utf8"));
+          const port = readFileSync(`${process.env.RUNNER_TEMP}/port-check.txt`, "utf8").trim();
+          const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+          const title = "Upstream OmO conformance";
+          const issues = JSON.parse(gh("issue", "list", "--state", "all", "--limit", "100", "--json", "number,title,state"));
+          const rolling = issues.find((issue) => issue.title === title);
+          const legacy = issues.filter((issue) => issue.state === "OPEN" && /^OmO .+ needs a reviewed repair recipe$/.test(issue.title));
+          const body = [
+            `Newest OmO: ${status.newest ?? "unknown"}`,
+            `Newest reviewed: ${status.newestReviewed ?? "none"}`,
+            "",
+            "Unreviewed versions:",
+            ...status.unreviewed.map(({ version, engine }) => `- omo-ai ${version} (engine ${engine ?? "unknown"})`),
+            "",
+            `Port check for newest unreviewed (${status.unreviewed.at(-1)?.version ?? "none"}):`,
+            "```text",
+            process.env.PORT_EXIT_CODE === "0" || process.env.PORT_EXIT_CODE === "4"
+              ? port : `Port check error (exit ${process.env.PORT_EXIT_CODE}): ${port}`,
+            "```",
+            "",
+            "A clean mechanical port still needs review and `bun scripts/compat.ts latest` before a release.",
+          ].join("\n");
+          if (status.upToDate) {
+            if (rolling?.state === "OPEN") gh("issue", "close", String(rolling.number));
+          } else if (!rolling) {
+            gh("issue", "create", "--title", title, "--body", body);
+          } else {
+            gh("issue", "edit", String(rolling.number), "--body", body);
+            if (rolling.state === "CLOSED") gh("issue", "reopen", String(rolling.number));
+          }
+          for (const issue of legacy) gh("issue", "close", String(issue.number));
+          if (!["0", "4"].includes(process.env.PORT_EXIT_CODE)) throw new Error(`Port check failed with exit ${process.env.PORT_EXIT_CODE}`);
+          EOF

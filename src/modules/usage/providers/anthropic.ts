@@ -1,0 +1,176 @@
+import type { AccountUsage, CreditsInfo, UsageWindow, WindowKind } from "../types.ts";
+import { isRecord, num, safeLabel } from "../util.ts";
+
+export const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+
+function isoMs(value: unknown): number | undefined {
+	if (typeof value !== "string") return undefined;
+	const parsed = Date.parse(value);
+	return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function limitKind(kind: string, group: string): WindowKind {
+	if (kind === "session" || group === "session") return "5h";
+	if (group === "weekly" || kind.startsWith("weekly")) return "weekly";
+	if (group === "monthly") return "monthly";
+	if (group === "daily") return "daily";
+	return "other";
+}
+
+function limitLabel(kind: string, scope: string | undefined): string {
+	if (kind === "session") return "Session (5h)";
+	if (kind === "weekly_all") return "Weekly (all models)";
+	if (scope) return `Weekly (${scope})`;
+	return kind.replace(/_/g, " ");
+}
+
+/** Anthropic nests a scoped limit's model as `{ id, display_name }`; older payloads use a plain string. */
+function scopeName(value: unknown): string | undefined {
+	if (typeof value === "string") return value.trim() || undefined;
+	if (!isRecord(value)) return undefined;
+	if (typeof value.model === "string") return value.model.trim() || undefined;
+	if (isRecord(value.model)) {
+		for (const key of ["display_name", "displayName", "name", "id"] as const) {
+			const candidate = value.model[key];
+			if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+		}
+	}
+	if (typeof value.surface === "string") return value.surface.trim() || undefined;
+	return undefined;
+}
+
+interface ParsedLimits {
+	windows: UsageWindow[];
+	subLimits: UsageWindow[];
+}
+
+function fromLimitsArray(limits: unknown[]): ParsedLimits {
+	const windows: UsageWindow[] = [];
+	const subLimits: UsageWindow[] = [];
+	for (const entry of limits) {
+		if (!isRecord(entry)) continue;
+		const kind = typeof entry.kind === "string" ? entry.kind : "limit";
+		const group = typeof entry.group === "string" ? entry.group : "";
+		const percent = num(entry.percent);
+		if (percent === undefined) continue;
+		const scope = scopeName(entry.scope);
+		const resetsAt = isoMs(entry.resets_at);
+		const window: UsageWindow = {
+			id: scope ? `${kind}:${scope}` : kind,
+			label: limitLabel(kind, scope),
+			kind: limitKind(kind, group),
+			usedPercent: percent,
+			...(resetsAt === undefined ? {} : { resetsAt }),
+			...(scope ? { scope } : {}),
+		};
+		if (kind === "session" || kind === "weekly_all") windows.push(window);
+		else if (scope || percent > 0) subLimits.push(window);
+	}
+	return { windows, subLimits };
+}
+
+const LEGACY_WINDOWS: Array<[key: string, label: string, kind: WindowKind, scope?: string]> = [
+	["five_hour", "Session (5h)", "5h"],
+	["seven_day", "Weekly (all models)", "weekly"],
+	["seven_day_opus", "Weekly (Opus)", "weekly", "opus"],
+	["seven_day_sonnet", "Weekly (Sonnet)", "weekly", "sonnet"],
+];
+
+function fromLegacyFields(body: Record<string, unknown>): ParsedLimits {
+	const windows: UsageWindow[] = [];
+	const subLimits: UsageWindow[] = [];
+	for (const [key, label, kind, scope] of LEGACY_WINDOWS) {
+		const raw = body[key];
+		if (!isRecord(raw)) continue;
+		const usedPercent = num(raw.utilization);
+		if (usedPercent === undefined) continue;
+		const resetsAt = isoMs(raw.resets_at);
+		const window: UsageWindow = {
+			id: key,
+			label,
+			kind,
+			usedPercent,
+			...(resetsAt === undefined ? {} : { resetsAt }),
+			...(scope ? { scope } : {}),
+		};
+		(scope ? subLimits : windows).push(window);
+	}
+	return { windows, subLimits };
+}
+
+function moneyValue(value: unknown): number | undefined {
+	const direct = num(value);
+	if (direct !== undefined) return direct;
+	if (!isRecord(value)) return undefined;
+	const minor = num(value.amount_minor) ?? num(value.amountMinor);
+	if (minor !== undefined) return minor / 10 ** (num(value.exponent) ?? 2);
+	return num(value.amount) ?? num(value.value);
+}
+
+function parseExtraUsage(body: Record<string, unknown>): { credits?: CreditsInfo; monthly?: UsageWindow } {
+	const extra = isRecord(body.extra_usage) ? body.extra_usage : undefined;
+	const spend = isRecord(body.spend) ? body.spend : undefined;
+	if (!extra && !spend) return {};
+	const enabled = extra?.is_enabled === true || spend?.enabled === true;
+	const used = moneyValue(spend?.used) ?? num(extra?.used_credits);
+	const limit = moneyValue(spend?.limit) ?? moneyValue(spend?.cap) ?? num(extra?.monthly_limit);
+	const balance = moneyValue(spend?.balance) ?? (limit !== undefined && used !== undefined ? Math.max(0, limit - used) : undefined);
+	const utilization = num(spend?.percent) ?? num(extra?.utilization);
+	const currency =
+		(isRecord(spend?.used) && typeof spend.used.currency === "string" ? spend.used.currency : undefined) ??
+		(typeof spend?.currency === "string" ? spend.currency : undefined) ??
+		(typeof extra?.currency === "string" ? extra.currency : undefined);
+	const reached = extra?.spend_limit_reached === true || spend?.spend_limit_reached === true || (utilization !== undefined && utilization >= 100) || (balance !== undefined && balance <= 0);
+	const credits: CreditsInfo = {
+		kind: "extra-usage",
+		enabled,
+		usable: enabled && !reached,
+		...(used === undefined ? {} : { used }),
+		...(limit === undefined ? {} : { limit }),
+		...(balance === undefined ? {} : { balance }),
+		...(currency ? { currency } : {}),
+	};
+	const monthly: UsageWindow | undefined =
+		enabled && utilization !== undefined
+			? { id: "extra_usage", label: "Extra usage (monthly)", kind: "monthly", usedPercent: utilization }
+			: undefined;
+	return { credits, ...(monthly ? { monthly } : {}) };
+}
+
+export function parseAnthropicUsage(body: unknown, account: string, displayName: unknown, now: number): AccountUsage {
+	const base = { provider: "anthropic-subscription", account, label: safeLabel(displayName, account), source: "subscription" as const };
+	if (!isRecord(body)) {
+		return { ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: now, error: "malformed usage response" };
+	}
+	const parsed = Array.isArray(body.limits) && body.limits.length > 0 ? fromLimitsArray(body.limits) : fromLegacyFields(body);
+	const { credits, monthly } = parseExtraUsage(body);
+	const locked = ["five_hour", "seven_day"].some((key) => {
+		const raw = body[key];
+		return isRecord(raw) && typeof raw.locked_reason === "string" && raw.locked_reason !== "";
+	});
+	const reached = locked || parsed.windows.some((w) => w.usedPercent >= 100);
+	const tier = !reached ? "included" : credits?.usable ? "paid" : "exhausted";
+	return {
+		...base,
+		windows: monthly ? [...parsed.windows, monthly] : parsed.windows,
+		subLimits: parsed.subLimits,
+		...(credits ? { credits } : {}),
+		models: [],
+		tier,
+		fetchedAt: now,
+	};
+}
+
+export async function fetchAnthropicUsage(token: string, signal?: AbortSignal): Promise<unknown> {
+	const response = await fetch(ANTHROPIC_USAGE_URL, {
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"anthropic-beta": "oauth-2025-04-20",
+			Accept: "application/json",
+			"User-Agent": "claude-code/2.1.280",
+		},
+		...(signal ? { signal } : {}),
+	});
+	if (!response.ok) throw new Error(`usage endpoint returned HTTP ${response.status}`);
+	return response.json();
+}
