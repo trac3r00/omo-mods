@@ -12,10 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
-- Module handlers keep their registration options: handlers registered
-  `{ previewSafe: true }` (artifacts, usage, control) now reach OmO as
-  preview-safe instead of blocking `omo --print-prompt-sizes` and OmO's
-  session-start prompt-cache prewarm.
+- Module handlers keep their registration options, and the handoff and
+  gpt-context prompt hooks are now declared preview-safe, so OmO no longer
+  refuses `omo --print-prompt-sizes` or skips its session-start prompt-cache
+  prewarm when omo-mods is loaded.
 - Runner status scans now time out on the runner and share an in-flight lease and
   30-second result cache across dashboard processes. Dashboard views also exit
   after their own Herdr pane disappears, even while the owner session stays alive.

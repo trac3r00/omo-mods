@@ -10,5 +10,6 @@ export default function gptContextModule(pi) {
         updateActiveContext(ctx);
     });
     pi.on("model_select", (_event, ctx) => updateActiveContext(ctx));
-    pi.on("before_agent_start", (_event, ctx) => updateActiveContext(ctx));
+    // Preview-safe: re-sets the in-memory context window to the value session_start/model_select already set; no I/O.
+    pi.on("before_agent_start", (_event, ctx) => updateActiveContext(ctx), { previewSafe: true });
 }
