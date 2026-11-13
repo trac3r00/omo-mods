@@ -133,7 +133,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 	const rt = new UsageRuntime();
 	const run = createUsageActions(rt);
 	// Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
-	const apiFallback = new ApiFallbackRouter<NonNullable<ExtensionContext["model"]>>((model) => pi.setModel(model));
+	// setSessionModel, not setModel: an automatic switch must not become the global default model.
+	const apiFallback = new ApiFallbackRouter<NonNullable<ExtensionContext["model"]>>((model) => pi.setSessionModel(model));
 	pi.on("model_select", (_event, ctx) => apiFallback.noteModelSelected(ctx.sessionManager.getSessionId()));
 
 	function followSubscriptionQuota(ctx: ExtensionContext, store: UsageStore): Promise<boolean> {
