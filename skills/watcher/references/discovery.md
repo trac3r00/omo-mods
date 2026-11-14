@@ -39,7 +39,7 @@ Agent directory: `OMO_CODING_AGENT_DIR`, else `SENPI_CODING_AGENT_DIR`, else
 
 Sessions live in `<agent dir>/sessions/<key>/<timestamp>_<id>.jsonl`. The key
 is the working directory with the leading slash removed and `/` replaced by
-`-`, wrapped in `--`: `/home/me/repo` becomes `--Users-me-repo--`.
+`-`, wrapped in `--`: `/home/me/repo` becomes `--home-me-repo--`.
 
 Each file starts with a `session` event carrying `id` and `cwd`, then
 `message` events with `role` and `content`. The scanner reads the first 64 KiB

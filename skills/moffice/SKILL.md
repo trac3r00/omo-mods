@@ -1,8 +1,8 @@
 ---
 name: moffice
-description: "Drive Word, Excel, and PowerPoint via macOS AppleScript: inspect, edit, create, export. Use for installed Office files or install status. Not for Pages/Numbers/Keynote, Notes (apple-suite), or screenshots (appshot)."
+description: "Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. Not for Notes (apple-suite)."
 when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
-version: 1.1.1
+version: 1.1.2
 license: MIT
 metadata:
   agentskills:
@@ -13,7 +13,8 @@ metadata:
 
 Run `python3 scripts/moffice.py` from this skill's directory (or with its
 absolute path). Append `--json` anywhere on the command line to receive JSON on
-success; app errors always print `{"error": "..."}` on stdout.
+success. Exit-1 errors always print `{"error": "..."}` on stdout; exit-2 errors
+print plain `error: ...` text on stderr.
 
 ## Commands
 
@@ -68,11 +69,15 @@ shape on each slide, in shape order.
   hang) is reported as "did not respond", and an app the helper launched is
   asked to quit. If it cannot quit (a dialog is open), the error says so.
   Resolve Automation under System Settings > Privacy & Security > Automation >
-  your terminal app > Microsoft Office app. This skill never clicks a dialog.
-  See [Office AppleScript notes](references/applescript.md).
+  your terminal app > Microsoft Office app. This skill never clicks a dialog;
+  the person resolves it. See [Office AppleScript notes](references/applescript.md).
+- For clicks, typing, or window control this helper does not cover, use the
+  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  OmO's native computer-use.
 - `word create --title` puts the title as a visible Heading 1 first line (and
   sets the document's Title property). `word append` inserts a new paragraph at
   the end, so existing formatting is kept.
 - Exit `0`: success. Exit `1`: document, input-data, or Office-level failure,
   with a JSON `error` on stdout even without `--json`. Exit `2`: invalid
-  command/options, unsupported platform, or missing Office app.
+  command/options, unsupported platform, or missing Office app (stderr text).
+- Done when the command exits `0`; report the returned result.

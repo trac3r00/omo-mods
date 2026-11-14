@@ -1,6 +1,8 @@
 ---
 name: side-hustle
-description: "Plan lawful extra income: freelancing, authorized bug bounty, hackathons, reinvestment. Use when asked to start or grow a no-capital side hustle. Not for guaranteed returns or financial advice."
+description: "Plan lawful extra income: freelancing, bug bounty, hackathons. Use when asked to start or grow a no-capital side hustle. Not for tax advice (tax-advisor)."
+metadata:
+  version: "1.1.0"
 ---
 
 # Side Hustle
@@ -61,8 +63,7 @@ Default sequence:
    is out of scope. A deposit before work is normal.
 7. **Deliver, collect a testimonial, raise the price.** Track hours and effective hourly rate.
 
-Do not create accounts, send proposals, or message clients without the user's explicit approval of
-the exact text and destination.
+Proposals and client messages need approval of the exact text and destination (see Boundaries).
 
 ## Authorized bug bounty playbook
 
@@ -125,21 +126,6 @@ This is not financial advice. The user decides; the agent does not trade, transf
 - Turn the repeatable part into a template or productized offer.
 - Reinvest a fixed percentage of earned cash only after tax set-aside and buffer.
 - Keep a weekly review: cash, hours, pipeline, and next action.
-
-## Ledger
-
-Track:
-
-| Field | Why |
-| --- | --- |
-| Date | Weekly and tax review |
-| Lane | Compare expected value |
-| Opportunity and URL | Reproducible pipeline |
-| Hours | Effective hourly rate |
-| Cash in / out | Real net, not revenue |
-| Status | Applied, won, delivered, paid, rejected |
-| Next action | Prevent stale leads |
-| Tax set-aside | No surprise bill |
 
 ## Boundaries and approvals
 

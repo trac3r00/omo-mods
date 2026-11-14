@@ -1,10 +1,10 @@
 ---
 name: prompt-builder
-description: "Wrap a task in Q's work prompt: explore, ideal state, QA plan, parallel quick tasks, goal and mass ulw loop. Use only as $prompt-builder plus the task; preview prints it. Not for a request that needs no plan wrap."
+description: "Wrap a task in Q's work prompt: explore, ideal state, QA, quick tasks, goal, mass ulw. Use only as $prompt-builder TASK. Not for a plain loop (ulw-loop)."
 compatibility: "Instruction-only. Uses the host's own explore/librarian agents, quick category, goal, mass-ulw and ulw-loop workflow; no credentials, scripts, or runtime patch."
 disable-model-invocation: true
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   source: "Q's prompt as posted in the OmO Korean community on 2026-10-02 and 2026-10-04; see references/sources.md"
   evaluation: "unbenchmarked; the wording is Q's verbatim, the outcome is not measured"
 ---
@@ -76,7 +76,7 @@ mechanisms rather than inventing commands or claiming they ran.
   A report-only task has no implementation write scopes to delegate.
 - `$ulw-plan 을 진행하듯`: keep the plan as a written checklist with its QA
   scenarios, keep the todo list current, and report at each transition.
-- `set goal and go mass ulw loop`: register a goal whose completion condition is
+- `set goal and go mass ulw loop`: register a goal (`create_goal`) whose completion condition is
   the 1:1 match with the ideal state, then follow the host's `mass-ulw` and
   `ulw-loop` skills when they are installed (read their `SKILL.md`). One
   workflow run per dependency phase is what "create multiple workflows" means.
@@ -96,8 +96,9 @@ mechanisms rather than inventing commands or claiming they ran.
   for the output format, including generated reports. For source analysis,
   check claims against their source locations and state evidence limits.
 - For long-running work, name the coordinator responsible for delivery, each
-  worker's scope, the completion signal and recovery route. Register the host's
-  event subscription before relying on a background result. A returned handle
+  worker's scope, the completion signal and recovery route. Spawn children with
+  `run_in_background` and register `tool.monitor` (or rely on task completion
+  delivery) before relying on a background result. A returned handle
   is pending work, not completion; avoid blocking the intake conversation on
   a wait when the host supports asynchronous delivery.
 - If a worker fails or stops, inspect its last verified state and partial
@@ -112,8 +113,8 @@ mechanisms rather than inventing commands or claiming they ran.
   logs, screenshots and reports; prefer nonsecret status fields. If a secret
   appears unexpectedly, stop reproducing it and report the exposure scope
   without repeating its value.
-- When TASK names evidence-heavy surfaces — raw binary analysis (`rea`), packet
-  captures, large logs, or big fetched pages — exploration children own the raw
+- When TASK names evidence-heavy surfaces, such as raw binary analysis (`rea`), packet
+  captures, large logs, or big fetched pages, exploration children own the raw
   outputs: they hold the tool sessions, export evidence to files or evidence
   bundles, and return digests plus file paths. The coordinator reads files by
   offset as needed and never keeps raw dumps inline, so a heavy-tool task does
@@ -140,7 +141,7 @@ mechanisms rather than inventing commands or claiming they ran.
 
 ## Maintenance
 
-Version 1.2.0 clarifies scope, evidence, recovery and resource ownership while
+Version 1.2.1 names the host primitives. Version 1.2.0 clarifies scope, evidence, recovery and resource ownership while
 preserving the historical prompt and heavy opt-in behavior. These are
 instruction-level safeguards, not runtime enforcement or measured improvements.
 Recheck preview behavior, report-only scope, real-surface completion and worker

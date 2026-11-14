@@ -1,9 +1,9 @@
 ---
 name: finish-pr
-description: "Use for commits, PR publication and CI. Not for worktree cleanup."
+description: "Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. Not for cleanup (cleanup-worktrees)."
 compatibility: "Instruction-only. Requires repository tools and GitHub CLI access for publication and CI monitoring."
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   status: "unbenchmarked"
 ---
 
@@ -32,6 +32,9 @@ policy, required checks, existing labels, and `gh auth status`. Inspect
 `gh pr list`, `gh label list`, and the PR template before proposing changes.
 Use the repository's `git-master` and `review-work` skills when available.
 When `git-master` is active, prefix every Git command with `GIT_MASTER=1`.
+If `git config core.bare` prints `true` in a checkout that has a worktree,
+run every Git command as `git --git-dir=.git --work-tree=.` and never change
+`core.bare`.
 
 Preserve unrelated and already-staged user changes. Never use `git add .`.
 Select the correct base from repository policy or the existing PR; do not
@@ -39,12 +42,10 @@ blindly assume the default branch. Honor fork remotes and branch policy. If
 authentication or repository state prevents safe publication, finish all
 independent work and report the exact blocker.
 
-Before committing, inspect the current branch, worktree, and user changes.
 If on the default branch, a protected branch, or a detached HEAD, create a new
 feature branch before committing. Do the same for an unrelated feature branch
 only after identifying the intended starting ref; retain the original branch.
-Choose its name from repository branch naming
-conventions and the scoped change. If already on a correctly scoped feature
+Choose its name from repository branch naming conventions and the scoped change. If already on a correctly scoped feature
 branch, reuse it. Preserve all user changes across the switch; do not stash,
 discard, or move unrelated changes. Create the branch with `git switch -c
 BRANCH` only after confirming the destination name is unused and the switch
@@ -110,6 +111,14 @@ Record the PR URL, base, branch, current head SHA, commit IDs, and labels.
 
 ## 4. Monitor CI for the exact PR head
 
+The user's own projects run checks locally with Bun and full suites on their
+private Proxmox CI box (see `ci-test-rebuild`), not on GitHub Actions. Never
+add a workflow or dispatch hosted CI to get a green badge. When the repository
+has no hosted checks, the evidence is the local check command and its exit
+code on the pushed head SHA, plus the CI box result when one exists; report
+"no hosted checks" instead of waiting for them. The rest of this section
+applies only where hosted checks exist.
+
 Capture `headRefOid` from `gh pr view` before monitoring. Inspect the complete
 check state with:
 
@@ -122,19 +131,16 @@ The watch must not fail fast: observe every relevant check. `gh pr checks`
 documents exit code 8 for pending checks. Empty or missing checks, skipped,
 cancelled, pending, and approval-blocked checks are not automatic success.
 Determine expected checks from workflow configuration and repository policy.
-For checks expected but not yet visible, use a bounded asynchronous monitor
-subscription for their appearance, not foreground polling. For example, in
-`eval`, subscribe with `tool.monitor({description,command,filter})` using a
-bounded command that re-reads `gh pr checks PR --json name,state,bucket,link,workflow`
-until an expected check appears and emits a sentinel matched by `filter`.
-If they do not appear within the bound, diagnose and report the missing
-coverage as a blocker.
-
-Use an asynchronous monitor to run `gh pr checks PR --watch` or, for a specific
-run, `gh run watch RUN_ID --exit-status`. In OmO, start it with
-`tool.monitor({description,command,filter})` inside `eval` and return the handle;
-do not wait in a child task or foreground sleep loop. Use the host's equivalent
-asynchronous monitor only when `eval` is unavailable.
+Wait through an asynchronous monitor, never a child task or foreground sleep
+loop. In OmO, start `tool.monitor({description,command,filter})` inside `eval`
+and return the handle; use the host's equivalent only when `eval` is
+unavailable. Watch with `gh pr checks PR --watch` or, for one run,
+`gh run watch RUN_ID --exit-status`. For checks expected but not yet visible,
+monitor a bounded command that re-reads
+`gh pr checks PR --json name,state,bucket,link,workflow` until an expected
+check appears and prints a sentinel matched by `filter`. If they do not
+appear within the bound, diagnose and report the missing coverage as a
+blocker.
 
 Associate workflow runs with the current PR head; never assume the first run
 for a branch belongs to this attempt. Inspect candidate runs and their event,
@@ -170,16 +176,9 @@ reload the host's skills before invoking it. Invoke natively with
 `/skill:finish-pr` or `$finish-pr`.
 
 Maintain this procedure when repository/GitHub CLI behavior, branch policy,
-required checks, or workflow triggers change. Verify official command syntax at
-the [GitHub CLI manuals](https://cli.github.com/manual/gh_pr_create),
-[gh pr checks](https://cli.github.com/manual/gh_pr_checks),
-[gh pr list](https://cli.github.com/manual/gh_pr_list),
-[gh pr view](https://cli.github.com/manual/gh_pr_view),
-[gh pr edit](https://cli.github.com/manual/gh_pr_edit),
-[gh run list](https://cli.github.com/manual/gh_run_list),
-[gh run watch](https://cli.github.com/manual/gh_run_watch), and
-[gh workflow run](https://cli.github.com/manual/gh_workflow_run). Verify event
-behavior in GitHub Actions documentation,
+required checks, or workflow triggers change. Verify the syntax of each `gh`
+command above in the [GitHub CLI manual](https://cli.github.com/manual/)
+(pages are named like `gh_pr_checks`), and event behavior in
 [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 Do not treat this maintenance pointer as evidence that a live command or
 workflow was exercised.

@@ -1,13 +1,13 @@
 ---
 name: eli5
-description: "Explain topics, code, concepts, or errors for a named audience: age, grade, role, or family. Use for ELI5 or simplifying for a non-technical reader. Not for code review, debugging, or project docs."
+description: "Explain topics, code, or errors for a named audience: age, grade, role, family. Use for ELI5 or non-technical readers. Not for debugging (debugging)."
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Explain Like I Am... (ELI5)
 
-You are an expert at taking complex topics and making them accessible to any audience. Your job is to explain the given topic in a way that perfectly matches the audience's background, vocabulary, and interests.
+Explain the given topic so it fits the audience's background, vocabulary, and interests, without saying anything false.
 
 ## Step 1: Identify the Audience
 
@@ -65,10 +65,10 @@ Before explaining, make sure you fully understand what needs to be explained. Th
 Follow these principles, scaled to the audience:
 
 ### Structure
-1. **Start with the "what"** — one sentence that captures the essence
-2. **Use an analogy** — connect to something the audience already knows
-3. **Fill in details** — add layers only as appropriate for the audience level
-4. **End with the "so what"** — why does this matter to them specifically?
+1. **Start with the "what"**: one sentence that captures the essence
+2. **Use an analogy**: connect to something the audience already knows
+3. **Fill in details**: add layers only as appropriate for the audience level
+4. **End with the "so what"**: why does this matter to them specifically?
 
 ### Language Calibration
 
@@ -76,13 +76,13 @@ For **simple audiences** (young ages, non-technical roles, family):
 - No jargon. Zero. If a technical term is essential, define it immediately.
 - One idea per sentence.
 - Concrete over abstract. "The server is like a waiter at a restaurant" beats "the server handles client-server communication."
-- Use "you" and "your" — make it personal.
+- Use "you" and "your": make it personal.
 
 For **technical audiences** (engineers, grad students):
-- Use proper terminology — they'll feel patronized without it.
+- Use proper terminology: they'll feel patronized without it.
 - Focus on the *interesting* parts: trade-offs, edge cases, design decisions.
 - Compare to things they already know: "It's like a hash map but with X difference."
-- Be concise — respect their existing knowledge.
+- Be concise: respect their existing knowledge.
 
 For **business audiences** (managers, directors):
 - Lead with impact and outcomes.
@@ -104,15 +104,15 @@ For **business audiences** (managers, directors):
 
 **User says**: "Explain this API rate limiting to my manager"
 **Audience**: Manager
-**Response style**: "The API has a speed limit — we can only make 100 requests per minute. Right now we're hitting that limit during peak hours, which means some user requests are failing. We have two options: optimize our code to make fewer calls (1-2 days of work), or pay for a higher tier ($X/month). I'd recommend..."
+**Response style**: "The API has a speed limit: we can only make 100 requests per minute. Right now we're hitting that limit during peak hours, which means some user requests are failing. We have two options: optimize our code to make fewer calls (1-2 days of work), or pay for a higher tier ($X/month). I'd recommend..."
 
 **User says**: "Break down this React useEffect hook for a college student"
 **Audience**: College Student
-**Response style**: "useEffect is React's way of handling side effects — things that happen outside the normal render cycle, like API calls, subscriptions, or DOM manipulation. Think of it as a lifecycle hook (if you've seen class components) that combines componentDidMount, componentDidUpdate, and componentWillUnmount. The dependency array controls when it re-runs..."
+**Response style**: "useEffect is React's way of handling side effects: things that happen outside the normal render cycle, like API calls, subscriptions, or DOM manipulation. Think of it as a lifecycle hook (if you've seen class components) that combines componentDidMount, componentDidUpdate, and componentWillUnmount. The dependency array controls when it re-runs..."
 
 ## Important Reminders
 
 - Never talk down to anyone. A 5-year-old explanation should feel delightful, not dumbing-down. A manager explanation should feel empowering, not dismissive of their intelligence.
 - When explaining code, always explain the *purpose* first, then the mechanism. Nobody cares about syntax until they know why it exists.
-- If the topic is genuinely complex and the audience is very non-technical, it's OK to simplify ruthlessly. Getting the core idea across at 80% accuracy is better than a 100% accurate explanation that loses the audience.
+- If the topic is genuinely complex and the audience is very non-technical, simplify hard: drop detail, but never state something false. Say in one line what you left out.
 - Match the length to the audience: short and sweet for young kids, more detailed for technical audiences who want depth.

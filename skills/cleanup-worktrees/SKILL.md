@@ -1,9 +1,9 @@
 ---
 name: cleanup-worktrees
-description: "Use for approved Git worktree and branch cleanup. Not for PRs (finish-pr)."
+description: "Inventory Git worktrees and local branches, then remove only exact approved targets. Use for explicit worktree or branch cleanup. Not for PRs (finish-pr)."
 compatibility: "Instruction-only; requires Git and optionally the Herdr CLI. Read-only inventory is the default; every removal needs explicit approval for exact targets."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   status: "unbenchmarked"
 ---
 
@@ -19,7 +19,10 @@ continue cleanup automatically after another task such as finish-pr.
 Requires Git. When Herdr is present, load the `herdr` skill and use its
 read-only workspace, pane, process, and agent discovery. Load the `git-master`
 skill where available before any Git operation. Prefix every Git command and
-example below with `GIT_MASTER=1` (for example, `GIT_MASTER=1 git ...`).
+example below with `GIT_MASTER=1` (for example, `GIT_MASTER=1 git ...`). In a checkout whose
+`git config core.bare` is `true`, use `git --git-dir=.git --work-tree=.` in
+place of plain `git` and never change `core.bare`; `worktree list` and
+`status` from a bare-flagged root are otherwise misleading.
 Git documentation: https://git-scm.com/docs/git-worktree and
 https://git-scm.com/docs/git-branch. Verify installed Herdr syntax with
 `herdr --help` and relevant group help; never probe mutating commands.

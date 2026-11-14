@@ -1,7 +1,7 @@
 ---
 name: optimize-omo-config
-description: "Inventory real OmO model access; prepare evidence-backed category and role routing proposals. Use when asked to optimize model routing. Not for applying config, inferring entitlement, or usage reporting."
-version: 1.0.1
+description: "Inventory real OmO model access and draft evidence-backed routing proposals. Use when asked to optimize model routing. Not for first-run setup (onboarding)."
+version: 1.0.2
 ---
 
 # Optimize OmO configuration
@@ -19,7 +19,8 @@ relative to this skill directory. The helper requires Node >=24 and no packages.
    credential stores, browser cookies, account identities, or raw bearer tokens.
 2. Inventory the native registry's complete `getAll()` catalog separately from
    `getAvailable()` when exposed by the current host. The safe CLI catalog is
-   `omo --offline --list-models`; it contains unconfigured providers too.
+   `omo --offline --list-models` (both flags appear in `omo --help`; confirm on the
+   host before relying on its output); it contains unconfigured providers too.
    Catalog presence proves neither access nor model quality. Do not invent
    provider/model IDs or silently substitute aliases.
 3. Check each configured provider with
@@ -78,7 +79,8 @@ node <skill-dir>/scripts/plan.mjs /absolute/path/to/snapshot.json
 node --test <skill-dir>/test/plan.test.mjs
 ```
 
-The helper is read-only, offline, and prints canonical JSON. It filters unknown,
+The helper takes exactly one snapshot path (regular file, at most 2 MiB), is
+read-only and offline, and prints canonical JSON. It filters unknown,
 stale, future-dated, incompatible, over-budget, or incomparable evidence. At
 each fallback position it takes the highest-quality band within the explicit
 tolerance, then lowest measured cost, then the incumbent at that position,

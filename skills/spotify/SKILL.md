@@ -1,8 +1,8 @@
 ---
 name: spotify
-description: "Read and control the Spotify desktop app: playback, volume, shuffle, repeat, search. Use when explicitly asked to inspect or control Spotify. Not for Apple Music or TV (apple-tv) or system volume (macos-settings)."
+description: "Read and control the Spotify desktop app: playback, player volume, shuffle, repeat, search. Use for Spotify on this Mac. Not for TV.app (apple-tv)."
 when_to_use: "Use for explicit Spotify desktop app tasks on macOS. Playback and sound-volume changes act on the real app; run them only when the user asks."
-version: 1.0.3
+version: 1.0.4
 license: MIT
 metadata:
   agentskills:
@@ -24,12 +24,14 @@ python3 scripts/spotify.py --json toggle
 python3 scripts/spotify.py --json next
 python3 scripts/spotify.py --json previous
 python3 scripts/spotify.py --json seek SECONDS
-python3 scripts/spotify.py --json volume [0-100]
+python3 scripts/spotify.py --json volume [0-100]          # no value: read only
 python3 scripts/spotify.py --json shuffle on|off
 python3 scripts/spotify.py --json repeat on|off
 python3 scripts/spotify.py --json open-search QUERY
 python3 scripts/spotify.py --json open URI
 ```
+
+`--json` is accepted anywhere before a `--` separator (tokens after `--` are data). Read `status` first and change playback only when asked. For clicks, typing, or window control that this helper doesn't cover, use the `apple-cua` skill (CLI `apple-cua`); never write an ad-hoc input script or use OmO's native computer-use.
 
 `status` reports player state, track name, artist, album, duration in
 milliseconds, position in seconds, Spotify URI, Spotify player volume, shuffle,

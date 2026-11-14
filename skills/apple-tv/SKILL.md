@@ -1,8 +1,8 @@
 ---
 name: apple-tv
-description: "Read and control the macOS TV app: library search, now playing, playback. Use for local TV playback. Not for an Apple TV box, Spotify (spotify), or Home (apple-home)."
+description: "Read and control the macOS TV app via AppleScript: library search, now playing, playback. Use for TV.app on this Mac. Not for Spotify (spotify)."
 when_to_use: "Use for explicit requests about TV.app on this Mac; this skill does not control an Apple TV set-top box."
-version: 1.0.1
+version: 1.0.2
 license: MIT
 metadata:
   agentskills:
@@ -11,33 +11,38 @@ metadata:
 
 # TV app
 
-`scripts/apple_tv.py` uses the TV.app AppleScript dictionary. Paths below are
-relative to this skill's directory. No System Events keystrokes, clicks, or
-browser automation.
-
-## TV app (macOS)
+`scripts/apple_tv.py` uses TV.app's AppleScript dictionary only: no System
+Events keystrokes, clicks, or browser automation. Run it from this skill's directory.
 
 ```bash
 python3 scripts/apple_tv.py --json status
-python3 scripts/apple_tv.py search "The Big Short"
-python3 scripts/apple_tv.py play-item "The Big Short"
-python3 scripts/apple_tv.py play
-python3 scripts/apple_tv.py pause
-python3 scripts/apple_tv.py toggle
-python3 scripts/apple_tv.py next
-python3 scripts/apple_tv.py previous
-python3 scripts/apple_tv.py volume 35
+python3 scripts/apple_tv.py search "The Big Short"      # local library only, not Apple's catalog
+python3 scripts/apple_tv.py play-item "The Big Short"   # needs one exact library name match
+python3 scripts/apple_tv.py play                         # also: pause, toggle, next, previous
+python3 scripts/apple_tv.py volume 35                   # 0-100, only during playback
 ```
 
-`status` includes player state, volume, title, show, album, duration, and
-position when a track is targeted. `search` searches the local library, not
-Apple's streaming catalog. `play-item` requires a unique exact library name.
-Volume changes require active playback: when stopped, TV.app may defer a
-volume setting until the next video, so this wrapper rejects that request.
-The app may open for AppleScript; restore playback and volume after temporary
-tests, and do not quit it if another session was using it.
+- `status` returns `state`, `volume`, and, when not stopped, `name`, `show`,
+  `album`, `duration` and `position` of the current track.
+- `play-item` fails with exit `1` if no item or more than one item has that exact name.
+- `volume` fails with exit `1` when playback is stopped (TV.app would defer the
+  setting) or when TV.app keeps a different level.
+- `--json` works before or after the command.
 
-`--json` works before or after a command. Exit `0` means success, `1` means
-an app-level failure, and `2` means invalid usage, non-macOS, or missing
-Automation permission. macOS may ask for TV Automation permission; grant it
-to the process invoking this script.
+## Procedure
+
+1. Read `--json status` before any change.
+2. Change playback or volume only on request. Done when the command exits `0`;
+   confirm with a second `--json status`.
+3. TV.app may launch to answer AppleScript. After a temporary test, restore the
+   prior playback and volume, and do not quit TV.app if another session was using it.
+
+## Boundaries and exit codes
+
+- This controls TV.app on this Mac, not an Apple TV set-top box.
+- For clicks, typing, or window control this helper does not cover, use the
+  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  OmO's native computer-use.
+- `0` success, `1` app-level failure, `2` invalid usage, non-macOS, or missing
+  Automation permission (AppleScript error -1743). Grant TV Automation
+  permission to the process running the script.

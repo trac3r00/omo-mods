@@ -1,7 +1,10 @@
 # Driving Aside directly
 
-When OmO itself needs to read or act in Aside, for example to check a page the user has open,
-Use Aside's REPL from the eval js kernel when OmO itself needs to read or act in the user's open Aside tabs. OmO drives it; no Aside chat and no Aside model is involved.
+Use Aside's REPL from the eval js kernel when OmO itself needs to read or act in the user's open
+Aside tabs, for example to check a page the user has open. OmO drives it; no Aside chat and no Aside
+model is involved. If `doctor()` returns a state other than `"ready"`, relay its `remedy` field and
+stop. One-off steps also work from a shell: `node <skill-root>/scripts/aside.mjs doctor | api | run
+"<code>" [--images-dir <dir>]`.
 
 ```js
 const { connectAside, doctor } = await import("<skill-root>/scripts/aside.mjs")

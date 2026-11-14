@@ -1,8 +1,8 @@
 ---
 name: finder
-description: "Read and control macOS Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder item tasks. Not for iPhone apps (iphone-mirroring), content search, or Office files (moffice)."
+description: "Read and control Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder tasks. Not for Office files (moffice)."
 when_to_use: "Use for explicit Finder tasks on macOS. Creating folders, changing tags, moving items to Trash, and ejecting volumes are real filesystem actions; run them only when the user names the action and target."
-version: 1.0.2
+version: 1.0.3
 license: MIT
 metadata:
   agentskills:
@@ -11,40 +11,42 @@ metadata:
 
 # Finder
 
-This skill uses Finder's AppleScript object model for Finder operations and
-`xattr` for Finder tags. It does not use System Events, keystrokes, or mouse
-clicks.
+`scripts/finder.py` uses Finder's AppleScript object model and `/usr/bin/xattr`
+for tags. It uses no System Events, keystrokes, or mouse clicks. Run it from this
+skill's directory.
 
 ## Commands
 
 ```bash
 python3 scripts/finder.py --json selection
-python3 scripts/finder.py --json front
-python3 scripts/finder.py --json list PATH [--limit N]
+python3 scripts/finder.py --json front                     # front Finder window
+python3 scripts/finder.py --json list PATH [--limit N]     # name, kind, bytes, modified; 0 = no limit
+python3 scripts/finder.py --json info PATH                 # Finder's common item properties
+python3 scripts/finder.py --json tags PATH
 python3 scripts/finder.py --json reveal PATH
 python3 scripts/finder.py --json open PATH
 python3 scripts/finder.py --json new-folder PARENT NAME
-python3 scripts/finder.py --json tags PATH
-python3 scripts/finder.py --json set-tags PATH TAG...
-python3 scripts/finder.py --json info PATH
+python3 scripts/finder.py --json set-tags PATH TAG...      # replaces all tags
 python3 scripts/finder.py --json trash PATH --yes
 python3 scripts/finder.py --json eject VOLUME --yes
 ```
 
-`trash` and `eject` refuse to run without `--yes` and return exit 2. `list`
-returns item name, kind, byte size, and modification date. `info` returns
-Finder's common item properties. Tags are replaced by `set-tags`.
-`tags` returns an empty list only when attribute enumeration succeeds and the
-tag attribute is absent. Failed enumeration or value reads report an error;
-permission failure is not evidence that a file has no tags.
+`--json` is accepted anywhere on the command line. `tags` returns an empty list
+only when attribute enumeration succeeded and the tag attribute is absent. A
+failed read is reported as an error; a permission failure is not evidence that
+a file has no tags.
 
 ## Boundaries and exit codes
 
-- macOS only; the helper uses Python's standard library,
-  `/usr/bin/osascript`, and `/usr/bin/xattr`.
-- Exit `0` means success. Exit `1` means a Finder/filesystem app-level error,
-  always as `{"error": "..."}` on stdout.
-- Exit `2` means invalid arguments, non-macOS, missing tools, denied
-  Automation permission, or a missing `--yes` gate.
-- Only the explicitly named path is changed. No System Events interaction is
-  used.
+- `new-folder`, `set-tags`, `trash` and `eject` change the filesystem. Run them
+  only when the user named the action and the target. Only that path is changed.
+- `trash` and `eject` exit `2` without `--yes`. Pass `--yes` only after the
+  user named that path for Trash or that volume for eject.
+- Done when the command exits `0`; report its JSON.
+- `0` success. `1` Finder or filesystem error, always as `{"error": "..."}` on
+  stdout. `2` invalid arguments, non-macOS, missing tools, denied Automation
+  permission, or a missing `--yes`.
+- macOS only; Python standard library, `/usr/bin/osascript` and `/usr/bin/xattr`.
+- For clicks, typing, or window control this helper does not cover, use the
+  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  OmO's native computer-use.

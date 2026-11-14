@@ -1,9 +1,9 @@
 ---
 name: watcher
-description: "Oversee delegated work while away: safe defaults, plain-text reports, blockers cleared, fixes shipped as CI-watched PRs. Use when continuation is delegated. Not for present work or process lists (session-finder)."
+description: "Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. Not for process lists (session-finder)."
 compatibility: "Instruction-only supervisor. Needs python3, git, and gh for PR delivery; Herdr and omo-mods runner inventory are optional and reported when absent."
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   evaluation: "scanner fixture-tested; unattended procedure scenario-checked; no long unattended run measured"
 ---
 
@@ -42,7 +42,9 @@ state that plainly and do not start speculative work.
 Inspect the existing plan, todo list, working changes, running jobs, and
 relevant project instructions. Keep other agents' and the user's changes intact.
 
-For work that spans turns, use the host's existing goal/task mechanism. Keep one
+For work that spans turns, register it with `create_goal` (close with
+`update_goal`) and track steps with `todo`; for a checkpointed loop, follow the
+native `ulw-loop` skill instead of re-inventing one. Keep one
 concise ledger in the project's existing work log. When none exists, reuse
 `.omo/handoff/current.md` if it already holds state; otherwise write
 `.omo/watcher/state.md` from [the template](assets/state-template.md). Never
@@ -85,16 +87,16 @@ Herdr attribution). Read it when a session is missing or a state looks wrong.
 | `active` | live process or working Herdr pane; recent activity | observe; no input |
 | `idle` | Herdr pane `idle`/`done` | leave it unless the user asked it to continue |
 | `blocked` | Herdr `blocked`, or the session waits for an answer | read the prompt first; answer only within existing authorization |
-| `stalled` | live session, no activity past the threshold (20 min default) | read the pane; interrupt only a loop; resume the same session |
+| `stalled` | live session, no activity past the threshold (20 min default; `--stalled-minutes N`) | read the pane; interrupt only a loop; resume the same session |
 | `failed` | error text in the last reply, or a down runner | check quota/auth, then retry the same session; never switch accounts silently |
 | `unattributed` | recent transcript, no matching process (shared RPC host or non-Herdr session) | observe; do not resume merely because no process matched |
 | `orphaned` | no live process and 20 min-48 h since activity | resume only if its work is unfinished; otherwise leave it |
 | `unknown` | live process with no readable transcript | inspect the process or pane; do not kill it |
 | `archived` / `saved` | older transcript, or a finished runner run | ignore unless the user names it |
 
-`herdrAttention` lists panes Herdr reports as `blocked` or `unknown`; these are
-the only panes whose prompt you can read directly. A `criticalHint` only means
-the title contains destructive wording, not that approval was given.
+`herdrAttention` lists Herdr agents whose status is `blocked` or `unknown`; read
+those panes first. A `criticalHint` only means the title contains destructive
+wording, not that approval was given.
 
 Confirm before acting: `herdr pane read <pane> --source recent-unwrapped
 --lines 120` for a host pane, `omo-mods runner status` plus `herdr pane read`
@@ -134,8 +136,7 @@ away:
   spending limits;
 - repairing runner infrastructure the user did not ask about.
 
-Do not invoke `AskUserQuestions`, `request_user_input`, or equivalent interactive
-question tools for ordinary decisions during this mode. Write the decision or
+Do not call `ask_user_question` (or any equivalent interactive question tool) for ordinary decisions during this mode. Write the decision or
 pending item in plain text instead. A higher-priority mandatory permission
 mechanism still applies; never bypass or auto-approve it.
 
@@ -212,10 +213,17 @@ an unapproved action as already done.
 
 ## Cadence
 
-One scan per wake, then act on the newest evidence. Subscribe before waiting:
-Herdr exposes agent state and pane events, and a runner session is observable
-through its Herdr SSH pane. Use the host's monitor mechanism for completion and
-CI, never a fixed sleep or a foreground poll loop.
+One scan per wake, then act on the newest evidence. Subscribe before waiting,
+from an `eval` cell:
+
+- OmO sessions: `tool.monitor({ type: "rpc", target: "all", description })`
+  reports every session's status change (`children` for your own spawns).
+- A Herdr pane or agent (host or runner SSH pane): `tool.monitor({ command:
+  "herdr agent wait <pane> --timeout 3600000 && echo SETTLED", filter: "^SETTLED$" })`.
+- Child tasks deliver their result on their own; don't poll `task_output`.
+- CI: the `gh pr checks --watch` monitor above.
+
+Never a fixed sleep or a foreground poll loop.
 
 Batch independent reads and scans in one call; act on one session at a time. A
 second full scan is warranted only after taking an action or when a watched

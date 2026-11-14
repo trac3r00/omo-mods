@@ -4,11 +4,13 @@
 
 Q (김연규, creator of OmO, Senpi and LazyCodex) posted the built-in prompt in
 the OmO Korean community KakaoTalk room three times with identical text
-(1,084 characters): 2026-10-02 10:39 and 11:05 (KST), and 2026-10-04 01:34.
+(1,084 characters): 2026-10-02 10:39 and 11:05, and 2026-10-04 01:34.
+These are export timestamps; the CSV does not encode a timezone.
 He introduced it as the prompt he actually uses ("제가 실제로 쓰는프롬프트임",
 10-02 10:40) and later called it his best ("이거 최고임", 10-04 01:34). An
-earlier, shorter version (2026-09-22 05:12) had the same structure without the
-explorian/librarian and quick-task paragraphs.
+earlier, shorter version (2026-09-22 05:12) already used the final-user,
+ideal-state, gap, plan and QA structure. It is a predecessor, not a claim
+that deleting two paragraphs reconstructs it exactly.
 
 Related remarks from the same room that shape the skill's notes:
 
@@ -48,3 +50,32 @@ Related remarks from the same room that shape the skill's notes:
 
 The wording is copied verbatim. Whether it improves results has not been
 measured; no benchmark or A/B run backs this skill.
+
+## Local adapter revision, 2026-10-23
+
+Version 1.2.0 adds maintainer-approved operational guidance, not new quotations
+from Q. Its basis is the report-only comparison of these local artifacts:
+
+- `kakaotalk-1023-01.html`, sections 4-8, in the maintainer's local
+  `.omo/ulw-research/20261023-140620/` directory.
+- `kakaotalk-1023-02.html`, proposed changes G1-G7, in the maintainer's local
+  `.omo/ulw-research/20261023-101125/` directory.
+
+The reports record exact-template anchors R26611, R26731 and R29060 in the
+second report's locator convention. R26743 is a separately endorsed stronger
+variant, not a replacement silently folded into the archived block. Do not
+mix that convention with the first report's zero-based `r` indices.
+
+The first report's section 8 motivates explicit report-only scope,
+requirement-to-evidence checks and owned-resource recovery. The second report
+adds skill-repair boundaries (G3), credential handling (G5) and resource
+ownership (G6). These reports were reviewed for the revision; their private
+deployment claims and underlying corpus checks were not independently rerun.
+
+Later contextual routing remarks do not justify silently weakening this
+skill's explicit heavy contract. Adaptive routing remains a separate proposal.
+The same distinction applies to skill repair: explicit human-directed repair
+does not establish approval for autonomous self-rewriting.
+
+The revision is unbenchmarked. Structural checks and preservation of the
+quotation do not prove better outcomes, successful recovery or reduced cost.

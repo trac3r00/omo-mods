@@ -3,28 +3,112 @@
 // Drives a dedicated-profile Chrome over the DevTools protocol (built-in WebSocket).
 // The Chrome launch flags and the ChatGPT page flow are adapted from steipete/oracle
 // (MIT License, Copyright (c) 2026 Peter Steinberger); everything here is our own code.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const CHATGPT_URL = "https://chatgpt.com/";
 
-/** The Chrome binary: PRO_REVIEW_CHROME (absolute) or the platform's standard install. */
-export function chromePath(env = process.env, platform = process.platform) {
-  if (env.PRO_REVIEW_CHROME) {
-    if (!isAbsolute(env.PRO_REVIEW_CHROME)) throw new Error("pro-review transport: PRO_REVIEW_CHROME must be an absolute path");
-    return env.PRO_REVIEW_CHROME;
+const runText = (command, args) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
+
+/** A macOS app bundle's executable when it is Chromium-based (it ships "<Name> Framework.framework"), else undefined. */
+export function macChromiumExecutable(app, run = runText) {
+  let frameworks;
+  try { frameworks = readdirSync(join(app, "Contents/Frameworks")); } catch { return undefined; }
+  if (!frameworks.some((name) => name.endsWith(" Framework.framework"))) return undefined;
+  const executable = run("plutil", ["-extract", "CFBundleExecutable", "raw", join(app, "Contents/Info.plist")]).trim();
+  return executable ? join(app, "Contents/MacOS", executable) : undefined;
+}
+
+/** The https handler's bundle id from LaunchServices; macOS falls back to Safari when none is recorded. */
+export function macDefaultBundleId(run = runText, home = os.homedir()) {
+  const plist = join(home, "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist");
+  if (!existsSync(plist)) return "com.apple.safari";
+  const handlers = JSON.parse(run("plutil", ["-extract", "LSHandlers", "json", "-o", "-", plist]));
+  return String(handlers.find((entry) => entry.LSHandlerURLScheme === "https")?.LSHandlerRoleAll ?? "com.apple.safari").toLowerCase();
+}
+
+function macAppForBundleId(id, run, home) {
+  // LaunchServices stores ids lowercased ("com.brave.browser"); match case-insensitively.
+  let found = [];
+  try { found = run("mdfind", ["kMDItemCFBundleIdentifier == '" + id.replace(/'/g, "") + "'c"]).split("\n").filter((path) => path.endsWith(".app")); } catch { /* Spotlight off */ }
+  if (found.length) return found.find((path) => path.startsWith("/Applications/")) ?? found[0];
+  for (const dir of ["/Applications", join(home, "Applications")]) {
+    let names = [];
+    try { names = readdirSync(dir).filter((name) => name.endsWith(".app")); } catch { continue; }
+    for (const name of names) {
+      try {
+        if (run("plutil", ["-extract", "CFBundleIdentifier", "raw", join(dir, name, "Contents/Info.plist")]).trim().toLowerCase() === id) return join(dir, name);
+      } catch { /* not a readable bundle */ }
+    }
   }
+  return undefined;
+}
+
+const WINDOWS_PROG_IDS = { chromehtml: "Google\\Chrome\\Application\\chrome.exe", bravehtml: "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+  msedgehtm: "Microsoft\\Edge\\Application\\msedge.exe", vivaldihtm: "Vivaldi\\Application\\vivaldi.exe", chromiumhtm: "Chromium\\Application\\chrome.exe" };
+const LINUX_CHROMIUM = /chrom|brave|edge|vivaldi|opera|helium/i;
+
+/**
+ * The user's default browser when it is Chromium-based (the transport speaks the DevTools
+ * protocol). Returns { path, name } or throws naming the browser that cannot be driven;
+ * returns undefined only when no default can be determined at all.
+ */
+export function defaultBrowser({ env = process.env, platform = process.platform, run = runText, home = os.homedir() } = {}) {
+  const unsupported = (name) => new Error("pro-review transport: the default browser (" + name + ") is not Chromium-based, so it cannot be driven over the DevTools protocol. " +
+    "Make a Chromium browser (Chrome, Brave, Edge, ...) the default, or set PRO_REVIEW_BROWSER to its executable. Nothing was sent.");
+  if (platform === "darwin") {
+    let id;
+    try { id = macDefaultBundleId(run, home); } catch { return undefined; }
+    const app = macAppForBundleId(id, run, home);
+    const path = app && macChromiumExecutable(app, run);
+    if (!path) throw unsupported(app ? basename(app, ".app") : id);
+    return { path, name: basename(app, ".app") };
+  }
+  if (platform === "win32") {
+    let progId;
+    try { progId = /ProgId\s+REG_SZ\s+(\S+)/i.exec(run("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", "/v", "ProgId"]))?.[1]; } catch { return undefined; }
+    if (!progId) return undefined;
+    const relative = WINDOWS_PROG_IDS[progId.toLowerCase().replace(/[.-].*$/, "")];
+    if (!relative) throw unsupported(progId);
+    const path = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean).map((root) => join(root, relative)).find((candidate) => existsSync(candidate));
+    if (!path) throw unsupported(progId + " (executable not found)");
+    return { path, name: basename(path, ".exe") };
+  }
+  let desktop;
+  try { desktop = run("xdg-settings", ["get", "default-web-browser"]).trim(); } catch { return undefined; }
+  if (!desktop) return undefined;
+  const name = desktop.replace(/\.desktop$/, "");
+  if (!LINUX_CHROMIUM.test(name)) throw unsupported(name);
+  for (const candidate of [name, name.replace(/-stable$/, ""), name.replace(/^.*\./, "").toLowerCase()]) {
+    try { const path = run("which", [candidate]).trim(); if (path) return { path, name }; } catch { /* try the next spelling */ }
+  }
+  throw unsupported(name + " (executable not found)");
+}
+
+/**
+ * The browser binary: PRO_REVIEW_BROWSER (or the older PRO_REVIEW_CHROME), absolute;
+ * else the user's default browser; else, only when no default can be determined, a
+ * standard Chrome install.
+ */
+export function chromePath(env = process.env, platform = process.platform, detect = defaultBrowser) {
+  const override = env.PRO_REVIEW_BROWSER || env.PRO_REVIEW_CHROME;
+  if (override) {
+    if (!isAbsolute(override)) throw new Error("pro-review transport: PRO_REVIEW_BROWSER must be an absolute path");
+    return override;
+  }
+  const chosen = detect({ env, platform });
+  if (chosen) return chosen.path;
   const candidates = platform === "darwin"
     ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join(os.homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]
     : platform === "win32"
       ? [join(env.PROGRAMFILES ?? "C:\\Program Files", "Google\\Chrome\\Application\\chrome.exe"), join(env.LOCALAPPDATA ?? "", "Google\\Chrome\\Application\\chrome.exe")]
       : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
   const found = candidates.find((path) => existsSync(path));
-  if (!found) throw new Error("pro-review transport: Google Chrome not found; install it or set PRO_REVIEW_CHROME");
+  if (!found) throw new Error("pro-review transport: no default browser could be determined and Google Chrome is not installed; set PRO_REVIEW_BROWSER");
   return found;
 }
 
@@ -80,7 +164,10 @@ export function chromeFlags({ profile, hidden, nativeKeychain, signIn = false, p
     "--accept-lang=en-US,en",
     // A background run is headless: no window, no Dock icon, nothing macOS can bring to
     // the front or use to switch Spaces. The page still renders and takes trusted input.
-    ...(hidden ? ["--headless=new"] : []),
+    // --no-startup-window: no restored session (Brave restores the last tabs even
+    // headless, and a restored ChatGPT tab would keep the browser alive) and no new-tab
+    // page; every run opens its own tab over DevTools.
+    ...(hidden ? ["--headless=new", "--no-startup-window"] : []),
   ];
 }
 
@@ -132,10 +219,14 @@ export async function obtainChrome({ profile, hidden, env = process.env, timeout
   if (holder !== undefined) {
     const active = readActivePort(profile);
     if (active && await endpointAlive(active)) return { ...active, pid: holder, launched: false };
-    throw new Error("pro-review transport: a Chrome window (pid " + holder + ") holds the Pro profile without a DevTools endpoint. " +
+    throw new Error("pro-review transport: a browser window (pid " + holder + ") holds the Pro profile without a DevTools endpoint. " +
       "Do not kill it: a person may be using it. Ask them to quit that window, then retry. Nothing was sent.");
   }
   rmSync(join(profile, "DevToolsActivePort"), { force: true });
+  // Nobody holds this automation-only profile, so its saved tabs are nobody's work. Some
+  // browsers (Brave) restore them when the first tab opens, even headless, and a
+  // restored ChatGPT tab would keep the browser alive after the run.
+  rmSync(join(profile, "Default", "Sessions"), { recursive: true, force: true });
   const nativeKeychain = usesNativeKeychain(profile);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   const flags = chromeFlags({ profile, hidden, nativeKeychain });
@@ -157,7 +248,7 @@ export async function obtainChrome({ profile, hidden, env = process.env, timeout
  */
 export function launchForSignIn({ profile, env = process.env }) {
   const holder = profileHolder(profile);
-  if (holder !== undefined) throw new Error("pro-review transport: a Chrome window (pid " + holder + ") already holds the Pro profile; ask the person to quit it (Cmd+Q), then retry");
+  if (holder !== undefined) throw new Error("pro-review transport: a browser window (pid " + holder + ") already holds the Pro profile; ask the person to quit it (Cmd+Q), then retry");
   const nativeKeychain = usesNativeKeychain(profile);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   const child = spawn(chromePath(env), [...chromeFlags({ profile, nativeKeychain, signIn: true }), CHATGPT_URL + "auth/login"], { detached: true, stdio: "ignore" });
@@ -233,7 +324,8 @@ export class Page {
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     const page = new Page(cdp, targetId, sessionId);
     await page.send("Page.enable");
-    await page.send("Runtime.enable");
+    // No Runtime.enable: Runtime.evaluate works without it, and an enabled Runtime domain is
+    // a known bot signal (Cloudflare probes for its console serialization side effects).
     // A background page still has to behave as focused for ChatGPT's composer and send button.
     await page.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     if (headless) {
@@ -337,7 +429,9 @@ export async function waitForComposer(page, timeoutMs) {
   await until(() => page.evaluate("document.readyState === 'complete'"), { timeoutMs, what: "chatgpt.com to load" });
   if (await page.evaluate(CHALLENGE)) {
     // Give an automatic check a moment to clear itself before asking a person.
-    const cleared = await until(() => page.evaluate("!" + CHALLENGE), { timeoutMs: 15000, intervalMs: 1000, what: "the browser check" }).catch(() => false);
+    // Cloudflare's managed check usually passes by itself in a real browser; give it time
+    // before asking a person.
+    const cleared = await until(() => page.evaluate("!" + CHALLENGE), { timeoutMs: 45000, intervalMs: 1000, what: "the browser check" }).catch(() => false);
     if (!cleared) throw new TransportError("challenge", "chatgpt.com is showing a browser check (Cloudflare). Run `chatgpt-transport.mjs login`, let the check pass in that plain window, quit it, then retry. Nothing was sent.");
   }
   // The session endpoint answers {} until the page has hydrated its auth state, so one
@@ -386,9 +480,20 @@ async function openPicker(page) {
   if (!state.button) {
     await until(() => page.evaluate("Boolean(" + findExpression(SELECTORS.modelButton) + ")"), { timeoutMs: 20000, what: "the ChatGPT model picker button" });
   }
-  await page.click(SELECTORS.modelButton);
-  return until(() => page.evaluate(PICKER_STATE).then((next) => (next.open && (next.effort || next.models.length) ? next : undefined)),
-    { timeoutMs: 8000, intervalMs: 150, what: "the model picker menu to open" });
+  // A click that lands while ChatGPT is still hydrating only shows the button's tooltip,
+  // so click again (bounded) until the menu is really open.
+  const deadline = Date.now() + 20000;
+  const ready = (next) => (next.open && (next.effort || next.models.length) ? next : undefined);
+  for (;;) {
+    // Never click a menu that opened late: a second click would close it again.
+    const late = ready(await page.evaluate(PICKER_STATE));
+    if (late) return late;
+    await page.click(SELECTORS.modelButton);
+    const opened = await until(() => page.evaluate(PICKER_STATE).then(ready),
+      { timeoutMs: 3000, intervalMs: 150, what: "the model picker menu to open" }).catch(() => undefined);
+    if (opened) return opened;
+    if (Date.now() >= deadline) throw new Error("pro-review transport: timed out after 20s waiting for the model picker menu to open");
+  }
 }
 async function closePicker(page) {
   if ((await page.evaluate(PICKER_STATE)).open) await pressKey(page, "Escape", "Escape", 27);
@@ -1021,7 +1126,7 @@ async function main(argv) {
   try {
     if (command === "login") {
       const launched = launchForSignIn({ profile });
-      console.log("A plain Chrome window (pid " + launched.pid + ") opened on the Pro profile at the ChatGPT login page. Sign in there, then quit it (Cmd+Q).");
+      console.log("A plain browser window (" + basename(chromePath()) + ", pid " + launched.pid + ") opened on the Pro profile at the ChatGPT login page. Sign in there, then quit it (Cmd+Q).");
       return 0;
     }
     if (command === "check") {

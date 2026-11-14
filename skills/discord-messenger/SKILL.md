@@ -1,8 +1,8 @@
 ---
 name: discord-messenger
-description: "Read Discord channels and draft or send replies from the CLI. Use for Discord news or replying; send only after approval of exact text and channel. Not for Slack (slack-messenger) or KakaoTalk (kakao-messenger)."
+description: "Read Discord channels and send replies via bot API or desktop app. Use for Discord news or replying; send only after approval. Not for Slack (slack-messenger)."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Discord Messenger

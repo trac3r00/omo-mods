@@ -1,8 +1,8 @@
 ---
 name: omo-runner
-description: "Send heavy OmO work (mass-ulw, research, long runs) to remote runners and bring results back; set up the pool. Use when a long run starts or to inspect or create hosts. Not for fleet supervision (watcher)."
+description: "Offload long OmO runs to remote runners, pull results, set up the pool. Use when a long run starts or runners need setup. Not for fleet supervision (watcher)."
 when_to_use: "Use before starting a long or wide workflow in any repo, to check what the runners are doing, to move a running session off this machine, or when the user asks to create, add or fix omo-runner hosts."
-version: 1.0.1
+version: 1.1.0
 license: MIT
 metadata:
   agentskills:
@@ -16,8 +16,13 @@ The runners use this machine's subscription tokens, delivered by a token broker
 the user already runs (or sets up once); this skill never copies tokens by hand.
 
 Everything is driven by `omo-mods runner ...` and one config file,
-`config-omo-runner.json` (under OmO's omo-mods data dir; `omo-mods runner setup show`
-prints it). Example: [config-omo-runner.example.json](config-omo-runner.example.json).
+`config-omo-runner.json` (under OmO's omo-mods data dir, or `OMO_RUNNER_CONFIG`;
+`omo-mods runner help` names the path, `setup show` prints its contents). Example: [config-omo-runner.example.json](config-omo-runner.example.json).
+If `omo-mods` isn't on PATH, the package's bin is `dist/bin/omo-mods.js` in the
+omo-mods checkout or install (run it with `node`); say so rather than guessing a path.
+
+Commands (from the CLI's own usage): `status [--json]`, `run`, `resume`, `push`
+(sync only), `pull`, `switch`, `setup provider|add|remove|show|check|init`.
 
 ## 1. Is the pool set up?
 
@@ -25,14 +30,14 @@ prints it). Example: [config-omo-runner.example.json](config-omo-runner.example.
 omo-mods runner status
 ```
 
-- Runners listed and `up`: go to section 3.
-- "no runners configured": go to section 2.
-- A runner `DOWN`: tell the user which one and continue with the others; do not
-  try to repair infrastructure the user did not ask about.
+- Every line reads `<name>: up, ...` (exit 0): go to section 3.
+- `no runners configured in <path>`: go to section 2.
+- A line reads `<name>: DOWN (<error>)` (exit 1): tell the user which one and
+  continue with the others; do not repair infrastructure the user did not ask about.
 
 ## 2. Setting the pool up (first time, or adding runners)
 
-Ask the user with the question tool before creating anything. One question,
+Ask the user with `ask_user_question` (waitForAnswer true) before creating anything. One question,
 two or three options:
 
 - **Proxmox VE host available** (recommended when they have one: clones are
@@ -63,8 +68,10 @@ Recommend PVE when both exist. Then:
 4. Add an SSH alias on this machine (`Host omo-runner-NN` with the IP, user,
    key, `StrictHostKeyChecking accept-new`), then register it:
    `omo-mods runner setup add omo-runner-NN host=omo-runner-NN ip=<ip> user=<user> vmid=<vmid> cores=8 memGb=16`
+   (other accepted keys: `omo=PATH`, `srcDir=PATH`; unknown keys are ignored).
 5. Add the alias to the token broker's target list and run it once; then
-   `omo-mods runner setup check` must show `auth.json present` on every runner.
+   `omo-mods runner setup check` must exit 0 and show `auth.json present` on
+   every runner (it also checks ssh, omo, bun and gh).
 
 ### Provider ssh
 
@@ -85,8 +92,10 @@ Picks the runner with the fewest live sessions (then lowest load per core),
 syncs HEAD (unpushed commits travel as a bundle), the tracked diff, untracked
 files and the repo's `.omo/` state, runs `bun install` when a lockfile exists,
 opens a Herdr space whose pane is `ssh -t <runner> omo`, waits for the prompt
-and sends your text. Watch with `herdr pane read <pane>`, or in Herdr.app
-`hc read <terminal>` (the run prints which one).
+and sends your text. The run prints the pane to watch. Don't poll it: subscribe
+from `eval` with `tool.monitor({ command: "herdr agent wait <pane> --timeout 3600000 && echo DONE",
+filter: "^DONE$" })` (Herdr.app: `hc wait <terminal>`), then read the result once
+with `herdr pane read <pane> --source recent-unwrapped --lines 120` or `hc read`.
 
 To move a session that is already running here: `omo-mods runner resume <repo> <session.jsonl>`.
 
@@ -101,7 +110,8 @@ omo-mods runner pull <repo> [--to omo-runner-NN]
 ```
 
 Copies the runner's `.omo/` back into the repo (research runs, plans, evidence)
-and stages code changes for review: `changes.patch`, `untracked.tgz`,
+and stages code changes for review in
+`~/.omo/mods/runner-staging/<repo>-<timestamp>/`: `changes.patch`, `untracked.tgz`,
 `new-commits.txt`, and the runner's session transcripts (resume locally with
 `omo --rebind <file>` from the repo). Read the patch before applying it; the
 runner never pushes to origin by itself.

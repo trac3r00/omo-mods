@@ -1,10 +1,9 @@
 ---
 name: tv-detox
-description: Clean up a slow Android or Google TV over adb; optionally install the TV Detox home screen. Use when debloating, killing ads, or replacing an Android/Google TV home screen. Not for Roku, Tizen, webOS, or Apple TV.
-when_to_use: "Use for explicit Android TV / Google TV cleanup requests where the agent's machine can reach the TV over adb on the same network. Not for Roku, Samsung Tizen, LG webOS or Apple TV."
-version: 1.0.0
+description: "Clean up a slow Android/Google TV over adb; optionally add TV Detox launcher. Use for debloating or ad removal. Not for non-Android TVs or TV.app (apple-tv)."
 license: MIT
 metadata:
+  version: "1.1.0"
   agentskills:
     tags: [android-tv, google-tv, adb, debloat, launcher]
   upstream:

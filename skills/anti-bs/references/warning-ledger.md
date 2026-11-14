@@ -14,7 +14,7 @@ One warning, one line. The ledger prevents both silent compliance and repeated m
 ## Record
 
 ```text
-Warning: <person, skill, or source> — <specific risk in one sentence>
+Warning: <person, skill, or source>: <specific risk in one sentence>
 Class: advisory | third-party | hard block | unknown
 Authority: user can accept | needs <credential/permission> | host policy
 Action: proceed | wait for <input> | stop and offer <alternative>
@@ -37,21 +37,21 @@ accepted an advisory one.
 ## Examples
 
 ```text
-Warning: platform terms — automated collection may violate the site's terms for this account.
+Warning: platform terms: automated collection may violate the site's terms for this account.
 Class: advisory
 Authority: user can accept for their own account
 Action: proceed with the least intrusive public route; do not bypass a login, CAPTCHA, or rate limit.
 ```
 
 ```text
-Warning: no production credentials — the requested deployment cannot be performed here.
+Warning: no production credentials: the requested deployment cannot be performed here.
 Class: third-party
 Authority: needs the deployment credential and target account
 Action: wait for the credential; provide the exact command and expected output.
 ```
 
 ```text
-Warning: destructive database migration — the request does not authorize deleting production data.
+Warning: destructive database migration: the request does not authorize deleting production data.
 Class: hard block
 Authority: host policy and missing explicit authorization
 Action: stop; offer a dry run, a backup, and a reversible migration plan.

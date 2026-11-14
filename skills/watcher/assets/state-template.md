@@ -7,7 +7,7 @@ only when its state changes.
 
 | Session | Where | State | Action | Evidence | PR | CI | Pending |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `<id>` | `<cwd>` or `<runner>:<cwd>` | active / idle / blocked / stalled / failed / orphaned / unknown / saved | none / retried / resumed / answered / branched | command and observed result | `#12 <url>` | pass / fail / pending | `<approval>` or none |
+| `<id>` | `<cwd>` or `<runner>:<cwd>` | active / idle / blocked / stalled / failed / unattributed / orphaned / unknown / saved / archived | none / retried / resumed / answered / branched | command and observed result | `#12 <url>` | pass / fail / pending | `<approval>` or none |
 
 ## Decisions
 

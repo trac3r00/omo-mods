@@ -1,9 +1,9 @@
 ---
 name: project-sessions
-description: "Use for Herdr project task creation or resume. Not for /resume or Git merging."
+description: "Create isolated Herdr task checkouts and resume their OmO chats. Use for explicit new, list, or resume. Not for transcript search (coding-agent-sessions)."
 compatibility: "Requires OmO, Git, Herdr for interactive resume, and the coding-agent-sessions skill with Python 3.11+ for discovery."
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
   status: "unbenchmarked"
 ---
 
@@ -177,8 +177,10 @@ Do not use `--continue`, an ambiguous UUID prefix, `--fork`, `--rebind`, or a sh
 `--session-dir` to approximate resuming the selected session. The process cwd
 must match its saved checkout, not the main folder.
 
-Observe startup using the host's bounded event/monitor mechanism. Inspect the
-new pane's process info and OmO startup output. Verify the selected conversation's
+Observe startup with a subscription, not a sleep: from `eval`, run
+`tool.monitor({ command: "herdr agent wait <pane> --timeout 120000 && echo READY", filter: "^READY$" })`
+(or `hc wait <t>` under Herdr.app). Then inspect the new pane's
+`herdr pane process-info --pane <pane>` and OmO startup output. Verify the selected conversation's
 identity and actual working directory; agent detection alone is not proof.
 If a dialog appears, report it and follow the host's interaction rules. Do not
 answer it automatically.
@@ -224,9 +226,7 @@ opened conversation.
 /skill:project-sessions resume the gateway conversation
 ```
 
-Korean requests also work (`새 작업으로 "로그인 수정" 열어줘`). `new` creates one
-task and opens its conversation; without `new`, invoking again never creates a
-second task. After installation run `/reload` or start a new session. This does
+Korean requests also work (`새 작업으로 "로그인 수정" 열어줘`). After installation run `/reload` or start a new session. This does
 not change bare `omo -r` or the native `/resume` picker.
 
 [references/evidence.md](references/evidence.md) carries the verified mechanisms

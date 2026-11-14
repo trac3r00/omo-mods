@@ -1,9 +1,9 @@
 ---
 name: init-readme
-description: "Overhaul a root README from file-cited explore evidence and an ultrabrain writing pass. Use when asked to initialize or overhaul a README. Not for the lighter readme-init refresh, AGENTS.md, or changelogs."
+description: "Overhaul a root README from file-cited explore evidence with an ultrabrain review gate. Use only for an explicit overhaul. Not for a refresh (readme-init)."
 compatibility: "Instruction-only. Requires the host's native task delegation with the explore agent and the writing and ultrabrain categories, plus file and shell tools."
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   status: "unbenchmarked"
 ---
 
@@ -67,8 +67,8 @@ cited), `version`, `license`, `runtime`, `repository URL`, and `existing
 README` (`README_PATH` when the file exists, otherwise `absent`). An absent
 fact produces no badge, no sentence, and no placeholder.
 
-Create a task-owned scratch directory with four files that every later step
-and brief refers to by these names:
+Create a task-owned scratch directory. Every later step and brief refers to
+these files by name:
 
 | File | Content | Written by |
 | --- | --- | --- |
@@ -76,6 +76,8 @@ and brief refers to by these names:
 | `leads.md` | One line per lead: `L<n> \| lead text \| origin \| confirmed E<n> \| refuted <reason> \| not found`; plus one line per preserved-asset decision (`kept`, `removed <reason>`, `replaced <E<n>>`). Write `none` under a heading when a section is empty | step 1, completed in step 2 and 4 |
 | `commands.md` | One line per command: `C<n> \| command \| cwd \| exit code \| first meaningful output line \| run\|failed\|not run <reason>` | step 3 |
 | `README.draft.md` | The writing agent's draft | step 4 |
+| `README.candidate.md` | The draft with evidence comments stripped; the exact bytes to publish | step 4, regenerated in step 5 |
+| `README.previous.md` | Copy of the existing README, for restore on a failed write | step 6 |
 
 Leads from `AGENTS.md` and the existing README go into `packet.md` as `lead`
 and `leads.md` as unresolved; they are not yet usable.

@@ -13,7 +13,11 @@ Pieces:
 - `references/pro-engine.md` - the transport, the two Pro proofs, sign-in, and recovery.
 - `references/review-brief.md` - how to compose the brief.
 - `references/report-template.md` - the report contract the client must fill.
+- `references/bridge.md` - the optional workspace bridge.
 - `scripts/handoff.mjs` - zero-dependency scope/brief/verify/status engine.
+- `scripts/pro-engine.mjs` - `plan`, `run` and `recover` for the Pro engine.
+- `scripts/chatgpt-transport.mjs` - our own browser transport (`login`, `check`, `status`).
+- `scripts/zip.mjs` - the dependency-free, deterministic scope zip.
 - `scripts/bridge.mjs` - optional loopback MCP server that serves one verified
   handoff to ChatGPT over Secure MCP Tunnel ([bridge.md](bridge.md)). Official
   sources: OpenAI's Secure MCP Tunnel guide
@@ -41,21 +45,23 @@ Pieces:
   (secret-shaped paths, binary content, oversized files, generated and log
   shaped files) so that nobody has to remember which paths must never leave the
   machine.
-- **Selection evidence is not attestation.** A checked `Latest` radio, `6Pro`
-  model row, and Pro-effort composer show the UI selection, not independent
-  proof of the backend that produced an answer.
+- **Selection evidence is not attestation.** The checked GPT-6 row at Pro effort
+  in the picker, and the `model_slug` in ChatGPT's record, are ChatGPT's own
+  statements, not independent proof of the backend that produced an answer.
 
 ## Verification
 
-- `handoff.mjs` scope, exclusion, split, and verify behaviour was covered by
-  the author's earlier local skill-contract suite.
-- The current adapter checks the live picker before submitting and refuses
-  publication without saved same-session evidence.
+- Bundled tests: `node --test skills/pro-review/test/*.test.mjs` (transport,
+  transport home, bridge).
+- The transport checks the live picker before submitting and refuses
+  publication without saved same-session evidence; live runs are recorded in
+  [pro-engine.md](pro-engine.md#evidence).
 
 ## Boundaries
 
 - No model, provider, or auth configuration is added or modified.
-- The Pro engine drives ChatGPT in a dedicated Chrome profile through our own
+- The Pro engine drives ChatGPT in the user's default Chromium browser, on a
+  dedicated profile, through our own
   zero-dependency transport (see [pro-engine.md](pro-engine.md)) because the Pro tier
   has no API. Its launch flags and page flow were adapted from steipete/oracle (MIT);
   no third-party code runs. Scope, brief, report contract, verification and the

@@ -1,8 +1,8 @@
 ---
 name: phone-facetime
-description: "Own Phone and FaceTime calls: open call URLs after confirmation, read call state, hang up, mute, recents. Use for calls on the Mac. Not for Messages or Contacts (apple-suite) or iPhone UI (iphone-mirroring)."
+description: "Phone and FaceTime calls: preview and open call URLs, read call state, hang up, mute, recents. Use for calls on the Mac. Not for Messages (apple-suite)."
 when_to_use: "Use for macOS 26 Phone.app and FaceTime call tasks. Preview the exact call URL and ask the user to confirm before passing --yes; never place a real call merely to test the skill."
-version: 1.0.1
+version: 1.0.2
 license: MIT
 metadata:
   agentskills:
@@ -60,11 +60,12 @@ returns the newest N stored calls.
 
 ## Setup and limits
 
-- macOS 26 with Phone configured for iPhone cellular relay, or FaceTime signed
+- macOS 26 or later with Phone configured for iPhone cellular relay, or FaceTime signed
   in; actual dialing depends on those services and the URL handler.
 - Accessibility permission for the terminal/OmO host is needed for status,
   call controls, and AX recents. Contacts lookup needs Automation/Contacts
   access. SQLite history can require Full Disk Access.
+- For clicks, typing, or window control that this helper doesn't cover, use the `apple-cua` skill (CLI `apple-cua`); never write an ad-hoc input script or use OmO's native computer-use.
 - Calls require the caller's explicit confirmation; no command should test
   `call --yes` against a real recipient. `open` opens an app, not a call.
 - `0` success; `1` app-level failure or unavailable control/history;

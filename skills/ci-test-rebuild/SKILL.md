@@ -1,8 +1,8 @@
 ---
 name: ci-test-rebuild
-description: "Rebuild a JS/TS repo's tests and checks to run locally with Bun: targeted pre-push gate, faster full runs, bloat removal, optional private CI box, proven by a before/after metrics table. Use when asked to speed up or de-bloat tests/CI. Not for one failing test (debugging)."
+description: "Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. Not for one failing test (debugging)."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   status: "unbenchmarked"
 ---
 
@@ -53,7 +53,8 @@ repo. If a command fails at baseline, record it and fix nothing yet.
 
 ## 2. Remove bloat
 
-1. Run `bun fmt --doctor` and list each devDependency with where it is used
+1. Run `bun fmt --doctor` (confirm with `bun fmt --help` first; skip if
+   absent) and list each devDependency with where it is used
    (imports, scripts, config). Bun builtins replace, when verified on this repo:
    jest/vitest/mocha -> `bun test`; ts-node/tsx/nodemon -> `bun`/`bun --watch`;
    concurrently/npm-run-all -> `bun run --parallel` or shell `&` + `wait`;
@@ -75,12 +76,14 @@ repo. If a command fails at baseline, record it and fix nothing yet.
    existing `AGENTS.md`/README saying what a test must clean up.
 2. **Targeted gate**: copy [assets/pre-push](assets/pre-push) to
    `.githooks/pre-push` (executable) and enable it with
-   `git config core.hooksPath .githooks`. Reuse an existing hook manager if
-   present, or replace husky/lefthook with this to drop the dependency.
+   `git config core.hooksPath .githooks`. If the repo already sets
+   `core.hooksPath`, put the hook there instead. If it uses husky or
+   lefthook, replace it with this hook and remove that dependency.
 
    Adjust `main`, the extension list, and drop `bun fmt` if the repo does not
-   use it. It runs format, typecheck and `bun test --changed` in parallel. The inline `bun -e` walks imports from every tracked test file and
-   fails on any changed source file no test reaches (`bun test --changed`
+   use it. The hook runs format, typecheck and `bun test --changed` in
+   parallel. Its inline `bun -e` walks imports from every tracked test file
+   and fails on any changed source file no test reaches (`bun test --changed`
    alone exits 0 when nothing is affected). Unresolvable imports, such as
    uninstalled packages, are skipped, so they only make the check stricter.
    Always pass `--no-script`: when `package.json` has a `check`
@@ -112,9 +115,10 @@ bun <skill-dir>/scripts/bench.ts compare /tmp/ctr-before.json /tmp/ctr-after.jso
 ```
 
 `compare` prints a markdown table and exits 1 when any command became slower
-than 10% (`--tolerance`), a passing command now fails, a label ran fewer
-tests (except labels passed to `--allow-fewer-tests`, used for the targeted
-gate), the dependency count grew, or a tooling/CI config file was added.
+than 10% (`--tolerance`), a passing command now fails, a new label fails, a
+label ran fewer tests or lost its test summary (except labels passed to
+`--allow-fewer-tests`, used for the targeted gate), the total dependency
+count grew, or a tooling/CI config file was added.
 More tracked files are flagged for review. Fix the cause; never loosen a gate
 to pass. Run `gate` from a branch with a representative change so it measures
 the targeted path, and say which change it was.

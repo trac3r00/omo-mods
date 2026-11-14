@@ -1,7 +1,7 @@
 ---
 name: apps-handoff
-description: "Resume an OmO desktop thread in the CLI with history. Use for $apps-handoff <id>. Not for CLI sessions."
-version: 1.0.0
+description: "Resume an OmO desktop thread in a CLI terminal with its full history. Use for $apps-handoff <id>. Not for CLI session resume (project-sessions)."
+version: 1.0.1
 license: MIT
 metadata:
   agentskills:
@@ -25,7 +25,8 @@ access are needed; the live-state query talks to local OmO endpoints.
    ```
 
    Read `threadId`, `sessionPath`, `selection`, `cwd`, `cwdExists`, `messageCount`,
-   `entryCount`, `lastActivity`, `goal`, `live`, `strategy`, and `command`.
+   `entryCount`, `lastActivity`, `goal`, `live`, `strategy`, `command`, `blocked`,
+   `requiresForce`, and `permissionPreset`.
    Counts describe all valid records in the current file (entries exclude its
    header); they are not a count of only the active conversation branch.
    Do not print conversation/tool contents or read lease files: leases contain tokens.
@@ -52,7 +53,9 @@ access are needed; the live-state query talks to local OmO endpoints.
    Do not copy or rewrite desktop data, replay messages, or recreate its goal.
 
 4. `dispatched: true` means a command was sent, **not** proof that the CLI opened.
-   Read the new Herdr pane, or ask the user to check the Terminal window, and
+   Subscribe instead of sleeping: from `eval`, `tool.monitor({ command:
+   "herdr agent wait <pane> --timeout 120000 && echo READY", filter: "^READY$" })`.
+   Then read the new Herdr pane (or ask the user to check the Terminal window) and
    query `omo thread list --all-scope --json` to confirm a TUI for this full ID.
    Confirm to the user: thread ID, surface/pane, cwd, message count, and goal
    objective/status (or no goal). Continue work in that new session; do not send

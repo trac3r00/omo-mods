@@ -1,18 +1,17 @@
 ---
 name: readme-init
-description: "Create or update a project README from what the repository contains: code, manifests, commands, CI, docs. Use when asked to write, initialize, refresh, or fix a README. Not for AGENTS.md, Rules.md, or changelogs."
+description: "Create or refresh a README from what the repo contains: code, manifests, commands. Use for writing or fixing a README. Not for a cited overhaul (init-readme)."
 compatibility: "Instruction-only. Uses the host's file, search, and shell tools; no credentials, scripts, or runtime patch."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   evaluation: "unbenchmarked"
 ---
 
 # README Init
 
 Produce a README whose every claim a reader can verify in the repository.
-Different from model init skills (`fable-init`, `sol-init`, ...), which write a
-working agreement for an agent, and from rules or AGENTS.md authoring, which
-instruct contributors and agents. A README speaks to people who want to
+For a full overhaul with delegated evidence and a review gate, use
+`init-readme`; for AGENTS.md use `init-deep`, for rules use `init-rules`. A README speaks to people who want to
 understand, install, and use the project.
 
 ## 1. Scope the target

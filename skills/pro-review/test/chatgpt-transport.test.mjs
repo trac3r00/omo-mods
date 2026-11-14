@@ -5,7 +5,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
-  chromeFlags, isProLabel, latestAnswer, newSessionId, proFailure, proSelection, readSession, serverEvidence, serverPro, sessionDir, TRANSPORT_ID,
+  chromeFlags, chromePath, defaultBrowser, readPicker, isProLabel, latestAnswer, newSessionId, proFailure, proSelection, readSession, serverEvidence, serverPro, sessionDir, TRANSPORT_ID,
   findConversation, isBlankTarget, outputFiles, withoutRename, Page, tilePattern, usesNativeKeychain, waitForAnswer, writeSession,
 } from "../scripts/chatgpt-transport.mjs";
 import { createHash } from "node:crypto";
@@ -93,7 +93,48 @@ test("the launch keeps the profile's key store and the sign-in window has no Dev
   assert.ok(!signIn.some((flag) => flag.startsWith("--remote-debugging")));
   const background = chromeFlags({ profile: "/p", hidden: true, platform: "darwin" });
   assert.ok(background.includes("--headless=new"), "a background run has no window to bring forward");
+  assert.ok(background.includes("--no-startup-window"), "a background run restores no earlier tabs that would keep it alive");
   assert.ok(!chromeFlags({ profile: "/p", hidden: false, platform: "darwin" }).includes("--headless=new"), "a window a person acts in is real");
+});
+
+test("the browser is the user's default when it is Chromium-based, never a forced Chrome", () => {
+  const home = fresh();
+  const plist = join(home, "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist");
+  mkdirSync(join(plist, ".."), { recursive: true });
+  writeFileSync(plist, "");
+  const brave = join(home, "Applications/Brave Browser.app");
+  mkdirSync(join(brave, "Contents/Frameworks/Brave Browser Framework.framework"), { recursive: true });
+  const safari = join(home, "Applications/Safari.app");
+  mkdirSync(join(safari, "Contents/Frameworks"), { recursive: true });
+  const fake = (handler) => (command, args) => {
+    if (command === "plutil" && args[1] === "LSHandlers") return JSON.stringify([{ LSHandlerURLScheme: "http", LSHandlerRoleAll: "com.google.chrome" }, { LSHandlerURLScheme: "https", LSHandlerRoleAll: handler }]);
+    if (command === "mdfind") throw new Error("Spotlight off");
+    // Only the fixture's apps answer; real ones in /Applications must never match.
+    if (command === "plutil" && args[1] === "CFBundleIdentifier") return !args[3].startsWith(home) ? "org.example.real\n" : args[3].includes("Brave") ? "com.brave.Browser\n" : "com.apple.Safari\n";
+    if (command === "plutil" && args[1] === "CFBundleExecutable") return "Brave Browser\n";
+    throw new Error("unexpected " + command);
+  };
+  assert.deepEqual(defaultBrowser({ platform: "darwin", run: fake("com.brave.browser"), home }), { path: join(brave, "Contents/MacOS/Brave Browser"), name: "Brave Browser" });
+  assert.throws(() => defaultBrowser({ platform: "darwin", run: fake("com.apple.safari"), home }), /default browser \(Safari\) is not Chromium-based.*Nothing was sent/);
+  assert.equal(chromePath({ PRO_REVIEW_BROWSER: "/x/brave" }, "darwin", () => { throw new Error("not consulted"); }), "/x/brave");
+  assert.equal(chromePath({ PRO_REVIEW_CHROME: "/x/chrome" }, "darwin"), "/x/chrome", "the older variable still works");
+  assert.throws(() => chromePath({ PRO_REVIEW_BROWSER: "brave" }, "darwin"), /absolute path/);
+  assert.equal(chromePath({}, "darwin", () => ({ path: "/d/brave", name: "Brave" })), "/d/brave");
+});
+
+test("a picker click lost to hydration is retried, and a menu that opened is never clicked shut", async () => {
+  let clicks = 0;
+  const open = { button: "Thinking effort Pro", open: true, models: [], effort: { label: "Pro", status: "Pro, 5 of 5.", value: 4, max: 4 } };
+  const page = {
+    evaluate: async () => (clicks >= 2 ? open : { button: "Thinking effort Pro", open: false, models: [], effort: null }),
+    click: async () => { clicks += 1; return true; },
+    send: async () => {},
+  };
+  assert.equal((await readPicker(page)).effort.label, "Pro");
+  assert.equal(clicks, 2, "the first click only showed a tooltip");
+  clicks = 2;
+  await readPicker(page);
+  assert.equal(clicks, 2, "an already-open menu takes no click");
 });
 
 test("the key store follows Oracle's marker rule", () => {

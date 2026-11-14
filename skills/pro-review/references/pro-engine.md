@@ -9,11 +9,16 @@ Pro proof. It is the only engine that can honestly claim a Pro review.
 | piece | role |
 | --- | --- |
 | `scripts/pro-engine.mjs` | `plan` shows one run's shape; `run` sends a verified brief and publishes the reply only with Pro evidence; `recover` finishes a run whose CLI died |
-| `scripts/chatgpt-transport.mjs` | our own zero-dependency transport: dedicated-profile Chrome over the DevTools protocol (Node 24's built-in WebSocket); `login`, `check`, `status` |
+| `scripts/chatgpt-transport.mjs` | our own zero-dependency transport (forked from Oracle's approach, no Oracle code): the default Chromium browser on a dedicated profile, over the DevTools protocol (Node 24's built-in WebSocket); `login`, `check`, `status` |
 | `scripts/handoff.mjs` | scope, hashes, brief and report contract (unchanged by the transport) |
 
-There is nothing to install: Node.js 24+ and Google Chrome are the only requirements.
-`PRO_REVIEW_CHROME` may point at another Chrome binary (absolute path). The Chrome launch
+There is nothing to install: Node.js 24+ and a Chromium-based browser are the only
+requirements. The transport uses the user's **default browser** (macOS LaunchServices, the
+Windows https UserChoice, or `xdg-settings`) when it is Chromium-based (Chrome, Brave,
+Edge, Vivaldi, ...); a non-Chromium default such as Safari or Firefox stops the run with
+nothing sent. `PRO_REVIEW_BROWSER` (or the older `PRO_REVIEW_CHROME`) may name an
+executable explicitly (absolute path). Google Chrome is used only when no default browser
+can be determined at all. The launch
 flags and the overall page flow were adapted from steipete/oracle (MIT); no Oracle code
 or package is used at run time.
 
@@ -65,7 +70,7 @@ seen) and `server` (`modelSlug`, `requestedModelSlug`, `effort`, `pro`).
 node "$PRO_REVIEW_DIR"/scripts/chatgpt-transport.mjs login
 ```
 
-opens a **plain** Chrome on the dedicated profile `~/.pro-review/browser-profile` at the
+opens a **plain** window of the same default browser on the dedicated profile `~/.pro-review/browser-profile` at the
 ChatGPT login page. Sign in there, then quit it (Cmd+Q). It has no DevTools port on
 purpose: Google refuses to sign in to a browser that exposes remote debugging ("This
 browser or app may not be secure"). Later runs reuse the sign-in. A run on a signed-out
@@ -85,7 +90,9 @@ A run never takes the screen. Background runs start Chrome **headless**
 (`--headless=new`) on the dedicated profile: there is no window and no Dock icon, so macOS
 has nothing to bring to the front and no reason to switch Spaces. Each page opens on
 `about:blank`, gets a normal Chrome user agent and a desktop viewport, and only then
-loads ChatGPT, so the site never sees "HeadlessChrome". It runs with focus emulation, so
+loads ChatGPT, so the site never sees "HeadlessChrome" (workers included). The DevTools
+Runtime domain is never enabled (a known bot signal), and a Cloudflare check gets 45 s to
+pass by itself before the run asks a person to clear it in `login`. It runs with focus emulation, so
 trusted clicks, the paste and file uploads behave as in a visible window. Verified: two
 `check` runs and a full review with five uploads ran while a sampler recorded the
 frontmost app every 0.2 s with its pid; the review's Chrome never became frontmost.
@@ -218,8 +225,8 @@ with a 403 page) ends the wait at once instead of at the deadline. Clear the che
 because its effort step is locked (the Pro usage limit), the refusal says so and lists
 the steps the slider reached.
 
-Run `run` through the background command monitor with a deadline covering the
-20-minute response allowance, and wait for the report file rather than for console text.
+Run `run` through the background command monitor with a deadline longer than its
+`--timeout` (default 45m), and wait for the report file rather than for console text.
 A Pro answer usually takes 10-15 minutes.
 
 ## Evidence

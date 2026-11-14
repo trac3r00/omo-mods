@@ -1,9 +1,9 @@
 ---
 name: create-skills
-description: "Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package or turn source material into skills. Not for installing skills, doing the domain task, or repo docs (init-deep)."
+description: "Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package. Not for project docs (init-deep)."
 compatibility: "Instruction-only. Use the current host's file tools, skill discovery rules, and permission controls."
 metadata:
-  version: "0.1.2"
+  version: "0.1.3"
   status: "unbenchmarked"
 ---
 
@@ -80,7 +80,10 @@ Use portable frontmatter: a directory-matching lowercase name of 1-64
 characters, using digits and single internal hyphens as needed; no leading,
 trailing, or consecutive hyphens. Supply a nonempty description of at most
 1,024 characters. Use a quoted single-line description for compatibility with
-simple host parsers. Host-specific fields are optional, not portable controls.
+simple host parsers. OmO renders its catalog in compact mode and cuts each
+description at 160 characters, so for OmO keep the whole description within 160:
+what it does, a `Use when`/`Use for`/`Use only` trigger, then a `Not for`
+boundary naming the neighbor skill. Host-specific fields are optional, not portable controls.
 
 Organize the body as inputs, decisions, actions, checks, recovery, and reporting.
 Choose one default path and state the condition for each exception. Make

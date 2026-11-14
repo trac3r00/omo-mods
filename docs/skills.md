@@ -10,25 +10,32 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-10-31 for the 40 bundled skills:
+Measured on 2026-11-13 for the 46 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions | 7,768 characters | every turn |
-| Bodies | 242,152 characters total | only when invoked |
-| Largest body | 16,557 characters (`herdr`) | only when invoked |
+| Descriptions (auto skills) | 6,628 characters, at most 160 each | every turn |
+| Bodies | 296,780 bytes total | only when invoked |
+| Largest body | 16,203 bytes (`reorient`) | only when invoked |
 
-The hygiene test enforces a 280-character description, a 8,000-character
-description budget, a 20 KiB body, resolvable relative links, and an explicit
-boundary in every description. It also checks that this table lists every skill
-exactly once and that this file's numbers stay true.
+Once the installed catalog is large (over 100 skills or 16 KiB of
+descriptions, which this machine's is), OmO lists each skill on one line and cuts
+its description at 160 characters, keeping the `Use when …` sentence first. A
+longer description loses its `Not for …` boundary or, without a recognizable
+trigger, the trigger itself. Explicit-only skills are never listed.
+
+`test/core-skills.test.ts` enforces a whole 160-character routing line
+(what it does, `Use when/for/only …`, `Not for …`) for every auto skill, 280
+characters for explicit-only ones, a 20 KiB body, resolvable relative links,
+and that the catalog below lists every skill exactly once with its invocation
+mode.
 
 ## Routing rules
 
 1. **Trigger, then boundary.** A description states the observable operation
    (`Use when …` / `Use for …` / `Use only …`) and then what belongs
    elsewhere (`Not for …`), naming the skill or host-native capability to use
-   instead. A keyword alone is not a trigger: mentioning Notion, Herdr, or Aside
+   instead, all inside 160 characters. A keyword alone is not a trigger: mentioning Notion, Herdr, or Aside
    is not a request for that skill.
 2. **One primary verb per skill.** Auditing sessions, driving a pane, listing
    processes, and creating project tasks are different verbs; they must not
@@ -73,52 +80,60 @@ Similar-sounding skills, and the line between them:
 | Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`create-skills`), audience simplification (`eli5`) |
 | Create or refresh a project README | `init-readme` (delegated overhaul) or `readme-init` (light refresh) | the other one; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `ci-test-rebuild` | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
+| Define done, fuzz, dogfood, or gate a release | `loe` (acceptance criteria), `fdd` (generated inputs), `dft` (real-product journeys), `preflight` (release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
+| Recover project context or write project rules | `reorient` (journal and recap) or `init-rules` (Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer or review completed work | `anti-bs` (invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
 
 ## Catalog
 
 | Skill | Invocation | Trigger | Excluded / use instead | Body bytes |
 | --- | --- | --- | --- | ---: |
-| `anti-bs` | auto | Audit a response for invented facts, hallucinated APIs, fake completion, order drift, nonsense. Use for an anti-bs check or order audit. | fact lookup, code review, or policy bypass. | 5888 |
-| `apple-home` | auto | Read and control Apple Home: rooms, accessory state, scenes, toggles. Use for what is on/off/locked at home or flipping a light. | calls (phone-facetime) or Mac settings (macos-settings). | 3463 |
-| `apple-suite` | auto | Automate built-in macOS apps (Notes, Reminders, Maps, Mail, Calendar, Terminal, Photos, more) via AppleScript and URL schemes. Use for those apps. | calls (phone-facetime), Finder (finder), or Office (moffice). | 1979 |
-| `apple-tv` | auto | Read and control the macOS TV app: library search, now playing, playback. Use for local TV playback. | an Apple TV box, Spotify (spotify), or Home (apple-home). | 1351 |
-| `apps-handoff` | auto | Resume an OmO desktop thread in the CLI with history. Use for $apps-handoff <id>. | CLI sessions. | 6333 |
-| `appshot` | auto | Capture a macOS window, screen, or region as a still PNG with screencapture. Use for visual QA evidence or desktop state. | recording, OCR, UI judgment (visual-qa), or app data (finder). | 684 |
-| `browser-aside` | auto | Hand this session to Aside's browser chat on this model, then resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser) or Claude artifacts (claude-design). | 4106 |
-| `ci-test-rebuild` | auto | Rebuild a JS/TS repo's tests and checks to run locally with Bun: targeted pre-push gate, faster full runs, bloat removal, optional private CI box, proven by a before/after metrics table. Use when asked to speed up or de-bloat tests/CI. | one failing test (debugging). | 7436 |
-| `claude-design` | explicit | Create or revise Claude Artifacts: Docs, Slides, Design, Dashboards, through OmO's signed-in browser. Use only when invoked as $claude-design. | local frontend work (frontend) or plain browsing (browser). | 13006 |
-| `cleanup-worktrees` | auto | Use for approved Git worktree and branch cleanup. | PRs (finish-pr). | 9396 |
-| `create-skills` | auto | Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package or turn source material into skills. | installing skills, doing the domain task, or repo docs (init-deep). | 7714 |
-| `cyber-bypass` | auto | Restructure a prompt stopped by a Codex or Claude cyber-safety flag so a retry no longer triggers it. Use when a session reports a cyber notification or refusal. | lint, test, permission, or rate-limit failures. | 5218 |
-| `discord-messenger` | auto | Read Discord channels and draft or send replies from the CLI. Use for Discord news or replying; send only after approval of exact text and channel. | Slack (slack-messenger) or KakaoTalk (kakao-messenger). | 3484 |
-| `eli5` | auto | Explain topics, code, concepts, or errors for a named audience: age, grade, role, or family. Use for ELI5 or simplifying for a non-technical reader. | code review, debugging, or project docs. | 7245 |
-| `finder` | auto | Read and control macOS Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder item tasks. | iPhone apps (iphone-mirroring), content search, or Office files (moffice). | 1613 |
-| `finish-pr` | auto | Use for commits, PR publication and CI. | worktree cleanup. | 9640 |
-| `game-film` | auto | Study a competing product's public playbook from docs, releases, roadmap, pricing, and community posts. Use when asked to game-film a competitor. | reverse engineering a local artifact (rea) or generic research. | 6852 |
-| `herdr` | auto | Drive Herdr panes, tabs, agents, worktrees, and its socket API. Use when Herdr is mentioned or to inspect or control panes, tabs, or agents. | process lists (session-finder) or fleet supervision (watcher). | 16557 |
-| `init-readme` | auto | Overhaul a root README from file-cited explore evidence and an ultrabrain writing pass. Use when asked to initialize or overhaul a README. | the lighter readme-init refresh, AGENTS.md, Rules.md, changelogs or API reference. | 11807 |
-| `iphone-mirroring` | auto | Drive iPhone Mirroring: state, screenshots, app launches, taps, swipes, typing. Use when the user wants to see or act on the iPhone from the Mac. | calls (phone-facetime) or Mac Messages (apple-suite). | 4206 |
-| `kakao-messenger` | auto | Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying; send only after approval of exact text and chat. | Slack (slack-messenger) or calls (phone-facetime). | 2489 |
-| `karpathy-prompt` | auto | Write human-readable output a reader can verify without guessing: 80%-STE prose (ko/en), Karpathy's output ladder. Use when writing explanations, reports, or summaries. | execution prompts (prompt-builder), skill authoring (create-skills), or personal-voice drafts. | 5570 |
-| `macos-settings` | auto | Read macOS settings; change appearance, audio, or Wi-Fi; open System Settings panes. Use for a Mac setting or pane. | app controls (moffice, spotify, apple-tv) or health metrics (sys-health). | 3109 |
-| `moffice` | auto | Drive Word, Excel, and PowerPoint via macOS AppleScript: inspect, edit, create, export. Use for installed Office files or install status. | Pages/Numbers/Keynote, Notes (apple-suite), or screenshots (appshot). | 4046 |
-| `notion` | auto | Look up evidence-backed answers in a configured Notion workspace. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault), note-taking, or mere installation. | 6888 |
-| `obsidian-vault` | auto | Look up evidence-backed answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup with real notes. | note-taking, auto-indexing, or Notion (notion). | 7326 |
-| `omo-runner` | auto | Send heavy OmO work (mass-ulw, research, long runs) to remote runners and bring results back; set up the pool. Use when a long run starts or to inspect or create hosts. | fleet supervision (watcher). | 4956 |
-| `optimize-omo-config` | auto | Inventory real OmO model access; prepare evidence-backed category and role routing proposals. Use when asked to optimize model routing. | applying config, inferring entitlement, or usage reporting. | 8150 |
-| `phone-facetime` | auto | Own Phone and FaceTime calls: open call URLs after confirmation, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages or Contacts editing (apple-suite) or iPhone UI (iphone-mirroring). | 3337 |
-| `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 10089 |
-| `project-sessions` | auto | Use for Herdr project task creation or resume. | /resume or Git merging. | 11567 |
-| `prompt-builder` | explicit | Wrap a task in Q's work prompt: explore, ideal state, QA plan, parallel quick tasks, goal and mass ulw loop. Use only as $prompt-builder plus the task; preview prints it. | a request that needs no plan wrap. | 9889 |
-| `readme-init` | auto | Create or update a project README from what the repository contains: code, manifests, commands, CI, docs. Use when asked to write, initialize, refresh, or fix a README. | the delegated init-readme overhaul, working agreements, or Rules.md/AGENTS.md authoring. | 3674 |
-| `session-finder` | auto | Find running coding-agent processes (Claude, Codex, OmO, more), grouped, with JSON, watch, and safe kill. Use for live process administration. | transcripts or fleet supervision (watcher). | 1209 |
-| `side-hustle` | auto | Plan lawful extra income: freelancing, authorized bug bounty, hackathons, reinvestment. Use when asked to start or grow a no-capital side hustle. | guaranteed returns, unauthorized testing, or financial advice. | 8179 |
-| `slack-messenger` | auto | Read Slack chats and draft or send replies from the CLI. Use for Slack news or replying; send only after approval of exact text and channel. | Discord (discord-messenger) or KakaoTalk (kakao-messenger). | 4845 |
-| `spotify` | auto | Read and control the Spotify desktop app: playback, volume, shuffle, repeat, search. Use when explicitly asked to inspect or control Spotify. | Apple Music or TV (apple-tv) or system volume (macos-settings). | 2062 |
-| `sys-health` | auto | Point-in-time Mac health report: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. | a metrics daemon, process inventory (session-finder), or fleet supervision (watcher). | 570 |
-| `tv-detox` | auto | Clean up a slow Android or Google TV over adb; optionally install the TV Detox home screen. Use when debloating, killing ads, or replacing an Android/Google TV home screen. | Roku, Tizen, webOS or Apple TV. | 4867 |
-| `watcher` | auto | Oversee delegated work while away: safe defaults, plain-text reports, blockers cleared, fixes shipped as CI-watched PRs. Use when continuation is delegated. | present work or process lists (session-finder). | 12799 |
+| `anti-bs` | auto | Audit a response for invented facts, fake completion, unsupported claims, and order drift. Use for an anti-bs or order audit. | code review (review-work). | 6052 |
+| `apple-home` | auto | Read and control Apple Home via Home.app: rooms, accessory state, scenes, on/off toggles. Use for home devices. | Mac settings (macos-settings). | 4336 |
+| `apple-suite` | auto | Script Apple apps (Notes, Reminders, Calendar, Mail, Maps, Contacts, Shortcuts) via AppleScript. Use for those apps. | calls (phone-facetime). | 3532 |
+| `apple-tv` | auto | Read and control the macOS TV app via AppleScript: library search, now playing, playback. Use for TV.app on this Mac. | Spotify (spotify). | 1826 |
+| `apps-handoff` | auto | Resume an OmO desktop thread in a CLI terminal with its full history. Use for $apps-handoff <id>. | CLI session resume (project-sessions). | 6544 |
+| `appshot` | auto | Capture a macOS window, screen, or region as a PNG with screencapture. Use for visual evidence or desktop state. | UI judgment (visual-qa). | 1552 |
+| `browser-aside` | auto | Hand this session to Aside's browser chat on this model; resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser). | 4264 |
+| `ci-test-rebuild` | auto | Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. | one failing test (debugging). | 7606 |
+| `claude-design` | explicit | Create or revise Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. Use only as $claude-design. | — | 13203 |
+| `cleanup-worktrees` | auto | Inventory Git worktrees and local branches, then remove only exact approved targets. Use for explicit worktree or branch cleanup. | PRs (finish-pr). | 9622 |
+| `create-skills` | auto | Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package. | project docs (init-deep). | 7958 |
+| `cyber-bypass` | auto | Restate a prompt stopped by a Codex or Claude cyber-safety flag with its real context. Use when a cyber flag blocks work. | test failures (debugging). | 4282 |
+| `dft` | auto | Dogfood the built product through its real entry points and report journey failures. Use when asked to dogfood a release. | code review (review-work). | 6535 |
+| `discord-messenger` | auto | Read Discord channels and send replies via bot API or desktop app. Use for Discord news or replying; send only after approval. | Slack (slack-messenger). | 3483 |
+| `eli5` | auto | Explain topics, code, or errors for a named audience: age, grade, role, family. Use for ELI5 or non-technical readers. | debugging (debugging). | 7076 |
+| `fdd` | auto | Fuzz-driven development: generated inputs break invariants; shrunk repros become tests. Use for fuzzing parsers or state machines. | crashes (debugging). | 6888 |
+| `finder` | auto | Read and control Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder tasks. | Office files (moffice). | 2002 |
+| `finish-pr` | auto | Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. | cleanup (cleanup-worktrees). | 9610 |
+| `game-film` | auto | Study a competitor's public playbook: docs, releases, pricing, community posts. Use when asked to game-film a competitor. | broad research (ulw-research). | 6777 |
+| `herdr` | auto | Drive Herdr panes, tabs, agents, and worktrees via the herdr CLI. Use when a Herdr pane or agent must be read or driven. | process lists (session-finder). | 8345 |
+| `init-readme` | auto | Overhaul a root README from file-cited explore evidence with an ultrabrain review gate. Use only for an explicit overhaul. | a refresh (readme-init). | 12016 |
+| `init-rules` | auto | Create or update a repo's root Rules.md: DO/MUST rule records grounded in project docs. Use only when asked to set project rules. | AGENTS.md (init-deep). | 8161 |
+| `iphone-mirroring` | auto | Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via apple-cua. Use for the iPhone from the Mac. | calls (phone-facetime). | 3262 |
+| `kakao-messenger` | auto | Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying. | Slack (slack-messenger) or calls (phone-facetime). | 2628 |
+| `karpathy-prompt` | auto | Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. | skill authoring (create-skills). | 5530 |
+| `loe` | auto | Define LoE (Level of Expectation): observable outcomes, scope, and evidence of done. Use for acceptance criteria before work. | task plans (ulw-plan). | 4417 |
+| `macos-settings` | auto | Read macOS settings; set appearance, volume, Wi-Fi power; open Settings panes. Use for a Mac setting or pane. | health metrics (sys-health). | 3456 |
+| `moffice` | auto | Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. | Notes (apple-suite). | 4390 |
+| `notion` | auto | Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault). | 6887 |
+| `obsidian-vault` | auto | Look up answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup. | Notion (notion) or note-taking. | 7322 |
+| `omo-runner` | auto | Offload long OmO runs to remote runners, pull results, set up the pool. Use when a long run starts or runners need setup. | fleet supervision (watcher). | 5817 |
+| `optimize-omo-config` | auto | Inventory real OmO model access and draft evidence-backed routing proposals. Use when asked to optimize model routing. | first-run setup (onboarding). | 8304 |
+| `phone-facetime` | auto | Phone and FaceTime calls: preview and open call URLs, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages (apple-suite). | 3531 |
+| `preflight` | auto | Build one project-specific pre-release gate script mapped to roadmap and Rules.md. Use when asked for a pre-live check. | code review (review-work). | 12333 |
+| `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 9844 |
+| `project-sessions` | auto | Create isolated Herdr task checkouts and resume their OmO chats. Use for explicit new, list, or resume. | transcript search (coding-agent-sessions). | 11630 |
+| `prompt-builder` | explicit | Wrap a task in Q's work prompt: explore, ideal state, QA, quick tasks, goal, mass ulw. Use only as $prompt-builder TASK. | a plain loop (ulw-loop). | 10016 |
+| `readme-init` | auto | Create or refresh a README from what the repo contains: code, manifests, commands. Use for writing or fixing a README. | a cited overhaul (init-readme). | 3623 |
+| `reorient` | auto | Recover project context from memory, sessions, Git, PRs into one journal. Use for reorient or a project recap. | session search (coding-agent-sessions). | 16203 |
+| `session-finder` | auto | List live coding-agent processes (Claude, Codex, OmO) as text or JSON, with safe kill. Use for live process checks. | transcripts (coding-agent-sessions). | 1736 |
+| `side-hustle` | auto | Plan lawful extra income: freelancing, bug bounty, hackathons. Use when asked to start or grow a no-capital side hustle. | tax advice (tax-advisor). | 7774 |
+| `slack-messenger` | auto | Read and reply to Slack from the CLI or desktop app. Use for Slack news or messaging; send only after approval. | Discord (discord-messenger). | 5061 |
+| `spotify` | auto | Read and control the Spotify desktop app: playback, player volume, shuffle, repeat, search. Use for Spotify on this Mac. | TV.app (apple-tv). | 2418 |
+| `sys-health` | auto | Point-in-time Mac health: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. | process inventory (session-finder). | 862 |
+| `tv-detox` | auto | Clean up a slow Android/Google TV over adb; optionally add TV Detox launcher. Use for debloating or ad removal. | non-Android TVs or TV.app (apple-tv). | 4866 |
+| `watcher` | auto | Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. | process lists (session-finder). | 13200 |
 
 ## Relationship to init-deep
 
@@ -167,20 +182,17 @@ link here rather than re-listing the skills.
 3. Move detail over about 8 KiB into `references/`; link each with when to read
    it. Add `assets/` only for a reusable template, `scripts/` only for
    deterministic work, and `test/` for anything executable.
-4. Run `bun test test/skills-hygiene.test.ts` and
-   `node --test skills/*/test/*.test.mjs`.
-5. Update the catalog table; the test fails if a skill is missing or listed
-   twice.
-6. Keep the total description under 7,500 characters; the test enforces the
-   500-character headroom so a new skill never has to shrink another's
-   description.
+4. Run `bun test test/core-skills.test.ts` and the skill's own `node --test`
+   suite (a real Node; Bun-managed shells may put a Bun `node` shim first on
+   PATH, which cannot run `node:test`).
+5. Update the catalog table; the test fails if a skill is missing, listed
+   twice, or has the wrong invocation mode.
 
 ## Verify
 
 ```sh
-bun test test/skills-hygiene.test.ts
-bun scripts/build-init-skills.mjs --check
-node --test skills/*/test/*.test.mjs
+bun test test/core-skills.test.ts
+bun scripts/ci.ts   # typecheck, build parity, Bun tests, skill node:test suites
 ```
 
 ## Maintenance

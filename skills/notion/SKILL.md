@@ -1,7 +1,8 @@
 ---
 name: notion
-description: "Look up evidence-backed answers in a configured Notion workspace. Use only for a requested Notion lookup with proven access. Not for Obsidian (obsidian-vault), note-taking, or installation."
-version: 1.0.1
+description: "Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. Not for Obsidian (obsidian-vault)."
+metadata:
+  version: "1.1.0"
 ---
 
 # Notion knowledge

@@ -1,10 +1,10 @@
 ---
 name: claude-design
-description: "Create or revise Claude Artifacts: Docs, Slides, Design, Dashboards, through OmO's signed-in browser. Use only when invoked as $claude-design. Not for local frontend work (frontend) or plain browsing (browser)."
+description: "Create or revise Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. Use only as $claude-design."
 compatibility: "Requires the host browser skill and a Claude account with access to the requested artifact template. Optional local session helper requires Node.js 24+. No Claude Code, API key, MCP server, or new browser runtime."
 disable-model-invocation: true
 metadata:
-  version: "0.2.1"
+  version: "0.3.0"
   evaluation: "Four-template chooser observed; Design creation/export baseline and local session helper tested. Docs, Slides, and Dashboard generation not live-tested."
 ---
 
@@ -63,12 +63,14 @@ request belong to the host's `frontend` skill instead.
    `.omo/claude-design/<slug>/`, not a new folder on every continuation.
    Keep `brief.md`, turn prompts, the session ledger, and evidence there.
    Use the host's file-edit tools. Keep personal account data out of the package.
-5. If resuming, use the existing run directory, type, and artifact/chat URLs. Read
-   `status` **before** starting another hosted operation. A pending operation
-   means reconcile, not resend. Read user corrections before restoring old tasks.
+5. If resuming, use the existing run directory, type, and artifact/chat URLs. Run
+   `node "$DESIGN_SKILL/scripts/session.mjs" status --run <run>` **before**
+   starting another hosted operation and follow its `resumeAction`. A pending
+   operation means reconcile, not resend. Read user corrections before restoring old tasks.
 
-The helper in `scripts/session.mjs` records intent, operation IDs, hashes, and
-check evidence. It never drives a browser or calls OmO's tools. It is a
+The helper in `scripts/session.mjs` (`init`, `status`, `begin`, `resolve`,
+`check`, `complete`; see [Sessions and recovery](references/sessions.md))
+records intent, operation IDs, hashes, and check evidence. It never drives a browser or calls OmO's tools. It is a
 cooperative bookkeeping guard, not proof that a remote action happened.
 The native todo list, browser observations, and evidence remain necessary.
 

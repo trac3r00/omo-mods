@@ -1,6 +1,8 @@
 ---
 name: game-film
-description: "Study a competing product's public playbook from docs, releases, roadmap, pricing, and community posts. Use when asked to game-film a competitor. Not for reverse engineering a local artifact (rea) or generic research."
+description: "Study a competitor's public playbook: docs, releases, pricing, community posts. Use when asked to game-film a competitor. Not for broad research (ulw-research)."
+metadata:
+  version: "1.1.0"
 ---
 
 # Game Film
@@ -55,8 +57,7 @@ Use this order so the film is anchored in primary evidence before community inte
 5. **Customer surface**: reviews, complaints, migration stories, workarounds, support threads,
    unanswered issues.
 6. **Local artifact** (only when the user explicitly invokes `rea`): bundled strings, feature flags,
-   local APIs, file formats. Game-film consumes that evidence and labels it; it never authorizes
-   testing the target's servers.
+   local APIs, file formats. See "Work with REA" below.
 
 For blocked or bot-scored public pages, use `ultimate-browsing` at the cheapest tier that reaches
 them. For a page the user's own browser can open, use the `browser` skill's attached engine. Do not

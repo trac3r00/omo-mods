@@ -1,7 +1,7 @@
 ---
 name: browser-aside
-description: "Hand this session to Aside's browser chat on this model, then resume on return. Use only on $browser-aside or 'continue in Aside'. Not for web automation (browser) or Claude artifacts (claude-design)."
-version: 2.0.2
+description: "Hand this session to Aside's browser chat on this model; resume on return. Use only on $browser-aside or 'continue in Aside'. Not for web automation (browser)."
+version: 2.0.3
 license: MIT
 metadata:
   agentskills:
@@ -45,7 +45,7 @@ Do not start the task in the terminal.
 terminal" and Aside's model choices are restored. This session then gets a message, shown in the
 terminal, with the Aside summary, the token and cache stats, what was said and done there
 (requests the user stopped are marked), and the path to a full JSONL record. The message is context:
-it doesn't start a turn. Use it when the user writes next, don't pick up stopped requests, and don't
+it doesn't start a turn, so don't wait or poll for it; end your turn after the handoff line. Use it when the user writes next, don't pick up stopped requests, and don't
 redo what Aside already did. `/aside end` in the terminal ends the handoff the same way, and
 `/aside status` shows live stats. With `OMO_ASIDE_DEBUG=1` set, every raw Aside request and every
 context sent to the model is saved next to the record.
@@ -64,6 +64,7 @@ If `aside_handoff` fails, relay its message:
 | the Aside CLI is not installed | Aside > Settings > Developers > Install Aside CLI |
 | connected to another OmO session | `/aside end` in that session, or wait for it to finish |
 | select a model first | pick a model in this session (`/model`) |
+| port 47951 is in use | free the port, or set `OMO_ASIDE_PORT` to a free port and retry |
 
 ## Look at Aside yourself (no handoff)
 

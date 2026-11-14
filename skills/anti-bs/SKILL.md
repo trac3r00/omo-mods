@@ -1,6 +1,8 @@
 ---
 name: anti-bs
-description: "Audit a response for invented facts, hallucinated APIs, fake completion, order drift, nonsense. Use for an anti-bs check or order audit. Not for fact lookup, code review, or policy bypass."
+description: "Audit a response for invented facts, fake completion, unsupported claims, and order drift. Use for an anti-bs or order audit. Not for code review (review-work)."
+metadata:
+  version: "1.0.1"
 ---
 
 # Anti-BS
@@ -12,8 +14,8 @@ Call out the failure, fix it, and keep the user's order. Confidence is not evide
 Use this skill when the user asks for an anti-bs check, a BS audit, or a review of whether an answer
 invented something or drifted from the request. Use it before trusting a plan whose evidence is thin.
 
-Do not use it for ordinary fact lookup, normal code review, or as a way to override a host hard block.
-For a blocked action, read [references/warning-ledger.md](references/warning-ledger.md).
+Do not use it for ordinary fact lookup, normal code review (use `review-work`), or as a way to override
+a host hard block.
 
 ## 1. Restore the order map
 
@@ -67,7 +69,7 @@ Name the pattern, the offending claim, and the correction. Do not soften it.
 Ask a question when two readings lead to materially different work, the user must choose, or an input
 is missing. Do not ask a questionnaire for routine details that can be inferred or safely defaulted.
 
-When asking:
+When asking, use the host `ask_user_question` tool when it exists:
 
 - Ask one question at a time unless the choices are independent.
 - Give two to four concrete options.
@@ -79,23 +81,25 @@ label it INFERRED, and proceed.
 
 ## 5. Handle warnings once
 
-A warning from a person, skill, or source gets one ledger line:
+A warning from a person, skill, or source gets one ledger record:
 
 ```text
-Warning: <source> — <specific risk>
-Class: advisory | hard block
-Authority: user can accept | third party or credential needed | host hard block
-Action: proceed | stop and offer the nearest compliant path
+Warning: <source>: <specific risk>
+Class: advisory | third-party | hard block | unknown
+Authority: user can accept | needs <credential/permission> | host policy
+Action: proceed | wait for <input> | stop and offer <alternative>
 ```
 
-Read [references/warning-ledger.md](references/warning-ledger.md) for the full rule.
+Read [references/warning-ledger.md](references/warning-ledger.md) for the class
+table, `yes` semantics, and examples. It applies to every warning and blocked action.
 
 Short version:
 
 - An **advisory** warning (legal risk, reputational risk, platform preference, style, cost) is stated
   once. If the user then replies `yes` or `proceed`, accept that decision, record it, and stop repeating
   the warning. Do not claim the risk disappeared or that the action is legal, safe, or endorsed.
-- A **hard block** (host policy, missing credentials, third-party rights, destructive action without
+- A **third-party** dependency (credential, account, permission) proceeds only once it is actually
+  supplied. A **hard block** (host policy, third-party rights, destructive action without
   authorization) is not unlocked by `yes`. Name the exact block and the nearest action the agent can
   take. Do not pretend the user's consent changed the agent's authority.
 - Never invent a law, a term of service, or a prohibition to avoid work. If the source is unknown,
@@ -116,9 +120,9 @@ If the user asked only for an audit, do not implement the underlying task. Repor
 
 ```text
 Verdict: PASS | PASS WITH CORRECTIONS | FAIL
-Order: O1 ✓ ... On ✗ (gap)
+Order: O1 done ... On gap
 BS found:
-  - <claim> — <pattern> — <why it is unsupported> — <fix>
+  - <claim> | <pattern> | <why it is unsupported> | <fix>
 Corrections applied:
   - ...
 Warnings:
