@@ -56,16 +56,18 @@ export default async function omoMods(pi) {
     pi.on("session_shutdown", async () => {
         await hub.close();
     });
+    // Handler options (e.g. `{ previewSafe: true }`) must reach OmO: it skips its prompt-cache prewarm while any
+    // before_agent_start handler looks preview-unsafe.
     const on = pi.on.bind(pi);
     const starts = [];
     const modulePi = new Proxy(pi, {
         get(target, key) {
             if (key === "on") {
-                return (event, handler) => {
+                return (event, handler, options) => {
                     if (event === "session_start")
-                        starts.push(handler);
+                        starts.push({ handler, options });
                     else
-                        on(event, handler);
+                        on(event, handler, options);
                 };
             }
             const value = Reflect.get(target, key);
@@ -74,11 +76,11 @@ export default async function omoMods(pi) {
     });
     for (const { id } of MODULE_INFO)
         await loaded.get(id)?.(modulePi, hub);
-    for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
+    for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
         on("session_start", async (...args) => {
             await new Promise((resolve) => setImmediate(resolve));
             return handler(...args);
-        });
+        }, options);
     }
     if (enabled.has("dashboard")) {
         let dashboardLog;

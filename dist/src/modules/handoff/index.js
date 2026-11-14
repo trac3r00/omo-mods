@@ -10,8 +10,9 @@ export function plainHandoffTemplate(systemPrompt) {
  * enough for models to write the report as plain text; if OmO rewords the template, this is a no-op.
  */
 export default function handoffModule(pi, _hub) {
+    // Preview-safe: a pure system-prompt rewrite with no side effects, so OmO's preview sees the real prompt.
     pi.on("before_agent_start", async (event) => {
         const systemPrompt = plainHandoffTemplate(event.systemPrompt);
         return systemPrompt === event.systemPrompt ? undefined : { systemPrompt };
-    });
+    }, { previewSafe: true });
 }

@@ -7,6 +7,7 @@ import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } fr
 import { effectivePriority, forecastAccount, type HistoryRow } from "../src/modules/usage/forecast.ts";
 import { planRouting, type RoutingInput } from "../src/modules/usage/policy.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
+import omoMods, { MODULES } from "../src/index.ts";
 import { early, isEarly } from "../src/shared/early-start.ts";
 import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
 import { onBeforeAgentStart } from "../src/shared/preview.ts";
@@ -121,6 +122,27 @@ test("early and preview wrappers preserve registration and invocation contracts"
 	await wrapped({}, {} as never);
 	expect(calls).toBe(1);
 	expect(registrations).toEqual([{ name: "before_agent_start", options: { previewSafe: true } }]);
+});
+
+test("module loader forwards handler options such as previewSafe to the host", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-core-loader-"));
+	roots.push(agentDir);
+	mkdirSync(join(agentDir, "omo-mods"));
+	const disabled = MODULES.map(({ id }) => id).filter((id) => !["artifacts", "handoff", "gpt-context"].includes(id));
+	writeFileSync(join(agentDir, "omo-mods/modules.json"), JSON.stringify({ profile: "full", enabled: [], disabled }));
+	const saved = process.env.OMO_CODING_AGENT_DIR;
+	process.env.OMO_CODING_AGENT_DIR = agentDir;
+	const registrations: { name: string; options: unknown }[] = [];
+	try {
+		await omoMods({
+			on: (name: string, _handler: unknown, options?: unknown) => registrations.push({ name, options }),
+			registerCommand: () => undefined,
+		} as never);
+	} finally {
+		if (saved === undefined) delete process.env.OMO_CODING_AGENT_DIR;
+		else process.env.OMO_CODING_AGENT_DIR = saved;
+	}
+	expect(registrations.filter(({ name }) => name === "before_agent_start")).toEqual(Array(3).fill({ name: "before_agent_start", options: { previewSafe: true } }));
 });
 
 test.each(["nested", "hoisted"] as const)("paths resolve %s engines from the owning package", (layout) => {

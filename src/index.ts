@@ -63,14 +63,16 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	// long event-loop block. Each module's handler first yields a macrotask, letting input and rendering run in between.
 	// Handlers marked early() (the dashboard's pane start) run first, so panes do not wait for every other module.
 	type Handler = (...args: unknown[]) => unknown;
-	const on = pi.on.bind(pi) as unknown as (event: string, handler: Handler) => void;
-	const starts: Handler[] = [];
+	// Handler options (e.g. `{ previewSafe: true }`) must reach OmO: it skips its prompt-cache prewarm while any
+	// before_agent_start handler looks preview-unsafe.
+	const on = pi.on.bind(pi) as unknown as (event: string, handler: Handler, options?: unknown) => void;
+	const starts: { handler: Handler; options?: unknown }[] = [];
 	const modulePi = new Proxy(pi, {
 		get(target, key) {
 			if (key === "on") {
-				return (event: string, handler: Handler) => {
-					if (event === "session_start") starts.push(handler);
-					else on(event, handler);
+				return (event: string, handler: Handler, options?: unknown) => {
+					if (event === "session_start") starts.push({ handler, options });
+					else on(event, handler, options);
 				};
 			}
 			const value = Reflect.get(target, key) as unknown;
@@ -78,11 +80,11 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 		},
 	});
 	for (const { id } of MODULE_INFO) await loaded.get(id)?.(modulePi, hub);
-	for (const handler of [...starts.filter(isEarly), ...starts.filter((entry) => !isEarly(entry))]) {
+	for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
 		on("session_start", async (...args: unknown[]) => {
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			return handler(...args);
-		});
+		}, options);
 	}
 	if (enabled.has("dashboard")) {
 		let dashboardLog: typeof import("./modules/dashboard/log.ts") | undefined;
