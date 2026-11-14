@@ -4,22 +4,10 @@ import type { Theme } from "@code-yeongyu/senpi";
 
 type Content = string[] | ((tui: TUI, theme: Theme) => Component & { dispose?(): void }) | undefined;
 
-/**
- * OmO's native widgets that the agent column replaces: subagents (`omo-task`) and DAG / mass-ulw workflow runs
- * (`omo-dag`). Both draw below the editor; while the column shows them in their own sections they give way.
- */
-export const ROUTED_WIDGETS: readonly string[] = ["omo-task", "omo-dag"];
+/** Installed omo-task owns omo-task and omo-dag (team mode included); the engine's todotools owns todo-sidebar. */
+export const ROUTED_WIDGETS: readonly string[] = ["omo-task", "omo-dag", "todo-sidebar"];
 
-/**
- * OmO's own subagent widget gives way only while the agent column that replaces it is on screen: the
- * setting alone is not enough, since the column may not have opened yet, is skipped in a compact
- * window, and is hidden while a pane is zoomed (the chat maximized).
- */
-export function nativeTaskWidgetHidden(state: { subagentPane: boolean; columnOpen: boolean; zoomed: boolean; compact: boolean }): boolean {
-	return state.subagentPane && state.columnOpen && !state.zoomed && !state.compact;
-}
-
-/** Route the native producers at their shared UI boundary, not by repeatedly clearing their redraws. */
+/** Capture at the producer boundary so hidden redraws never reappear below the editor. */
 export function routeTaskWidget(ui: Pick<ExtensionUIContext, "setWidget">, keys: readonly string[] = ROUTED_WIDGETS): { setHidden(hidden: boolean): void; dispose(): void } {
 	const original = ui.setWidget;
 	const send = original.bind(ui);

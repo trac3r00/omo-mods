@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 import { neededPercent, noteRunStart, noteUsageReading, tightestUsed } from "./burn.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, ROUTED_PROVIDERS, type PoolAdapter } from "./pool.ts";
-import { fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.ts";
+import { fetchAnthropicResetGrants, fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.ts";
 import { API_CREDIT_READERS } from "./providers/api-credits.ts";
 import { refreshConsoleCache } from "./providers/console.ts";
 import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.ts";
 import { OpenGatewayBalanceError } from "./providers/opengateway.ts";
 import { routeProviders } from "./routing.ts";
 import type { UsageStore } from "./store.ts";
-import type { AccountUsage, Snapshot, SteeringReport } from "./types.ts";
+import type { AccountUsage, ResetGrant, Snapshot, SteeringReport } from "./types.ts";
 import { errorText, readJson, writeJsonAtomic } from "./util.ts";
 
 const FETCH_TIMEOUT_MS = 8_000;
@@ -145,7 +145,18 @@ export class UsageEngine {
 					if (!token) throw new Error("no token for this account");
 					const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
 					if (provider === CODEX_PROVIDER) return parseWhamUsage(await fetchWhamUsage(token, signal), slot.name, label, now);
-					return parseAnthropicUsage(await fetchAnthropicUsage(token, signal), slot.name, label, now);
+					const [body, grants] = await Promise.all([
+						fetchAnthropicUsage(token, signal),
+						this.readResetGrants(slot.name, token, signal),
+					]);
+					return {
+						...parseAnthropicUsage(body, slot.name, label, now),
+						...(grants ? {
+							resetGrants: grants,
+							resetCredits: grants.reduce((sum, grant) => sum + grant.left, 0),
+							resetCreditsApplicable: grants.reduce((sum, grant) => sum + (grant.usableNow ? grant.left : 0), 0),
+						} : {}),
+					};
 				} catch (error) {
 					const lastGood = previous.get(slot.name);
 					if (lastGood) return { ...lastGood, refreshError: errorText(error) };
@@ -164,6 +175,23 @@ export class UsageEngine {
 				}
 			}),
 		);
+	}
+
+	private async readResetGrants(account: string, token: string, signal: AbortSignal): Promise<ResetGrant[] | undefined> {
+		const path = this.store.path(`anthropic-reset-grants-${encodeURIComponent(account)}.json`);
+		const cached = readJson<{ attemptedAt?: number; grants?: ResetGrant[] }>(path, {});
+		const now = this.now();
+		if (cached.attemptedAt !== undefined && now - cached.attemptedAt < 3_600_000) return cached.grants;
+		// Record attempts before awaiting: failures are throttled too, across engine restarts.
+		writeJsonAtomic(path, { ...cached, attemptedAt: now });
+		try {
+			const grants = await fetchAnthropicResetGrants(token, signal);
+			writeJsonAtomic(path, { attemptedAt: now, grants });
+			return grants;
+		} catch (error) {
+			this.store.appendEvent({ at: now, kind: "error", provider: ANTHROPIC_PROVIDER, reason: `reset grants: ${errorText(error)}` });
+			return cached.grants;
+		}
 	}
 
 	private async readApiCredits(pool: PoolAdapter): Promise<AccountUsage[]> {

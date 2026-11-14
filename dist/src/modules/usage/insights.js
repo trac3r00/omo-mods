@@ -125,6 +125,9 @@ export function publicSnapshot(input) {
             tier: a.tier,
             provenance,
             fetchedAt: new Date(a.fetchedAt).toISOString(),
+            ...(a.resetCredits === undefined ? {} : { resetCredits: a.resetCredits }),
+            ...(a.resetCreditsApplicable === undefined ? {} : { resetCreditsApplicable: a.resetCreditsApplicable }),
+            ...(a.resetGrants ? { resetGrants: a.resetGrants } : {}),
             windows: a.windows.map((w) => ({ id: w.id, label: w.label, usedPercent: w.usedPercent, ...(w.resetsAt ? { resetsAt: new Date(w.resetsAt).toISOString() } : {}), provenance })),
             ...(a.forecastNote ? { forecast: { note: a.forecastNote, provenance: "estimate" } } : {}),
         };

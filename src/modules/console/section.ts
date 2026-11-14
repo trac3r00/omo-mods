@@ -2,39 +2,17 @@ import type { ActionContext, HubSection } from "../../hub/hub.ts";
 import { changeModules, readModulesConfig, writeModulesConfig } from "../../shared/modules-config.ts";
 import { readSetupState, type SetupState } from "./state.ts";
 
-export interface RemoteControl {
-	status(): Promise<string>;
-	on(): Promise<string>;
-	off(): Promise<string>;
-}
-
 export interface ConsoleDeps {
 	agentDir: string;
 	dataDir: string;
 	home: string;
 	moduleInfo: () => readonly { id: string; description: string }[];
-	remote?: () => RemoteControl | undefined;
 	exportSetup?: (o: { withCredentials: boolean }) => Promise<{ filename: string; data: Buffer; files: string[] }>;
 	importSetup?: (data: Buffer, o: { dryRun: boolean; withCredentials: boolean }) => Promise<{ actions: string[]; applied: boolean }>;
 }
 
-function message(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 export function consoleSection(deps: ConsoleDeps): HubSection {
-	const state = async (): Promise<SetupState> => {
-		const control = deps.remote?.();
-		let remoteText = "";
-		if (control) {
-			try {
-				remoteText = await control.status();
-			} catch (error) {
-				remoteText = message(error);
-			}
-		}
-		return readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined });
-	};
+	const state = async (): Promise<SetupState> => readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo() });
 
 	return {
 		id: "setup",
@@ -49,15 +27,6 @@ export function consoleSection(deps: ConsoleDeps): HubSection {
 					const ids = deps.moduleInfo().map((m) => m.id);
 					writeModulesConfig(deps.dataDir, changeModules(readModulesConfig(deps.dataDir), words, ids));
 					return { state: await state(), note: "Reload OmO (/mods reload) to apply" };
-				}
-				case "remote": {
-					const control = deps.remote?.();
-					if (!control) throw new Error("remote access is not available");
-					const op = body.op;
-					if (op === "status") return { text: await control.status() };
-					if (op !== "on" && op !== "off") throw new Error("op must be on, off or status");
-					if (!local) throw new Error("Turn the tailnet console on or off from this Mac");
-					return { text: await (op === "on" ? control.on() : control.off()) };
 				}
 				case "export-setup": {
 					const withCredentials = body.withCredentials === true;

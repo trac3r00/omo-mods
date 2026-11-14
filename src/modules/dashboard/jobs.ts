@@ -49,6 +49,8 @@ export interface BackgroundJob {
 	/** exit, timeout, killed or disposed as OmO reported it; done when the job just left its source's snapshot. */
 	ended?: string;
 	exitCode?: number | null;
+	progress?: number;
+	progressLabel?: string;
 }
 
 export interface JobsDoc {
@@ -68,7 +70,7 @@ export const isJobKey = (key: string | undefined): boolean => key?.startsWith("j
 export const opensOwnTab = (job: BackgroundJob): boolean => job.endedAt === undefined && (job.kind === "monitor" || job.kind === "background");
 
 export function jobFailed(job: BackgroundJob): boolean {
-	return job.ended === "killed" || job.ended === "timeout" || (typeof job.exitCode === "number" && job.exitCode !== 0);
+	return job.ended === "killed" || job.ended === "timeout" || job.ended === "error" || (typeof job.exitCode === "number" && job.exitCode !== 0);
 }
 
 export function jobGlyph(job: BackgroundJob): string {
@@ -105,7 +107,9 @@ function monitorOf(entry: unknown, now: number): BackgroundJob[] {
 function itemOf(kind: JobKind, entry: unknown, now: number): BackgroundJob[] {
 	if (!isRecord(entry) || typeof entry.id !== "string") return [];
 	const deadline = num(entry.deadlineAtMs);
-	return [{ id: entry.id, kind, description: text(entry.description) ?? entry.id, startedAt: num(entry.startedAtMs) ?? now, ...(deadline !== undefined ? { deadlineAt: deadline } : {}) }];
+	const progress = num(entry.progress);
+	return [{ id: entry.id, kind, description: text(entry.description) ?? entry.id, startedAt: num(entry.startedAtMs) ?? now, ...(deadline !== undefined ? { deadlineAt: deadline } : {}),
+		...(progress !== undefined && progress >= 0 && progress <= 1 ? { progress, ...(text(entry.progressLabel) ? { progressLabel: text(entry.progressLabel) } : {}) } : {}) }];
 }
 
 /**
@@ -161,7 +165,12 @@ export class JobBook {
 	jobs(): BackgroundJob[] {
 		const now = this.now();
 		this.ended = this.ended.filter((job) => now - (job.endedAt ?? now) < ENDED_FOR_MS).slice(-ENDED_KEPT);
-		return [...this.live.values(), ...[...this.ended].reverse()];
+		return [...this.live.values(), ...[...this.ended].reverse()].map((job) => {
+			if (job.kind !== "monitor" || job.deadlineAt === undefined || job.deadlineAt <= job.startedAt) return job;
+			const elapsed = Math.max(0, (job.endedAt ?? now) - job.startedAt);
+			const duration = job.deadlineAt - job.startedAt;
+			return { ...job, progress: Math.min(1, elapsed / duration), progressLabel: `${Math.floor(elapsed / 1000)}s / ${Math.ceil(duration / 1000)}s` };
+		});
 	}
 
 	private replace(kind: JobKind, items: readonly BackgroundJob[]): boolean {

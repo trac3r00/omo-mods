@@ -1,4 +1,4 @@
-import { agentPaneCommand, navigatorPaneSpec, readSlots, withSlotsLock, writeSlots } from "./config.js";
+import { agentPaneCommand, readSlots, withSlotsLock, writeSlots } from "./config.js";
 import { isJobKey, jobGlyph, jobKey, opensOwnTab } from "./jobs.js";
 const LABEL_MAX = 28;
 /** The tab label: the agent's state glyph and its name, short enough for Herdr's tab bar. */
@@ -14,18 +14,13 @@ export function jobTabLabel(job) {
 }
 /**
  * Each subagent gets its own background tab in the session's workspace, so the session's own tab keeps
- * its layout no matter how many agents run: the roster in the agent column is where they are checked
- * on and opened from.
+ * its layout no matter how many agents run. Herdr.app's Agents panel lists them.
  */
 async function openTab(deps, label) {
     const { workspaceId } = await deps.herdr.paneInfo(deps.ownerPane).catch(() => ({}));
     const opened = await deps.herdr.openTab({ label, command: agentPaneCommand(deps.ownerPane), ...(workspaceId ? { workspace: workspaceId } : {}) });
-    // The agent's work stays usable without its navigator, so a failed split only costs the shortcut back.
-    await deps.herdr.split(navigatorPaneSpec(deps.ownerPane, opened.paneId, NAVIGATOR_COLUMNS)).catch(() => undefined);
     return opened;
 }
-/** Starting width of an agent tab's navigator; the roster then keeps the agent column's width setting. */
-const NAVIGATOR_COLUMNS = 48;
 /** Closes the slot's tab, or its pane for a slot opened by a version that tiled agents in the column. */
 async function closeSlot(deps, slot) {
     if (slot.tabId)
@@ -36,6 +31,25 @@ async function closeSlot(deps, slot) {
 async function living(deps, slots) {
     const alive = await Promise.all(slots.map((slot) => deps.herdr.alive(slot.paneId)));
     return slots.filter((_, index) => alive[index]);
+}
+/** Reopen finished work pinned, or focus the already live tab without duplicating it. */
+export async function showAgentPane(deps, task) {
+    await withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
+        const slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
+        let slot = slots.find((entry) => entry.taskId === task.id);
+        if (!slot) {
+            const opened = await openTab(deps, agentTabLabel(task));
+            slot = { ...opened, taskId: task.id, assignedAt: deps.now?.() ?? Date.now(), pinned: true };
+            slots.push(slot);
+        }
+        else
+            slot.pinned = true;
+        writeSlots(deps.dataDir, deps.ownerPane, slots);
+        if (slot.tabId)
+            await deps.herdr.focusTab(slot.tabId);
+        else
+            await deps.herdr.focusAgent(slot.paneId);
+    });
 }
 /**
  * Gives every running subagent of the session, and every live monitor or background command, its own
@@ -68,8 +82,6 @@ export async function syncAgentPanes(deps, tasks, max, jobs = []) {
         const opened = [];
         const assigned = [];
         const pending = [...running].filter(([key]) => !slots.some((slot) => slot.taskId === key));
-        if (pending.length > 0 && slots.length < max)
-            await deps.roster?.();
         for (const [key, label] of pending) {
             if (slots.length >= max)
                 break;
@@ -81,59 +93,6 @@ export async function syncAgentPanes(deps, tasks, max, jobs = []) {
         }
         return { opened, assigned, closed };
     });
-}
-/**
- * Brings one agent's tab to the front on request, e.g. a click in the roster, opening it first when
- * needed. A finished agent's tab is pinned so the sync leaves it open; with every tab taken, the
- * oldest pinned one is reused, and if all tabs show running agents the request is refused rather
- * than hiding one.
- */
-export function showAgentPane(deps, task, max) {
-    return showTab(deps, { key: task.id, label: agentTabLabel(task), closesWhenDone: task.state === "running" }, max);
-}
-/** The same for a background job; one that never opens a tab by itself (an eval cell, a DAG run) stays pinned. */
-export function showJobPane(deps, job, max) {
-    return showTab(deps, { key: jobKey(job), label: jobTabLabel(job), closesWhenDone: opensOwnTab(job), job }, max);
-}
-async function showTab(deps, target, max) {
-    const now = deps.now?.() ?? Date.now();
-    const shown = await withSlotsLock(deps.dataDir, deps.ownerPane, async () => {
-        const slots = await living(deps, readSlots(deps.dataDir, deps.ownerPane));
-        const pinned = !target.closesWhenDone;
-        const existing = slots.find((slot) => slot.taskId === target.key);
-        if (existing) {
-            existing.pinned ||= pinned;
-            if (target.job)
-                existing.job = target.job;
-            writeSlots(deps.dataDir, deps.ownerPane, slots);
-            return { slot: existing, opened: false };
-        }
-        if (slots.length < max) {
-            const { paneId, tabId } = await openTab(deps, target.label);
-            const slot = { paneId, tabId, taskId: target.key, assignedAt: now, ...(pinned ? { pinned: true } : {}), ...(target.job ? { job: target.job } : {}) };
-            slots.push(slot);
-            writeSlots(deps.dataDir, deps.ownerPane, slots);
-            return { slot, opened: true };
-        }
-        const reuse = slots.filter((slot) => slot.pinned).sort((a, b) => a.assignedAt - b.assignedAt)[0];
-        if (!reuse)
-            throw new Error(`all ${max} agent tabs show running agents · /dashboard subagents max N`);
-        reuse.taskId = target.key;
-        reuse.assignedAt = now;
-        if (target.job)
-            reuse.job = target.job;
-        else
-            delete reuse.job;
-        if (pinned)
-            reuse.pinned = true;
-        else
-            delete reuse.pinned;
-        writeSlots(deps.dataDir, deps.ownerPane, slots);
-        return { slot: reuse, opened: false };
-    });
-    if (shown.slot.tabId)
-        await deps.herdr.focusTab(shown.slot.tabId);
-    return { paneId: shown.slot.paneId, opened: shown.opened };
 }
 export async function closeAgentPanes(deps) {
     return withSlotsLock(deps.dataDir, deps.ownerPane, async () => {

@@ -28,12 +28,12 @@ export function renderTimer(state, now, width) {
     const left = state.deadline - now;
     const barWidth = Math.max(10, Math.min(48, width - 6));
     const done = Math.round(Math.min(1, Math.max(0, (now - state.startedAt) / total)) * barWidth);
-    const verb = state.action === "pause" ? "pauses" : "stops";
+    const verb = state.action === "pause" ? "pauses" : state.action === "handoff" ? "hands off" : "stops";
     return [
         ` ${accent("◆")} ${bold("OmO Timer")}  ${dim(`now ${formatWallClock(now, now)}`)}`,
         "",
         state.firedAt !== undefined
-            ? `   ${color.warn(bold(`${state.action === "pause" ? "Paused" : "Stopped"} at ${formatWallClock(state.firedAt, now)}`))}`
+            ? `   ${color.warn(bold(`${state.action === "pause" ? "Paused" : state.action === "handoff" ? "Handoff requested" : "Stopped"} at ${formatWallClock(state.firedAt, now)}`))}`
             : `   ${bold(formatRemaining(left))}  ${dim(`left · OmO ${verb} at ${formatWallClock(state.deadline, now)}`)}`,
         `   ${color.teal("█".repeat(done))}${color.faint("░".repeat(barWidth - done))}`,
         "",

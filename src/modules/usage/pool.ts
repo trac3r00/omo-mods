@@ -1,6 +1,9 @@
+import { dirname, join } from "node:path";
+import { resolveAgentDir } from "../../shared/paths.ts";
 import type { SlotView, SteeringAction } from "./types.ts";
 import { isRecord, safeLabel } from "./util.ts";
 import { refreshClaudeToken } from "./claude-token.ts";
+import { readClaudeCliToken } from "./claude-cli-token.ts";
 
 export const CODEX_PROVIDER = "chatgpt-subscription";
 export const ANTHROPIC_PROVIDER = "anthropic-subscription";
@@ -42,6 +45,8 @@ interface PoolModules {
 
 interface StoredAccount {
 	name: string;
+	store?: string;
+	dirId?: string;
 	displayName?: unknown;
 	access?: string;
 	key?: string;
@@ -74,6 +79,7 @@ interface RuntimeSurface {
 }
 
 interface AuthStorageSurface {
+	getStoragePath?(): string | undefined;
 	modify(provider: string, fn: (current: unknown) => Promise<unknown>): Promise<unknown>;
 	read?(provider: string): Promise<unknown>;
 }
@@ -128,12 +134,15 @@ export class PoolAdapter {
 	private readonly runtime: RuntimeSurface;
 	private readonly auth: AuthStorageSurface;
 	private readonly registry: RegistryLike;
+	private readonly claudeCliToken: (accountDir: string) => Promise<string | undefined>;
 	private readonly selections: Map<string, string | undefined>;
 
-	private constructor(runtime: RuntimeSurface, auth: AuthStorageSurface, registry: RegistryLike) {
+	private constructor(runtime: RuntimeSurface, auth: AuthStorageSurface, registry: RegistryLike,
+		claudeCliToken: (accountDir: string) => Promise<string | undefined>) {
 		this.runtime = runtime;
 		this.auth = auth;
 		this.registry = registry;
+		this.claudeCliToken = claudeCliToken;
 		const observed = requestSelections.get(runtime);
 		this.selections = observed ?? new Map();
 		const prepareRequest = runtime.prepareRequest;
@@ -157,13 +166,13 @@ export class PoolAdapter {
 		};
 	}
 
-	static from(registry: RegistryLike | undefined): PoolAdapter | { unavailable: string } {
+	static from(registry: RegistryLike | undefined, claudeCliToken = readClaudeCliToken): PoolAdapter | { unavailable: string } {
 		if (!registry) return { unavailable: "no model registry in this context" };
 		const runtime = asRuntime(registry.modelRuntime);
 		if (!runtime) return { unavailable: "this OmO build does not expose the credential pool runtime" };
 		const auth = asAuthStorage(registry.authStorage);
 		if (!auth) return { unavailable: "this OmO build does not expose auth storage" };
-		return new PoolAdapter(runtime, auth, registry);
+		return new PoolAdapter(runtime, auth, registry, claudeCliToken);
 	}
 
 	/** Auth storage re-reads auth.json when it changes; the runtime's view can hold a merged in-memory pool that misses a token rotated by another process. */
@@ -257,14 +266,22 @@ export class PoolAdapter {
 	/**
 	 * Stored Codex tokens come from the runtime's refresh-safe accessor; env slots
 	 * use the native rotation inventory's current key. The Claude lane is
-	 * served by a built-in extension the core runtime cannot resolve, so quota
-	 * polling refreshes its stored account under the same native auth lock.
+	 * served by a built-in extension the core runtime cannot resolve. CLI stores
+	 * are read-only; legacy token accounts retain their native auth-lock refresh.
 	 */
 	async token(provider: string, slotName: string): Promise<string | undefined> {
 		if (provider === ANTHROPIC_PROVIDER) {
 			if (slotName === "env") return process.env.CLAUDE_CODE_OAUTH_TOKEN;
 			if (/^env-(?:[2-9]|1[0-6])$/.test(slotName)) return process.env[`CLAUDE_CODE_OAUTH_TOKEN_${slotName.slice(4)}`];
 			const account = (await this.credential(provider))?.accounts?.find((a) => a.name === slotName);
+			if (account?.store === "claude-cli") {
+				if (typeof account.dirId !== "string" || !/^[0-9a-f]{32}$/.test(account.dirId)) {
+					throw new Error("Invalid Claude account dir id");
+				}
+				const authPath = this.auth.getStoragePath?.();
+				const agentDir = authPath ? dirname(authPath) : resolveAgentDir();
+				return this.claudeCliToken(join(agentDir, "anthropic-subscription-claude", account.dirId));
+			}
 			if (!account?.access) return undefined;
 			if (typeof account.expires === "number" && account.expires < Date.now() + 60_000) return refreshClaudeToken(this.auth, slotName);
 			return account.access;

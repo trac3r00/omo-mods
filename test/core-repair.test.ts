@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { accountRoutingRepairState, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { RECIPES } from "../src/modules/repair/catalog.ts";
+import { accountRoutingRepairState, recipesCanApply, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
 import { applyHotfix, classify, HOTFIXES, revertHotfix } from "../src/modules/repair/hotfix.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 import { tree } from "./repair-fixture.ts";
@@ -57,6 +59,17 @@ test("repair lifecycle preserves coverage and exact bytes across multiple files"
 	}
 	expect((await repair("revert", f)).state).toBe("pristine");
 	expect(tree(f.engineRoot)).toEqual(original);
+});
+
+test("startup skips the recipe catalog only when it cannot change the status", async () => {
+	expect([...REVIEWED_ENGINES].sort()).toEqual([...new Set(RECIPES.map((entry) => entry.engineVersion))].sort());
+	const f = fixture();
+	expect(recipesCanApply(f.engineRoot, [recipe.engineVersion], f.stateRoot)).toBe(true);
+	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(false);
+	expect(repairStatus({ ...f, recipes: [] })).toEqual(repairStatus({ ...f, recipes: RECIPES }));
+	await repair("apply", f);
+	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(true);
+	expect(recipesCanApply(join(f.root, "missing"), REVIEWED_ENGINES, f.stateRoot)).toBe(true);
 });
 
 test.each(["version", "dependency", "hash", "escape", "symlink", "duplicate", "output", "syntax", "state"] as const)(

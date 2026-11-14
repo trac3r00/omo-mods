@@ -1,7 +1,51 @@
 import type { AccountUsage, CreditsInfo, UsageWindow, WindowKind } from "../types.ts";
 import { isRecord, num, safeLabel } from "../util.ts";
+import type { ResetGrant } from "../types.ts";
 
 export const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const CLAUDE_VERSION = "2.1.280";
+
+export function parseAnthropicResetGrants(body: unknown): ResetGrant[] | undefined {
+	if (!isRecord(body) || !isRecord(body.cedar_ember)) return undefined;
+	const block = body.cedar_ember;
+	if (block.eligible === false && block.grants === undefined) return [];
+	if (!Array.isArray(block.grants)) return undefined;
+	const grants: ResetGrant[] = [];
+	for (const raw of block.grants) {
+		if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.resets_left !== "number" || !Number.isFinite(raw.resets_left)) return undefined;
+		if (raw.resets_left < 0 || typeof raw.resets_total !== "number" || !Number.isFinite(raw.resets_total) || raw.resets_total < raw.resets_left) return undefined;
+		const endsAt = isoMs(raw.ends_at);
+		const usableNow = raw.usable_now === true && raw.paused !== true;
+		const reason = raw.paused === true ? "paused" : typeof raw.unavailable_reason === "string" ? raw.unavailable_reason : undefined;
+		grants.push({
+			id: raw.id,
+			label: typeof raw.label === "string" ? raw.label : raw.id,
+			left: raw.resets_left,
+			total: raw.resets_total,
+			...(endsAt === undefined ? {} : { endsAt }),
+			usableNow,
+			clears: Array.isArray(raw.clears) ? raw.clears.filter((value): value is string => typeof value === "string") : [],
+			...(reason ? { unavailableReason: reason } : {}),
+		});
+	}
+	return grants;
+}
+
+export async function fetchAnthropicResetGrants(token: string, signal?: AbortSignal): Promise<ResetGrant[]> {
+	const response = await fetch(`${ANTHROPIC_USAGE_URL}?cedar_ember=1&skip_spend=1`, {
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"anthropic-beta": "oauth-2025-04-20",
+			Accept: "application/json",
+			"User-Agent": `claude-cli/${CLAUDE_VERSION} (external, cli)`,
+		},
+		...(signal ? { signal } : {}),
+	});
+	if (!response.ok) throw new Error(`reset grants endpoint returned HTTP ${response.status}`);
+	const grants = parseAnthropicResetGrants(await response.json());
+	if (!grants) throw new Error("malformed reset grants response");
+	return grants;
+}
 
 function isoMs(value: unknown): number | undefined {
 	if (typeof value !== "string") return undefined;
@@ -167,7 +211,7 @@ export async function fetchAnthropicUsage(token: string, signal?: AbortSignal): 
 			Authorization: `Bearer ${token}`,
 			"anthropic-beta": "oauth-2025-04-20",
 			Accept: "application/json",
-			"User-Agent": "claude-code/2.1.280",
+			"User-Agent": `claude-code/${CLAUDE_VERSION}`,
 		},
 		...(signal ? { signal } : {}),
 	});

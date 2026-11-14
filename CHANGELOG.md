@@ -10,27 +10,79 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 
-- Runner status scans now time out on the runner and share an in-flight lease and
-  30-second result cache across dashboard processes. Dashboard views also exit
-  after their own Herdr pane disappears, even while the owner session stays alive.
+- Sessions on an engine build without a reviewed recipe no longer load the repair
+  recipes at startup. The startup source closure drops from 1.94 MB to 1.23 MB
+  (185 to 180 files) and the catalog's 2.4 MB of resident memory is not paid; the
+  reported repair status is identical, and a build with a recipe or an existing
+  transaction journal still loads the full catalog.
+- The Herdr.app mods no longer carry the type files Herdr generates beside each
+  mod (`gpui-kit.d.ts`, `jsconfig.json`): 4.9 MB out of the package, and the mod
+  sync no longer reads them or overwrites Herdr's own copies.
+- The build removes `dist/` outputs whose source is gone (nine were still shipped
+  from deleted dashboard, remote and usage files).
+- All 46 bundled skills were checked against their own scripts and references.
+  Text is corrected or tightened in 38 of them (wrong flags and fields in `apple-suite`,
+  `apple-tv`, `slack-messenger`, `pro-review`, `project-sessions`; a ledger
+  template that disagreed with its reference in `anti-bs`; an outdated model gate
+  in `init-rules`; removed API methods in `herdr`), and every auto skill's
+  `Not for` now names the skill to use instead.
+- **pro-review drives the default browser, not a forced Chrome.** The transport
+  launches the user's default browser when it is Chromium-based (Chrome, Brave,
+  Edge, ...; `PRO_REVIEW_BROWSER` overrides) and refuses a non-Chromium default
+  with nothing sent. Background runs start with `--no-startup-window` and drop the
+  automation profile's saved session first, so a browser that restores tabs (Brave)
+  no longer stays alive after a run. The DevTools Runtime domain is no longer
+  enabled (a known bot signal), a Cloudflare check gets 45 s to pass by itself, and
+  a model-picker click lost to page hydration is retried instead of failing `check`.
+- Herdr dashboard panes are replaced by the omo-main layout's right-panel
+  tabs: Git (branch vs default branch, searchable branches with pull requests,
+  worktrees with their sessions), OmO (session, todos, goal, watchdog,
+  memory, and a searchable model and effort picker), Quota (Subscriptions
+  and APIs tabs with pace markers and forecasts; reorder, hide, pin, on-demand
+  limits, compact mode and 90% alerts, saved), Agents (the session's
+  subagents, DAG runs with their nodes, runners and background jobs, plus
+  Bots: Bop, Hermes Agent, OpenClaw, Grok Build, Grok Bot and custom bots
+  from `omo-bots.json`), and Plugins (skills with SKILL.md preview and
+  add-to-prompt, MCP servers, prompts), beside Files and Changes and opened
+  from the tab bar. omo-mods installs them into `~/.config/herdr-app` at OmO
+  startup when Herdr.app is installed; `omo-mods herdr install` installs them
+  on demand. Switch with
+  `herdr-app do layout.switch '{"name":"omo-main"}'`.
+  Terminal herdr no longer gets dashboard panes. Subagent tabs remain in
+  both hosts. In Herdr.app OmO's footer is hidden (`/dashboard footer
+  native|hidden`); panels switch model, effort or paste into the prompt
+  through `dashboard/requests/<pane>/`. The Browser button and its pane mod
+  are removed.
+  Owner, HUD (including todo phases), and job snapshots keep publishing
+  independently of tabs. `/activity` remains explicit and no longer
+  auto-opens a pane.
 
 ### Added
+
+- Subscription before pay-per-token. At a turn boundary a session on an
+  `openai` or `anthropic` model moves to the same model on
+  `chatgpt-subscription` / `anthropic-subscription` while no fresh reading
+  proves every account in that lane spent, and moves to the API only once one
+  does; a model picked by hand is never moved. `preferSubscription: false` in
+  `usage/config.json` turns the automatic move off. The existing
+  subscription-spent-to-API switch stays, so a lane now works in both
+  directions.
 
 - Claude subscription to Anthropic API fallback, matching the ChatGPT to
   OpenAI one: once every Claude login is spent, the session switches to the
   same model on `anthropic-api` (or `anthropic`) with a stored key, and back
   when Claude quota returns.
+
 - Independent OpenCode Go recovery gateway on port 44772 by default, routing
   all four supported Go API families while preserving native model metadata.
 - Herdr.app (herdr-core) support. omo-mods detects terminal herdr
   (`HERDR_ENV` + `HERDR_PANE_ID`) or Herdr.app (`HC_TERMINAL_ID`), and runs the
-  dashboard, activity, runner and timer panes, sibling agents, space naming,
+  subagent tabs, explicit activity, runner and timer panes, sibling agents, space naming,
   `/parallel` and notifications through `herdr-app` and `hc`. Status reaches
-  Herdr.app as OSC 7501 records (app `pi`). Dashboard panes are sized by split
-  weights (`layout.resize`), so they open at their intended sizes and auto-size
-  works; zoom on/off isn't available there, and `/herdr doctor` reports
+  Herdr.app as OSC 7501 records (app `pi`). Explicit panes are sized by split
+  weights (`layout.resize`); zoom on/off isn't available there, and `/herdr doctor` reports
   herdr-core health. New overrides:
   `HC_BIN_PATH`, `HERDR_APP_BIN_PATH`.
 - `ci-test-rebuild` skill: rebuilds a JS/TS repository's tests and checks to
@@ -45,8 +97,43 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `omo-mods hotfix status|apply|revert`: content-anchored engine hotfixes that
   are re-applied by the next session after every OmO update.
 
+### Added
+
+- Clickable file paths in Herdr.app: file paths in OmO's output (absolute,
+  `~/` or relative to the session folder, with `:line:col`) become Cmd-click
+  links that open the file in the Files panel. `omo-mods herdr link-handler
+  install|uninstall|status` manages the small `omo-open://` handler app;
+  `/dashboard links on|off` turns the links off.
+- Herdr.app panels: a monitor tab per subagent (live thinking, tool calls,
+  todos, message and stop), progress bars for background work, runner failure
+  detection with log tail and retry, Herdr notifications
+  (`/dashboard notify on|off`), a summarized goal, quota resets and extra
+  usage, and Skills and Prompts in one list.
+- Personal bots from OmO: `bot_send` lets OmO hand a task (with this
+  session's goal, todos, folder, branch and recent work) to a bot configured
+  in `~/.config/herdr-app/omo-bots.json` (Bop, Hermes Agent, OpenClaw, an
+  OpenAI-compatible endpoint or a Herdr terminal); `/bot list|status|<bot>
+  <message>` does the same by hand. Replies are noted in the session without
+  starting a turn. The Herdr.app Bots sidebar sends, hands off the session and
+  inserts replies into OmO's input.
+- Herdr.app Agents tab: an omo-runner view (hosts, sessions, open, message,
+  pull, resume); the OmO tab shows the full goal and a scrollable model
+  picker grouped by provider.
+
 ### Fixed
 
+- Runner status scans now time out on the runner and share an in-flight lease and
+  30-second result cache across dashboard processes. Dashboard views also exit
+  after their own Herdr pane disappears, even while the owner session stays alive.
+- omo-mods failed to load in OmO sessions started from the compiled `omo` binary
+  (`ENOENT ... lstat '/$bunfs/root/omo'`): paths inside Bun's virtual
+  filesystem are skipped when locating omo-ai and the engine.
+- The Changes panel kept the previous repository's worktrees and pull request
+  after focus moved, and picking one of those ran `git` locally in a folder
+  that only exists on another machine ("cannot run git: No such file or
+  directory"). It now resets per repository, keeps a picked worktree's
+  machine, reports a missing folder plainly, and works in checkouts whose
+  config says `core.bare=true`.
 - Port the combined Codex/Claude account-routing and Anthropic account-management
   repair to OmO 5.1.51 (Senpi 2026.10.27-1), preserving native account exhaustion
   suppression, account-specific model cooldowns and thinking-rung cooldowns

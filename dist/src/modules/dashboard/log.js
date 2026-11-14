@@ -113,6 +113,15 @@ export function backgroundOutput(event) {
 const RECENT_HITS = 24;
 export const LOG_CHUNK_BYTES = 4 * 1024 * 1024;
 const FEED_LIMIT = 400;
+const eventSequences = new WeakMap();
+function pushEvent(view, event) {
+    const sequence = (eventSequences.get(view) ?? 0) + 1;
+    eventSequences.set(view, sequence);
+    const events = (view.events ??= []);
+    events.push({ ...event, id: event.id || `event-${sequence}` });
+    if (events.length > 250)
+        events.splice(0, events.length - 250);
+}
 const PREVIEW_KEYS = ["command", "cmd", "program", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "task_summary", "description", "op", "code"];
 function oneLine(text, max = 240) {
     const flat = text.replace(/\s+/g, " ").trim();
@@ -235,9 +244,12 @@ function foldJobNotice(view, entry, at) {
 export function applyEntry(view, entry) {
     if (!isRecord(entry))
         return;
-    const at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN;
+    const at = typeof entry.timestamp === "number" ? entry.timestamp : typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN;
     if (Number.isFinite(at))
         view.updatedAt = at;
+    const eventAt = Number.isFinite(at) ? at : view.updatedAt ?? 0;
+    if (entry.type === "session" && typeof entry.id === "string")
+        view.sessionId = entry.id;
     if (entry.type === "custom" && entry.customType === TODO_STATE_ENTRY) {
         const todos = todosFromPayload(entry.data);
         if (todos)
@@ -283,6 +295,16 @@ export function applyEntry(view, entry) {
             if (result)
                 call.result = result;
         }
+        const event = view.events?.findLast((item) => item.kind === "tool" && item.id === message.toolCallId);
+        const result = textOf(message.content).slice(0, 3000);
+        if (event) {
+            event.status = message.isError === true ? "error" : "ok";
+            event.result = result;
+            event.durationMs = Math.max(0, eventAt - event.at);
+        }
+        else
+            pushEvent(view, { at: eventAt, kind: "tool", ...(typeof message.toolCallId === "string" ? { id: message.toolCallId } : {}),
+                ...(typeof message.toolName === "string" ? { tool: message.toolName } : {}), result, status: message.isError === true ? "error" : "ok" });
         delete view.tool;
         return;
     }
@@ -296,12 +318,18 @@ export function applyEntry(view, entry) {
                 settleQuestion(view, frame[1]);
         }
         const text = oneLine(textOf(message.content));
+        const fullText = textOf(message.content);
+        if (fullText)
+            pushEvent(view, { at: eventAt, kind: "user", text: fullText.slice(0, 3000) });
         if (view.prompts > 1 && text)
             pushFeed(view, { kind: "user", text });
         return;
     }
     if (message.role !== "assistant")
         return;
+    if (message.stopReason === "error" || typeof message.errorMessage === "string" && message.errorMessage) {
+        pushEvent(view, { at: eventAt, kind: "error", text: String(message.errorMessage || "Assistant request failed").slice(0, 3000) });
+    }
     const usage = isRecord(message.usage) ? message.usage : undefined;
     const input = num(usage?.input) ?? 0;
     const cacheRead = num(usage?.cacheRead) ?? 0;
@@ -324,6 +352,13 @@ export function applyEntry(view, entry) {
     for (const part of content) {
         if (!isRecord(part))
             continue;
+        if (part.type === "text" && typeof part.text === "string" && part.text.trim())
+            pushEvent(view, { at: eventAt, kind: "text", text: part.text.trim().slice(0, 3000) });
+        if (part.type === "thinking" && typeof part.thinking === "string")
+            pushEvent(view, { at: eventAt, kind: "thinking", text: part.thinking.slice(0, 3000) });
+        if (part.type === "toolCall" && typeof part.name === "string")
+            pushEvent(view, { at: eventAt, kind: "tool", ...(typeof part.id === "string" ? { id: part.id } : {}),
+                tool: part.name, args: (JSON.stringify(part.arguments) ?? "").slice(0, 1500), status: "running" });
         if (part.type === "text" && typeof part.text === "string" && part.text.trim())
             pushFeed(view, { kind: "text", text: part.text.trim() });
         else if (part.type === "toolCall" && typeof part.name === "string")
@@ -357,6 +392,8 @@ export class SessionLogFollower {
     /** Holds a multi-byte character that a chunk boundary split, so chunking never changes the text. */
     decoder = new StringDecoder("utf8");
     chunkBytes;
+    identity;
+    mtime;
     /** A log is read `chunkBytes` at a time (4 MB), so even a first read of a huge log holds only one chunk. */
     constructor(path, chunkBytes = LOG_CHUNK_BYTES) {
         this.path = path;
@@ -371,13 +408,16 @@ export class SessionLogFollower {
             return this.view;
         }
         try {
-            const size = fstatSync(fd).size;
-            if (size < this.offset) {
+            const stat = fstatSync(fd);
+            const size = stat.size;
+            if (size < this.offset || this.identity !== undefined && (this.identity !== stat.ino || size === this.offset && this.mtime !== stat.mtimeMs)) {
                 this.offset = 0;
                 this.rest = "";
                 this.view = emptyView();
                 this.decoder = new StringDecoder("utf8");
             }
+            this.identity = stat.ino;
+            this.mtime = stat.mtimeMs;
             if (size === this.offset)
                 return this.view;
             const buffer = Buffer.allocUnsafe(Math.min(size - this.offset, this.chunkBytes));

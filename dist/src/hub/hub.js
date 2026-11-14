@@ -90,11 +90,8 @@ function closeServer(server, connections) {
             socket.destroy();
     });
 }
-const LOGIN_WINDOW_MS = 60_000;
-const LOGIN_FAILURES = 5;
 function createHandler(options) {
     const { token } = options;
-    const failures = new Map();
     return async (req, res) => {
         try {
             const host = req.headers.host ?? "";
@@ -111,24 +108,9 @@ function createHandler(options) {
                 res.end(iconPng(Number(icon[1] ?? 180)));
                 return;
             }
-            if (req.method === "POST" && url.pathname === "/api/login" && options.login) {
-                const ip = req.socket.remoteAddress ?? "?";
-                const now = Date.now();
-                const recent = (failures.get(ip) ?? []).filter((t) => now - t < LOGIN_WINDOW_MS);
-                if (recent.length >= LOGIN_FAILURES)
-                    return send(res, 429, '{"error":"too many attempts; wait a minute"}');
-                const body = await readBody(req, 4_096);
-                const device = typeof body.password === "string" ? options.login.login(body.password, typeof body.device === "string" ? body.device : "phone") : undefined;
-                if (device) {
-                    failures.delete(ip);
-                    return send(res, 200, JSON.stringify({ token: device }));
-                }
-                failures.set(ip, [...recent, now]);
-                return send(res, 401, '{"error":"wrong passphrase"}');
-            }
             const headerToken = req.headers["x-omo-token"];
             const provided = headerToken ?? url.searchParams.get("token") ?? undefined;
-            if (!tokenMatches(token, provided) && !(options.login && provided && options.login.device(provided)))
+            if (!tokenMatches(token, provided))
                 return send(res, 401, '{"error":"token required"}');
             const sections = options.sections();
             if (req.method === "GET" && url.pathname === "/api/sections") {
@@ -146,7 +128,7 @@ function createHandler(options) {
                 const section = sections.get(actionMatch[1]);
                 if (!section?.action)
                     return send(res, 404, '{"error":"no such action"}');
-                return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: options.login !== undefined })));
+                return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: false })));
             }
             const streamMatch = /^\/api\/stream\/([a-z-]+)$/.exec(url.pathname);
             if (req.method === "GET" && streamMatch?.[1]) {
@@ -167,8 +149,6 @@ function createHandler(options) {
  * action route needs the per-launch token, which the page reads from the URL
  * fragment (never sent over the wire as part of a request line). Actions accept
  * the token only as a header, so a cross-site form post can never carry it.
- * The opt-in remote listener adds one route, a rate-limited passphrase login that
- * hands out the same token; everything else goes through the same checks.
  */
 export async function startHubServer(options) {
     const token = randomBytes(24).toString("hex");
@@ -199,24 +179,11 @@ export async function startHubServer(options) {
         url,
         port: boundPort,
         close: () => closeServer(server, connections),
-        async remote(bind, port, hosts, url, login) {
-            const allowed = new Set(hosts);
-            const remote = createServer(createHandler({ token, sections: options.sections, hostAllowed: (h) => allowed.has(h), login }));
-            const remoteConnections = new Set();
-            remote.on("connection", (socket) => {
-                remoteConnections.add(socket);
-                socket.once("close", () => remoteConnections.delete(socket));
-            });
-            await listen(remote, port, bind);
-            remote.unref();
-            return { url, close: () => closeServer(remote, remoteConnections) };
-        },
     };
 }
 export class Hub {
     sections = new Map();
     running;
-    remote;
     dataDir;
     port;
     constructor(port = Number(process.env.OMO_MODS_PORT ?? 47823)) {
@@ -234,22 +201,7 @@ export class Hub {
         this.running ??= await startHubServer({ port: this.port, sections: () => this.sections, infoPath: join(this.dataDir, "web.json") });
         return tab ? `${this.running.url}&tab=${tab}` : this.running.url;
     }
-    async openRemote(bind, port, hosts, url, login) {
-        await this.open();
-        await this.remote?.close();
-        this.remote = undefined;
-        this.remote = await this.running.remote(bind, port, hosts, url, login);
-        return this.remote.url;
-    }
-    remoteUrl() {
-        return this.remote?.url;
-    }
-    async closeRemote() {
-        await this.remote?.close();
-        this.remote = undefined;
-    }
     async close() {
-        await this.closeRemote();
         await this.running?.close();
         this.running = undefined;
     }

@@ -17,8 +17,8 @@ import { registerUsageCommand } from "./command.js";
 import { formatActiveModelNotice, formatWindowBanner, formatWindowNotice } from "./opengateway-notice.js";
 import { updateModelCatalog } from "./model-catalog.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
+import { ApiFallbackRouter, subscriptionLane } from "./subscription-fallback.js";
 import { classifyFailure } from "./classify.js";
-import { ApiFallbackRouter, apiLane } from "./api-fallback.js";
 import { UsageRuntime } from "./runtime.js";
 import { StatusCache } from "./providers/status.js";
 import { registerServerErrorPause } from "./server-pause.js";
@@ -130,7 +130,7 @@ export default function usageModule(pi, hub) {
     });
     const rt = new UsageRuntime();
     const run = createUsageActions(rt);
-    // Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
+    // Per session: the API switch omo-mods made, so it can switch back once subscription quota returns.
     const apiFallback = new ApiFallbackRouter((model) => pi.setModel(model));
     pi.on("model_select", (_event, ctx) => apiFallback.noteModelSelected(ctx.sessionManager.getSessionId()));
     function followSubscriptionQuota(ctx, store) {
@@ -143,7 +143,8 @@ export default function usageModule(pi, hub) {
             now: Date.now(),
         });
     }
-    async function refreshIfStale(ctx, provider) {
+    /** A router decision needs the lane's own readings; the shared poll can be minutes old. */
+    async function refreshSubscriptionIfStale(ctx, provider) {
         const { engine } = rt.init(ctx).parts;
         if (rt.interactive && Date.now() - engine.lastRefreshed(provider) > 90_000)
             await engine.refresh({ providers: [provider], includeApi: false });
@@ -437,13 +438,13 @@ export default function usageModule(pi, hub) {
         }
         let switched = false;
         try {
-            const subscription = apiFallback.tracking(ctx.sessionManager.getSessionId()) ?? apiLane(provider)?.subscription;
-            if (!steered && subscription)
-                await refreshIfStale(ctx, subscription);
+            const lane = subscriptionLane(provider);
+            if (!steered && lane)
+                await refreshSubscriptionIfStale(ctx, lane.subscription);
             switched = await followSubscriptionQuota(ctx, store);
         }
         catch (error) {
-            store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+            store.appendEvent({ at: Date.now(), kind: "error", provider: provider === undefined ? "unknown" : subscriptionLane(provider)?.subscription ?? provider, reason: `subscription/API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
         }
         if (steered || switched)
             rt.updateStatus(ctx);
@@ -465,14 +466,15 @@ export default function usageModule(pi, hub) {
         const provider = ctx.model?.provider;
         // A run the subscription refused for quota: switch now, so the next message already goes to the API.
         const last = event.messages.at(-1);
-        if (provider && apiLane(provider) && !event.willRetry && last?.role === "assistant" && last.stopReason === "error" && classifyFailure(last.errorMessage) === "account") {
+        const lane = subscriptionLane(provider);
+        if (lane && provider === lane.subscription && !event.willRetry && last?.role === "assistant" && last.stopReason === "error" && classifyFailure(last.errorMessage) === "account") {
             const { engine, store } = rt.init(ctx).parts;
             try {
-                await engine.refresh({ providers: [provider], includeApi: false });
+                await engine.refresh({ providers: [lane.subscription], includeApi: false });
                 await followSubscriptionQuota(ctx, store);
             }
             catch (error) {
-                store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
+                store.appendEvent({ at: Date.now(), kind: "error", provider, reason: `subscription/API fallback check failed: ${error instanceof Error ? error.message : String(error)}` });
             }
         }
         if (isRouted(provider))

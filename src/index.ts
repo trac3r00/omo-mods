@@ -44,9 +44,6 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			hubInstance?.register(section);
 		},
 		open: async (tab: Parameters<Hub["open"]>[0]) => (await getHub()).open(tab),
-		openRemote: async (...args: Parameters<Hub["openRemote"]>) => (await getHub()).openRemote(...args),
-		remoteUrl: () => hubInstance?.remoteUrl(),
-		closeRemote: async () => hubInstance?.closeRemote(),
 		close: async () => {
 			if (hubLoading) await hubLoading;
 			await hubInstance?.close();
@@ -135,14 +132,6 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 				return;
 			}
 			hub.configure(extensionDataDir(ctx.agentDir));
-			if (words[0] === "remote") {
-				try {
-					const { remoteCommand, remoteService } = await import("./modules/remote/index.ts");
-					return ctx.ui.notify(await remoteCommand(remoteService(hub, extensionDataDir(ctx.agentDir)), words.slice(1)), "info");
-				} catch (error) {
-					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
-				}
-			}
 			const tab = TABS.includes(args.trim()) ? args.trim() : "usage";
 			try {
 				const url = await hub.open(tab);
@@ -154,5 +143,5 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			}
 		},
 	});
-	command("mods", "Open the OmO Mods console (chat, usage, skills, activity, setup); /mods modules, /mods health, /mods update, /mods reload, /mods remote");
+	command("mods", "Open the OmO Mods console (chat, usage, skills, activity, setup); /mods modules, /mods health, /mods update, /mods reload");
 }

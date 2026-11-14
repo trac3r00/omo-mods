@@ -1,17 +1,6 @@
-/**
- * OmO's native widgets that the agent column replaces: subagents (`omo-task`) and DAG / mass-ulw workflow runs
- * (`omo-dag`). Both draw below the editor; while the column shows them in their own sections they give way.
- */
-export const ROUTED_WIDGETS = ["omo-task", "omo-dag"];
-/**
- * OmO's own subagent widget gives way only while the agent column that replaces it is on screen: the
- * setting alone is not enough, since the column may not have opened yet, is skipped in a compact
- * window, and is hidden while a pane is zoomed (the chat maximized).
- */
-export function nativeTaskWidgetHidden(state) {
-    return state.subagentPane && state.columnOpen && !state.zoomed && !state.compact;
-}
-/** Route the native producers at their shared UI boundary, not by repeatedly clearing their redraws. */
+/** Installed omo-task owns omo-task and omo-dag (team mode included); the engine's todotools owns todo-sidebar. */
+export const ROUTED_WIDGETS = ["omo-task", "omo-dag", "todo-sidebar"];
+/** Capture at the producer boundary so hidden redraws never reappear below the editor. */
 export function routeTaskWidget(ui, keys = ROUTED_WIDGETS) {
     const original = ui.setWidget;
     const send = original.bind(ui);

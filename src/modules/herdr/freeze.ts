@@ -1,8 +1,9 @@
-export type FreezeCause = "selection-save" | "notification" | "unknown";
+export type FreezeCause = "selection-save" | "notification" | "terminal-output" | "unknown";
 
 export const FREEZE_ISSUES: Record<FreezeCause, string | undefined> = {
 	"selection-save": "https://github.com/herdrdev/herdr/issues/4540",
 	notification: "https://github.com/herdrdev/herdr/issues/3213",
+	"terminal-output": undefined,
 	unknown: undefined,
 };
 
@@ -99,7 +100,9 @@ export function classifySample(report: string): SampleVerdict {
 		? "selection-save"
 		: /show_desktop_notification|run_notification_command|wait4/.test(main)
 			? "notification"
-			: "unknown";
+			: /Stdout|frame_output::write/.test(main)
+				? "terminal-output"
+				: "unknown";
 	return { mainSamples, idleSamples, blocked: mainSamples > 0 && idleSamples / mainSamples < 0.1, cause, frames: frames.slice(0, 40) };
 }
 
@@ -232,6 +235,15 @@ export async function recoverClient(event: FreezeEvent, deps: RecoveryDeps): Pro
 	return { freed: false, ended, reattached };
 }
 
+/**
+ * A client blocked writing a frame to its terminal is waiting on the terminal emulator to read, which it does again
+ * once that window is drawn or unthrottled. The watchdog leaves such a window open and notifies; only an explicit
+ * `omo-mods herdr recover` ends it.
+ */
+export function keepsWindowOpen(event: FreezeEvent, manual: boolean): boolean {
+	return event.cause === "terminal-output" && !manual;
+}
+
 export function freezeSummary(event: FreezeEvent): string {
 	const issue = FREEZE_ISSUES[event.cause];
 	const why =
@@ -239,6 +251,8 @@ export function freezeSummary(event: FreezeEvent): string {
 			? "stuck saving its tab selection"
 			: event.cause === "notification"
 				? "stuck waiting on a desktop-notification helper"
-				: "blocked outside its event loop";
+				: event.cause === "terminal-output"
+					? "blocked writing to its terminal, which stopped reading output"
+					: "blocked outside its event loop";
 	return `Herdr's window (pid ${event.pid}) froze, ${why}${issue ? ` (${issue})` : ""}. Agents and panes kept running.`;
 }

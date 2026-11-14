@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { parseAnthropicUsage } from "../src/modules/usage/providers/anthropic.ts";
+import { parseAnthropicResetGrants, parseAnthropicUsage } from "../src/modules/usage/providers/anthropic.ts";
 import { parseWhamUsage, whamHeaders, windowKindForSeconds } from "../src/modules/usage/providers/codex.ts";
 import { parseCursorUsage, readCursorUsage } from "../src/modules/usage/providers/cursor.ts";
 import { parseOpenAiCosts, readOpenAiUsage } from "../src/modules/usage/providers/openai.ts";
@@ -7,6 +7,18 @@ import { parseOpenCodeGo, parseOpenRouter, parseVercelCredits } from "../src/mod
 import { parseOpenGatewayBilling } from "../src/modules/usage/providers/opengateway.ts";
 
 const NOW = Date.UTC(2026, 9, 25, 3);
+const RESET = { id: "weekly", label: "Free reset", resets_left: 1, resets_total: 2, usable_now: true, paused: false, clears: ["seven_day"], ends_at: "2026-12-01T04:59:00Z" };
+
+test("Claude reset grants retain availability, pause reasons and expiration without claiming", () => {
+	expect(parseAnthropicResetGrants({ cedar_ember: { grants: [RESET, { ...RESET, id: "paused", paused: true }] } })).toEqual([
+		{ id: "weekly", label: "Free reset", left: 1, total: 2, usableNow: true, clears: ["seven_day"], endsAt: Date.parse(RESET.ends_at) },
+		{ id: "paused", label: "Free reset", left: 1, total: 2, usableNow: false, clears: ["seven_day"], endsAt: Date.parse(RESET.ends_at), unavailableReason: "paused" },
+	]);
+});
+
+test.each([{ id: 1 }, { resets_left: "1" }, { resets_left: Number.NaN }, { resets_total: 0 }])("Claude ignores malformed grant blocks: %j", (invalid) => {
+	expect(parseAnthropicResetGrants({ cedar_ember: { grants: [RESET, { ...RESET, ...invalid }] } })).toBeUndefined();
+});
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 function http(handler: (url: string, init?: RequestInit) => Response | Promise<Response>): void {

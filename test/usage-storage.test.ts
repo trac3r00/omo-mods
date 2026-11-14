@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,10 +8,10 @@ import { UsageStore } from "../src/modules/usage/store.ts";
 import { UsageEngine } from "../src/modules/usage/engine.ts";
 import { buildDashboard } from "../src/modules/usage/view.ts";
 import { renderDashboard } from "../src/modules/usage/render.ts";
-import { accountBreakdownLines, pooledWindows, quotaColumnLines, quotaLines, quotaSummaryLines, renderClock } from "../src/modules/dashboard/render.ts";
-import { emptyView } from "../src/modules/dashboard/log.ts";
 import { StatusCache } from "../src/modules/usage/providers/status.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
+import { PoolAdapter } from "../src/modules/usage/pool.ts";
+import { publicSnapshot } from "../src/modules/usage/insights.ts";
 
 const NOW = new Date(2026, 9, 25, 10).getTime();
 let dir = "";
@@ -36,6 +36,70 @@ function assistant(at: number, output = 50, stopReason = "stop"): string {
 	return JSON.stringify({ type: "message", message: { role: "assistant", provider: "anthropic-subscription", model: "fixture-model", timestamp: at, stopReason,
 		usage: { input: 100, output, cacheRead: 900, cacheWrite: 0, totalTokens: 1000 + output, cost: { total: 0.01 } } } });
 }
+
+test("Claude grants throttle per account across engines, retain failures and reach public snapshots", async () => {
+	const store = new UsageStore(dir);
+	let now = NOW;
+	let fail = false;
+	let expired = false;
+	const grantsCalls: string[] = [];
+	const pool = PoolAdapter.from({
+		modelRuntime: {
+			loadCredentialPool: async () => ({}),
+			getAuth: async () => ({}),
+			credentials: { read: async () => ({ accounts: [
+				{ name: "a", store: "claude-cli", dirId: "0123456789abcdef0123456789abcdef" },
+				{ name: "b", access: "b" },
+			] }) },
+		},
+		authStorage: { modify: async () => undefined },
+	}, async () => {
+		if (expired) throw new Error("Claude login token expired; OmO refreshes it on its next request");
+		return "a";
+	});
+	if ("unavailable" in pool) throw new Error(pool.unavailable);
+	const request = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+		const headers = new Headers(init?.headers);
+		expect(["Bearer a", "Bearer b"]).toContain(headers.get("authorization") ?? "");
+		if (!String(input).includes("cedar_ember=1")) {
+			expect(headers.get("user-agent")).toBe("claude-code/2.1.280");
+			return Response.json({ five_hour: { utilization: 20 } });
+		}
+		expect(new URL(String(input)).searchParams.get("skip_spend")).toBe("1");
+		expect(headers.get("user-agent")).toBe("claude-cli/2.1.280 (external, cli)");
+		expect(headers.get("anthropic-beta")).toBe("oauth-2025-04-20");
+		expect(headers.get("accept")).toBe("application/json");
+		grantsCalls.push(headers.get("authorization") ?? "");
+		return fail ? new Response("", { status: 429 }) : Response.json({ cedar_ember: { grants: [
+			{ id: "ready", label: "Free reset", resets_left: 2, resets_total: 2, usable_now: true, clears: ["seven_day"] },
+			{ id: "paused", resets_left: 1, resets_total: 1, usable_now: true, paused: true },
+		] } });
+	}, { preconnect: globalThis.fetch.preconnect }));
+	try {
+		const refresh = () => new UsageEngine(store, pool, () => now).refresh({ providers: ["anthropic-subscription"], includeApi: false });
+		await refresh();
+		now += 3_599_999;
+		await refresh();
+		expect(grantsCalls.sort()).toEqual(["Bearer a", "Bearer b"]);
+		now++;
+		fail = true;
+		const snapshot = await refresh();
+		expect(grantsCalls).toHaveLength(4);
+		expect(snapshot.accounts.map(a => [a.resetCredits, a.resetCreditsApplicable])).toEqual([[3, 2], [3, 2]]);
+		await refresh();
+		expect(grantsCalls).toHaveLength(4);
+		const published = publicSnapshot({ accounts: snapshot.accounts, config: store.config(), spend: { today: 0, month: 0, byProvider: {} }, now });
+		expect(published.accounts[0]).toMatchObject({ resetCredits: 3, resetCreditsApplicable: 2, resetGrants: [{ id: "ready", left: 2 }, { id: "paused", usableNow: false }] });
+		expired = true;
+		const retained = (await refresh()).accounts.find(account => account.account === "a");
+		expect(retained).toMatchObject({
+			windows: [{ kind: "5h", usedPercent: 20 }],
+			resetCredits: 3,
+			refreshError: "Claude login token expired; OmO refreshes it on its next request",
+		});
+		expect(retained?.error).toBeUndefined();
+	} finally { request.mockRestore(); }
+});
 
 test("logout replaces only covered providers and persists machine-readable history and event tails", () => {
 	const store = new UsageStore(dir);
@@ -128,7 +192,7 @@ test("dashboard groups shared API spend without inventing balances and keeps per
 	expect(text).toContain("fixture-5.1.45");
 });
 
-test("every quota surface preserves five-hour numbers alongside weekly budgets and session identity", () => {
+test("usage dashboard preserves five-hour numbers alongside weekly budgets and session identity", () => {
 	const store = new UsageStore(dir);
 	store.mergeAccounts(["a", "b"].map((name, index) => account("anthropic-subscription", name, {
 		source: "subscription", plan: index ? "max 20x" : "max 5x",
@@ -139,17 +203,9 @@ test("every quota surface preserves five-hour numbers alongside weekly budgets a
 	if (!provider) throw new Error("Missing fixture provider");
 	expect(provider).toMatchObject({ pin: "a", lastUsed: "b" });
 	expect(provider.accounts.filter((row) => row.active).map((row) => row.account)).toEqual(["b"]);
-	expect(pooledWindows(provider.accounts).map((window) => [window.kind, window.usedPercent])).toEqual([["5h", 27.84], ["weekly", 36]]);
-	const surfaces = [
-		quotaLines(state, 180, NOW), quotaSummaryLines(state, 180, NOW),
-		accountBreakdownLines(provider, 180, NOW),
-		quotaColumnLines({ view: emptyView(), quota: state, ended: false, now: NOW }, 180, 30),
-	];
-	for (const lines of surfaces) expect(lines.join("\n")).toMatch(/(?:23\.4|27\.8|45\.6)%/);
 	const dashboard = renderDashboard(state, 180, { fg: (_color, value) => value, bold: (value) => value }).join("\n");
 	expect(dashboard).toMatch(/5h[^\n]+46%/);
 	expect(dashboard).toMatch(/5h[^\n]+23%/);
-	expect(renderClock({ now: NOW, omoVersion: "5.1.45", omoUpdateVersion: "5.1.46" }, 100, 8).join("\n")).toMatch(/5\.1\.45.*5\.1\.46/);
 });
 
 test("Cursor legacy Auto scopes are filtered and stale gateway balances remain numeric", () => {
@@ -161,7 +217,6 @@ test("Cursor legacy Auto scopes are filtered and stale gateway balances remain n
 	const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
 	expect(state.providers[0]?.accounts[0]?.subLimits.map((window) => window.id)).toEqual(["api"]);
 	expect(state.api[0]).toMatchObject({ credits: { balance: 29.02 }, refreshError: "offline" });
-	expect(quotaLines(state, 180, NOW).join("\n")).toContain("$29.02");
 });
 
 test("poll leases honor live holders but newer builds take over and persist ownership", () => {

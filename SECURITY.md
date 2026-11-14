@@ -20,6 +20,5 @@ Fixes go into the latest release only.
   OAuth credentials itself.
 - `omo-mods repair apply` rewrites files in the installed OmO engine, offline, from reviewed
   recipes with verified before/after hashes; `repair revert` restores the original bytes.
-- The browser dashboard and phone access listen locally, or on your Tailscale network when you
-  turn remote access on (`/mods remote on`), behind a pairing token.
+- The browser dashboard listens on `127.0.0.1` only, behind a per-launch token.
 - Messaging commands only send drafts you approve.

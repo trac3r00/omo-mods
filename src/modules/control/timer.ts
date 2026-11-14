@@ -3,7 +3,7 @@ import { color } from "../../shared/ansi.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { formatRemaining, formatWallClock } from "./duration.ts";
 
-export type TimerAction = "stop" | "pause";
+export type TimerAction = "stop" | "pause" | "handoff";
 
 export interface TimerState {
 	sessionId: string;
@@ -12,6 +12,7 @@ export interface TimerState {
 	deadline: number;
 	action: TimerAction;
 	firedAt?: number;
+	automationId?: string;
 }
 
 export function timerPath(dataDir: string): string {
@@ -44,12 +45,12 @@ export function renderTimer(state: TimerState | undefined, now: number, width: n
 	const left = state.deadline - now;
 	const barWidth = Math.max(10, Math.min(48, width - 6));
 	const done = Math.round(Math.min(1, Math.max(0, (now - state.startedAt) / total)) * barWidth);
-	const verb = state.action === "pause" ? "pauses" : "stops";
+	const verb = state.action === "pause" ? "pauses" : state.action === "handoff" ? "hands off" : "stops";
 	return [
 		` ${accent("◆")} ${bold("OmO Timer")}  ${dim(`now ${formatWallClock(now, now)}`)}`,
 		"",
 		state.firedAt !== undefined
-			? `   ${color.warn(bold(`${state.action === "pause" ? "Paused" : "Stopped"} at ${formatWallClock(state.firedAt, now)}`))}`
+			? `   ${color.warn(bold(`${state.action === "pause" ? "Paused" : state.action === "handoff" ? "Handoff requested" : "Stopped"} at ${formatWallClock(state.firedAt, now)}`))}`
 			: `   ${bold(formatRemaining(left))}  ${dim(`left · OmO ${verb} at ${formatWallClock(state.deadline, now)}`)}`,
 		`   ${color.teal("█".repeat(done))}${color.faint("░".repeat(barWidth - done))}`,
 		"",

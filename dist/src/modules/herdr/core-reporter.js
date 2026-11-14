@@ -1,5 +1,5 @@
 import { osc7501 } from "../../shared/herdr-core.js";
-import { selectReport } from "./reporter.js";
+import { releaseDialogBlocks, selectReport } from "./reporter.js";
 /** The app name Herdr.app shows (and picks the OmO icon from); terminal herdr still knows OmO as "pi". */
 export const CORE_REPORTER_APP = "omo";
 export function blockKind(id, label) {
@@ -14,6 +14,7 @@ export class CoreReporter {
     write;
     state = { turnActive: false, children: 0, monitors: 0, blocked: new Map() };
     last;
+    questions = new Set();
     constructor(write) {
         this.write = write;
     }
@@ -51,7 +52,11 @@ export class CoreReporter {
             wakeSources.delete(source);
         this.state = { ...this.state, wakeSources };
     }
-    setBlocked(id, active, label) {
+    setBlocked(id, active, label, kind) {
+        if (active && kind === "question")
+            this.questions.add(id);
+        else if (!active)
+            this.questions.delete(id);
         if (this.state.blocked.has(id) === active)
             return;
         const blocked = new Map(this.state.blocked);
@@ -60,5 +65,13 @@ export class CoreReporter {
         else
             blocked.delete(id);
         this.state = { ...this.state, blocked };
+    }
+    releaseDialogs() {
+        const blocked = releaseDialogBlocks(this.state.blocked, this.questions);
+        if (blocked)
+            this.state = { ...this.state, blocked };
+    }
+    setGoalWait(kind) {
+        this.state = { ...this.state, goalWait: kind };
     }
 }

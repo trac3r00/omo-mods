@@ -15,6 +15,24 @@ export interface ReporterState {
 	blocked: Map<string, string | undefined>;
 	/** Active counts from OmO's `wake_source_state` bus event (background bash, eval cells, DAG runs, ...). */
 	wakeSources?: ReadonlyMap<string, number>;
+	/** Kind of the goal continuation timer OmO has armed (`goal_continuation_timer_state`): the session waits to resume itself. */
+	goalWait?: string;
+}
+
+const GOAL_WAIT_LABELS: Record<string, string> = {
+	monitor: "goal waiting - keeping cache warm",
+	providerRetry: "goal paused: provider retry pending",
+	userGrace: "goal continues shortly",
+};
+
+/**
+ * Drops blockers raised by OmO's host dialogs (select/confirm/input/editor), keeping ask-user questions.
+ * A dialog replaced by another never settles, so its `herdr:blocked` end event never comes; once the person
+ * types into the editor again no host dialog is open. Questions always end through ask-user's own finish.
+ */
+export function releaseDialogBlocks(blocked: ReadonlyMap<string, string | undefined>, questions: ReadonlySet<string>): Map<string, string | undefined> | undefined {
+	const kept = new Map([...blocked].filter(([id]) => questions.has(id)));
+	return kept.size === blocked.size ? undefined : kept;
 }
 
 /** Wake sources already reported through their own field or the blocked state, as in OmO's built-in reporter. */
@@ -35,6 +53,7 @@ export function selectReport(state: ReporterState): Report {
 	const blocked = state.blocked.values().next();
 	if (!blocked.done) return { state: "blocked", ...(blocked.value ? { message: blocked.value } : {}) };
 	const parts: string[] = [];
+	if (state.goalWait !== undefined) parts.push(GOAL_WAIT_LABELS[state.goalWait] ?? "goal waiting");
 	const wake = state.wakeSources ?? new Map<string, number>();
 	const children = Math.max(state.children, wake.get("senpi-task") ?? 0);
 	if (children > 0) parts.push(`${children} subagent${children === 1 ? "" : "s"} running`);
@@ -107,6 +126,7 @@ export class HerdrReporter {
 	private agentLabel = REPORTER_AGENT;
 	private seq: number;
 	private state: ReporterState = { turnActive: false, children: 0, monitors: 0, blocked: new Map() };
+	private readonly questions = new Set<string>();
 	private sessionRef: SessionRef = {};
 	private lastKey: string | undefined;
 	private lastTitle: string | undefined;
@@ -188,12 +208,23 @@ export class HerdrReporter {
 		this.state = { ...this.state, wakeSources };
 	}
 
-	setBlocked(id: string, active: boolean, label?: string): void {
+	setBlocked(id: string, active: boolean, label?: string, kind?: string): void {
+		if (active && kind === "question") this.questions.add(id);
+		else if (!active) this.questions.delete(id);
 		if (this.state.blocked.has(id) === active) return;
 		const blocked = new Map(this.state.blocked);
 		if (active) blocked.set(id, label);
 		else blocked.delete(id);
 		this.state = { ...this.state, blocked };
+	}
+
+	releaseDialogs(): void {
+		const blocked = releaseDialogBlocks(this.state.blocked, this.questions);
+		if (blocked) this.state = { ...this.state, blocked };
+	}
+
+	setGoalWait(kind: string | undefined): void {
+		this.state = { ...this.state, goalWait: kind };
 	}
 
 	label(): string {

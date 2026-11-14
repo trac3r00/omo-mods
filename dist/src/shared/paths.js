@@ -54,7 +54,14 @@ function isOmoAi(dir) {
  * the same node_modules instead.
  */
 export function omoAiRootFrom(entry) {
-    let dir = dirname(realpathSync(entry));
+    let dir;
+    try {
+        dir = dirname(realpathSync(entry));
+    }
+    catch {
+        // A compiled omo reports its own path inside Bun's virtual filesystem (/$bunfs/root/omo): it exists, but has no real path.
+        return undefined;
+    }
     for (let i = 0; i < 12; i++) {
         if (isOmoAi(dir))
             return dir;

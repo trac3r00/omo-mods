@@ -34,7 +34,14 @@ function manifest(path, ...names) {
     return data;
 }
 function namedRoot(entry, name) {
-    let dir = dirname(realpathSync(entry));
+    let dir;
+    try {
+        dir = dirname(realpathSync(entry));
+    }
+    catch {
+        // A compiled omo's own path lives in Bun's virtual filesystem (/$bunfs/root/omo) and has no real path.
+        return undefined;
+    }
     for (;;) {
         const path = join(dir, "package.json");
         if (existsSync(path) && JSON.parse(readFileSync(path, "utf8")).name === name)
@@ -240,6 +247,21 @@ function stateDirectory(options, root) {
     if (canonical === root || canonical.startsWith(root + sep))
         throw new Error("Repair state must be external to the installation");
     return canonical;
+}
+/**
+ * False only when the installed engine is none of `engineVersions` and no transaction journal exists: then no recipe
+ * can match and `repairStatus` answers the same with an empty recipe list. Anything unreadable answers true, so the
+ * full catalog reports the error.
+ */
+export function recipesCanApply(engineRoot, engineVersions, stateRoot) {
+    try {
+        const root = realpathSync(engineRoot);
+        return engineVersions.includes(manifest(join(root, "package.json"), ENGINE).version)
+            || existsSync(join(stateDirectory({ engineRoot, recipes: [], ...(stateRoot === undefined ? {} : { stateRoot }) }, root), "journal.json"));
+    }
+    catch {
+        return true;
+    }
 }
 function readJournal(state, root, recipes) {
     const path = join(state, "journal.json");

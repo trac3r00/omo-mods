@@ -1,0 +1,620 @@
+// OmO: the session in the focused tab: what it is doing, where (folder, branch, session id, last run, clock), its
+// model and effort (click to pick another: a scrolling list of providers that fold open to their models, each
+// opening its effort levels), context and spend, its todo list, goal, stuck-turn watchdog and memory. Reads what omo-mods publishes for each OmO terminal under
+// <data>/dashboard (hud/, owners/, plugins/) and <data>/control/watchdog/<session>.json; the session answers each
+// request in dashboard/requests/<terminal>.result.json {id, ok, error?, at} (only its latest answer is kept).
+
+import { View, div, image, svg } from "gpui-kit";
+import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
+import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder } from "herdr";
+
+const STALE_MS = 24 * 3600_000;
+const ANSWER_MS = 20_000;
+const SPINNER = "mods/workspace-chrome/spinner.svg";
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Shown in their own sections or not worth a line: everything else OmO's footer says lands under Status.
+const HIDDEN_STATUS = new Set(["omo-native", "omo-mods.model-blacklist", "session-lifecycle", "omo-mods.usage", "memory", "goal", "omo-mods.control"]);
+
+async function dataDir() {
+  const raw = await readTextFile(`${appHome()}/mods/omo-session/paths.json`).catch(() => null);
+  try { return JSON.parse(raw ?? "{}").dataDir || `${home()}/.omo/agent/omo-mods`; } catch { return `${home()}/.omo/agent/omo-mods`; }
+}
+
+const safe = (address) => address.replace(/[^\w.-]/g, "_");
+const pad = (n) => String(n).padStart(2, "0");
+const clockText = (d) => `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? "AM" : "PM"}`;
+const dateText = (d) => `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+function zone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""; } catch { return ""; }
+}
+
+function compact(n) {
+  if (typeof n !== "number") return "?";
+  if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}K`;
+  return String(n);
+}
+
+function ago(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
+}
+
+function span(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+// Older sessions only put the goal in the footer: "objective… · Goal achieved (16m)"; the note after the dot tells its state.
+function legacyGoal(text) {
+  if (!text) return null;
+  const [objective, ...rest] = text.split(" · ");
+  const note = rest.join(" · ") || null;
+  const status = /achiev|complet|done/i.test(note ?? "") ? "complete" : /block/i.test(note ?? "") ? "blocked" : /pause/i.test(note ?? "") ? "paused" : "active";
+  return { objective, status, note };
+}
+
+// A goal in a line or two: its first sentence when that fits, else the first `max` characters cut at a word. `shortened`
+// says the whole text (its lines included) holds more than the summary shows.
+function summarize(text, max = 140) {
+  const whole = String(text).trim(), flat = whole.replace(/\s+/g, " ");
+  const sentence = /^.*?[.!?](?=\s|$)/.exec(flat)?.[0];
+  let short;
+  if (sentence && sentence.length <= max) short = sentence;
+  else if (flat.length <= max) short = flat;
+  else {
+    const head = flat.slice(0, max), cut = head.lastIndexOf(" ");
+    short = `${(cut > max / 2 ? head.slice(0, cut) : head).replace(/[\s,;:·(\[{-]+$/, "")}…`;
+  }
+  return { text: short, shortened: short !== whole };
+}
+
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Plain text the person can select and copy (gpui text is otherwise not selectable). A selection lives on the
+// element id, so the id carries the text's hash: new text in the same row starts unselected.
+const hash = (text) => { let h = 0; for (const c of String(text)) h = (h * 31 + c.codePointAt(0)) | 0; return (h >>> 0).toString(36); };
+const selectable = (id, text) => TextView.html(`${id}-${hash(text)}`, `<span>${esc(text)}</span>`).selectable(true);
+
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, ".omo/agent/omo-mods/");
+
+// Drops a request file for the OmO session (handled inside OmO); written whole so the session never reads half.
+async function request(dir, on, id, body) {
+  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
+  const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
+  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
+  return rid;
+}
+
+function parseJson(raw) {
+  try { return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+
+async function readResult(dir, on, id) {
+  const rel = `dashboard/requests/${safe(id)}.result.json`;
+  const raw = on
+    ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+    : await readTextFile(`${dir}/${rel}`).catch(() => null);
+  return parseJson(raw);
+}
+
+// OmO's own goal store for a session: <sessionDir>/extensions/goal/<encoded session id>.json, whose objective may end
+// in a marker pointing at <encoded id>.objective-full.txt with the untruncated text (read as src/modules/dashboard/hud.ts
+// does). Native times are Unix seconds. `on`: the files live on that machine.
+async function readGoalStore(sessionDir, sessionId, on) {
+  const dir = `${sessionDir}/extensions/goal`;
+  const name = encodeURIComponent(sessionId);
+  const text = (path) => (on
+    ? exec("cat", [path], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+    : readTextFile(path).catch(() => null));
+  const goal = parseJson(await text(`${dir}/${name}.json`))?.goal;
+  if (!goal || typeof goal.objective !== "string" || typeof goal.status !== "string") return null;
+  const fullName = `${name}.objective-full.txt`;
+  const objective = goal.objective.endsWith(`… [truncated; full objective: ${fullName}]`) ? (await text(`${dir}/${fullName}`)) ?? goal.objective : goal.objective;
+  const ms = (value) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value * 1000 : undefined);
+  return {
+    objective,
+    status: goal.status === "active" && typeof goal.continuationStoppedAt === "number" ? "paused" : goal.status,
+    startedAt: ms(goal.createdAt),
+    updatedAt: ms(goal.updatedAt),
+    elapsedMs: ms(goal.timeUsedSeconds),
+    tokensUsed: typeof goal.tokensUsed === "number" && goal.tokensUsed >= 0 ? goal.tokensUsed : undefined,
+  };
+}
+
+const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
+
+export default class OmoSession extends View {
+  init(_props, cx) {
+    this.picker = false;
+    this.pickerQuery = "";
+    this.pickerSearch = InputState.new({ placeholder: "Search models" });
+    this.pickerSearch.on("change", (_e, cx) => { this.pickerQuery = this.pickerSearch.value(); this.searchOpen = new Map(); cx.notify(); });
+    // Which providers the person folded open or shut (null: untouched, so the current model's provider is open);
+    // a search opens every provider that matches, with its own folds that reset when the query changes.
+    this.providersOpen = new Map();
+    this.searchOpen = new Map();
+    this.expanded = null;
+    this.pickerNote = null;
+    this.pending = new Map();
+    this.settling = false;
+    this.cache = new Map();
+    this.stale = new Set();
+    this.loading = new Set();
+    this.dir = null;
+    // Phase cards the person folded open or shut, per session (the default: phases with work left or a task in progress open).
+    this.phaseChoice = parseJson(localStorage.getItem("todos.phases")) ?? {};
+    // Sessions whose whole goal text the person opened (the default: its summary).
+    this.goalOpen = parseJson(localStorage.getItem("goal.open")) ?? {};
+    const expire = (cx, test) => {
+      for (const key of this.cache.keys()) if (test(key)) this.stale.add(key);
+      cx.notify();
+    };
+    cx.spawn(async (cx) => {
+      this.dir = await dataDir();
+      cx.notify();
+      for (;;) {
+        const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
+        if (!changed) return;
+        if (changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
+        // A session's goal store is read again whenever its HUD moves (the footer's goal line changes with it).
+        expire(cx, (key) => changed.some((path) => path.endsWith(`/${key.split("|")[1]}`)) || (key.startsWith("goal|") && changed.some((path) => path.includes("/dashboard/hud/"))));
+      }
+    });
+    cx.timer.every(1000, (cx) => this.settle(cx));
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "picker") this.togglePicker();
+        else if (command === "goal") this.toggleGoal(cx);
+        cx.notify();
+      }
+    });
+    cx.timer.every(30000, (cx) => expire(cx, (key) => !key.startsWith("file|dashboard/")));
+    // Another machine's folder can't be watched from here: its files are read again every few seconds.
+    cx.timer.every(3000, (cx) => {
+      if ([...this.cache.keys()].some((key) => key.split("|")[2])) expire(cx, (key) => Boolean(key.split("|")[2]));
+    });
+  }
+
+  // One async read per key ("kind|file|machine"). An expired key is read again while the last value stays shown.
+  cached(kind, file, on, load, cx) {
+    const key = `${kind}|${file}|${on ?? ""}`;
+    if ((!this.cache.has(key) || this.stale.has(key)) && !this.loading.has(key)) {
+      this.stale.delete(key);
+      this.loading.add(key);
+      cx.spawn(async (cx) => {
+        const value = await load().catch(() => null);
+        this.loading.delete(key);
+        this.cache.set(key, value ?? null);
+        cx.notify();
+      });
+    }
+    return this.cache.get(key);
+  }
+
+  // A phase card's fold for this session: the person's choice, else the default the caller computed.
+  phaseOpen(session, phase, fallback) {
+    const choice = this.phaseChoice[session]?.[phase];
+    return typeof choice === "boolean" ? choice : fallback;
+  }
+
+  // Keeps the person's folds per session (the latest 20 sessions), so a reload or a switch away brings them back.
+  setPhases(session, entries) {
+    const mine = { ...(this.phaseChoice[session] ?? {}) };
+    for (const [phase, open] of entries) mine[phase] = open;
+    delete this.phaseChoice[session];
+    this.phaseChoice[session] = mine;
+    for (const key of Object.keys(this.phaseChoice).slice(0, -20)) delete this.phaseChoice[key];
+    localStorage.setItem("todos.phases", JSON.stringify(this.phaseChoice));
+  }
+
+  // The key the phase folds and the goal toggle are kept under: the session's id, else its terminal's.
+  sessionKey(found) { return found.hud.sessionId ?? found.owner?.sessionId ?? found.id; }
+
+  // The "goal" key command (keys.json: "omo-session.goal"): shows or hides the whole goal of the session in view.
+  toggleGoal(cx) {
+    const found = this.pick(cx);
+    if (found) this.setGoalOpen(this.sessionKey(found), this.goalOpen[this.sessionKey(found)] !== true);
+  }
+
+  // Keeps whether the whole goal is shown per session (the latest 20 sessions), like the phase folds.
+  setGoalOpen(session, open) {
+    delete this.goalOpen[session];
+    this.goalOpen[session] = open;
+    for (const key of Object.keys(this.goalOpen).slice(0, -20)) delete this.goalOpen[key];
+    localStorage.setItem("goal.open", JSON.stringify(this.goalOpen));
+  }
+
+  // Opening the picker starts from the default folds (the current provider open); closing forgets the opened model.
+  togglePicker() {
+    this.picker = !this.picker;
+    if (this.picker) { this.providersOpen = new Map(); this.searchOpen = new Map(); }
+    else this.expanded = null;
+  }
+
+  // Sends one request and resolves with the session's answer ({ok, error?}); an unanswered request gives up after ANSWER_MS.
+  ask(found, body) {
+    return request(this.dir, found.on, found.id, body)
+      .then((rid) => new Promise((resolve) => this.pending.set(rid, { on: found.on, id: found.id, resolve, at: Date.now() })))
+      .catch((e) => ({ ok: false, error: e?.message ?? String(e) }));
+  }
+
+  settle(cx) {
+    if (!this.pending.size || this.settling) return;
+    this.settling = true;
+    cx.spawn(async (cx) => {
+      try {
+        const now = Date.now();
+        for (const [rid, p] of [...this.pending]) {
+          const res = await readResult(this.dir, p.on, p.id);
+          if (res?.id === rid) { this.pending.delete(rid); p.resolve(res); }
+          else if (now - p.at > ANSWER_MS) { this.pending.delete(rid); p.resolve({ ok: false, error: "no answer from the session in 20 s (is it running on the current omo-mods?)" }); }
+        }
+      } finally { this.settling = false; }
+      cx.notify();
+    });
+  }
+
+  // Switches the model, then (once the session confirms it) the effort; the note under the picker tells how it went.
+  choose(found, m, level, cx) {
+    const name = m.name ?? m.id;
+    const label = level ? `${name} · ${level}` : name;
+    this.pickerNote = { text: `Switching to ${label}…`, tone: "pending" };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const first = await this.ask(found, { action: "model", provider: m.provider, model: m.id });
+      if (!first.ok) { this.pickerNote = { text: `Could not switch to ${name}: ${explain(first.error)}`, tone: "bad" }; cx.notify(); return; }
+      if (level) {
+        const second = await this.ask(found, { action: "thinking", level });
+        if (!second.ok) { this.pickerNote = { text: `Switched to ${name}, but effort ${level} failed: ${explain(second.error)}`, tone: "bad" }; cx.notify(); return; }
+      }
+      this.pickerNote = { text: `Switched to ${label}`, tone: "ok" };
+      this.picker = false;
+      this.expanded = null;
+      cx.notify();
+    });
+  }
+
+  readFile(rel, on, cx) {
+    return this.cached("file", rel, on, async () => parseJson(on
+      ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null))
+      : await readTextFile(`${this.dir}/${rel}`)), cx);
+  }
+
+  pick(cx) {
+    if (!this.dir) return null;
+    const f = focused();
+    const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const now = Date.now();
+    for (const address of [f?.terminal, ...inTab].filter(Boolean)) {
+      const [on, id] = address.includes("/") ? address.split("/") : [null, address];
+      const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx);
+      if (hud && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
+        return { address, on, id, hud, owner: this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx), plugins: this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx) };
+      }
+    }
+    return null;
+  }
+
+  render(cx) {
+    const t = theme();
+    const found = this.pick(cx);
+    const mono = settings().font_family ?? "JetBrains Mono";
+    const card = v_flex().id("omo-session").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
+    const nowDate = new Date();
+    const clock = v_flex().items_end().flex_none()
+      .child(div().text_size(20).font_semibold().child(clockText(nowDate)))
+      .child(div().text_size(12).text_color(t.dim).child(dateText(nowDate)));
+    if (!found) {
+      return card.child(h_flex().h(50).flex_none().px(16).items_center().border_b(1).border_color(t.border).child(div().text_size(16).font_semibold().child("OmO")).child(div().flex_1()).child(clock))
+        .child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
+          .child(svg("mods/omo-tabs/list-checks.svg").size(32).text_color(t.dim))
+          .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
+          .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO and its session shows here.")));
+    }
+    const { address, on, id, hud, owner, plugins } = found;
+    const now = Date.now();
+    const pane = panes().find((p) => p.terminal === address);
+    const cwd = hud.cwd ?? owner?.cwd ?? pane?.cwd ?? null;
+    const sessionId = hud.sessionId ?? owner?.sessionId ?? null;
+    const sessionFile = hud.sessionFile ?? owner?.sessionFile ?? null;
+    const branch = hud.branch ?? (cwd ? this.cached("branch", cwd, on, async () => {
+      const r = await exec("git", ["branch", "--show-current"], { cwd, on });
+      return r.code === 0 ? r.stdout.trim() || null : null;
+    }, cx) : null);
+    const lastRunAt = hud.lastRunAt ?? (sessionFile ? this.cached("lastrun", sessionFile, on, async () => {
+      const r = await exec("stat", ["-f", "%m", sessionFile], { on });
+      return r.code === 0 ? Number(r.stdout.trim()) * 1000 : null;
+    }, cx) : null);
+    const host = on ?? hud.host ?? this.cached("host", "hostname", null, async () => {
+      const r = await exec("hostname", ["-s"]);
+      return r.code === 0 ? r.stdout.trim() : null;
+    }, cx);
+    const watchdog = sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx) : null;
+    const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
+    const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
+    const memoryRepo = /mem:([\w.-]+)/.exec(memoryStatus ?? "")?.[1];
+    const saves = hud.memory?.saves ?? (memoryRepo && !on ? this.cached("memlog", memoryRepo, null, async () => {
+      const r = await exec("git", ["-C", `${home()}/.omo/memory/agents/${memoryRepo}/repo`, "log", "-5", "--format=%ct%x1f%s"]);
+      return r.code === 0 ? r.stdout.split("\n").filter(Boolean).map((l) => { const [at, subject] = l.split("\u001f"); return { at: Number(at) * 1000, subject }; }) : null;
+    }, cx) : null);
+    const extra = Object.entries(statuses).filter(([k]) => !HIDDEN_STATUS.has(k) && !(k === "omo-mods.guard" && !/⚠|error|fail/i.test(statuses[k])));
+
+    const nowText = hud.now || "idle";
+    const control = statuses["omo-mods.control"];
+    const state = /waiting for your answer|question/i.test(nowText) ? "blocked" : /paused/i.test(nowText + (control ?? "")) ? "paused" : /^idle\b/.test(nowText) ? "idle" : "working";
+    const stateColor = state === "blocked" ? t.blocked : state === "working" ? t.working : state === "paused" ? t.ansi3 : (t.idle ?? t.dim);
+    const level = (pct) => (pct >= 80 ? t.ansi1 : pct >= 50 ? t.ansi3 : t.ansi2);
+
+    const pill = (text, color, icon, spin) => h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(7).bg(color + "22").text_size(12.5).text_color(color)
+      .when(Boolean(icon), (el) => el.child(spin ? svg(icon).size(12).flex_none().spin(900) : svg(icon).size(12).flex_none()))
+      .child(div().truncate().max_w(280).child(text));
+    const meter = (id, pct, color, cells = 24) => h_flex().id(id).w_full().gap(2).children(Array.from({ length: cells }, (_, i) =>
+      div().flex_1().h(10).rounded(2).bg((i + 0.5) / cells * 100 <= pct ? color : t.raised)));
+    const section = (icon, label, right) => h_flex().pt(20).pb(10).gap(8).items_center()
+      .child(svg(icon).size(14).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(label))
+      .child(div().flex_1().h(1).bg(t.border))
+      .when(Boolean(right), (el) => el.child(div().flex_none().text_size(12.5).text_color(t.muted).child(right)));
+    const tile = (id, label, value, sub, color) => v_flex().id(id).flex_1().min_w(0).p(12).gap(3).rounded(10).border_1().border_color(t.border).bg(t.surface)
+      .child(div().text_size(11.5).font_medium().text_color(t.dim).child(label))
+      .child(div().text_size(22).font_semibold().text_color(color ?? t.foreground).truncate().child(value))
+      .child(div().text_size(12).text_color(t.dim).truncate().child(sub ?? ""));
+    const field = (label, value, opts = {}) => h_flex().id(`field-${label}`).py(4).px(6).mx(-6).gap(12).items_start().rounded(6).cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .tooltip(this.copied === label ? "Copied" : "Click to copy")
+      .on_click((_e, cx) => { cx.write_to_clipboard(String(value)); this.copied = label; cx.notify(); })
+      .child(div().w(92).flex_none().pt(1).text_size(12.5).text_color(this.copied === label ? t.ansi2 : t.dim).child(this.copied === label ? "copied ✓" : label))
+      .child(div().flex_1().min_w(0).text_size(13.5).text_color(opts.color ?? t.foreground).when(Boolean(opts.mono), (el) => el.font_family(mono))
+        .child(selectable(`fv-${label}`, value)));
+
+    const sessionLevel = plugins?.current?.thinking ?? hud.thinking ?? null;
+    const heroLevel = sessionLevel && !String(hud.model ?? "").endsWith(`:${sessionLevel}`) ? sessionLevel : null;
+    const pic = pane?.program?.icon ? (pane.program.tint ? svg(pane.program.icon).size(22).text_color(t.foreground) : image(pane.program.icon).size(22)) : svg("mods/omo-tabs/list-checks.svg").size(22).text_color(t.foreground);
+    const hero = v_flex().gap(12).pt(16)
+      .child(h_flex().gap(12).items_center()
+        .child(div().size(44).flex_none().rounded(10).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center().child(pic))
+        .child(v_flex().flex_1().min_w(0).gap(3)
+          .child(div().text_size(17).font_semibold().truncate().child(hud.sessionName || "OmO session"))
+          .child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
+            .hover((st) => st.text_color(t.foreground))
+            .on_click((_e, cx) => { this.togglePicker(); cx.notify(); })
+            .child(div().truncate().child(hud.model ?? "?"))
+            .when(Boolean(heroLevel), (el) => el.child(div().flex_none().text_color(t.dim).child(`· ${heroLevel}`)))
+            .child(svg(`mods/workspace-chrome/chevron-${this.picker ? "down" : "right"}.svg`).size(11).flex_none())
+            .when(Boolean(hud.fastMode), (el) => el.child(pill("fast", t.ansi3)))))
+        .child(clock))
+      .child(h_flex().gap(6).items_center().flex_wrap()
+        .child(pill(nowText, stateColor, state === "working" ? "mods/workspace-chrome/spinner.svg" : null, state === "working"))
+        .when(Boolean(branch), (el) => el.child(pill(branch, t.accent, "mods/workspace-chrome/git-branch.svg")))
+        .when(Boolean(control) && state !== "paused", (el) => el.child(pill(control, t.ansi3)))
+        .when(Boolean(statuses.aside), (el) => el.child(pill(statuses.aside, t.ansi6))));
+
+    const models = plugins?.models ?? [];
+    const current = plugins?.current ?? {};
+    const currentLevel = current.thinking ?? hud.thinking ?? null;
+    const levels = Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : [];
+    const isCurrent = (m) => current.provider === m.provider && current.model === m.id;
+    // Under an opened model: its effort levels (reasoning models), else one Use button; the current pair is marked.
+    const efforts = (m) => {
+      const mkey = `${m.provider}/${m.id}`;
+      const withLevels = Boolean(m.reasoning) && levels.length > 0;
+      return h_flex().px(10).pt(2).pb(10).gap(6).flex_wrap().items_center()
+        .when(withLevels, (el) => el
+          .child(div().flex_none().text_size(12).text_color(t.dim).mr(2).child("Effort"))
+          .children(levels.map((lv) => {
+            const on_ = isCurrent(m) && currentLevel === lv;
+            return div().id(`lv-${mkey}-${lv}`).h(26).px(10).flex().items_center().rounded(6).text_size(12.5)
+              .bg(on_ ? t.accent + "33" : t.raised).text_color(on_ ? t.accent : t.foreground).hover((st) => st.bg(t.hover))
+              .on_click((_e, cx) => this.choose(found, m, lv, cx)).child(on_ ? `${lv} ✓` : lv);
+          })))
+        .when(!withLevels, (el) => el.child(div().id(`use-${mkey}`).h(26).px(12).flex().items_center().rounded(6).text_size(12.5)
+          .bg(t.accent).text_color(t.accent_foreground ?? t.background).on_click((_e, cx) => this.choose(found, m, null, cx))
+          .child(isCurrent(m) ? "Use (current)" : "Use")));
+    };
+    const q = this.pickerQuery.trim().toLowerCase();
+    const matches = models.filter((m) => !q || `${m.provider}/${m.id} ${m.name ?? ""}`.toLowerCase().includes(q));
+    const byProvider = new Map();
+    for (const m of matches) (byProvider.get(m.provider) ?? byProvider.set(m.provider, []).get(m.provider)).push(m);
+    const providerOpen = (prov) => (q ? this.searchOpen.get(prov) ?? true : this.providersOpen.get(prov) ?? prov === current.provider);
+    const modelRow = (m, i) => {
+      const mkey = `${m.provider}/${m.id}`;
+      const on_ = isCurrent(m);
+      const open = this.expanded === mkey;
+      return v_flex().id(`mw-${m.provider}-${i}`).ml(14).rounded(7).when(open, (el) => el.bg(t.background).border_1().border_color(t.accent + "44"))
+        .child(h_flex().id(`m-${m.provider}-${i}`).h(32).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+          .bg(on_ ? t.accent + "22" : open ? t.background : t.surface).hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => { this.expanded = open ? null : mkey; cx.notify(); })
+          .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
+          .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(on_ ? t.accent : t.foreground).child(m.name ?? m.id))
+          .when(on_, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.accent).child(currentLevel ? `current · ${currentLevel}` : "current")))
+          .when(Boolean(m.reasoning), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("reasoning")))
+          .when(typeof m.contextWindow === "number", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(compact(m.contextWindow)))))
+        .when(open, (el) => el.child(efforts(m)));
+    };
+    // One row per provider: chevron, name, a dot when it holds the current model, and how many models it has.
+    const providerRow = (prov, list, open) => {
+      const holdsCurrent = list.some(isCurrent);
+      return h_flex().id(`prov-${prov}`).h(32).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => { (q ? this.searchOpen : this.providersOpen).set(prov, !open); cx.notify(); })
+        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(open || holdsCurrent ? t.foreground : t.muted).child(prov))
+        .when(holdsCurrent, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.accent)))
+        .child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.raised).text_size(11.5).text_color(t.dim).child(`${list.length}`));
+    };
+    // A wide search stays cheap: at most this many model rows are built; the rest is counted.
+    let budget = 150;
+    let hidden = 0;
+    const groups = [...byProvider].flatMap(([prov, list]) => {
+      const open = providerOpen(prov);
+      const rows = [providerRow(prov, list, open)];
+      if (!open) return rows;
+      const shown = list.slice(0, budget);
+      budget -= shown.length;
+      hidden += list.length - shown.length;
+      return rows.concat(shown.map(modelRow));
+    });
+    // The list scrolls on its own inside the card. A scroll container's automatic minimum height is 0 in a flex
+    // column, so the panel body would squeeze it away: it gets a definite height (its rows, at most 380) and neither
+    // it nor the card may shrink; the wheel stops here so the body behind it never takes the scroll.
+    const note = models.length === 0 || matches.length === 0 || hidden > 0;
+    const listHeight = Math.min(380, 8 + groups.length * 32 + (this.expanded ? 76 : 0) + (note ? 44 : 0));
+    const picker = v_flex().id("model-picker").flex_none().mt(10).rounded(10).border_1().border_color(t.accent + "55").bg(t.surface).overflow_hidden()
+      .child(div().id("picker-search").m(10).h(34).px(12).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.pickerSearch).h_full().w_full().text_size(13.5).text_color(t.foreground)))
+      .child(v_flex().id("picker-list").h(listHeight).min_h(0).flex_none().overflow_y_scrollbar().mode("always").px(6).pb(8)
+        .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+        .when(models.length === 0, (el) => el.child(div().p(10).text_size(12.5).text_color(t.dim).child("This session has not published its models yet (restart it on the current omo-mods).")))
+        .when(models.length > 0 && matches.length === 0, (el) => el.child(div().p(10).text_size(12.5).text_color(t.dim).child(`No model matches “${this.pickerQuery.trim()}”`)))
+        .children(groups)
+        .when(hidden > 0, (el) => el.child(div().px(8).pt(8).pb(2).text_size(12).text_color(t.dim).child(`${hidden} more match · narrow the search to see them`))));
+
+    const where = v_flex().pt(14)
+      .child(field("Directory", cwd ? cwd.replace(home(), "~") : "?", { mono: true }))
+      .child(field("Session ID", sessionId ?? "?", { mono: true, color: t.muted }))
+      .child(field("Last run", typeof lastRunAt === "number" ? `${ago(now - lastRunAt)} · ${clockText(new Date(lastRunAt))}` : state === "working" ? "running now" : "?"))
+      .child(field("Machine", `${host ?? "?"} · ${address}${zone() ? ` · ${zone()}` : ""}`, { color: t.muted }))
+      .child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted }));
+
+    const ctxPct = typeof hud.context?.percent === "number" ? hud.context.percent : null;
+    const totals = hud.totals;
+    const prompt = totals ? totals.input + totals.cacheRead + totals.cacheWrite : 0;
+    const sessionHit = prompt > 0 ? (totals.cacheRead / prompt) * 100 : null;
+    const usage = v_flex()
+      .child(section("mods/workspace-chrome/monitor.svg", "CONTEXT", ctxPct === null ? "" : `${compact(hud.context.tokens)} / ${compact(hud.context.window)}`))
+      .when(ctxPct !== null, (el) => el.child(h_flex().gap(14).items_center()
+        .child(div().flex_none().w(76).text_size(28).font_semibold().text_color(level(ctxPct)).child(`${ctxPct.toFixed(0)}%`))
+        .child(div().flex_1().min_w(0).child(meter("ctx-meter", ctxPct, level(ctxPct))))))
+      .when(Boolean(totals), (el) => el.child(h_flex().pt(14).gap(10)
+        .child(tile("req", "REQUESTS", typeof totals.requests === "number" ? String(totals.requests) : "–", "this session"))
+        .child(tile("hit", "CACHE HIT", typeof totals.latestCacheHitRate === "number" ? `${totals.latestCacheHitRate.toFixed(1)}%` : "–", sessionHit === null ? "last request" : `last · ${sessionHit.toFixed(1)}% session`, typeof totals.latestCacheHitRate === "number" ? level(100 - totals.latestCacheHitRate) : t.dim))
+        .child(tile("tok", "TOKENS", compact(totals.input + totals.output + totals.cacheRead + totals.cacheWrite), `in ${compact(totals.input)} · out ${compact(totals.output)}`))));
+
+    const todos = (Array.isArray(hud.todos) ? hud.todos : []).filter((p) => (p.tasks ?? []).length);
+    const tasks = todos.flatMap((p) => p.tasks);
+    const done = tasks.filter((x) => x.status === "completed").length;
+    const taskColor = (s) => (s === "completed" ? t.ansi2 : s === "in_progress" ? t.working : s === "abandoned" ? t.dim : t.raised);
+    const taskIcon = (s) => {
+      if (s === "in_progress") return svg("mods/workspace-chrome/spinner.svg").size(14).flex_none().text_color(t.working).spin(900);
+      if (s === "completed") return svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none().text_color(t.ansi2);
+      return div().size(12).m(1).flex_none().rounded(6).border(1.5).border_color(s === "abandoned" ? t.dim + "80" : t.dim);
+    };
+    // Each phase card folds from its header: open by default while it has work left or a task in progress, shut once
+    // complete; the person's own folds are kept per session, and the links by the count fold every card at once.
+    const sessionKey = this.sessionKey(found);
+    const phases = todos.map((p, i) => {
+      const pd = p.tasks.filter((x) => x.status === "completed").length;
+      const active = p.tasks.some((x) => x.status === "in_progress");
+      const complete = pd === p.tasks.length;
+      return { p, i, pd, active, complete, open: this.phaseOpen(sessionKey, p.name, !complete || active) };
+    });
+    const foldAll = (open) => (_e, cx) => { this.setPhases(sessionKey, phases.map((x) => [x.p.name, open])); cx.notify(); };
+    const foldLink = (id, label, enabled, action) => div().id(id).flex_none().text_size(12).text_color(enabled ? t.dim : t.dim + "66")
+      .when(enabled, (el) => el.cursor_pointer().hover((st) => st.text_color(t.foreground)).on_click(action)).child(label);
+    const todoView = v_flex()
+      .child(section("mods/omo-tabs/list-checks.svg", "TODOS", tasks.length ? `${done}/${tasks.length} · ${Math.round(done / tasks.length * 100)}%` : "")
+        .when(phases.length > 1, (el) => el
+          .child(foldLink("todos-expand", "Expand all", phases.some((x) => !x.open), foldAll(true)))
+          .child(foldLink("todos-collapse", "Collapse all", phases.some((x) => x.open), foldAll(false)))))
+      .when(tasks.length === 0, (el) => el.child(div().text_size(13.5).text_color(t.dim).child(Array.isArray(hud.todos) ? "No todo list yet" : "This session runs an omo-mods build that does not publish todos yet; it shows them after a restart.")))
+      .when(tasks.length > 0, (el) => el.child(h_flex().gap(3).pb(12).children(tasks.map((x) => div().flex_1().h(8).rounded(2).bg(taskColor(x.status))))))
+      .children(phases.map(({ p, i, pd, active, complete, open }) => v_flex().id(`phase-${i}`).mb(10).rounded(10).overflow_hidden().border_1().border_color(active ? t.working + "66" : t.border).bg(t.surface)
+        .child(h_flex().id(`phase-head-${i}`).px(12).py(10).gap(10).items_center().cursor_pointer().hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => { this.setPhases(sessionKey, [[p.name, !open]]); cx.notify(); })
+          .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(complete ? t.muted : t.foreground).child(p.name))
+          .child(div().flex_none().text_size(12.5).text_color(complete ? t.ansi2 : t.dim).child(`${pd}/${p.tasks.length}`))
+          .child(div().w(64).flex_none().h(5).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(complete ? t.ansi2 : t.working).w(`${(pd / p.tasks.length * 100).toFixed(1)}%`))))
+        .when(open, (el) => el.child(v_flex().px(4).pb(6).children(p.tasks.map((task, j) => h_flex().id(`todo-${i}-${j}`).px(8).py(5).gap(10).items_start().rounded(7)
+          .when(task.status === "in_progress", (el) => el.bg(t.working + "1a"))
+          .child(div().pt(2).child(taskIcon(task.status)))
+          .child(div().flex_1().min_w(0).text_size(13.5)
+            .text_color(task.status === "completed" || task.status === "abandoned" ? t.dim : task.status === "in_progress" ? t.foreground : t.muted)
+            .child(selectable(`todo-text-${i}-${j}`, task.content)))))))));
+
+    // The HUD's goal carries the whole objective (current builds). Older sessions only put a shortened line in the
+    // footer, so their goal comes from OmO's own store under the session folder; the footer line is the last resort.
+    const hudGoal = hud.goal && typeof hud.goal === "object" && hud.goal.objective ? hud.goal : null;
+    const sessionDir = owner?.sessionDir ?? null;
+    const storeGoal = !hudGoal && sessionDir && sessionId
+      ? this.cached("goal", `${sessionDir}/extensions/goal/${encodeURIComponent(sessionId)}.json`, on, () => readGoalStore(sessionDir, sessionId, on), cx)
+      : null;
+    const goalDoc = hudGoal ?? (storeGoal?.objective ? storeGoal : null);
+    const goal = goalDoc
+      ? { objective: String(goalDoc.objective), status: String(goalDoc.status ?? "active").toLowerCase(), note: null }
+      : legacyGoal(statuses.goal);
+    const goalColor = goal && ({ active: t.working, running: t.working, complete: t.ansi2, completed: t.ansi2, done: t.ansi2, blocked: t.blocked, failed: t.ansi1, paused: t.ansi3 }[goal.status] ?? t.muted);
+    const goalLive = goal?.status === "active" || goal?.status === "running";
+    const goalElapsedMs = goalDoc
+      ? typeof goalDoc.elapsedMs === "number" ? goalDoc.elapsedMs
+        : typeof goalDoc.startedAt === "number" ? (goalLive ? now : typeof goalDoc.updatedAt === "number" ? goalDoc.updatedAt : now) - goalDoc.startedAt : null
+      : null;
+    const goalMeta = goalDoc ? [
+      typeof goalDoc.startedAt === "number" ? `started ${clockText(new Date(goalDoc.startedAt))}` : null,
+      typeof goalDoc.updatedAt === "number" ? `updated ${ago(now - goalDoc.updatedAt)}` : null,
+      typeof goalDoc.tokensUsed === "number" ? `${compact(goalDoc.tokensUsed)} tokens` : null,
+    ].filter(Boolean).join(" · ") : goal?.note ?? "";
+    // The card keeps to the goal's gist: the status chip with its progress, then a summary; "Show full goal" opens the
+    // whole objective (selectable), and that choice is kept per session.
+    const summary = goal ? summarize(goal.objective) : null;
+    const goalOpen = this.goalOpen[sessionKey] === true;
+    const goalView = v_flex().when(Boolean(goal), (el) => el
+      .child(section("mods/workspace-chrome/circle-check.svg", "GOAL", goalElapsedMs === null ? "" : `${span(goalElapsedMs)} elapsed`))
+      .child(v_flex().p(12).gap(8).rounded(10).border_1().border_color(goalColor + "55").bg(goalColor + "10")
+        .child(h_flex().gap(8).items_center()
+          .child(pill(goal.status, goalColor, goalLive ? SPINNER : null, goalLive))
+          .when(Boolean(goalMeta), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(goalMeta))))
+        .when(!goalOpen || !summary.shortened, (el) => el.child(div().w_full().min_w(0).text_size(13.5).child(selectable("goal-summary", summary.text))))
+        .when(goalOpen && summary.shortened, (el) => el.child(v_flex().w_full().min_w(0).gap(2).text_size(13.5)
+          .children(String(goal.objective).split("\n").map((line, i) => (line.trim() ? selectable(`goal-text-${i}`, line) : div().h(6))))))
+        .when(summary.shortened, (el) => el.child(h_flex().id("goal-toggle").gap(5).items_center().cursor_pointer().text_size(12.5).text_color(t.dim)
+          .hover((st) => st.text_color(t.foreground))
+          .on_click((_e, cx) => { this.setGoalOpen(sessionKey, !goalOpen); cx.notify(); })
+          .child(svg(`mods/workspace-chrome/chevron-${goalOpen ? "down" : "right"}.svg`).size(11).flex_none())
+          .child(goalOpen ? "Hide full goal" : "Show full goal")))));
+
+    const wd = watchdog && (watchdog.busy || watchdog.stalled || watchdog.mode !== "running" || watchdog.timer) ? watchdog : null;
+    const quietMin = wd ? Math.max(0, (now - wd.lastProgressAt) / 60000) : 0;
+    const watchdogView = v_flex().when(Boolean(wd), (el) => el
+      .child(section("mods/workspace-chrome/clock.svg", "WATCHDOG", wd.stalled ? "stalled" : wd.mode))
+      .child(h_flex().gap(12).items_center()
+        .child(div().flex_none().w(128).text_size(13.5).text_color(wd.stalled ? t.ansi1 : t.muted).child(`quiet ${Math.floor(quietMin)}m / ${wd.minutes}m`))
+        .child(div().flex_1().min_w(0).child(meter("wd-meter", Math.min(100, quietMin / wd.minutes * 100), wd.stalled ? t.ansi1 : quietMin / wd.minutes > 0.6 ? t.ansi3 : t.ansi2, 20))))
+      .when(Boolean(wd.timer), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.dim).child(`timer: ${wd.timer.action} in ${Math.max(0, Math.ceil((wd.timer.deadline - now) / 60000))}m`))));
+
+    const memoryView = v_flex().when(Boolean(memoryStatus), (el) => el
+      .child(section("mods/workspace-chrome/archive.svg", "MEMORY", memoryStatus.replace(/^mem:[\w.-]+\s*/, "")))
+      .child(div().text_size(12.5).text_color(t.dim).font_family(mono).truncate().child(memoryRepo ?? memoryStatus))
+      .children((saves ?? []).slice(0, 5).map((s, i) => h_flex().id(`mem-${i}`).py(4).gap(10).items_start()
+        .child(div().w(64).flex_none().text_size(12).text_color(t.dim).child(ago(now - s.at)))
+        .child(div().flex_1().min_w(0).text_size(13).text_color(t.muted).child(selectable(`mem-text-${i}`, s.subject))))));
+
+    const statusView = v_flex().when(extra.length > 0, (el) => el
+      .child(section("mods/workspace-chrome/settings.svg", "STATUS"))
+      .children(extra.map(([k, v]) => h_flex().py(4).gap(10).items_start()
+        .child(div().flex_none().px(7).h(22).flex().items_center().rounded(5).bg(t.raised).text_size(12).text_color(t.muted).child(k.replace(/^omo-mods\./, "")))
+        .child(div().flex_1().min_w(0).pt(2).text_size(13).text_color(t.muted).child(selectable(`status-${k}`, v))))));
+
+    return card
+      .child(h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
+        .child(div().text_size(16).font_semibold().child("OmO"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(`${hud.provider ?? ""}`)))
+      .child(v_flex().id("omo-session-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
+        .child(hero)
+        .when(this.picker, (el) => el.child(picker))
+        .when(Boolean(this.pickerNote), (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
+          .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
+          .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
+        .child(where).child(usage).child(todoView).child(goalView).child(watchdogView).child(memoryView).child(statusView));
+  }
+}

@@ -1,53 +1,26 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.ts";
-import type { PaneSpec } from "../../shared/herdr.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
-import { dashboardSize } from "./autosize.ts";
-import type { PaneRect } from "../../shared/herdr.ts";
 import { isJob, type BackgroundJob } from "./jobs.ts";
 
 export interface DashboardConfig {
-	/** Bottom strip with the todo list, session figures and quota, opened as soon as OmO starts in Herdr. */
-	todoPane: boolean;
-	/** The OmO Actions pane, below OmO Agents in the right column: items that need attention and prompt drafts. */
-	actionsPane: boolean;
-	/** A right column (clock and the OmO Agents roster) that stays for the session, plus one tab per running subagent. */
+	/** One background tab per running subagent or background job. */
 	subagentPane: boolean;
 	/** Most subagent tabs open at once. */
 	maxAgentPanes: number;
-	/** Agent column width in columns, or `auto` to follow the window. */
-	columnWidth: PaneSize;
-	/** Bottom strip height in rows, or `auto` to follow the window. */
-	stripHeight: PaneSize;
-	/** Quota bars measure what is used (default) or what is left. */
-	quotaMode: QuotaMode;
-	/** `pane`: while the Todo pane is open, OmO's HUD (todo widget, status line) moves into it and OmO keeps one slim line. */
-	hud: "pane" | "omo";
-	/**
-	 * Clickable dashboard controls (chat buttons, roster, quota hover, agent back button). Off by default: any mouse
-	 * reporting makes Herdr hand wheel and drag to the pane app, so native scrolling and selection stop there.
-	 */
+	/** Click the agent tab's back button; off preserves native scrolling and selection. */
 	mouse: boolean;
-	/** `one`: Todo, Session and Quota drawn side by side in one pane (one process); `three`: one pane each. */
-	bottomRow: "one" | "three";
+	/** Omitted uses the host default: hidden with Herdr.app panels, native elsewhere. */
+	footer?: "native" | "hidden";
+	/** Native completion and failure notifications; omitted by older configs means on. */
+	notify?: boolean;
+	/** OSC 8 local file links inside Herdr.app; omitted by older configs means on. */
+	links?: boolean;
 }
 
-export type QuotaMode = "used" | "left";
-
-export type PaneSize = number | "auto";
-export const SIZE_LIMITS = { columnWidth: [40, 160], stripHeight: [8, 30] } as const;
-const DEFAULTS: DashboardConfig = { todoPane: true, actionsPane: false, subagentPane: true, maxAgentPanes: 6, columnWidth: "auto", stripHeight: "auto", quotaMode: "used", hud: "pane", mouse: false, bottomRow: "one" };
+const DEFAULTS: DashboardConfig = { subagentPane: true, maxAgentPanes: 6, mouse: false };
 export const MAX_AGENT_PANES = 8;
-
-function clampSize(key: keyof typeof SIZE_LIMITS, value: unknown): PaneSize {
-	const [min, max] = SIZE_LIMITS[key];
-	return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : "auto";
-}
-
-export function startSize(config: DashboardConfig, key: "columnWidth" | "stripHeight", area: PaneRect): number {
-	return dashboardSize(area, config[key], key === "columnWidth" ? "width" : "height");
-}
 
 /** What the pane processes follow: the session a Herdr pane currently hosts, rewritten on /new, /resume and model changes. */
 export interface OwnerPointer {
@@ -84,24 +57,18 @@ export function clampPanes(value: number): number {
 export function readDashboardConfig(dataDir: string): DashboardConfig {
 	const raw = readJson<Partial<DashboardConfig>>(join(dashboardDir(dataDir), "config.json"), {});
 	return {
-		todoPane: typeof raw.todoPane === "boolean" ? raw.todoPane : DEFAULTS.todoPane,
-		actionsPane: typeof raw.actionsPane === "boolean" ? raw.actionsPane : DEFAULTS.actionsPane,
 		subagentPane: typeof raw.subagentPane === "boolean" ? raw.subagentPane : DEFAULTS.subagentPane,
 		maxAgentPanes: typeof raw.maxAgentPanes === "number" && Number.isFinite(raw.maxAgentPanes) ? clampPanes(raw.maxAgentPanes) : DEFAULTS.maxAgentPanes,
-		columnWidth: clampSize("columnWidth", raw.columnWidth),
-		stripHeight: clampSize("stripHeight", raw.stripHeight),
-		quotaMode: raw.quotaMode === "left" ? "left" : DEFAULTS.quotaMode,
-		hud: raw.hud === "omo" ? "omo" : DEFAULTS.hud,
 		mouse: typeof raw.mouse === "boolean" ? raw.mouse : DEFAULTS.mouse,
-		bottomRow: raw.bottomRow === "three" ? "three" : DEFAULTS.bottomRow,
+		notify: typeof raw.notify === "boolean" ? raw.notify : true,
+		links: typeof raw.links === "boolean" ? raw.links : true,
+		...(raw.footer === "native" || raw.footer === "hidden" ? { footer: raw.footer } : {}),
 	};
 }
 
 export function writeDashboardConfig(dataDir: string, patch: Partial<DashboardConfig>): DashboardConfig {
 	const next = { ...readDashboardConfig(dataDir), ...patch };
 	next.maxAgentPanes = clampPanes(next.maxAgentPanes);
-	next.columnWidth = clampSize("columnWidth", next.columnWidth);
-	next.stripHeight = clampSize("stripHeight", next.stripHeight);
 	writeJsonAtomic(join(dashboardDir(dataDir), "config.json"), next);
 	return next;
 }
@@ -153,8 +120,8 @@ export function writeSlots(dataDir: string, ownerPane: string, slots: readonly A
 }
 
 /**
- * Serialises read-modify-write of one owner's slots: OmO's tiler and the roster pane (reopening an
- * agent on click) both change them. A lock older than 15s belongs to a crashed writer and is taken over.
+ * Serialises read-modify-write of one owner's slots: OmO's tiler and requests to reopen an
+ * agent both change them. A lock older than 15s belongs to a crashed writer and is taken over.
  */
 export async function withSlotsLock<T>(dataDir: string, ownerPane: string, work: () => Promise<T>, waitMs = 5_000): Promise<T> {
 	const lock = `${slotsPath(dataDir, ownerPane)}.lock`;
@@ -179,84 +146,6 @@ export async function withSlotsLock<T>(dataDir: string, ownerPane: string, work:
 	}
 }
 
-/** The one-pane bottom row (`bottomRow: one`): Todo, Session and Quota in a single pane. */
-export function todoPaneStatePath(dataDir: string): string {
-	return join(dashboardDir(dataDir), "todo-pane.json");
-}
-
-export type HudPart = "todo" | "stats" | "quota";
-
-export function hudPaneStatePath(dataDir: string, part: HudPart): string {
-	return join(dashboardDir(dataDir), `hud-${part}-pane.json`);
-}
-
-export function rosterPaneStatePath(dataDir: string): string {
-	return join(dashboardDir(dataDir), "roster-pane.json");
-}
-
-export function clockPaneStatePath(dataDir: string): string {
-	return join(dashboardDir(dataDir), "clock-pane.json");
-}
-
-export function actionsPaneStatePath(dataDir: string): string {
-	return join(dashboardDir(dataDir), "actions-pane.json");
-}
-
-function paneCommand(view: "session" | HudPart | "clock" | "roster" | "agent" | "actions", ownerPane: string): string[] {
-	return [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", view, "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
-}
-
-/** Starting widths of the Session and Quota HUDs (borders included); each pane then sizes itself to its content. */
-export const HUD_START = { stats: 62, quota: 75 } as const;
-
-/**
- * The bottom row's first pane, the Todo HUD: split below the session while it still spans the full
- * width, so the row runs under everything. The Session and Quota HUDs are split off to its right.
- */
-export function todoPaneSpec(ownerPane: string, rows: number): PaneSpec {
-	return { title: "OmO Todo", command: paneCommand("todo", ownerPane), size: "panel", direction: "down", cells: rows };
-}
-
-/** The whole bottom row as one pane, split below the session like the Todo pane. */
-export function stripPaneSpec(ownerPane: string, rows: number): PaneSpec {
-	return { title: "OmO HUD", command: paneCommand("session", ownerPane), size: "panel", direction: "down", cells: rows };
-}
-
-/** The Session or Quota HUD, split to the right of `from` (the Todo pane, then the Session pane). */
-export function hudPaneSpec(part: "stats" | "quota", ownerPane: string, from: string, columns: number): PaneSpec {
-	return { title: part === "stats" ? "OmO Session" : "OmO Quota", command: paneCommand(part, ownerPane), size: "side", direction: "right", from, cells: columns };
-}
-
-/** Rows the clock pane keeps on top of the agent column: five content rows (time, date, model, session, last run) and its two borders. */
-export const CLOCK_ROWS = 8;
-
-/**
- * The agent column's top pane, opened first so the column starts with it: time, date, zone and the
- * main model. Herdr splits only right and down, so the roster is split below it rather than it above the roster.
- */
-export function clockPaneSpec(ownerPane: string, columns: number): PaneSpec {
-	return { title: "OmO Clock", command: paneCommand("clock", ownerPane), size: "side", direction: "right", cells: columns };
-}
-
-/** The roster, split below the clock pane (which keeps `CLOCK_ROWS` of `columnRows`); agent panes stack below it. */
-export function rosterPaneSpec(ownerPane: string, clockPane: string, columnRows: number): PaneSpec {
-	const ratio = Math.min(0.95, Math.max(0.5, 1 - CLOCK_ROWS / Math.max(1, columnRows)));
-	return { title: "OmO Agents", command: paneCommand("roster", ownerPane), size: "panel", direction: "down", from: clockPane, ratio };
-}
-
-/** The OmO Actions pane, split below the roster in the same column. */
-export function actionsPaneSpec(ownerPane: string, rosterPane: string): PaneSpec {
-	return { title: "OmO Actions", command: paneCommand("actions", ownerPane), size: "panel", direction: "down", from: rosterPane, ratio: 0.42 };
-}
-
 export function agentPaneCommand(ownerPane: string): string[] {
-	return paneCommand("agent", ownerPane);
-}
-
-/**
- * The roster copy beside an agent's work in its tab: a pane lives in one tab only, so each agent tab
- * gets its own navigator to go back to OmO's tab or on to another agent's.
- */
-export function navigatorPaneSpec(ownerPane: string, agentPane: string, columns: number): PaneSpec {
-	return { title: "OmO Agents", command: [...paneCommand("roster", ownerPane), "--nav"], size: "side", direction: "right", from: agentPane, cells: columns };
+	return [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", "agent", "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
 }

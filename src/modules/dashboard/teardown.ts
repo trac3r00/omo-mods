@@ -1,47 +1,36 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Herdr, Herdr as HerdrClient, ManagedPane } from "../../shared/herdr.ts";
+import { type Herdr, Herdr as HerdrClient } from "../../shared/herdr.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { closeAgentPanes } from "./agents.ts";
-import { actionsPaneStatePath, clockPaneStatePath, hudPaneStatePath, readOwner, rosterPaneStatePath, todoPaneStatePath } from "./config.ts";
+import { readOwner } from "./config.ts";
 
 export interface ClosedPanes {
-	huds: boolean;
 	agents: number;
 	errors: unknown[];
 }
 
 /**
- * Closes every pane and agent tab the dashboard opened for the OmO session in `herdr.selfPane`, for
- * `/dashboard close` and for a quit. The closes run together so one slow Herdr call cannot hold up
- * OmO's exit; a refused close is returned, and that pane's own owner watch still ends it later.
+ * Closes every agent tab the dashboard opened for the OmO session in `herdr.selfPane`, for
+ * `/dashboard close` and for a quit. A refused close is returned, and that pane's own owner watch
+ * still ends it later.
  */
 export async function closeSessionPanes(herdr: Herdr, dataDir: string): Promise<ClosedPanes> {
 	const ownerPane = herdr.selfPane;
-	if (!ownerPane) return { huds: false, agents: 0, errors: [] };
-	const close = (path: string): Promise<boolean> => new ManagedPane(herdr, path).close();
-	const [agents, ...panes] = await Promise.allSettled([
-		closeAgentPanes({ herdr, dataDir, ownerPane }),
-		close(hudPaneStatePath(dataDir, "todo")),
-		close(hudPaneStatePath(dataDir, "stats")),
-		close(hudPaneStatePath(dataDir, "quota")),
-		close(todoPaneStatePath(dataDir)),
-		close(rosterPaneStatePath(dataDir)),
-		close(clockPaneStatePath(dataDir)),
-		close(actionsPaneStatePath(dataDir)),
-	]);
-	return {
-		huds: panes.slice(0, 4).some((result) => result.status === "fulfilled" && result.value),
-		agents: agents.status === "fulfilled" ? agents.value : 0,
-		errors: [agents, ...panes].flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
-	};
+	if (!ownerPane) return { agents: 0, errors: [] };
+	try {
+		return { agents: await closeAgentPanes({ herdr, dataDir, ownerPane }), errors: [] };
+	} catch (error) {
+		return { agents: 0, errors: [error] };
+	}
 }
 
 /** A pane view (`omo-mods.ts|js <view> ... --owner PANE`) that belongs to the OmO session in `ownerPane`. */
 export function isSessionPaneView(argv: readonly string[], ownerPane: string): boolean {
 	const owner = argv.indexOf("--owner");
-	return owner >= 0 && argv[owner + 1] === ownerPane && argv.some((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
+	const dashboard = argv.indexOf("dashboard");
+	return dashboard >= 0 && argv[dashboard + 1] === "agent" && owner >= 0 && argv[owner + 1] === ownerPane && argv.some((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
 }
 
 export interface RestartDeps {
@@ -93,8 +82,7 @@ function viewCodeChangedAt(argv: readonly string[]): number | undefined {
 }
 
 /**
- * Restarts, in place, the pane views the OmO session in `herdr.selfPane` opened (HUD, clock, roster, agent
- * tabs, timer and the rest) that run code older than what is on disk, so `/omo-mods reload` brings them onto
+ * Restarts, in place, the agent views the OmO session in `herdr.selfPane` opened that run code older than what is on disk, so `/omo-mods reload` brings them onto
  * the current code without closing the dashboard; a view started after the last change is left running.
  * Each view is stopped with SIGTERM (its own handler restores the terminal), then the same command line runs
  * again in the same pane. The panes restart together; one that fails is returned and leaves the others alone.

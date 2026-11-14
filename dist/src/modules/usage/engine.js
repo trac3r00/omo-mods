@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { neededPercent, noteRunStart, noteUsageReading, tightestUsed } from "./burn.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
-import { fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.js";
+import { fetchAnthropicResetGrants, fetchAnthropicUsage, parseAnthropicUsage } from "./providers/anthropic.js";
 import { API_CREDIT_READERS } from "./providers/api-credits.js";
 import { refreshConsoleCache } from "./providers/console.js";
 import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
@@ -142,7 +142,18 @@ export class UsageEngine {
                 const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
                 if (provider === CODEX_PROVIDER)
                     return parseWhamUsage(await fetchWhamUsage(token, signal), slot.name, label, now);
-                return parseAnthropicUsage(await fetchAnthropicUsage(token, signal), slot.name, label, now);
+                const [body, grants] = await Promise.all([
+                    fetchAnthropicUsage(token, signal),
+                    this.readResetGrants(slot.name, token, signal),
+                ]);
+                return {
+                    ...parseAnthropicUsage(body, slot.name, label, now),
+                    ...(grants ? {
+                        resetGrants: grants,
+                        resetCredits: grants.reduce((sum, grant) => sum + grant.left, 0),
+                        resetCreditsApplicable: grants.reduce((sum, grant) => sum + (grant.usableNow ? grant.left : 0), 0),
+                    } : {}),
+                };
             }
             catch (error) {
                 const lastGood = previous.get(slot.name);
@@ -162,6 +173,24 @@ export class UsageEngine {
                 };
             }
         }));
+    }
+    async readResetGrants(account, token, signal) {
+        const path = this.store.path(`anthropic-reset-grants-${encodeURIComponent(account)}.json`);
+        const cached = readJson(path, {});
+        const now = this.now();
+        if (cached.attemptedAt !== undefined && now - cached.attemptedAt < 3_600_000)
+            return cached.grants;
+        // Record attempts before awaiting: failures are throttled too, across engine restarts.
+        writeJsonAtomic(path, { ...cached, attemptedAt: now });
+        try {
+            const grants = await fetchAnthropicResetGrants(token, signal);
+            writeJsonAtomic(path, { attemptedAt: now, grants });
+            return grants;
+        }
+        catch (error) {
+            this.store.appendEvent({ at: now, kind: "error", provider: ANTHROPIC_PROVIDER, reason: `reset grants: ${errorText(error)}` });
+            return cached.grants;
+        }
     }
     async readApiCredits(pool) {
         const out = [];

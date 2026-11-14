@@ -6,7 +6,7 @@ import { Herdr, inHerdr } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { findEngineDir } from "../guard/seams.ts";
 import { startupRepairStatus } from "../repair/index.ts";
-import { accountRoutingRepairState } from "../repair/engine.ts";
+import { accountRoutingRepairState, type RepairStatus } from "../repair/engine.ts";
 import { UsageEngine } from "./engine.ts";
 import { Ledger } from "./ledger.ts";
 import { Analytics } from "./analytics.ts";
@@ -38,7 +38,7 @@ export class UsageRuntime {
 	parts: UsageParts | undefined;
 	steeringAvailable = false;
 	steeringUnavailableReason: string | undefined;
-	repairState: ReturnType<typeof startupRepairStatus>["state"] = "unsupported";
+	repairState: RepairStatus["state"] = "unsupported";
 	interactive = false;
 	lastCtx: ExtensionContext | undefined;
 	private identity: SessionIdentity["providers"] = {};
@@ -51,7 +51,9 @@ export class UsageRuntime {
 		const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
 		this.steeringAvailable = pool !== undefined;
 		this.steeringUnavailableReason = found instanceof PoolAdapter ? (pool ? undefined : "an OmO update changed the credential pool; routing is observe-only") : found.unavailable;
-		this.repairState = accountRoutingRepairState(startupRepairStatus(findEngineDir(process.argv[1])));
+		void startupRepairStatus(findEngineDir(process.argv[1])).then((status) => {
+			this.repairState = accountRoutingRepairState(status);
+		});
 		this.parts = {
 			store,
 			engine: new UsageEngine(store, pool),

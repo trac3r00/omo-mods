@@ -16,6 +16,7 @@ import { formatRemaining, formatWallClock, parseDuration } from "./duration.ts";
 import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork, type PowerState } from "./laptop.ts";
 import { PauseGate, RESUME_NUDGE } from "./pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "./timer.ts";
+import { addAutomation, automationIntent, cancelAutomation, finishAutomation, publishAutomations, type AutomationScope } from "../dashboard/automations.ts";
 
 const STATUS_KEY = "omo-mods.control";
 const TICK_MS = 5_000;
@@ -27,12 +28,23 @@ async function readPower(): Promise<PowerState | undefined> {
 	return parsePmset((await execFileAsync("pmset", ["-g", "batt"], { timeout: 4_000 })).stdout);
 }
 
-export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
+interface ControlRuntime {
+	now(): number;
+	interval(tick: () => Promise<void>): () => void;
+	power(): Promise<PowerState | undefined>;
+}
+const runtime: ControlRuntime = {
+	now: Date.now,
+	interval: (tick) => { const timer = safeInterval("control tick", tick, TICK_MS); return () => clearInterval(timer); },
+	power: readPower,
+};
+
+export default function controlModule(pi: ExtensionAPI, _hub: Hub, clock: ControlRuntime = runtime): void {
 	const gate = new PauseGate();
 	const herdr = new Herdr();
 	let ctxRef: ExtensionContext | undefined;
 	let dataDir: string | undefined;
-	let ticker: ReturnType<typeof setInterval> | undefined;
+	let stopTicker: (() => void) | undefined;
 	let laptop: LaptopWatch | undefined;
 	let ticks = 0;
 	let wakeRetryPending = false;
@@ -40,6 +52,9 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	let stallConfig: StallConfig = DEFAULT_STALL;
 	let stallRetryPending = false;
 	let stallRetries = 0;
+	const automationScope = (): AutomationScope | undefined => ctxRef && dataDir ? {
+		dataDir, agentDir: ctxRef.agentDir, sessionId: ctxRef.sessionManager.getSessionId(), ...(ownPaneId() ? { pane: ownPaneId() } : {}),
+	} : undefined;
 
 	const configPath = (): string => join(dataDir ?? "", "control", "config.json");
 	const readControlConfig = (): Record<string, unknown> => {
@@ -55,9 +70,11 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	function publishWatchdog(): void {
 		const ctx = ctxRef;
 		if (!ctx || !dataDir || ctx.mode !== "tui") return;
-		const now = Date.now();
+		const now = clock.now();
 		const seen = stall.snapshot(now);
 		const timer = ownTimer();
+		const scope = automationScope();
+		if (scope) publishAutomations(scope, now);
 		writeWatchdogState(dataDir, ctx.sessionManager.getSessionId(), {
 			minutes: stallConfig.minutes,
 			action: stallConfig.action,
@@ -133,18 +150,25 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	function checkTimer(): void {
 		const ctx = ctxRef;
 		const timer = ownTimer();
-		if (!ctx || !timer || !isDue(timer, Date.now())) return status();
-		writeTimer(timerFile(), { ...timer, firedAt: Date.now() });
+		if (!ctx || !timer || !isDue(timer, clock.now())) return status();
+		writeTimer(timerFile(), { ...timer, firedAt: clock.now() });
+		const scope = automationScope();
+		if (scope) finishAutomation(scope, timer, clock.now());
+		if (timer.action === "handoff") {
+			ctx.ui.notify("Automation fired: handoff requested", "info");
+			pi.sendUserMessage("Provide the requested handoff now: summarize completed work, current state, remaining tasks and the concrete next step.", ctx.isIdle() ? undefined : { deliverAs: "steer" });
+			return;
+		}
 		const mode = timer.action === "pause" ? "paused" : "stopped";
-		halt(ctx, mode, `Timer finished · OmO ${mode} at ${formatWallClock(Date.now(), Date.now())}`);
+		halt(ctx, mode, `${timer.automationId ? "Automation fired" : "Timer finished"} · OmO ${mode} at ${formatWallClock(clock.now(), clock.now())}`);
 		if (inHerdr()) void herdr.notify("OmO timer finished", `Work ${mode}. Send a message to continue.`, "done");
 	}
 
 	async function checkPower(): Promise<void> {
 		const ctx = ctxRef;
 		if (!ctx || !laptop) return;
-		const power = ticks++ % POWER_EVERY_TICKS === 0 ? await readPower() : undefined;
-		for (const event of laptop.tick(Date.now(), power)) {
+		const power = ticks++ % POWER_EVERY_TICKS === 0 ? await clock.power() : undefined;
+		for (const event of laptop.tick(clock.now(), power)) {
 			if (event.kind === "battery-low" && gate.mode === "running") {
 				halt(ctx, "paused", `Paused · battery at ${event.percent}%. Plug in and OmO resumes by itself.`);
 			} else if (event.kind === "power-restored" && gate.mode === "paused") {
@@ -156,17 +180,17 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
 		dataDir = extensionDataDir(ctx.agentDir);
-		if (ctx.mode !== "tui" || ticker) return;
+		if (ctx.mode !== "tui" || stopTicker) return;
 		const config = readJson<unknown>(join(dataDir, "control", "config.json"), {});
 		const pauseBelow = isRecord(config) && typeof config.pauseBelowBatteryPercent === "number" ? config.pauseBelowBatteryPercent : 10;
-		laptop = new LaptopWatch(Date.now(), pauseBelow);
+		laptop = new LaptopWatch(clock.now(), pauseBelow);
 		stallConfig = readStallConfig();
-		ticker = safeInterval("control tick", () => {
+		stopTicker = clock.interval(async () => {
 			checkTimer();
 			checkStall();
 			publishWatchdog();
 			return checkPower();
-		}, TICK_MS);
+		});
 		checkTimer();
 	});
 
@@ -210,12 +234,27 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 	});
 
 	pi.on("session_shutdown", async (event) => {
-		if (ticker) clearInterval(ticker);
-		ticker = undefined;
+		stopTicker?.();
+		stopTicker = undefined;
 		if (event.reason === "quit" && dataDir && inHerdr()) await timerPane().close().catch((error: unknown) => health.recordError("timer pane at quit", error));
 	});
 
 	pi.on("input", async (event, ctx) => {
+		ctxRef = ctx;
+		dataDir ??= extensionDataDir(ctx.agentDir);
+		if (event.source !== "extension") {
+			const now = clock.now();
+			const intent = automationIntent(event.text, now);
+			const scope = automationScope();
+			if (intent && scope) {
+				try {
+					addAutomation(scope, intent.kind, intent.dueAt, "chat", undefined, now, (text) => ctx.ui.notify(text, "info"));
+					checkTimer();
+				} catch (error) {
+					ctx.ui.notify(error instanceof Error ? error.message : "Cannot register automation", "error");
+				}
+			}
+		}
 		const decision = gate.decide(event.source, { text: event.text, ...(event.images ? { images: event.images } : {}) });
 		if (decision.kind === "pass") return { action: "continue" };
 		if (decision.kind === "resume-then-pass") {
@@ -289,14 +328,17 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub): void {
 					return;
 				}
 				if (words[0] === "off" || words[0] === "cancel") {
-					writeTimer(timerFile(), undefined);
+					const timer = ownTimer();
+					const scope = automationScope();
+					if (timer && timer.firedAt === undefined && scope) await cancelAutomation(scope, timer.automationId ?? `timer:${timer.startedAt}`, async () => {}, clock.now());
+					if (!timer || timer.firedAt !== undefined) writeTimer(timerFile(), undefined);
 					await timerPane().close().catch(() => false);
 					status();
 					return ctx.ui.notify("Timer cancelled", "info");
 				}
 				const action: TimerAction = words.at(-1) === "pause" ? "pause" : "stop";
 				const spec = words.filter((w) => w !== "pause" && w !== "stop").join(" ");
-				const now = Date.now();
+				const now = clock.now();
 				const state: TimerState = { sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, startedAt: now, deadline: now + parseDuration(spec), action };
 				writeTimer(timerFile(), state);
 				status();

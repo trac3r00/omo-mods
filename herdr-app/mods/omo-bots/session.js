@@ -1,0 +1,144 @@
+// The focused OmO session, for sends that carry its context. omo-mods publishes <dataDir>/dashboard/bots/<terminal>.json
+// per OmO terminal on the current build: {sessionId, updatedAt, bots: [{id, label, adapter, machine?, state, detail?}],
+// deliveries: [{id, botId, text, withContext, state: sending|queued|running|done|failed, reply?, error?, createdAt,
+// updatedAt}]}. It takes requests dropped in <dataDir>/dashboard/requests/<terminal>/<id>.json ({id, action: "bot",
+// op: "send", botId, text, withContext} or {id, action: "bot", op: "insert", deliveryId}) and answers each in
+// <terminal>.result.json {id, ok, error?, at}, keeping only its latest answer. Request writing, answer matching and the
+// focused-session pick follow mods/omo-plugins/main.js. The data folder comes from mods/omo-bots/paths.json (written by
+// the omo-mods installer), else ~/.omo/agent/omo-mods.
+import { appHome, exec, focused, home, panes, readTextFile, watchFolder } from "herdr";
+
+const STALE_MS = 24 * 3600_000;
+const ANSWER_MS = 20_000;
+export const LIVE = new Set(["sending", "queued", "running"]);
+
+async function dataDir() {
+  const fallback = `${home()}/.omo/agent/omo-mods`;
+  const raw = await readTextFile(`${appHome()}/mods/omo-bots/paths.json`).catch(() => null);
+  try { return JSON.parse(raw ?? "{}").dataDir || fallback; } catch { return fallback; }
+}
+
+const safe = (address) => address.replace(/[^\w.-]/g, "_");
+const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, ".omo/agent/omo-mods/");
+// A file under the data folder: here, or on that machine (relative to its home) through herdr-core.
+const readData = (dir, on, rel) => (on
+  ? exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+  : readTextFile(`${dir}/${rel}`).catch(() => null));
+
+// Drops a request file for the OmO session; written whole (temp file + rename) so the session never reads half.
+async function request(dir, on, id, body) {
+  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
+  const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
+  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
+  return rid;
+}
+
+const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no bot actions yet; restart OmO on the current build" : error || "failed");
+
+export class Session {
+  constructor(cx) {
+    this.dir = null;
+    this.cache = new Map(); // "<rel>|<machine>" -> the parsed snapshot (null when absent)
+    this.stale = new Set();
+    this.loading = new Set();
+    this.invalid = new Set(); // keys whose file was there but not (yet) parsable, as in the middle of a write
+    this.pending = new Map();
+    this.outcomes = new Map();
+    this.settling = false;
+    cx.spawn(async (cx) => {
+      this.dir = await dataDir();
+      cx.notify();
+      for (;;) {
+        const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
+        if (!changed) return;
+        if (changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
+        const touched = [...this.cache.keys()].filter((key) => changed.some((path) => path.endsWith(`/${key.split("|")[0]}`)));
+        if (!touched.length) continue;
+        for (const key of touched) this.stale.add(key);
+        cx.notify();
+      }
+    });
+    // Snapshots on other machines can't be watched; one with a delivery in flight, or one caught mid-write, is re-read too.
+    cx.timer.every(5000, (cx) => {
+      const due = [...this.cache].filter(([key, snap]) => key.split("|")[1] || this.invalid.has(key) || snap?.deliveries?.some((d) => LIVE.has(d.state)));
+      if (!due.length) return;
+      for (const [key] of due) this.stale.add(key);
+      cx.notify();
+    });
+    cx.timer.every(1000, (cx) => this.settle(cx));
+  }
+
+  read(rel, on, cx) {
+    const key = `${rel}|${on ?? ""}`;
+    if ((!this.cache.has(key) || this.stale.has(key)) && !this.loading.has(key)) {
+      this.stale.delete(key);
+      this.loading.add(key);
+      cx.spawn(async (cx) => {
+        const raw = await readData(this.dir, on, rel);
+        const parsed = parseJson(raw);
+        this.loading.delete(key);
+        this.cache.set(key, parsed);
+        if (raw !== null && parsed === null) this.invalid.add(key);
+        else this.invalid.delete(key);
+        cx.notify();
+      });
+    }
+    return this.cache.get(key);
+  }
+
+  // The focused OmO terminal with a fresh bots snapshot, else another one in the tab; null when no session on the
+  // current build is in the tab.
+  pick(cx) {
+    if (!this.dir) return null;
+    const f = focused();
+    const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    for (const address of new Set([f?.terminal, ...inTab].filter(Boolean))) {
+      const [on, id] = address.includes("/") ? address.split("/") : [null, address];
+      const snap = this.read(`dashboard/bots/${safe(id)}.json`, on, cx);
+      if (snap && Date.now() - (snap.updatedAt ?? 0) < STALE_MS) return { address, on, id, snap };
+    }
+    return null;
+  }
+
+  // An outcome that didn't come from a request (a direct send, a refused action).
+  tell(key, state, text) {
+    this.outcomes.set(key, { state, text, at: Date.now() });
+  }
+
+  // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
+  // `at` stays the time of asking, so a place can tell which deliveries came after it.
+  ask(found, key, body, labels, cx) {
+    const at = Date.now();
+    this.outcomes.set(key, { state: "pending", text: labels.pending, at, via: "session" });
+    cx.spawn(async (cx) => {
+      let result;
+      try {
+        const rid = await request(this.dir, found.on, found.id, body);
+        result = await new Promise((resolve) => this.pending.set(rid, { on: found.on, id: found.id, resolve, at: Date.now() }));
+      } catch (e) { result = { ok: false, error: e?.message ?? String(e) }; }
+      this.outcomes.set(key, result.ok ? { state: "ok", text: labels.ok, at, via: "session" } : { state: "bad", text: `${labels.fail}: ${explain(result.error)}`, at, via: "session" });
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // Matches the session's latest answer to the requests still waiting; one that stays unanswered gives up after ANSWER_MS.
+  settle(cx) {
+    if (!this.pending.size || this.settling) return;
+    this.settling = true;
+    cx.spawn(async (cx) => {
+      try {
+        const now = Date.now();
+        for (const [rid, p] of [...this.pending]) {
+          const res = parseJson(await readData(this.dir, p.on, `dashboard/requests/${safe(p.id)}.result.json`));
+          if (res?.id === rid) { this.pending.delete(rid); p.resolve(res); }
+          else if (now - p.at > ANSWER_MS) { this.pending.delete(rid); p.resolve({ ok: false, error: "no answer from the session in 20 s (is it running on the current omo-mods?)" }); }
+        }
+      } finally { this.settling = false; }
+      cx.notify();
+    });
+  }
+}

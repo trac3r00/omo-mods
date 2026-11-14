@@ -1,5 +1,6 @@
 export const DEFAULT_CONFIG = {
     paidPolicy: "last-resort",
+    preferSubscription: true,
     steering: true,
     routing: "priority",
     accountPriority: {},

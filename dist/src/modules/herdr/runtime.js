@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
-import { classifySample, clientSockets, freezeSummary, parseNetstat, recoverClient, stuckHelpers } from "./freeze.js";
+import { classifySample, clientSockets, freezeSummary, keepsWindowOpen, parseNetstat, recoverClient, stuckHelpers } from "./freeze.js";
 const run = promisify(execFile);
 export function herdrDir(dataDir) {
     return join(dataDir, "herdr");
@@ -92,14 +92,15 @@ export function saveEvidence(dataDir, event, action, now = Date.now()) {
     writeFileSync(path, head.join("\n"));
     return path;
 }
-export async function handleFreeze(dataDir, event, policy) {
+export async function handleFreeze(dataDir, event, policy, manual = false) {
     if (policy === "off")
         return { event, evidence: "", freed: false, ended: false, reattached: false };
     const terminal = await terminalOf(event.pid);
     let freed = false;
     let ended = false;
     let reattached = false;
-    if (policy === "recover") {
+    const kept = policy === "recover" && keepsWindowOpen(event, manual);
+    if (policy === "recover" && !kept) {
         ({ freed, ended, reattached } = await recoverClient(event, {
             responsive: async (pid) => {
                 const verdict = classifySample(await sampleProcess(pid));
@@ -118,9 +119,9 @@ export async function handleFreeze(dataDir, event, policy) {
             reattach: (tty) => reattach(terminal, tty),
         }));
     }
-    const action = policy === "notify" ? "notified" : freed ? "ended the stuck notification helper; the window kept running" : reattached ? "ended the frozen window and re-attached" : ended ? "ended the frozen window" : "could not end the frozen window";
+    const action = policy === "notify" ? "notified" : kept ? "notified; left the window open while its terminal catches up" : freed ? "ended the stuck notification helper; the window kept running" : reattached ? "ended the frozen window and re-attached" : ended ? "ended the frozen window" : "could not end the frozen window";
     const evidence = saveEvidence(dataDir, event, action);
-    const next = freed ? "Ended the stuck notification helper; the window is responsive again." : reattached ? "It re-attached in the same tab." : ended ? "Type herdr in that terminal to re-attach." : policy === "notify" ? "Close that window and run herdr to re-attach, or: omo-mods herdr recover" : "Close that window and run herdr again.";
+    const next = kept ? "Bring that terminal window forward; it resumes once the terminal reads again. If it stays frozen: omo-mods herdr recover" : freed ? "Ended the stuck notification helper; the window is responsive again." : reattached ? "It re-attached in the same tab." : ended ? "Type herdr in that terminal to re-attach." : policy === "notify" ? "Close that window and run herdr to re-attach, or: omo-mods herdr recover" : "Close that window and run herdr again.";
     await desktopNotify("Herdr window froze", `${freezeSummary(event)} ${next}`);
     return { event, evidence, freed, ended, reattached };
 }

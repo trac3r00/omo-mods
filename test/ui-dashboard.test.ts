@@ -1,18 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionUIContext } from "@code-yeongyu/senpi";
 import { collectTasks, sessionTasks, taskFromRecord } from "../src/modules/activity/collect.ts";
 import { liveFromLog } from "../src/modules/activity/detail.ts";
-import { compactViewport, dashboardSize } from "../src/modules/dashboard/autosize.ts";
 import { JobBook, jobFailed, jobKey, opensOwnTab } from "../src/modules/dashboard/jobs.ts";
 import { applyEntry, emptyView, hitRate, SessionLogFollower, todoProgress, todosFromPayload } from "../src/modules/dashboard/log.ts";
-import { OMO_ROW, pooledWindows, quotaLines, quotaSummaryLines, renderClock, renderRoster } from "../src/modules/dashboard/render.ts";
-import { nativeTaskWidgetHidden, routeTaskWidget } from "../src/modules/dashboard/task-widget.ts";
-import { ChatWindow } from "../src/modules/dashboard/window.ts";
-import { selectedQuota } from "../src/modules/dashboard/watch.ts";
-import type { AccountView, ProviderView } from "../src/modules/usage/view.ts";
+import dashboardModule from "../src/modules/dashboard/index.ts";
+import { agentPaneCommand, readDashboardConfig, readOwner, readSlots, writeDashboardConfig } from "../src/modules/dashboard/config.ts";
+import { syncAgentPanes } from "../src/modules/dashboard/agents.ts";
+import { isSessionPaneView } from "../src/modules/dashboard/teardown.ts";
+import { readHud } from "../src/modules/dashboard/hud.ts";
+import { sessionIdentityPath } from "../src/modules/usage/store.ts";
+import { readJobs } from "../src/modules/dashboard/jobs.ts";
+import { Hub } from "../src/hub/hub.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { Screen } from "../src/shared/screen.ts";
 
@@ -83,9 +84,6 @@ test("workflow metadata adds unspawned nodes once and excludes foreign sessions"
 	writeFileSync(join(runs, "foreign.json"), JSON.stringify({ ...run, runId: "foreign", parentSessionId: "other", rootSessionId: "other" }));
 	const owned = sessionTasks(collectTasks(NOW, [tasks]), "main", [tasks]);
 	expect(owned.map(task => [task.dagNodeId, task.state]).sort()).toEqual([["failed", "failed"], ["live", "running"], ["waiting", "queued"]]);
-	const rows = new Map<number, string>();
-	renderRoster({ tasks: owned, paneByTask: {}, limit: 4, rows, now: NOW }, 100, 12);
-	expect(new Set([...rows.values()].filter(id => id !== OMO_ROW))).toEqual(new Set(owned.map(task => task.id)));
 	rmSync(tasks, { recursive: true });
 	expect(collectTasks(NOW, [tasks]).some(task => task.dagNodeId === "failed")).toBe(true);
 });
@@ -116,89 +114,7 @@ test("job snapshots end missing jobs, preserve failure outcomes, and reset sessi
 	expect(book.jobs()).toEqual([]);
 });
 
-function account(name: string, used: number, plan = "max20x"): AccountView {
-	return { provider: "anthropic-subscription", account: name, label: name, source: "subscription", models: [], subLimits: [], tier: "included", fetchedAt: NOW,
-		active: false, blockedByUs: false, priorityRank: 0, provenance: "official", plan,
-		windows: [{ id: "five", label: "Session (5h)", kind: "5h", usedPercent: used, resetsAt: NOW + 3_600_000 }, { id: "week", label: "Weekly", kind: "weekly", usedPercent: used, resetsAt: NOW + 86_400_000 }] };
-}
-test("quota pooling weights plans and keeps five-hour values and account identities visible", () => {
-	const accounts = [account("default", 100, "max5x"), account("second", 12), account("third", 44)];
-	expect(pooledWindows(accounts).map(window => [window.kind, Math.round(window.usedPercent), window.accounts])).toEqual([["5h", 36, 3], ["weekly", 36, 3]]);
-	const provider: ProviderView = { id: "anthropic-subscription", title: "Claude", notes: [], accounts };
-	const quota = { providers: [provider], api: [] };
-	const selected = selectedQuota(quota, { pid: 42, providers: { "anthropic-subscription": { lastUsed: "second", pin: "third" } } }, 42);
-	expect(selected.providers[0]?.accounts.find(account => account.active)?.account).toBe("second");
-	expect(selected.providers[0]?.pin).toBe("third");
-	expect(selectedQuota(quota, { pid: 42, providers: {} }, 43)).toBe(quota);
-	const detail = strip(quotaLines(selected, 100, NOW));
-	for (const account of accounts) expect(detail.split("\n").some(line => line.includes(account.account) && /\s5h\s/.test(line))).toBe(true);
-	for (const value of ["default", "second", "third", "12", "44", "100"]) expect(detail).toContain(value);
-	expect(strip(quotaSummaryLines(selected, 100, NOW))).toContain("week");
-});
-
-test("native widget routing restores latest content and removals without disturbing unrelated widgets", () => {
-	const writes: Array<{ key: string; content: unknown }> = [];
-	const ui: Pick<ExtensionUIContext, "setWidget"> = { setWidget: (key, content) => { writes.push({ key, content }); } };
-	const original = ui.setWidget;
-	const route = routeTaskWidget(ui);
-	try {
-		route.setHidden(true);
-		ui.setWidget("omo-task", ["first"]);
-		ui.setWidget("omo-task", ["latest"]);
-		ui.setWidget("omo-dag", ["node1"]);
-		ui.setWidget("unrelated", ["keep"]);
-		expect(writes.filter(write => write.content !== undefined)).toEqual([{ key: "unrelated", content: ["keep"] }]);
-		route.setHidden(false);
-		expect(writes).toContainEqual({ key: "omo-task", content: ["latest"] });
-		expect(writes).toContainEqual({ key: "omo-dag", content: ["node1"] });
-		route.setHidden(true);
-		ui.setWidget("omo-task", undefined);
-	} finally { route.dispose(); }
-	expect(ui.setWidget).toBe(original);
-	expect(writes.filter(write => write.key === "omo-task").at(-1)?.content).toBeUndefined();
-	expect(nativeTaskWidgetHidden({ subagentPane: true, columnOpen: true, zoomed: false, compact: false })).toBe(true);
-	expect(nativeTaskWidgetHidden({ subagentPane: true, columnOpen: true, zoomed: true, compact: false })).toBe(false);
-});
-
-test.each([[80, 24, true, 0, 0], [128, 36, false, 40, 8], [500, 200, false, 110, 20]] as const)(
-	"viewport %i by %i gives bounded dimensions", (width, height, compact, column, strip) => {
-		const area = { width, height };
-		expect(compactViewport(area)).toBe(compact);
-		expect(dashboardSize(area, "auto", "width")).toBe(column);
-		expect(dashboardSize(area, "auto", "height")).toBe(strip);
-	},
-);
-
-test("automatic compact zoom restores on expansion but respects manual zoom", async () => {
-	const state = { width: 100, zoomed: false };
-	const commands: string[][] = [];
-	const herdr = new Herdr(async args => {
-		commands.push(args);
-		if (args[1] === "zoom") state.zoomed = args[3] === "--on";
-		return JSON.stringify({ result: { layout: { zoomed: state.zoomed, focused_pane_id: "main", area: { width: state.width, height: 60 }, panes: [
-			{ pane_id: "main", rect: { width: 80, height: 40 } }, { pane_id: "strip", rect: { width: 100, height: 20 } },
-		] } } });
-	}, "main");
-	const window = new ChatWindow({ herdr, paneId: "main", changed: async () => {}, error: message => { throw new Error(message); }, redraw: () => {} });
-	await window.refresh();
-	expect(window.maximized).toBe(true);
-	state.width = 200;
-	await window.refresh();
-	expect(window.maximized).toBe(false);
-	await window.action("on");
-	state.width = 100;
-	await window.refresh();
-	state.width = 200;
-	await window.refresh();
-	expect(window.maximized).toBe(true);
-	expect(commands.filter(args => args[1] === "zoom")).toHaveLength(3);
-});
-
-test("clock retains the launched version and screen clipping prevents terminal wrap", () => {
-	const clock = strip(renderClock({ now: NOW, model: "fixture-model", omoVersion: "launch-version", omoUpdateVersion: "available-version", timeZone: "UTC" }, 80, 12));
-	expect(clock).toContain("fixture-model");
-	expect(clock).toContain("launch-version");
-	expect(clock).toContain("available-version");
+test("screen clipping prevents terminal wrap", () => {
 	const chunks: string[] = [];
 	const screen = new Screen({ write: text => { chunks.push(text); }, columns: 12, rows: 3 });
 	screen.enter();
@@ -210,4 +126,127 @@ test("clock retains the launched version and screen clipping prevents terminal w
 		expect(screen.draw(["next"])).toBe(true);
 	} finally { screen.leave(); }
 	expect(chunks.filter(chunk => chunk === "\x1b[?25h\x1b[?1049l")).toHaveLength(1);
+});
+
+// Legacy keys remain harmless, but cannot re-enable removed pane behavior.
+test("dashboard config ignores retired pane options and keeps tab settings", () => {
+	const dataDir = box();
+	mkdirSync(join(dataDir, "dashboard"));
+	writeFileSync(join(dataDir, "dashboard", "config.json"), JSON.stringify({ todoPane: true, actionsPane: true, stripHeight: 20, columnWidth: 80, bottomRow: "three", hud: "pane", quotaMode: "left", subagentPane: false, maxAgentPanes: 99, mouse: true }));
+	expect(readDashboardConfig(dataDir)).toEqual({ subagentPane: false, maxAgentPanes: 8, mouse: true, notify: true, links: true });
+	expect(writeDashboardConfig(dataDir, { maxAgentPanes: 2 })).toEqual({ subagentPane: false, maxAgentPanes: 2, mouse: true, notify: true, links: true });
+});
+
+test("subagents open one background tab without navigator splits and close when done", async () => {
+	const dataDir = box();
+	const commands: string[][] = [];
+	const herdr = new Herdr(async args => {
+		commands.push(args);
+		if (args[0] === "tab" && args[1] === "create") return JSON.stringify({ result: { tab: { tab_id: "tab" }, root_pane: { pane_id: "agent" } } });
+		if (args[0] === "pane" && args[1] === "get") return JSON.stringify({ result: { pane: { pane_id: args[2], workspace_id: "workspace" } } });
+		if (args[1] === "process-info") return JSON.stringify({ result: { process_info: { foreground_processes: [{ argv: agentPaneCommand("owner") }] } } });
+		if ((args[0] === "pane" && args[1] === "run") || (args[0] === "tab" && args[1] === "close")) return "{}";
+		throw new Error("Unexpected Herdr command: " + args.join(" "));
+	}, "owner", { wait: async () => { throw new Error("Readiness must not poll"); } });
+	const task = taskFromRecord({ task_id: "st_tab", status: "running", parent_session_id: "main", updated_at: new Date(NOW).toISOString() }, NOW, NOW);
+	if (!task) throw new Error("Invalid task fixture");
+	const deps = { herdr, dataDir, ownerPane: "owner", now: () => NOW };
+	expect(await syncAgentPanes(deps, [task], 2)).toEqual({ opened: ["agent"], assigned: ["st_tab"], closed: [] });
+	expect(readSlots(dataDir, "owner")).toEqual([{ paneId: "agent", tabId: "tab", taskId: "st_tab", assignedAt: NOW }]);
+	expect(commands.find(args => args[0] === "tab" && args[1] === "create")).toContain("--no-focus");
+	expect(commands.some(args => args[1] === "split")).toBe(false);
+	expect(await syncAgentPanes(deps, [], 2)).toEqual({ opened: [], assigned: [], closed: ["agent"] });
+	expect(commands.at(-1)).toEqual(["tab", "close", "tab"]);
+});
+
+test.each(["agent", "todo", "stats", "quota", "clock", "session", "roster", "actions", "activity"])("reload selects only dashboard agent processes, not %s", view => {
+	expect(isSessionPaneView(["bun", "/repo/bin/omo-mods.ts", "dashboard", view, "--owner", "owner"], "owner")).toBe(view === "agent");
+	expect(isSessionPaneView(["bun", "/repo/bin/omo-mods.ts", "dashboard", view, "--owner", "other"], "owner")).toBe(false);
+});
+
+type Handler = (event: unknown, context: unknown) => Promise<unknown>;
+test.each(["legacy", "core"])("%s publishes HUD todos without panes, footer replacement or widgets", async host => {
+	const root = box();
+	const dataDir = join(root, "omo-mods");
+	const sessionFile = join(root, "session.jsonl");
+	const todos = [{ name: "Build", tasks: [{ content: "Publish todo snapshot", status: "pending" }] }];
+	writeFileSync(sessionFile, line({ type: "custom", customType: "senpi.todo-state", data: { phases: todos } }));
+	appendFileSync(sessionFile, line(message({ role: "assistant", usage: { input: 10, output: 2 }, content: [] })));
+	writeDashboardConfig(dataDir, { subagentPane: false });
+	const saved = new Map(["HOME", "SENPI_BRAND", "HERDR_ENV", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HERDR_APP_HOME"].map(key => [key, process.env[key]]));
+	const handlers = new Map<string, Handler>();
+	const forwarded = new Map<string, string>();
+	const setStatus = (key: string, text: string | undefined) => { if (text === undefined) forwarded.delete(key); else forwarded.set(key, text); };
+	const now = spyOn(Date, "now").mockReturnValue(NOW);
+	const ctx = { agentDir: root, cwd: root, mode: "tui", hasUI: true,
+		modelRegistry: { getAvailable: () => [] }, isProjectTrusted: () => true,
+		sessionManager: { getSessionId: () => "fixture", getSessionDir: () => root, getSessionFile: () => sessionFile, getSessionName: () => "Fixture", getUsageTotals: () => ({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cost: 0.1 }) },
+		getContextUsage: () => ({ tokens: 12, contextWindow: 100, percent: 12 }),
+		ui: { setStatus, setFooter: () => { throw new Error("Native footer must stay"); }, setWidget: () => { throw new Error("Native widgets must stay"); } },
+	};
+	const invoke = async (name: string, event: unknown = {}) => {
+		const handler = handlers.get(name);
+		if (!handler) throw new Error("Missing handler " + name);
+		await handler(event, ctx);
+	};
+	try {
+		process.env.HOME = root;
+		writeDashboardConfig(dataDir, { links: false });
+		process.env.HERDR_APP_HOME = join(root, "no-app-panels");
+		process.env.SENPI_BRAND = JSON.stringify({ displayVersion: "fixture-dashboard" });
+		if (host === "legacy") { process.env.HERDR_ENV = "1"; process.env.HERDR_PANE_ID = "fixture"; delete process.env.HC_TERMINAL_ID; }
+		else { delete process.env.HERDR_ENV; delete process.env.HERDR_PANE_ID; process.env.HC_TERMINAL_ID = "fixture"; }
+		const cacheDir = join(root, ".local", "state", "omo-mods");
+		mkdirSync(cacheDir, { recursive: true });
+		writeFileSync(join(cacheDir, "version-fixture-dashboard.json"), JSON.stringify({ current: "fixture-dashboard", checkedAt: NOW }));
+		dashboardModule({ on: (name: string, handler: Handler) => handlers.set(name, handler), registerCommand: () => {}, registerMarkdownTransformer: () => {},
+			getThinkingLevel: () => "medium", getCommands: () => [], getMcpServers: () => [],
+		} as never, new Hub(0));
+		await invoke("session_start");
+		expect(readOwner(dataDir, "fixture")).toMatchObject({ sessionId: "fixture", sessionFile });
+		expect(readJobs(dataDir, "fixture")).toMatchObject({ sessionId: "fixture", jobs: [] });
+		expect(readHud(dataDir, "fixture")).toMatchObject({ todos, statuses: {}, omoVersion: "fixture-dashboard",
+			sessionId: "fixture", cwd: root, sessionFile, lastRunAt: statSync(sessionFile).mtimeMs, totals: { requests: 1 } });
+		expect(JSON.parse(readFileSync(join(dataDir, "dashboard", "roster", "fixture.json"), "utf8"))).toMatchObject({ sessionId: "fixture", subagents: [], runners: [] });
+		const path = join(dataDir, "dashboard", "hud", "fixture.json");
+		const inode = statSync(path).ino;
+		now.mockReturnValue(NOW + 1_000);
+		await invoke("tool_execution_end", { toolName: "read", toolCallId: "read" });
+		expect(statSync(path).ino).toBe(inode);
+		await invoke("thinking_level_select");
+		expect(statSync(path).ino).not.toBe(inode);
+		expect(readHud(dataDir, "fixture")).toMatchObject({ thinking: "medium", host: expect.any(String), updatedAt: NOW + 1_000 });
+		const pluginsPath = join(dataDir, "dashboard", "plugins", "fixture.json");
+		const pluginInode = statSync(pluginsPath).ino;
+		mkdirSync(join(dataDir, "usage"), { recursive: true });
+		writeFileSync(sessionIdentityPath(dataDir, "fixture"), JSON.stringify({ providers: { "fixture-provider": { pin: "routing", lastUsed: "selected-account" } } }));
+		await invoke("model_select", { model: { provider: "fixture-provider", id: "selected", reasoning: true } });
+		expect(statSync(pluginsPath).ino).not.toBe(pluginInode);
+		expect(readHud(dataDir, "fixture")).toMatchObject({ provider: "fixture-provider", model: "selected:medium", account: { provider: "fixture-provider", name: "selected-account" } });
+		expect(JSON.parse(readFileSync(pluginsPath, "utf8")).current).toEqual({ provider: "fixture-provider", model: "selected", thinking: "medium" });
+		const completed = [{ name: "Build", tasks: [{ content: "Publish todo snapshot", status: "completed" }] }];
+		await invoke("tool_execution_end", { toolName: "todo", toolCallId: "todo", isError: false, result: { details: { schema: "v2", phases: completed } } });
+		expect(JSON.parse(readFileSync(path, "utf8")).todos).toEqual(completed);
+		expect(readHud(dataDir, "fixture")?.updatedAt).toBe(NOW + 1_000);
+		now.mockReturnValue(NOW + 6_000);
+		await invoke("tool_execution_end", { toolName: "read", toolCallId: "read" });
+		expect(readHud(dataDir, "fixture")?.updatedAt).toBe(NOW + 6_000);
+		ctx.ui.setStatus("other-extension", "indexing");
+		await invoke("tool_execution_end", { toolName: "read", toolCallId: "status" });
+		expect(readHud(dataDir, "fixture")?.statuses).toEqual({ "other-extension": "indexing" });
+		expect(forwarded.get("other-extension")).toBe("indexing");
+		ctx.ui.setStatus("other-extension", undefined);
+		appendFileSync(sessionFile, line(message({ role: "assistant", usage: { input: 20, output: 3 }, content: [] })));
+		await invoke("tool_execution_end", { toolName: "read", toolCallId: "request" });
+		expect(readHud(dataDir, "fixture")).toMatchObject({ statuses: {}, totals: { requests: 2 }, lastRunAt: statSync(sessionFile).mtimeMs });
+	} finally {
+		try {
+			if (handlers.has("session_shutdown")) await invoke("session_shutdown", { reason: "reload" });
+			expect(ctx.ui.setStatus).toBe(setStatus);
+		}
+		finally {
+			now.mockRestore();
+			for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	}
 });

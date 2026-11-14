@@ -11,7 +11,6 @@ export interface SetupState {
 	providers: Array<{ id: string; type: string; accounts: Array<{ name: string; label?: string; blocked: boolean }>; pinned?: string }>;
 	customProviders: Array<{ id: string; baseUrl?: string; api?: string; models: number; hasKey: boolean }>;
 	modules: { profile: "full" | "lite"; available: Array<{ id: string; description: string; enabled: boolean }> };
-	remote: { available: boolean; text: string };
 	errors: string[];
 }
 
@@ -67,7 +66,7 @@ function named(value: unknown): Array<[string, Record<string, unknown>]> {
 	return isRecord(value) ? Object.entries(value).filter((e): e is [string, Record<string, unknown>] => isRecord(e[1])) : [];
 }
 
-export function readSetupState(o: { agentDir: string; home: string; dataDir: string; moduleInfo: readonly { id: string; description: string }[]; remoteText?: string; remoteAvailable?: boolean }): SetupState {
+export function readSetupState(o: { agentDir: string; home: string; dataDir: string; moduleInfo: readonly { id: string; description: string }[] }): SetupState {
 	const errors: string[] = [];
 	const jsonc = join(o.home, ".omo", "omo.jsonc");
 	const json = join(o.home, ".omo", "omo.json");
@@ -140,7 +139,6 @@ export function readSetupState(o: { agentDir: string; home: string; dataDir: str
 		providers,
 		customProviders,
 		modules: { profile: config.profile, available },
-		remote: { available: o.remoteAvailable ?? false, text: o.remoteText ?? "" },
 		errors,
 	};
 }

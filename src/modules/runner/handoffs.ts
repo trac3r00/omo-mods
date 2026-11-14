@@ -1,8 +1,8 @@
 import { basename, join } from "node:path";
 import { readJson, writeJsonAtomic } from "../usage/util.ts";
 import { configPath, readRunnerConfig } from "./config.ts";
-import { readSpaces, type SpaceRecord, spacesPath } from "./launch.ts";
-import { probeAll, type RemoteSession, type RunnerStatus, type TodoCount } from "./remote.ts";
+import { listPanes, readSpaces, type HerdrPane, type SpaceRecord, spacesPath } from "./launch.ts";
+import { expandSessionPath, probeAll, type RemoteSession, type RunnerStatus, type TodoCount } from "./remote.ts";
 
 /** Work handed off to an omo-runner from this machine (`omo-mods runner run|resume`), as the Agents pane lists it. */
 export interface RunnerHandoff {
@@ -16,11 +16,21 @@ export interface RunnerHandoff {
 	workflow?: string;
 	todo?: TodoCount;
 	lastAt: number;
+	sessionId?: string;
+	cwd?: string;
+	terminal?: string;
+	canResume?: boolean;
+	state?: "failed" | "stalled";
+	failed?: boolean;
+	error?: string;
+	logTail?: string;
+	lastHeartbeatAt?: number;
 }
 
 const HANDOFF_WINDOW_MS = 48 * 3_600_000;
 const MAX_HANDOFFS = 6;
 const PROBE_EVERY_MS = 30_000;
+export const RUNNER_STALE_MS = 3 * 60_000;
 
 export function statusCachePath(dataDir: string): string {
 	return join(dataDir, "runner", "status.json");
@@ -30,13 +40,13 @@ export function writeStatusCache(dataDir: string, statuses: readonly RunnerStatu
 	writeJsonAtomic(statusCachePath(dataDir), { at, statuses });
 }
 
-function readStatusCache(dataDir: string): { at: number; statuses: RunnerStatus[] } | undefined {
+export function readStatusCache(dataDir: string): { at: number; statuses: RunnerStatus[] } | undefined {
 	const raw = readJson<{ at?: unknown; statuses?: unknown }>(statusCachePath(dataDir), {});
 	return typeof raw.at === "number" && Array.isArray(raw.statuses) ? { at: raw.at, statuses: raw.statuses as RunnerStatus[] } : undefined;
 }
 
 /** The newest handoffs of the last two days, each matched to its runner session by id, else by its repository folder. */
-export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly RunnerStatus[], now: number): RunnerHandoff[] {
+export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly RunnerStatus[], now: number, panes: readonly HerdrPane[] = []): RunnerHandoff[] {
 	const rows: RunnerHandoff[] = [];
 	const seen = new Set<string>();
 	for (const space of [...spaces].sort((a, b) => b.openedAt - a.openedAt)) {
@@ -45,19 +55,34 @@ export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly R
 		const sessions = status?.sessions ?? [];
 		const session: RemoteSession | undefined = space.sessionId
 			? sessions.find((s) => s.id === space.sessionId)
-			: sessions.filter((s) => s.cwd === space.remoteDir).sort((a, b) => b.lastAt - a.lastAt)[0];
+			: sessions.filter((s) => s.cwd === expandSessionPath(space.remoteDir, s)).sort((a, b) => b.lastAt - a.lastAt)[0];
 		const key = session ? `${space.runner}:${session.id}` : `${space.runner}:${space.remoteDir}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
+		const heartbeat = session?.lastHeartbeatAt ?? status?.checkedAt;
+		const handoff = space.handoffId ? status?.handoffs?.find((handoff) => handoff.id === space.handoffId) : undefined;
+		const error = status?.error || (status && !status.up ? "Runner host is unreachable" : undefined)
+			|| (handoff?.exitCode !== undefined && handoff.exitCode !== 0 ? `Runner exited with code ${handoff.exitCode}` : undefined)
+			|| (handoff?.state === "running" && !handoff.alive ? "Runner process disappeared without an exit status" : undefined)
+			|| (handoff?.state !== "ended" ? session?.error || (session?.exitCode !== undefined && session.exitCode !== 0 ? `Runner exited with code ${session.exitCode}` : undefined) : undefined);
+		// Transcript activity is not a heartbeat: an idle, reachable session is healthy.
+		const stalled = !error && status !== undefined && heartbeat !== undefined && now - heartbeat > RUNNER_STALE_MS;
 		rows.push({
 			runner: space.runner,
 			repo: basename(space.remoteDir),
 			title: session?.title ?? "",
 			up: status?.up ?? false,
-			live: session?.live ?? false,
+			live: handoff ? handoff.state === "running" && handoff.alive : session?.live ?? false,
 			...(session?.workflow ? { workflow: session.workflow } : {}),
 			...(session?.todo ? { todo: session.todo } : {}),
 			lastAt: session?.lastAt ?? space.openedAt,
+			...(session?.id || space.sessionId ? { sessionId: session?.id ?? space.sessionId } : {}),
+			cwd: session?.cwd ?? space.remoteDir,
+			canResume: !!session && !!status?.up && !session.live,
+			...(error || stalled ? { state: stalled ? "stalled" : "failed", failed: true, error: error ?? "Runner heartbeat is stale; refresh the log and check the host" } : {}),
+			...(heartbeat !== undefined ? { lastHeartbeatAt: heartbeat } : {}),
+			...(session?.logTail ? { logTail: session.logTail } : {}),
+			...(panes.some((pane) => pane.pane_id === space.paneId) ? { terminal: space.paneId } : {}),
 		});
 	}
 	return rows;
@@ -65,32 +90,59 @@ export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly R
 
 /**
  * Keeps the handoff rows current for a pane: the probe runs over ssh in the background, at most every
- * PROBE_EVERY_MS across every pane on this machine (they share the status cache), and only while there are handoffs.
+ * PROBE_EVERY_MS using the shared status cache, and only while there are handoffs.
+ * Dashboard mode includes every configured host, even without handoffs, with a 60-second cache.
  */
 export class HandoffWatch {
 	private refreshing: Promise<void> | undefined;
 	private readonly dataDir: string;
 	private readonly probe: (names: readonly string[]) => Promise<RunnerStatus[]>;
+	private panes: HerdrPane[] = [];
+	private readonly dashboard: boolean;
+	private readonly paneList: typeof listPanes;
 
-	constructor(dataDir: string, probe?: (names: readonly string[]) => Promise<RunnerStatus[]>) {
+	constructor(dataDir: string, probe?: (names: readonly string[]) => Promise<RunnerStatus[]>, dashboard = false, paneList = listPanes) {
 		this.dataDir = dataDir;
+		this.dashboard = dashboard;
+		this.paneList = paneList;
 		this.probe = probe ?? ((names) => probeAll(readRunnerConfig(configPath(dataDir)).runners.filter((runner) => names.includes(runner.name))));
 	}
 
 	rows(now: number): RunnerHandoff[] {
 		const spaces = readSpaces(spacesPath(this.dataDir)).filter((space) => now - space.openedAt <= HANDOFF_WINDOW_MS);
-		if (spaces.length === 0) return [];
+		if (spaces.length === 0 && !this.dashboard) return [];
 		const cache = readStatusCache(this.dataDir);
-		if (!this.refreshing && (!cache || now - cache.at >= PROBE_EVERY_MS)) {
-			const names = [...new Set(spaces.map((space) => space.runner))];
+		if (!this.refreshing && (!cache || now - cache.at >= (this.dashboard ? 60_000 : PROBE_EVERY_MS))) {
+			const names = this.dashboard ? readRunnerConfig(configPath(this.dataDir)).runners.map((runner) => runner.name) : [...new Set(spaces.map((space) => space.runner))];
 			this.refreshing = this.probe(names)
-				.then((statuses) => writeStatusCache(this.dataDir, statuses, now))
-				.catch(() => writeStatusCache(this.dataDir, cache?.statuses ?? [], now))
+				.then((statuses) => writeStatusCache(this.dataDir, statuses.map((status) => !status.up || status.error
+					? { ...status, sessions: cache?.statuses.find((old) => old.runner.name === status.runner.name)?.sessions ?? status.sessions }
+					: status), now))
+				.catch((error: unknown) => {
+					const config = readRunnerConfig(configPath(this.dataDir));
+					writeStatusCache(this.dataDir, config.runners.filter((runner) => names.includes(runner.name)).map((runner) => ({
+						runner, up: false, error: error instanceof Error ? error.message : String(error),
+						sessions: cache?.statuses.find((status) => status.runner.name === runner.name)?.sessions ?? [], checkedAt: now,
+					})), now);
+				})
+				.then(async () => {
+					if (this.dashboard && spaces.length > 0) this.panes = await this.paneList();
+				})
+				.catch(() => { this.panes = []; })
 				.finally(() => {
 					this.refreshing = undefined;
 				});
 		}
-		return handoffRows(spaces, cache?.statuses ?? [], now);
+		return handoffRows(spaces, cache?.statuses ?? [], now, this.panes);
+	}
+
+	hosts(): Array<{ host: string; reachable: boolean; detail?: string; sessions: number }> {
+		const statuses = readStatusCache(this.dataDir)?.statuses ?? [];
+		return readRunnerConfig(configPath(this.dataDir)).runners.map((runner) => {
+			const status = statuses.find((status) => status.runner.name === runner.name);
+			return { host: runner.name, reachable: status?.up ?? false, sessions: status?.sessions.length ?? 0,
+				...(!status ? { detail: "Not checked yet" } : status.error ? { detail: status.error } : {}) };
+		});
 	}
 
 	settled(): Promise<void> {

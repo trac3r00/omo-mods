@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import { routeProviders } from "../src/modules/usage/routing.ts";
-import { ApiFallbackRouter, decideFallback, type ModelRef } from "../src/modules/usage/api-fallback.ts";
+import { ApiFallbackRouter, decideFallback, type ModelRef } from "../src/modules/usage/subscription-fallback.ts";
 import { EMPTY_BURN, neededPercent, noteRunStart, noteUsageReading } from "../src/modules/usage/burn.ts";
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
 import { accountChoices } from "../src/modules/usage/account-choices.ts";
@@ -61,6 +61,9 @@ function pool(initial: unknown, slots: SlotView[] = []) {
 const slots = (names: string[]): SlotView[] => names.map((name) => ({ provider: CODEX, lane: "stored", name }));
 function reading(account: string, tier: AccountUsage["tier"] = "included", extra: Partial<AccountUsage> = {}): AccountUsage {
 	return { provider: CODEX, account, label: account, source: "subscription", windows: [{ id: "primary", label: "5h", kind: "5h", usedPercent: tier === "exhausted" ? 100 : 20, resetsAt: NOW + 60_000 }], subLimits: [], models: [], tier, fetchedAt: NOW, ...extra };
+}
+function claude(account: string, tier: AccountUsage["tier"] = "included", extra: Partial<AccountUsage> = {}): AccountUsage {
+	return reading(account, tier, { provider: CLAUDE, ...extra });
 }
 
 test("API accounts prefer stored keys, scrub email labels and resolve refreshed OAuth tokens", async () => {
@@ -152,13 +155,13 @@ test.each([
 	{ tier: "exhausted", error: "failed" }, { tier: "exhausted", refreshError: "failed", fetchedAt: NOW - 180_001 },
 	{ tier: "exhausted", fetchedAt: NOW - 180_001 },
 ] satisfies Partial<AccountUsage>[])("API fallback requires every login to be freshly exhausted: %j", (extra) => {
-	expect(decideFallback({ model: { provider: CODEX, id: "gpt-6-luna" }, fallback: undefined, accounts: [reading("a", "exhausted"), reading("b", "exhausted", extra)], apiModelReady: () => true, now: NOW, maxAgeMs: 180_000 }).kind).toBe("stay");
+	expect(decideFallback({ model: { provider: CODEX, id: "gpt-6-luna" }, fallback: undefined, accounts: [reading("a", "exhausted"), reading("b", "exhausted", extra)], modelReady: () => true, preferSubscription: true, now: NOW, maxAgeMs: 180_000 }).kind).toBe("stay");
 });
 
 test("a failed refresh keeps a fresh exhausted reading as proof", () => {
 	const limited = { provider: CLAUDE, refreshError: "usage endpoint returned HTTP 429", fetchedAt: NOW - 60_000 };
 	const accounts = [reading("a", "exhausted", limited), reading("b", "exhausted", limited)];
-	expect(decideFallback({ model: { provider: CLAUDE, id: "claude-opus-5-5" }, fallback: undefined, accounts, apiModelReady: () => true, now: NOW, maxAgeMs: 180_000 })).toMatchObject({ kind: "fallback", to: { provider: "anthropic-api" } });
+	expect(decideFallback({ model: { provider: CLAUDE, id: "claude-opus-5-5" }, fallback: undefined, accounts, modelReady: () => true, preferSubscription: true, now: NOW, maxAgeMs: 180_000 })).toMatchObject({ kind: "fallback", to: { provider: "anthropic-api" } });
 });
 
 test.each([
@@ -170,7 +173,7 @@ test.each([
 	const claude = "claude" in rest ? rest.claude : "exhausted";
 	const accounts = [reading("c", codex), reading("a", claude, { provider: CLAUDE }), reading("b", claude, { provider: CLAUDE })];
 	const model = { provider: CLAUDE, id: "claude-opus-5-5" };
-	expect(decideFallback({ model, fallback: undefined, accounts, apiModelReady: (provider) => (ready as readonly string[]).includes(provider), now: NOW, maxAgeMs: 180_000 })).toMatchObject(expected);
+	expect(decideFallback({ model, fallback: undefined, accounts, modelReady: (provider) => (ready as readonly string[]).includes(provider), preferSubscription: true, now: NOW, maxAgeMs: 180_000 })).toMatchObject(expected);
 });
 
 test.each([
@@ -187,11 +190,69 @@ test.each([
 	const router = new ApiFallbackRouter<ModelRef>(async (model) => { selected.push(model); router.noteModelSelected("s1"); return true; });
 	const follow = (model: ModelRef) => router.follow({ sessionId: "s1", model, registry: { find: (provider, id) => ({ provider, id }), hasConfiguredAuth: () => true }, store: s, now: NOW });
 	expect(await follow(codex)).toBe(true);
-	expect(router.tracking("s1")).toBe(subscription);
+	expect(router.tracking("s1")).toBe(true);
 	if (intervened) router.noteModelSelected("s1");
 	s.mergeAccounts([reading("a", "included", { provider: subscription })], NOW);
 	expect(await follow(api)).toBe(!intervened);
 	expect(selected).toEqual(intervened ? [api] : [api, codex]);
+});
+
+test.each([
+	{ tier: "included" },
+	{ tier: "paid" },
+	{ tier: "unknown" },
+	{ tier: "included", extra: { error: "auth stale - run /login" } },
+	{ tier: "included", extra: { fetchedAt: NOW - 180_001 } },
+] as Array<{ tier: AccountUsage["tier"]; extra?: Partial<AccountUsage> }>)("an API model moves to the subscription while its quota is not proven spent: %j", ({ tier, extra }) => {
+	const decision = decideFallback({
+		model: { provider: "anthropic", id: "claude-opus-5-5" },
+		fallback: undefined,
+		accounts: [claude("rtcminseo", tier, extra), claude("default", "exhausted")],
+		modelReady: () => true,
+		preferSubscription: true,
+		now: NOW,
+		maxAgeMs: 180_000,
+	});
+	expect(decision).toMatchObject({ kind: "prefer", to: { provider: CLAUDE, id: "claude-opus-5-5" } });
+});
+
+test("an API model stays on the API only when every subscription login is proven spent or the twin is missing", () => {
+	const model = { provider: "anthropic", id: "claude-opus-5-5" };
+	const decide = (extra: { accounts: AccountUsage[]; modelReady?: (provider: string, id: string) => boolean; preferSubscription?: boolean }) => decideFallback({
+		model,
+		fallback: undefined,
+		accounts: extra.accounts,
+		modelReady: extra.modelReady ?? (() => true),
+		preferSubscription: extra.preferSubscription ?? true,
+		now: NOW,
+		maxAgeMs: 180_000,
+	});
+	expect(decide({ accounts: [claude("a", "exhausted"), claude("b", "exhausted")] }).kind).toBe("stay");
+	expect(decide({ accounts: [claude("a")], preferSubscription: false }).kind).toBe("stay");
+	expect(decide({ accounts: [claude("a")], modelReady: (provider) => provider === "anthropic" }).kind).toBe("stay");
+});
+
+test("the router spends the Claude subscription first and falls back to the API only once it is spent", async () => {
+	const s = store();
+	const api = { provider: "anthropic", id: "claude-opus-5-5" };
+	const subscription = { provider: CLAUDE, id: "claude-opus-5-5" };
+	const selected: ModelRef[] = [];
+	s.mergeAccounts([claude("rtcminseo")], NOW);
+	const router = new ApiFallbackRouter<ModelRef>(async (model) => { selected.push(model); router.noteModelSelected("s1"); return true; });
+	const follow = (model: ModelRef) => router.follow({
+		sessionId: "s1",
+		model,
+		registry: { find: (provider, id) => ({ provider, id }), hasConfiguredAuth: () => true },
+		store: s,
+		now: NOW,
+	});
+	expect(await follow(api)).toBe(true);
+	expect(await follow(subscription)).toBe(false);
+	expect(router.tracking("s1")).toBe(true);
+	s.mergeAccounts([claude("rtcminseo", "exhausted")], NOW);
+	expect(await follow(subscription)).toBe(true);
+	expect(selected).toEqual([subscription, api]);
+	expect(s.events().map((event) => event.kind)).toEqual(["switch", "switch"]);
 });
 
 test("burn math learns per-run headroom and discards reset baselines", () => {

@@ -22,17 +22,10 @@ export interface ActionContext {
 	remote: boolean;
 }
 
-export interface RemoteHub {
-	url: string;
-	close(): Promise<void>;
-}
-
 export interface RunningHub {
 	url: string;
 	port: number;
 	close(): Promise<void>;
-	/** `hosts` are the exact Host header values to accept; `url` is the address the phone opens. */
-	remote(bind: string, port: number, hosts: readonly string[], url: string, login: RemoteAuth): Promise<RemoteHub>;
 }
 
 const MAX_BODY = 256 * 1024;
@@ -123,18 +116,8 @@ function closeServer(server: Server, connections: ReadonlySet<Socket>): Promise<
 	});
 }
 
-export interface RemoteAuth {
-	/** Exchanges a passphrase or one-time pairing code for a long-lived device key; undefined when the secret is wrong. */
-	login(secret: string, deviceName: string): string | undefined;
-	device(token: string): boolean;
-}
-
-const LOGIN_WINDOW_MS = 60_000;
-const LOGIN_FAILURES = 5;
-
-function createHandler(options: { token: string; sections: () => ReadonlyMap<string, HubSection>; hostAllowed: (host: string) => boolean; login?: RemoteAuth }) {
+function createHandler(options: { token: string; sections: () => ReadonlyMap<string, HubSection>; hostAllowed: (host: string) => boolean }) {
 	const { token } = options;
-	const failures = new Map<string, number[]>();
 	return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 		try {
 			const host = req.headers.host ?? "";
@@ -148,23 +131,9 @@ function createHandler(options: { token: string; sections: () => ReadonlyMap<str
 				res.end(iconPng(Number(icon[1] ?? 180)));
 				return;
 			}
-			if (req.method === "POST" && url.pathname === "/api/login" && options.login) {
-				const ip = req.socket.remoteAddress ?? "?";
-				const now = Date.now();
-				const recent = (failures.get(ip) ?? []).filter((t) => now - t < LOGIN_WINDOW_MS);
-				if (recent.length >= LOGIN_FAILURES) return send(res, 429, '{"error":"too many attempts; wait a minute"}');
-				const body = await readBody(req, 4_096);
-				const device = typeof body.password === "string" ? options.login.login(body.password, typeof body.device === "string" ? body.device : "phone") : undefined;
-				if (device) {
-					failures.delete(ip);
-					return send(res, 200, JSON.stringify({ token: device }));
-				}
-				failures.set(ip, [...recent, now]);
-				return send(res, 401, '{"error":"wrong passphrase"}');
-			}
 			const headerToken = req.headers["x-omo-token"] as string | undefined;
 			const provided = headerToken ?? url.searchParams.get("token") ?? undefined;
-			if (!tokenMatches(token, provided) && !(options.login && provided && options.login.device(provided))) return send(res, 401, '{"error":"token required"}');
+			if (!tokenMatches(token, provided)) return send(res, 401, '{"error":"token required"}');
 			const sections = options.sections();
 			if (req.method === "GET" && url.pathname === "/api/sections") {
 				return send(res, 200, JSON.stringify([...sections.values()].map((s) => ({ id: s.id, title: s.title }))));
@@ -179,7 +148,7 @@ function createHandler(options: { token: string; sections: () => ReadonlyMap<str
 				if (headerToken === undefined) return send(res, 401, '{"error":"header token required for actions"}');
 				const section = sections.get(actionMatch[1]);
 				if (!section?.action) return send(res, 404, '{"error":"no such action"}');
-				return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: options.login !== undefined })));
+				return send(res, 200, JSON.stringify(await section.action(actionMatch[2], await readBody(req, section.maxBody), { remote: false })));
 			}
 			const streamMatch = /^\/api\/stream\/([a-z-]+)$/.exec(url.pathname);
 			if (req.method === "GET" && streamMatch?.[1]) {
@@ -199,8 +168,6 @@ function createHandler(options: { token: string; sections: () => ReadonlyMap<str
  * action route needs the per-launch token, which the page reads from the URL
  * fragment (never sent over the wire as part of a request line). Actions accept
  * the token only as a header, so a cross-site form post can never carry it.
- * The opt-in remote listener adds one route, a rate-limited passphrase login that
- * hands out the same token; everything else goes through the same checks.
  */
 export async function startHubServer(options: { port: number; sections: () => ReadonlyMap<string, HubSection>; infoPath: string }): Promise<RunningHub> {
 	const token = randomBytes(24).toString("hex");
@@ -229,25 +196,12 @@ export async function startHubServer(options: { port: number; sections: () => Re
 		url,
 		port: boundPort,
 		close: () => closeServer(server, connections),
-		async remote(bind: string, port: number, hosts: readonly string[], url: string, login: RemoteAuth): Promise<RemoteHub> {
-			const allowed = new Set(hosts);
-			const remote = createServer(createHandler({ token, sections: options.sections, hostAllowed: (h) => allowed.has(h), login }));
-			const remoteConnections = new Set<Socket>();
-			remote.on("connection", (socket) => {
-				remoteConnections.add(socket);
-				socket.once("close", () => remoteConnections.delete(socket));
-			});
-			await listen(remote, port, bind);
-			remote.unref();
-			return { url, close: () => closeServer(remote, remoteConnections) };
-		},
 	};
 }
 
 export class Hub {
 	private readonly sections = new Map<string, HubSection>();
 	private running: RunningHub | undefined;
-	private remote: RemoteHub | undefined;
 	private dataDir: string | undefined;
 	private readonly port: number;
 
@@ -269,25 +223,7 @@ export class Hub {
 		return tab ? `${this.running.url}&tab=${tab}` : this.running.url;
 	}
 
-	async openRemote(bind: string, port: number, hosts: readonly string[], url: string, login: RemoteAuth): Promise<string> {
-		await this.open();
-		await this.remote?.close();
-		this.remote = undefined;
-		this.remote = await (this.running as RunningHub).remote(bind, port, hosts, url, login);
-		return this.remote.url;
-	}
-
-	remoteUrl(): string | undefined {
-		return this.remote?.url;
-	}
-
-	async closeRemote(): Promise<void> {
-		await this.remote?.close();
-		this.remote = undefined;
-	}
-
 	async close(): Promise<void> {
-		await this.closeRemote();
 		await this.running?.close();
 		this.running = undefined;
 	}

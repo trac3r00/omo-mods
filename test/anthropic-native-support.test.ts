@@ -16,8 +16,10 @@ afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+// The engine lists only stored Claude CLI accounts (senpi#4436); a token-only stored account is hidden.
 const account = (name: string) => ({
 	name,
+	store: "claude-cli",
 	access: `fixture-access-${name}`,
 	refresh: `fixture-refresh-${name}`,
 	expires: 4_102_444_800_000,

@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
@@ -80,6 +80,31 @@ test.each([false, true])("bundled update protects user edits (%s)", (edited) => 
 	expect(readFileSync(join(target, "SKILL.md"), "utf8")).toBe(latest);
 	expect(f.skills.provenance()[target]?.hash).toBe(bundled.skillTreeHash(source));
 	expect(bundled.installBundledSkills(f.skills, f.pkg).updated).toEqual([]);
+});
+
+test("bundled sync adopts unrecorded identical copies and reports unrecorded edits", () => {
+	const f = fixture();
+	skill(join(f.pkg, "skills/alpha"), "alpha");
+	skill(join(f.pkg, "skills/beta"), "beta");
+	skill(join(f.pkg, "skills/gamma"), "gamma");
+	skill(join(f.pkg, "skills/delta"), "delta");
+	skill(join(f.custom, "alpha"), "alpha");
+	skill(join(f.custom, "delta"), "delta", "PRE_RENAME_BYTES");
+	f.skills.recordProvenance({ [join(f.custom, "delta")]: { source: "omo-extension (bundled)", importedAt: 0 } });
+	skill(join(f.custom, "beta"), "beta", "USER_BYTES");
+	skill(join(f.root, "elsewhere/gamma"), "gamma", "LINKED_BYTES");
+	symlinkSync(join(f.root, "elsewhere/gamma"), join(f.custom, "gamma"));
+	const first = bundled.installBundledSkills(f.skills, f.pkg);
+	expect([first.installed, first.updated, first.outdated]).toEqual([[], [], ["beta", "delta"]]);
+	expect(bundled.outdatedBundledSkills(f.skills, f.pkg)).toEqual(["beta", "delta"]);
+	expect(f.skills.provenance()[join(f.custom, "alpha")]?.hash).toBe(bundled.skillTreeHash(join(f.pkg, "skills/alpha")));
+	expect(f.skills.provenance()[join(f.custom, "gamma")]).toBeUndefined();
+	const latest = skill(join(f.pkg, "skills/alpha"), "alpha", "FIXTURE_V2");
+	skill(join(f.pkg, "skills/gamma"), "gamma", "FIXTURE_V2");
+	expect(bundled.installBundledSkills(f.skills, f.pkg).updated).toEqual(["alpha"]);
+	expect(readFileSync(join(f.custom, "alpha/SKILL.md"), "utf8")).toBe(latest);
+	expect(readFileSync(join(f.custom, "beta/SKILL.md"), "utf8")).toContain("USER_BYTES");
+	expect(readFileSync(join(f.custom, "gamma/SKILL.md"), "utf8")).toContain("LINKED_BYTES");
 });
 
 test.each([false, true])("retirement removes only unedited bundled copies (%s)", (edited) => {

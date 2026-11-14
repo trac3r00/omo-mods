@@ -29,8 +29,8 @@ test("overlapping refreshes and duplicate runners share a bounded remote scan", 
 	const first = probeAll([{ name: "r1" }, { name: "r1" }], exec);
 	const second = probeAll([{ name: "r1" }], exec);
 	expect(calls).toHaveLength(1);
-	expect(calls[0]?.argv.at(-1)).toStartWith("timeout -k 5s 15s ");
-	expect(calls[0]?.timeout).toBe(25_000);
+	expect(calls[0]?.argv.at(-1)).toStartWith("timeout -k 5s 45s ");
+	expect(calls[0]?.timeout).toBe(55_000);
 	gate.resolve({ code: 0, stdout: '{"sessions":[]}', stderr: "" });
 	expect((await first).every((status) => status.up)).toBe(true);
 	await second;

@@ -16,6 +16,14 @@ function sessionRefOf(ctx) {
 function isBlockedEvent(data) {
     return typeof data === "object" && data !== null && typeof data.id === "string" && typeof data.active === "boolean";
 }
+/** OmO's goal extension publishes this while a goal waits to resume itself (cache keep-warm backstop, provider retry, grace). */
+const GOAL_TIMER_EVENT = "goal_continuation_timer_state";
+function goalWaitOf(data) {
+    const event = data;
+    if (typeof event?.armed !== "boolean")
+        return null;
+    return event.armed ? (typeof event.kind === "string" ? event.kind : "monitor") : undefined;
+}
 /**
  * Herdr agent-state reporter for OmO. The file name matches `herdr-*.ts`, which is how OmO's
  * built-in reporter recognises a user reporter and stands down, so exactly one reporter owns
@@ -57,7 +65,13 @@ export function herdrCoreReporter(pi, write = writeTerminal) {
         unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
             if (!isBlockedEvent(data))
                 return;
-            active.setBlocked(data.id, data.active, data.label);
+            active.setBlocked(data.id, data.active, data.label, data.kind);
+            active.publish();
+        }), pi.events.on(GOAL_TIMER_EVENT, (data) => {
+            const wait = goalWaitOf(data);
+            if (wait === null)
+                return;
+            active.setGoalWait(wait);
             active.publish();
         }), pi.events.on("terminal_monitor_state", (data) => {
             const count = data?.activeCount;
@@ -78,6 +92,12 @@ export function herdrCoreReporter(pi, write = writeTerminal) {
         if (!reporter)
             return;
         reporter.setTurn(true);
+        reporter.publish();
+    });
+    pi.on("input", async (event) => {
+        if (!reporter || event.source !== "interactive")
+            return;
+        reporter.releaseDialogs();
         reporter.publish();
     });
     pi.on("agent_end", async (_event, ctx) => refresh(ctx));
@@ -124,7 +144,13 @@ export default function herdrOmoReporter(pi) {
         unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
             if (!isBlockedEvent(data))
                 return;
-            active.setBlocked(data.id, data.active, data.label);
+            active.setBlocked(data.id, data.active, data.label, data.kind);
+            void active.publish();
+        }), pi.events.on(GOAL_TIMER_EVENT, (data) => {
+            const wait = goalWaitOf(data);
+            if (wait === null)
+                return;
+            active.setGoalWait(wait);
             void active.publish();
         }), pi.events.on("terminal_monitor_state", (data) => {
             const count = data?.activeCount;
@@ -157,6 +183,12 @@ export default function herdrOmoReporter(pi) {
         active.setTurn(true);
         void active.claim(sessionRefOf(ctx));
         void active.publish().then(() => active.verify());
+    });
+    pi.on("input", async (event) => {
+        if (!reporter || event.source !== "interactive")
+            return;
+        reporter.releaseDialogs();
+        void reporter.publish();
     });
     const settle = (ctx) => {
         if (!reporter)

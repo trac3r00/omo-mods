@@ -41,6 +41,7 @@ export function taskFromRecord(raw, fileMtime, now) {
     const modelKey = isRecord(raw.resolved_model) && typeof raw.resolved_model.provider === "string" && typeof raw.resolved_model.model_id === "string" ? `${raw.resolved_model.provider}/${raw.resolved_model.model_id}` : undefined;
     const stats = statsFromRecord(raw.run_stats);
     const startedAt = ms(raw.started_at) ?? ms(raw.created_at);
+    const endedAt = ms(raw.completed_at) ?? ms(raw.ended_at);
     const owner = isRecord(raw.owner) && raw.owner.kind === "dag" ? raw.owner : undefined;
     return {
         id: raw.task_id,
@@ -51,6 +52,7 @@ export function taskFromRecord(raw, fileMtime, now) {
         ...(typeof raw.agent_type === "string" && raw.agent_type ? { agentType: raw.agent_type } : {}),
         ...(model ? { model } : {}),
         ...(startedAt === undefined ? {} : { startedAt }),
+        ...(endedAt === undefined ? {} : { endedAt }),
         updatedAt,
         depth: typeof raw.depth === "number" ? raw.depth : 1,
         sessions: [raw.parent_session_id, raw.root_session_id].filter((id) => typeof id === "string"),
@@ -193,9 +195,12 @@ export function taskDirs(cwd = process.cwd()) {
     roots.push(join(home, ".omo", "senpi-task"));
     return [...new Set(roots.map((root) => join(root, "tasks")))];
 }
+const taskRecords = new Map();
 export function collectTasks(now, dirs = taskDirs()) {
     const tasks = new Map();
-    for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
+    const roots = typeof dirs === "string" ? [dirs] : dirs;
+    const seen = new Set();
+    for (const dir of roots) {
         if (!existsSync(dir)) {
             addWorkflowTasks(tasks, dir, now);
             continue;
@@ -204,8 +209,16 @@ export function collectTasks(now, dirs = taskDirs()) {
             if (!name.endsWith(".json"))
                 continue;
             const path = join(dir, name);
+            seen.add(path);
             try {
-                const task = taskFromRecord(JSON.parse(readFileSync(path, "utf8")), statSync(path).mtimeMs, now);
+                const stat = statSync(path);
+                const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+                let record = taskRecords.get(path);
+                if (record?.stamp !== stamp) {
+                    record = { stamp, raw: JSON.parse(readFileSync(path, "utf8")) };
+                    taskRecords.set(path, record);
+                }
+                const task = taskFromRecord(record.raw, stat.mtimeMs, now);
                 if (!task || tasks.has(task.id))
                     continue;
                 const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled" || task.state === "interrupted";
@@ -219,6 +232,9 @@ export function collectTasks(now, dirs = taskDirs()) {
         }
         addWorkflowTasks(tasks, dir, now);
     }
+    for (const path of taskRecords.keys())
+        if (roots.includes(dirname(path)) && !seen.has(path))
+            taskRecords.delete(path);
     const order = { running: 0, queued: 1, failed: 2, interrupted: 3, done: 4, cancelled: 5, stale: 6 };
     return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
 }

@@ -1,5 +1,8 @@
+import { dirname, join } from "node:path";
+import { resolveAgentDir } from "../../shared/paths.js";
 import { isRecord, safeLabel } from "./util.js";
 import { refreshClaudeToken } from "./claude-token.js";
+import { readClaudeCliToken } from "./claude-cli-token.js";
 export const CODEX_PROVIDER = "chatgpt-subscription";
 export const ANTHROPIC_PROVIDER = "anthropic-subscription";
 export const ROUTED_PROVIDERS = [CODEX_PROVIDER, ANTHROPIC_PROVIDER];
@@ -47,11 +50,13 @@ export class PoolAdapter {
     runtime;
     auth;
     registry;
+    claudeCliToken;
     selections;
-    constructor(runtime, auth, registry) {
+    constructor(runtime, auth, registry, claudeCliToken) {
         this.runtime = runtime;
         this.auth = auth;
         this.registry = registry;
+        this.claudeCliToken = claudeCliToken;
         const observed = requestSelections.get(runtime);
         this.selections = observed ?? new Map();
         const prepareRequest = runtime.prepareRequest;
@@ -76,7 +81,7 @@ export class PoolAdapter {
                     } } };
         };
     }
-    static from(registry) {
+    static from(registry, claudeCliToken = readClaudeCliToken) {
         if (!registry)
             return { unavailable: "no model registry in this context" };
         const runtime = asRuntime(registry.modelRuntime);
@@ -85,7 +90,7 @@ export class PoolAdapter {
         const auth = asAuthStorage(registry.authStorage);
         if (!auth)
             return { unavailable: "this OmO build does not expose auth storage" };
-        return new PoolAdapter(runtime, auth, registry);
+        return new PoolAdapter(runtime, auth, registry, claudeCliToken);
     }
     /** Auth storage re-reads auth.json when it changes; the runtime's view can hold a merged in-memory pool that misses a token rotated by another process. */
     async credential(provider) {
@@ -173,8 +178,8 @@ export class PoolAdapter {
     /**
      * Stored Codex tokens come from the runtime's refresh-safe accessor; env slots
      * use the native rotation inventory's current key. The Claude lane is
-     * served by a built-in extension the core runtime cannot resolve, so quota
-     * polling refreshes its stored account under the same native auth lock.
+     * served by a built-in extension the core runtime cannot resolve. CLI stores
+     * are read-only; legacy token accounts retain their native auth-lock refresh.
      */
     async token(provider, slotName) {
         if (provider === ANTHROPIC_PROVIDER) {
@@ -183,6 +188,14 @@ export class PoolAdapter {
             if (/^env-(?:[2-9]|1[0-6])$/.test(slotName))
                 return process.env[`CLAUDE_CODE_OAUTH_TOKEN_${slotName.slice(4)}`];
             const account = (await this.credential(provider))?.accounts?.find((a) => a.name === slotName);
+            if (account?.store === "claude-cli") {
+                if (typeof account.dirId !== "string" || !/^[0-9a-f]{32}$/.test(account.dirId)) {
+                    throw new Error("Invalid Claude account dir id");
+                }
+                const authPath = this.auth.getStoragePath?.();
+                const agentDir = authPath ? dirname(authPath) : resolveAgentDir();
+                return this.claudeCliToken(join(agentDir, "anthropic-subscription-claude", account.dirId));
+            }
             if (!account?.access)
                 return undefined;
             if (typeof account.expires === "number" && account.expires < Date.now() + 60_000)

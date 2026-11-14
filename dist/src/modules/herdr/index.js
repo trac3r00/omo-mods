@@ -6,6 +6,7 @@ import { coreRunner, hasApp, inHerdrCore, inLegacyHerdr } from "../../shared/her
 import { socketSend } from "../../shared/herdr-socket.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
+import { installAppMods } from "./app-mods.js";
 import { RemotePaneArranger } from "./arranger.js";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.js";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig } from "./runtime.js";
@@ -98,6 +99,14 @@ export default function herdrModule(pi, _hub) {
         }
         // The arranger serves the window, not this session's terminal: the shared RPC host has no HC_TERMINAL_ID.
         // It only uses hc/herdr-app, so engine-seam health (renaming/reporting/watchdog) does not gate it.
+        if (ctx.mode === "tui" && hasApp() && event.reason === "startup") {
+            try {
+                installAppMods(dataDir);
+            }
+            catch (error) {
+                health.recordError("herdr-app panels install", error);
+            }
+        }
         if (ctx.mode === "tui" && hasApp() && !arrangerTimer) {
             arranger = new RemotePaneArranger(dataDir);
             arrangerTimer = safeInterval("herdr remote pane arranger", () => arranger?.tick(), 3_000);

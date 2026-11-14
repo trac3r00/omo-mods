@@ -38,7 +38,9 @@ export class UsageRuntime {
         const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
         this.steeringAvailable = pool !== undefined;
         this.steeringUnavailableReason = found instanceof PoolAdapter ? (pool ? undefined : "an OmO update changed the credential pool; routing is observe-only") : found.unavailable;
-        this.repairState = accountRoutingRepairState(startupRepairStatus(findEngineDir(process.argv[1])));
+        void startupRepairStatus(findEngineDir(process.argv[1])).then((status) => {
+            this.repairState = accountRoutingRepairState(status);
+        });
         this.parts = {
             store,
             engine: new UsageEngine(store, pool),

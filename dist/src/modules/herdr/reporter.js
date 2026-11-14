@@ -3,6 +3,20 @@ import { join } from "node:path";
 import { isRecord } from "../usage/util.js";
 export const REPORTER_SOURCE = "omo-mods";
 export const REPORTER_AGENT = "pi";
+const GOAL_WAIT_LABELS = {
+    monitor: "goal waiting - keeping cache warm",
+    providerRetry: "goal paused: provider retry pending",
+    userGrace: "goal continues shortly",
+};
+/**
+ * Drops blockers raised by OmO's host dialogs (select/confirm/input/editor), keeping ask-user questions.
+ * A dialog replaced by another never settles, so its `herdr:blocked` end event never comes; once the person
+ * types into the editor again no host dialog is open. Questions always end through ask-user's own finish.
+ */
+export function releaseDialogBlocks(blocked, questions) {
+    const kept = new Map([...blocked].filter(([id]) => questions.has(id)));
+    return kept.size === blocked.size ? undefined : kept;
+}
 /** Wake sources already reported through their own field or the blocked state, as in OmO's built-in reporter. */
 const REPRESENTED_WAKE_SOURCES = new Set(["terminal-monitors", "senpi-task", "ask-user"]);
 const WAKE_SOURCE_LABELS = {
@@ -16,6 +30,8 @@ export function selectReport(state) {
     if (!blocked.done)
         return { state: "blocked", ...(blocked.value ? { message: blocked.value } : {}) };
     const parts = [];
+    if (state.goalWait !== undefined)
+        parts.push(GOAL_WAIT_LABELS[state.goalWait] ?? "goal waiting");
     const wake = state.wakeSources ?? new Map();
     const children = Math.max(state.children, wake.get("senpi-task") ?? 0);
     if (children > 0)
@@ -83,6 +99,7 @@ export class HerdrReporter {
     agentLabel = REPORTER_AGENT;
     seq;
     state = { turnActive: false, children: 0, monitors: 0, blocked: new Map() };
+    questions = new Set();
     sessionRef = {};
     lastKey;
     lastTitle;
@@ -155,7 +172,11 @@ export class HerdrReporter {
             wakeSources.delete(source);
         this.state = { ...this.state, wakeSources };
     }
-    setBlocked(id, active, label) {
+    setBlocked(id, active, label, kind) {
+        if (active && kind === "question")
+            this.questions.add(id);
+        else if (!active)
+            this.questions.delete(id);
         if (this.state.blocked.has(id) === active)
             return;
         const blocked = new Map(this.state.blocked);
@@ -164,6 +185,14 @@ export class HerdrReporter {
         else
             blocked.delete(id);
         this.state = { ...this.state, blocked };
+    }
+    releaseDialogs() {
+        const blocked = releaseDialogBlocks(this.state.blocked, this.questions);
+        if (blocked)
+            this.state = { ...this.state, blocked };
+    }
+    setGoalWait(kind) {
+        this.state = { ...this.state, goalWait: kind };
     }
     label() {
         return this.agentLabel;

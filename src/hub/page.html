@@ -266,7 +266,7 @@ body.chat-focus #toast{bottom:calc(var(--chat-compose-h, 0px) + var(--s-4))}
 <script>
 const params = new URLSearchParams(location.hash.slice(1));
 const REMOTE = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
-const token = params.get("t") || (REMOTE ? localStorage.getItem("omo-mods-device") : sessionStorage.getItem("omo-mods-token")) || "";
+const token = params.get("t") || sessionStorage.getItem("omo-mods-token") || "";
 let tab = params.get("tab") || location.hash.replace(/^#/, "").split("&")[0] || (REMOTE ? "chat" : "usage");
 if (!/^[a-z-]+$/.test(tab)) tab = REMOTE ? "chat" : "usage";
 const openOnLoad = params.get("open") || "";
@@ -458,36 +458,9 @@ async function load(which = tab) {
   catch (e) {
     if (epoch !== loadEpoch[which] || document.hidden || which !== tab) return;
     if (state[which] && /fetch|network|load failed/i.test(e.message)) { toast("Reconnecting to your Mac…"); return; }
-    if (REMOTE && /token required/.test(e.message)) { localStorage.removeItem("omo-mods-device"); return showLogin(token ? "This phone was signed out. Sign in again." : ""); }
     document.getElementById("main").innerHTML = '<div class="screen">' + emptyState("alert", "Can't load this page", e.message + (token ? "" : " Open the link printed by /mods."), btn("Try again", 'id="btn-retry"', "primary", "refresh")) + "</div>";
   }
 }
-function deviceName() {
-  const ua = navigator.userAgent;
-  return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac browser" : "browser";
-}
-function showLogin(msg) {
-  document.getElementById("tabs").innerHTML = "";
-  document.getElementById("tabbar").style.display = "none";
-  document.getElementById("btn-refresh").style.display = "none";
-  document.querySelector(".topbar").style.display = "none";
-  document.getElementById("main").innerHTML = '<div class="login"><div class="mark"><svg class="ic" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6" style="fill:currentColor;stroke:none"/></svg></div><div style="display:grid;gap:8px"><h1>Sign in to OmO</h1><p>Enter the 6-digit code shown by <code>/mods remote on</code> or <code>/mods remote pair</code>, or your passphrase. This ' + esc(deviceName()) + " stays signed in after that.</p></div>"
-    + '<form id="login" novalidate><label class="sr-only" for="pass">Code or passphrase</label><input id="pass" class="field code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="000000" autofocus>'
-    + (msg ? '<div class="err" role="alert" style="display:flex;gap:8px;align-items:center">' + icon("alert", 16) + esc(msg) + "</div>" : "")
-    + '<button class="btn primary" id="login-go" type="submit">Sign in</button></form><p class="hint" style="text-align:center">Your Mac must be on and an OmO window open.</p></div>';
-  document.getElementById("login").onsubmit = async (ev) => {
-    ev.preventDefault();
-    const value = document.getElementById("pass").value.trim();
-    if (!value) return showLogin("Enter the code from your Mac.");
-    const go = document.getElementById("login-go"); go.disabled = true; go.setAttribute("aria-busy", "true"); go.innerHTML = '<span class="spinner"></span><span>Signing in</span>';
-    const res = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: value, device: deviceName() }) }).catch(() => null);
-    const data = res ? await res.json().catch(() => ({})) : {};
-    if (!res || !res.ok) return showLogin(res ? (res.status === 401 ? "That code didn't work. Codes last 10 minutes and work once." : data.error || "Sign-in failed") : "Can't reach your Mac. Is Tailscale on, and an OmO window open?");
-    localStorage.setItem("omo-mods-device", data.token);
-    location.reload();
-  };
-}
-
 function editor(title, content, opts) {
   modal('<div class="toolbar"><h3>' + esc(title) + '</h3><div class="spacer"></div>' + (opts.readOnly ? chip("read-only") : "") + '</div><textarea id="ed" class="field editor" spellcheck="false"' + (opts.readOnly ? " readonly" : "") + ">" + esc(content) + '</textarea><div class="toolbar"><span class="hint" style="margin:0">' + esc(opts.hint || "") + '</span><div class="spacer"></div>' + btn("Close", 'id="ed-cancel"', "ghost") + (opts.readOnly ? "" : btn("Save", 'id="ed-save"', "primary")) + "</div>", { wide: true });
   document.getElementById("ed-cancel").onclick = closeModal;

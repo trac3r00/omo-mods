@@ -55,10 +55,6 @@ function renderSetup(s) {
     + (mods.available || []).map((m) => '<label class="mod"><span class="tx"><b>' + esc(m.id) + '</b><div class="m">' + esc(m.description || "") + '</div></span><input type="checkbox" data-mod-id="' + esc(m.id) + '"' + (m.enabled ? " checked" : "") + ' aria-label="' + esc(m.id) + '"></label>').join("")
     + '<p class="hint">Changes apply after reload: run /mods reload in OmO.</p>');
 
-  const remote = s.remote || { available: false, text: "" };
-  const tail = card("Tailnet", "", '<div class="note" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(remote.text || (remote.available ? "Status unknown." : "Tailscale not available.")) + "</div>"
-    + (REMOTE ? "" : '<div class="toolbar" style="margin-top:var(--s-3)">' + btn("On", 'data-remote="on"' + (remote.available ? "" : " disabled"), "primary") + btn("Off", 'data-remote="off"') + btn("Status", 'data-remote="status"', "ghost") + "</div>"));
-
   const exp = card("Export setup", "", '<div class="toolbar">' + btn("Export", 'data-setup-export' + (setupUi.busy ? " disabled" : ""), "primary", "download")
     + (REMOTE ? "" : '<label class="check"><input type="checkbox" id="setup-cred"' + (setupUi.withCred ? " checked" : "") + "> Include credentials (auth.json)</label>") + "</div>"
     + (setupUi.exported ? '<p class="hint">' + esc(setupUi.exported.filename) + " · " + kb(setupUi.exported.bytes) + '</p><ul class="setup-list">' + (setupUi.exported.files || []).map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul>" : ""));
@@ -70,7 +66,7 @@ function renderSetup(s) {
         + (setupUi.dry.applied ? "" : '<div class="toolbar" style="margin-top:var(--s-3)">' + btn("Apply", "data-setup-apply", "primary") + "</div>") : '<p class="hint">Pick a .tar.gz exported from another machine. You will see what would change before anything is applied.</p>'));
   }
   const errs = s.errors && s.errors.length ? '<div class="banner warn">' + icon("alert", 18) + '<ul class="setup-list" style="margin:0;padding-left:var(--s-4)">' + s.errors.map((e) => "<li>" + esc(e) + "</li>").join("") + "</ul></div>" : "";
-  return "<style>" + SETUP_CSS + "</style>" + screen("Setup", "models, accounts, modules", head + '<div class="grid-2">' + models + providers + "</div>" + '<div class="grid-2">' + modsCard + tail + "</div>" + '<div class="grid-2">' + exp + imp + "</div>" + errs);
+  return "<style>" + SETUP_CSS + "</style>" + screen("Setup", "models, accounts, modules", head + '<div class="grid-2">' + models + providers + "</div>" + '<div class="grid-2">' + modsCard + "</div>" + '<div class="grid-2">' + exp + imp + "</div>" + errs);
 }
 
 RENDER.setup = renderSetup;
@@ -85,7 +81,6 @@ function setupDownload(r) {
 HANDLERS.push(async (d) => {
   try {
     if (d.modProfile) { const r = await act("setup", "modules", { words: [d.modProfile] }); return toast(r.note || "Reload OmO (/mods reload) to apply"); }
-    if (d.remote) { const r = await api("/api/action/setup/remote", { op: d.remote }); await load("setup"); return toast(String(r.text || "").split("\n")[0] || "Done"); }
     if (d.setupExport !== undefined) {
       setupUi.busy = true; render();
       try { const r = await api("/api/action/setup/export-setup", { withCredentials: REMOTE ? false : setupUi.withCred }); setupUi.exported = r; setupDownload(r); toast("Exported " + r.filename); }

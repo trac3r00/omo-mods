@@ -48,6 +48,12 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 } else if (process.argv[2] === "proxy") {
 	const { proxyCommand } = await import("../src/modules/proxy/cli.ts");
 	process.exitCode = await proxyCommand(process.argv.slice(3));
+} else if (process.argv[2] === "herdr" && process.argv[3] === "link-handler") {
+	const { linkHandlerCommand } = await import("../src/modules/herdr/link-handler.ts");
+	process.exitCode = await linkHandlerCommand(process.argv.slice(4));
+} else if (process.argv[2] === "usage" && ["pin", "auto", "pins"].includes(process.argv[3] ?? "")) {
+	const { accountRoutingCommand } = await import("../src/modules/usage/account-routing.ts");
+	process.exitCode = await accountRoutingCommand(process.argv.slice(3));
 } else {
 	process.exitCode = await dashboardMain();
 }
@@ -113,11 +119,15 @@ const HELP = `omo-mods - add-ons for OmO
   omo-mods doctor [--json] [--engine-root PATH]         Read-only registration, repair and engine-contract diagnostics, including unreviewed builds
   omo-mods web [usage|skills|activity|setup]            Open the dashboard in your browser (chat needs a running OmO: /mods chat)
   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
+  omo-mods usage pin <provider> <name> | auto <provider>  Select a subscription account or resume automatic routing
+  omo-mods usage pins --json                            Live subscription pins and account names (no secrets)
   omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
   omo-mods activity [--watch]                           Background tasks and Herdr agents
-  omo-mods dashboard todo|stats|quota|clock|roster|actions|agent --owner PANE  Herdr pane views: the Todo, Session and Quota HUDs, the clock, agent roster, the actions list, or one subagent's live work (opened by /dashboard; session = all three HUDs in one pane)
+  omo-mods dashboard agent --owner PANE               A subagent or background job's live tab view
   omo-mods timer [--watch]                              The running OmO timer
   omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
+  omo-mods herdr install                                Install the OmO, Quota and Agents panels and the omo-main layout into Herdr.app
+  omo-mods herdr link-handler install|uninstall|status   Register or remove the macOS omo-open file handler
   omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
   omo-mods update [--ref BRANCH|TAG]                     Update omo-mods through the public installer (not OmO itself)
@@ -365,46 +375,23 @@ async function main(argv: string[]): Promise<number> {
 		case "dashboard": {
 			const ownerIndex = argv.indexOf("--owner");
 			const ownerPane = ownerIndex >= 0 ? argv[ownerIndex + 1] : ownPane;
-			const views = ["session", "todo", "stats", "quota", "clock", "roster", "agent", "actions"] as const;
-			const view = views.find((name) => name === arg);
-			if (!view || !ownerPane) {
-				process.stdout.write("usage: omo-mods dashboard todo|stats|quota|clock|session|roster|agent|actions --owner <herdr pane id of the OmO session>\n");
+			if (arg !== "agent" || !ownerPane) {
+				process.stdout.write("usage: omo-mods dashboard agent --owner <herdr pane id of the OmO session>\n");
 				return 1;
 			}
-			const { clockPaneRenderer, sessionPaneRenderer, rosterPaneRenderer, agentPaneRenderer, fileStamp, mtimeCache, PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.ts");
-			const { actionsPaneRenderer } = await import("../src/modules/dashboard/actions-pane.ts");
+			const { agentPaneRenderer, mtimeCache, PANE_IDLE_MS } = await import("../src/modules/dashboard/watch.ts");
 			const { readDashboardConfig } = await import("../src/modules/dashboard/config.ts");
-			let quota: { providers: DashboardState["providers"]; api: DashboardState["api"]; pollSeconds?: number } = { providers: [], api: [] };
-			let quotaAt = 0;
-			let quotaIdentity = "";
 			const models = mtimeCache(() => store.models());
 			const options = {
 				dataDir: extensionDataDir(agentDir),
 				ownerPane,
 				sessionsDir: join(agentDir, "sessions"),
-				quota: (identity?: Parameters<typeof buildDashboard>[0]["identity"]) => {
-					const key = JSON.stringify([identity ?? null, fileStamp(store.path("snapshot.json"))]);
-					if (key !== quotaIdentity || Date.now() - quotaAt >= 10_000) {
-						const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: false, ...(identity ? { identity } : {}), now: Date.now() });
-						quota = { providers: state.providers, api: state.api, pollSeconds: state.pollSeconds };
-						quotaAt = Date.now();
-						quotaIdentity = key;
-					}
-					return quota;
-				},
 				contextWindow: (key: string | undefined) => (key ? Object.values(models(store.path("models.json"))).find((m) => `${m.provider}/${m.id}` === key)?.contextWindow : undefined),
 				rows: () => process.stdout.rows || 40,
 				...selfPane,
-				...(argv.includes("--nav") ? { navigator: true } : {}),
 			};
-			const pane =
-				view === "clock" ? clockPaneRenderer(options)
-				: view === "roster" ? rosterPaneRenderer(options)
-				: view === "agent" ? agentPaneRenderer(options)
-				: view === "actions" ? actionsPaneRenderer(options)
-				: sessionPaneRenderer(options, view === "session" ? "strip" : view);
-			const paneMouse = pane.mouse ?? false;
-			await watch(pane.render, leave(ownerPane), pane.onKey, () => (view === "actions" || readDashboardConfig(options.dataDir).mouse ? paneMouse : false), () => pane.intervalMs?.() ?? PANE_IDLE_MS);
+			const pane = agentPaneRenderer(options);
+			await watch(pane.render, leave(ownerPane), pane.onKey, () => readDashboardConfig(options.dataDir).mouse ? pane.mouse ?? false : false, () => pane.intervalMs?.() ?? PANE_IDLE_MS);
 			return 0;
 		}
 		case "timer": {
@@ -427,6 +414,12 @@ async function main(argv: string[]): Promise<number> {
 		}
 		case "herdr": {
 			const dataDir = extensionDataDir(agentDir);
+			if (arg === "install") {
+				const { herdrAppHome, installAppMods } = await import("../src/modules/herdr/app-mods.ts");
+				const written = installAppMods(dataDir);
+				process.stdout.write(written.length ? `Updated in ${herdrAppHome()}:\n${written.map((path) => `  ${path}`).join("\n")}\n` : `Herdr.app panels are up to date (${herdrAppHome()})\n`);
+				return 0;
+			}
 			if (arg === "doctor" || arg === undefined) {
 				process.stdout.write(`${await doctorReport()}\n`);
 				return 0;
@@ -442,7 +435,7 @@ async function main(argv: string[]): Promise<number> {
 				for (let round = 0; round < rounds; round++) {
 					for (const event of await detector.step()) {
 						found++;
-						const handled = await handleFreeze(dataDir, event, arg === "recover" ? "recover" : readHerdrConfig(dataDir).freeze);
+						const handled = await handleFreeze(dataDir, event, arg === "recover" ? "recover" : readHerdrConfig(dataDir).freeze, arg === "recover");
 						process.stdout.write(`${freezeSummary(event)}\n  ${handled.freed ? "freed (stuck notification helper ended; window kept)" : handled.reattached ? "re-attached" : handled.ended ? "ended; run herdr to re-attach" : "left running"} · evidence: ${handled.evidence}\n`);
 					}
 					if (round + 1 < rounds) await new Promise((resolve) => setTimeout(resolve, arg === "recover" ? 2_000 : 10_000));

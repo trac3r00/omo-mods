@@ -70,6 +70,17 @@ export type QuotaTier = "included" | "paid" | "exhausted" | "unknown";
 
 export type AccountSource = "subscription" | "api";
 
+export interface ResetGrant {
+	id: string;
+	label: string;
+	left: number;
+	total: number;
+	endsAt?: number;
+	usableNow: boolean;
+	clears: string[];
+	unavailableReason?: string;
+}
+
 export interface AccountUsage {
 	provider: string;
 	/** Credential slot name (never an email). */
@@ -87,10 +98,11 @@ export interface AccountUsage {
 	console?: ConsoleBudget;
 	spend?: SpendInfo;
 	models: ModelAvailability[];
-	/** Codex: one-shot "reset my limit" credits available. */
+	/** One-shot limit resets available. */
 	resetCredits?: number;
-	/** Codex: how many of those credits can be applied to the current limit right now. */
+	/** How many resets can be applied right now. */
 	resetCreditsApplicable?: number;
+	resetGrants?: ResetGrant[];
 	tier: QuotaTier;
 	fetchedAt: number;
 	error?: string;
@@ -103,6 +115,8 @@ export type PaidPolicy = "last-resort" | "never";
 export interface UsageConfig {
 	/** When paid credits / extra usage may be spent: only after every included account is used up, or never. */
 	paidPolicy: PaidPolicy;
+	/** Move a session on a pay-per-token API model to the same model on its subscription while that quota lasts. */
+	preferSubscription: boolean;
 	/** Steer the native credential pool (write health blocks and pins). Off = observe only. */
 	steering: boolean;
 	/** `priority`: drain accounts in `accountPriority` order, switching only at new-work boundaries. `native`: leave selection to the pool. */
@@ -126,6 +140,7 @@ export interface UsageConfig {
 
 export const DEFAULT_CONFIG: UsageConfig = {
 	paidPolicy: "last-resort",
+	preferSubscription: true,
 	steering: true,
 	routing: "priority",
 	accountPriority: {},

@@ -50,12 +50,22 @@ export interface RemoteSession {
 	pid?: number;
 	file: string;
 	live: boolean;
+	error?: string;
+	exitCode?: number;
+	logTail?: string;
+	lastHeartbeatAt?: number;
 }
 
 export interface TodoCount {
 	done: number;
 	total: number;
 	current?: string;
+}
+
+/** The probe's absolute transcript path identifies the remote user's home without assuming /home/<user>. */
+export function expandSessionPath(path: string, session: RemoteSession): string {
+	const home = /^(.*)\/\.omo\/agent\/sessions\//.exec(session.file)?.[1];
+	return home && path.startsWith("~/") ? `${home}/${path.slice(2)}` : path;
 }
 
 export interface RunnerStatus {
@@ -70,6 +80,17 @@ export interface RunnerStatus {
 	omoVersion?: string;
 	sessions: RemoteSession[];
 	checkedAt: number;
+	handoffs?: RemoteHandoff[];
+}
+
+export interface RemoteHandoff {
+	id: string;
+	cwd: string;
+	sessionId?: string;
+	state: "running" | "ended";
+	alive: boolean;
+	exitCode?: number;
+	updatedAt: number;
 }
 
 /**
@@ -97,7 +118,8 @@ const key = (cwd) => "--" + cwd.replace(/^\//, "").replace(/\//g, "-") + "--";
 const parse = (file) => {
   let text; try { text = fs.readFileSync(file, "utf8"); } catch { return undefined; }
   const lines = text.split("\n").filter(Boolean);
-  let id = "", cwd = "", title = "", workflow, last = "", lastAt = 0, todo;
+  let id = "", cwd = "", title = "", workflow, last = "", lastAt = 0, todo, error, exitCode;
+  const log = [];
   const count = (v) => {
     if (!v || typeof v !== "object") return;
     const list = Array.isArray(v.phases) ? v.phases.flatMap((p) => (p && Array.isArray(p.tasks) ? p.tasks : [])) : Array.isArray(v.todos) ? v.todos : undefined;
@@ -111,9 +133,15 @@ const parse = (file) => {
     if (e.type === "session_name" && typeof e.name === "string") title = e.name;
     if (e.type === "custom" && e.customType === "senpi.todo-state") { count(e.data); continue; }
     if (e.type !== "message" || !e.message) continue;
+    if (e.message.role === "assistant") {
+      error = e.message.errorMessage || (e.message.stopReason === "error" ? "Assistant request failed" : undefined);
+      if (typeof e.message.exitCode === "number") exitCode = e.message.exitCode;
+      if (error) log.push(String(error));
+    }
     if (e.message.role === "toolResult") { if (e.message.toolName === "todo" || e.message.toolName === "todowrite") count(e.message.details); continue; }
     const content = e.message.content;
     const text = typeof content === "string" ? content : Array.isArray(content) ? content.filter((p) => p && p.type === "text").map((p) => p.text).join(" ") : "";
+    if (text) { log.push(...text.split("\n").slice(-40)); if (log.length > 40) log.splice(0, log.length - 40); }
     if (e.message.role === "user") {
       const skill = text.match(/invoked the "([^"]+)" skill/);
       if (skill) workflow = skill[1];
@@ -123,7 +151,7 @@ const parse = (file) => {
       lastAt = typeof e.timestamp === "number" ? e.timestamp : Date.parse(e.timestamp) || lastAt;
     }
   }
-  return id ? { id, cwd, title, workflow, last, lastAt: lastAt || fs.statSync(file).mtimeMs, file, todo } : undefined;
+  return id ? { id, cwd, title, workflow, last, lastAt: lastAt || fs.statSync(file).mtimeMs, file, todo, error, exitCode, logTail: log.slice(-40).join("\n").slice(-16000) } : undefined;
 };
 const sessions = [];
 const seen = new Set();
@@ -138,7 +166,18 @@ for (const p of live) {
 let recent = []; try { recent = fs.readdirSync(sessionsRoot).flatMap((d) => { const dir = path.join(sessionsRoot, d); try { return fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(dir, f)); } catch { return []; } }); } catch {}
 recent.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
 for (const file of recent.slice(0, 12)) { const s = parse(file); if (s && !seen.has(s.id)) { seen.add(s.id); sessions.push({ ...s, live: false }); } }
-process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb: Math.round(memKb("MemAvailable") / 1024), totalMb: Math.round(memKb("MemTotal") / 1024), omoVersion, sessions }));
+const handoffs = [];
+const handoffDir = path.join(home, ".omo", "agent", "runner-handoffs");
+try {
+  for (const name of fs.readdirSync(handoffDir).filter((name) => name.endsWith(".json"))) {
+    try {
+      const value = JSON.parse(fs.readFileSync(path.join(handoffDir, name), "utf8"));
+      let alive = false; if (typeof value.pid === "number") { try { process.kill(value.pid, 0); alive = true; } catch {} }
+      handoffs.push({ ...value, alive });
+    } catch {}
+  }
+} catch {}
+process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb: Math.round(memKb("MemAvailable") / 1024), totalMb: Math.round(memKb("MemTotal") / 1024), omoVersion, sessions, handoffs }));
 `;
 
 const inFlight = new WeakMap<Exec, Map<string, Promise<RunnerStatus>>>();
@@ -167,14 +206,14 @@ async function cachedProbe(runner: RunnerEntry, exec: Exec, now: () => number, c
 	const lock = `${file}.lock`;
 	const cached = readJson<RunnerStatus | undefined>(file, undefined);
 	if (cached && now() - cached.checkedAt < PROBE_INTERVAL_MS) return { ...cached, runner };
-	// Remote TERM+KILL finishes in 20s, local SSH in 25s. A crashed reader's lease expires
-	// after 60s, leaving room for connection setup as well as the remote kill grace.
+	// Remote TERM+KILL finishes in 50s, local SSH in 55s. A crashed reader's lease expires
+	// after 90s, leaving room for connection setup as well as the remote kill grace.
 	const token = randomUUID();
 	try {
 		writeFileSync(lock, JSON.stringify(token), { flag: "wx", mode: 0o600 });
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-		if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 60_000) rmSync(lock, { force: true });
+		if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 90_000) rmSync(lock, { force: true });
 		return cached ? { ...cached, runner } : { runner, up: false, error: "probe in progress", sessions: [], checkedAt: now() };
 	}
 	try {
@@ -190,8 +229,10 @@ async function cachedProbe(runner: RunnerEntry, exec: Exec, now: () => number, c
 
 async function runProbe(runner: RunnerEntry, exec: Exec, now: () => number): Promise<RunnerStatus> {
 	const home = remoteHome(runner);
-	const remote = `timeout -k 5s 15s ${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
-	const result = await ssh(runner, remote, exec, { timeoutMs: 25_000 });
+	// Runners share one PVE host; under its load the scan of large transcripts takes 10-20s, so a
+	// 15s cap reported busy runners as down (ssh exit 124) and failed every handoff on them.
+	const remote = `timeout -k 5s 45s ${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
+	const result = await ssh(runner, remote, exec, { timeoutMs: 55_000 });
 	if (result.code !== 0) return { runner, up: false, error: firstLine(result.stderr) || `ssh exit ${result.code}`, sessions: [], checkedAt: now() };
 	try {
 		return { runner, up: true, ...parseProbe(result.stdout), checkedAt: now() };
@@ -210,6 +251,14 @@ export function parseProbe(stdout: string): Omit<RunnerStatus, "runner" | "up" |
 		availMb: num(parsed.availMb),
 		totalMb: num(parsed.totalMb),
 		omoVersion: str(parsed.omoVersion),
+		...(Array.isArray(parsed.handoffs) ? { handoffs: parsed.handoffs.flatMap((raw): RemoteHandoff[] => {
+			if (typeof raw !== "object" || raw === null) return [];
+			const handoff = raw as Record<string, unknown>;
+			if (typeof handoff.id !== "string" || typeof handoff.cwd !== "string" || (handoff.state !== "running" && handoff.state !== "ended") || num(handoff.updatedAt) === undefined) return [];
+			return [{ id: handoff.id, cwd: handoff.cwd, state: handoff.state, alive: handoff.alive === true, updatedAt: Number(handoff.updatedAt),
+				...(str(handoff.sessionId) ? { sessionId: str(handoff.sessionId) } : {}),
+				...(num(handoff.exitCode) !== undefined ? { exitCode: num(handoff.exitCode) } : {}) }];
+		}) } : {}),
 		sessions: sessions
 			.filter((s) => typeof s.id === "string")
 			.map((s) => ({
@@ -223,6 +272,10 @@ export function parseProbe(stdout: string): Omit<RunnerStatus, "runner" | "up" |
 				...(num(s.pid) !== undefined ? { pid: num(s.pid) } : {}),
 				file: str(s.file) ?? "",
 				live: s.live === true,
+				...(str(s.error) ? { error: str(s.error) } : {}),
+				...(num(s.exitCode) !== undefined ? { exitCode: num(s.exitCode) } : {}),
+				...(str(s.logTail) ? { logTail: str(s.logTail)?.split("\n").slice(-40).join("\n").slice(-16000) } : {}),
+				...(num(s.lastHeartbeatAt) !== undefined ? { lastHeartbeatAt: num(s.lastHeartbeatAt) } : {}),
 			})),
 	};
 }

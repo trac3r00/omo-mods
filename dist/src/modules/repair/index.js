@@ -1,20 +1,23 @@
-import { RECIPES } from "./catalog.js";
-import { locateRepairEngine, MAINTENANCE_NOTICE, repair, repairStatus } from "./engine.js";
+import { locateRepairEngine, MAINTENANCE_NOTICE, recipesCanApply, repair, repairStatus } from "./engine.js";
+/** Engine builds with a reviewed recipe in catalog.ts. A session on any other build never loads the recipes (about 715 KB of source). */
+export const REVIEWED_ENGINES = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1"];
 const startupStatuses = new Map();
+async function readStartupStatus(engineRoot) {
+    try {
+        const root = engineRoot ?? locateRepairEngine();
+        const recipes = recipesCanApply(root, REVIEWED_ENGINES) ? (await import("./catalog.js")).RECIPES : [];
+        return repairStatus({ engineRoot: root, recipes });
+    }
+    catch (error) {
+        return { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
+    }
+}
 /** Safe for startup: reads reviewed runtime files and transaction metadata only. Repairs are applied offline, so one read per process is current. */
 export function startupRepairStatus(engineRoot) {
     const key = engineRoot ?? "";
-    const cached = startupStatuses.get(key);
-    if (cached)
-        return cached;
-    let status;
-    try {
-        status = repairStatus({ engineRoot: engineRoot ?? locateRepairEngine(), recipes: RECIPES });
-    }
-    catch (error) {
-        status = { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
-    }
-    startupStatuses.set(key, status);
+    let status = startupStatuses.get(key);
+    if (!status)
+        startupStatuses.set(key, status = readStartupStatus(engineRoot));
     return status;
 }
 export async function repairCommand(argv) {
@@ -27,7 +30,7 @@ export async function repairCommand(argv) {
             throw new Error(usage);
         const engineRoot = root ?? locateRepairEngine();
         process.stdout.write(`${MAINTENANCE_NOTICE}\n`);
-        const options = { engineRoot, recipes: RECIPES };
+        const options = { engineRoot, recipes: (await import("./catalog.js")).RECIPES };
         const result = action === "status" ? repairStatus(options) : await repair(action, options);
         process.stdout.write(`${result.state}: ${result.engineRoot}\nCoverage: ${result.scope ?? "unverified"}\n${result.detail}\nChanged files: ${result.changed}\n`);
         return result.state === "unsupported" || result.state === "recovery-needed" ? 2 : 0;

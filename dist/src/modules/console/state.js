@@ -129,7 +129,6 @@ export function readSetupState(o) {
         providers,
         customProviders,
         modules: { profile: config.profile, available },
-        remote: { available: o.remoteAvailable ?? false, text: o.remoteText ?? "" },
         errors,
     };
 }

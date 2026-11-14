@@ -10,9 +10,11 @@ import type { ProvenanceEntry, SkillCandidate, SkillManager, SkillOrigin } from 
 
 const run = promisify(execFile);
 const BUNDLED_SOURCE = "omo-mods (bundled)";
+/** Records written before the extension was renamed from omo-extension to omo-mods. */
+const LEGACY_BUNDLED_SOURCE = "omo-extension (bundled)";
 
 export function isBundledSource(source: string | undefined): boolean {
-	return source === BUNDLED_SOURCE;
+	return source === BUNDLED_SOURCE || source === LEGACY_BUNDLED_SOURCE;
 }
 export interface ImportOptions {
 	names?: string[];
@@ -210,12 +212,14 @@ type BundledState = "foreign" | "current" | "record-hash" | "update" | "outdated
 
 /** Whether the occupant of a bundled skill's target is ours, and if so how it relates to the shipped version. */
 function bundledState(entry: ProvenanceEntry | undefined, target: string, bundled: BundledSkill, memo?: HashMemo): BundledState {
-	if (!entry || !isBundledSource(entry.source)) return "foreign";
+	if (entry && !isBundledSource(entry.source)) return "foreign";
 	const stat = lstatSync(target);
 	if (stat.isSymbolicLink() || !stat.isDirectory()) return "foreign";
 	const installed = skillTreeHash(target, memo);
-	if (installed === bundled.hash) return entry.hash === installed ? "current" : "record-hash";
-	return entry.hash === installed ? "update" : "outdated";
+	// A copy without an install record (an older installer or a manual copy) is adopted when it is byte-identical to the
+	// shipped version, so later releases reach it; a differing one is reported as outdated instead of silently left stale.
+	if (installed === bundled.hash) return entry?.hash === installed ? "current" : "record-hash";
+	return entry?.hash === installed ? "update" : "outdated";
 }
 
 /** Moves the installed copy to the restorable trash and copies the shipped one in; the caller records `imports`. */

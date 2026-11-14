@@ -17,8 +17,17 @@ function sessionRefOf(ctx: ExtensionContext): SessionRef {
 	return typeof file === "string" && file.startsWith("/") ? { agent_session_path: file } : { agent_session_id: ctx.sessionManager.getSessionId() };
 }
 
-function isBlockedEvent(data: unknown): data is { id: string; active: boolean; label?: string } {
+function isBlockedEvent(data: unknown): data is { id: string; active: boolean; label?: string; kind?: string } {
 	return typeof data === "object" && data !== null && typeof (data as { id?: unknown }).id === "string" && typeof (data as { active?: unknown }).active === "boolean";
+}
+
+/** OmO's goal extension publishes this while a goal waits to resume itself (cache keep-warm backstop, provider retry, grace). */
+const GOAL_TIMER_EVENT = "goal_continuation_timer_state";
+
+function goalWaitOf(data: unknown): string | undefined | null {
+	const event = data as { armed?: unknown; kind?: unknown } | null;
+	if (typeof event?.armed !== "boolean") return null;
+	return event.armed ? (typeof event.kind === "string" ? event.kind : "monitor") : undefined;
 }
 
 /**
@@ -62,7 +71,13 @@ export function herdrCoreReporter(pi: ExtensionAPI, write: (sequence: string) =>
 		unsubscribe.push(
 			pi.events.on("herdr:blocked", (data: unknown) => {
 				if (!isBlockedEvent(data)) return;
-				active.setBlocked(data.id, data.active, data.label);
+				active.setBlocked(data.id, data.active, data.label, data.kind);
+				active.publish();
+			}),
+			pi.events.on(GOAL_TIMER_EVENT, (data: unknown) => {
+				const wait = goalWaitOf(data);
+				if (wait === null) return;
+				active.setGoalWait(wait);
 				active.publish();
 			}),
 			pi.events.on("terminal_monitor_state", (data: unknown) => {
@@ -84,6 +99,11 @@ export function herdrCoreReporter(pi: ExtensionAPI, write: (sequence: string) =>
 	pi.on("agent_start", async () => {
 		if (!reporter) return;
 		reporter.setTurn(true);
+		reporter.publish();
+	});
+	pi.on("input", async (event) => {
+		if (!reporter || event.source !== "interactive") return;
+		reporter.releaseDialogs();
 		reporter.publish();
 	});
 	pi.on("agent_end", async (_event, ctx) => refresh(ctx));
@@ -128,7 +148,13 @@ export default function herdrOmoReporter(pi: ExtensionAPI): void {
 		unsubscribe.push(
 			pi.events.on("herdr:blocked", (data: unknown) => {
 				if (!isBlockedEvent(data)) return;
-				active.setBlocked(data.id, data.active, data.label);
+				active.setBlocked(data.id, data.active, data.label, data.kind);
+				void active.publish();
+			}),
+			pi.events.on(GOAL_TIMER_EVENT, (data: unknown) => {
+				const wait = goalWaitOf(data);
+				if (wait === null) return;
+				active.setGoalWait(wait);
 				void active.publish();
 			}),
 			pi.events.on("terminal_monitor_state", (data: unknown) => {
@@ -160,6 +186,12 @@ export default function herdrOmoReporter(pi: ExtensionAPI): void {
 		active.setTurn(true);
 		void active.claim(sessionRefOf(ctx));
 		void active.publish().then(() => active.verify());
+	});
+
+	pi.on("input", async (event) => {
+		if (!reporter || event.source !== "interactive") return;
+		reporter.releaseDialogs();
+		void reporter.publish();
 	});
 
 	const settle = (ctx: ExtensionContext): void => {

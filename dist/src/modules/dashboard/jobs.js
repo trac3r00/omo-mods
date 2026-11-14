@@ -37,7 +37,7 @@ export const isJobKey = (key) => key?.startsWith("job:") === true;
 /** Watches and background commands are what gets a live tab; eval cells and DAG runs open on request. */
 export const opensOwnTab = (job) => job.endedAt === undefined && (job.kind === "monitor" || job.kind === "background");
 export function jobFailed(job) {
-    return job.ended === "killed" || job.ended === "timeout" || (typeof job.exitCode === "number" && job.exitCode !== 0);
+    return job.ended === "killed" || job.ended === "timeout" || job.ended === "error" || (typeof job.exitCode === "number" && job.exitCode !== 0);
 }
 export function jobGlyph(job) {
     // DAG wake channels report liveness, not the run's success or failure.
@@ -74,7 +74,9 @@ function itemOf(kind, entry, now) {
     if (!isRecord(entry) || typeof entry.id !== "string")
         return [];
     const deadline = num(entry.deadlineAtMs);
-    return [{ id: entry.id, kind, description: text(entry.description) ?? entry.id, startedAt: num(entry.startedAtMs) ?? now, ...(deadline !== undefined ? { deadlineAt: deadline } : {}) }];
+    const progress = num(entry.progress);
+    return [{ id: entry.id, kind, description: text(entry.description) ?? entry.id, startedAt: num(entry.startedAtMs) ?? now, ...(deadline !== undefined ? { deadlineAt: deadline } : {}),
+            ...(progress !== undefined && progress >= 0 && progress <= 1 ? { progress, ...(text(entry.progressLabel) ? { progressLabel: text(entry.progressLabel) } : {}) } : {}) }];
 }
 /**
  * The session's background work as OmO broadcasts it: monitors, background terminal sessions,
@@ -130,7 +132,13 @@ export class JobBook {
     jobs() {
         const now = this.now();
         this.ended = this.ended.filter((job) => now - (job.endedAt ?? now) < ENDED_FOR_MS).slice(-ENDED_KEPT);
-        return [...this.live.values(), ...[...this.ended].reverse()];
+        return [...this.live.values(), ...[...this.ended].reverse()].map((job) => {
+            if (job.kind !== "monitor" || job.deadlineAt === undefined || job.deadlineAt <= job.startedAt)
+                return job;
+            const elapsed = Math.max(0, (job.endedAt ?? now) - job.startedAt);
+            const duration = job.deadlineAt - job.startedAt;
+            return { ...job, progress: Math.min(1, elapsed / duration), progressLabel: `${Math.floor(elapsed / 1000)}s / ${Math.ceil(duration / 1000)}s` };
+        });
     }
     replace(kind, items) {
         const listed = new Set(items.map(jobKey));

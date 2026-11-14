@@ -1,6 +1,7 @@
 export const FREEZE_ISSUES = {
     "selection-save": "https://github.com/herdrdev/herdr/issues/4540",
     notification: "https://github.com/herdrdev/herdr/issues/3213",
+    "terminal-output": undefined,
     unknown: undefined,
 };
 /** Parses `netstat -anv -f unix`: address, type, Recv-Q, Send-Q, inode, conn, refs, nextref, rxbytes, txbytes, rhiwat, shiwat, pid, ... path. */
@@ -79,7 +80,9 @@ export function classifySample(report) {
         ? "selection-save"
         : /show_desktop_notification|run_notification_command|wait4/.test(main)
             ? "notification"
-            : "unknown";
+            : /Stdout|frame_output::write/.test(main)
+                ? "terminal-output"
+                : "unknown";
     return { mainSamples, idleSamples, blocked: mainSamples > 0 && idleSamples / mainSamples < 0.1, cause, frames: frames.slice(0, 40) };
 }
 /**
@@ -164,12 +167,22 @@ export async function recoverClient(event, deps) {
     const reattached = ended && event.tty ? await deps.reattach(event.tty).catch(() => false) : false;
     return { freed: false, ended, reattached };
 }
+/**
+ * A client blocked writing a frame to its terminal is waiting on the terminal emulator to read, which it does again
+ * once that window is drawn or unthrottled. The watchdog leaves such a window open and notifies; only an explicit
+ * `omo-mods herdr recover` ends it.
+ */
+export function keepsWindowOpen(event, manual) {
+    return event.cause === "terminal-output" && !manual;
+}
 export function freezeSummary(event) {
     const issue = FREEZE_ISSUES[event.cause];
     const why = event.cause === "selection-save"
         ? "stuck saving its tab selection"
         : event.cause === "notification"
             ? "stuck waiting on a desktop-notification helper"
-            : "blocked outside its event loop";
+            : event.cause === "terminal-output"
+                ? "blocked writing to its terminal, which stopped reading output"
+                : "blocked outside its event loop";
     return `Herdr's window (pid ${event.pid}) froze, ${why}${issue ? ` (${issue})` : ""}. Agents and panes kept running.`;
 }

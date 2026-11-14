@@ -1,5 +1,5 @@
 import { type CoreBlockKind, osc7501 } from "../../shared/herdr-core.ts";
-import { type ReporterState, selectReport } from "./reporter.ts";
+import { type ReporterState, releaseDialogBlocks, selectReport } from "./reporter.ts";
 
 /** The app name Herdr.app shows (and picks the OmO icon from); terminal herdr still knows OmO as "pi". */
 export const CORE_REPORTER_APP = "omo";
@@ -17,6 +17,7 @@ export class CoreReporter {
 	private readonly write: (sequence: string) => void;
 	private state: ReporterState = { turnActive: false, children: 0, monitors: 0, blocked: new Map() };
 	private last: string | undefined;
+	private readonly questions = new Set<string>();
 
 	constructor(write: (sequence: string) => void) {
 		this.write = write;
@@ -60,11 +61,22 @@ export class CoreReporter {
 		this.state = { ...this.state, wakeSources };
 	}
 
-	setBlocked(id: string, active: boolean, label?: string): void {
+	setBlocked(id: string, active: boolean, label?: string, kind?: string): void {
+		if (active && kind === "question") this.questions.add(id);
+		else if (!active) this.questions.delete(id);
 		if (this.state.blocked.has(id) === active) return;
 		const blocked = new Map(this.state.blocked);
 		if (active) blocked.set(id, label);
 		else blocked.delete(id);
 		this.state = { ...this.state, blocked };
+	}
+
+	releaseDialogs(): void {
+		const blocked = releaseDialogBlocks(this.state.blocked, this.questions);
+		if (blocked) this.state = { ...this.state, blocked };
+	}
+
+	setGoalWait(kind: string | undefined): void {
+		this.state = { ...this.state, goalWait: kind };
 	}
 }

@@ -1,22 +1,7 @@
 import { changeModules, readModulesConfig, writeModulesConfig } from "../../shared/modules-config.js";
 import { readSetupState } from "./state.js";
-function message(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 export function consoleSection(deps) {
-    const state = async () => {
-        const control = deps.remote?.();
-        let remoteText = "";
-        if (control) {
-            try {
-                remoteText = await control.status();
-            }
-            catch (error) {
-                remoteText = message(error);
-            }
-        }
-        return readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo(), remoteText, remoteAvailable: control !== undefined });
-    };
+    const state = async () => readSetupState({ agentDir: deps.agentDir, home: deps.home, dataDir: deps.dataDir, moduleInfo: deps.moduleInfo() });
     return {
         id: "setup",
         title: "Setup",
@@ -30,19 +15,6 @@ export function consoleSection(deps) {
                     const ids = deps.moduleInfo().map((m) => m.id);
                     writeModulesConfig(deps.dataDir, changeModules(readModulesConfig(deps.dataDir), words, ids));
                     return { state: await state(), note: "Reload OmO (/mods reload) to apply" };
-                }
-                case "remote": {
-                    const control = deps.remote?.();
-                    if (!control)
-                        throw new Error("remote access is not available");
-                    const op = body.op;
-                    if (op === "status")
-                        return { text: await control.status() };
-                    if (op !== "on" && op !== "off")
-                        throw new Error("op must be on, off or status");
-                    if (!local)
-                        throw new Error("Turn the tailnet console on or off from this Mac");
-                    return { text: await (op === "on" ? control.on() : control.off()) };
                 }
                 case "export-setup": {
                     const withCredentials = body.withCredentials === true;

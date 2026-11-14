@@ -10,7 +10,6 @@ import { AssistantCache, collectCompletion, encodeStream, parseChatRequest, toCo
 import { lastPage, readTranscript } from "../src/modules/chat/bridge.ts";
 import { Inbox, PresenceBoard } from "../src/modules/chat/presence.ts";
 import { imageFromDataUrl, projectCommands, projectEvent, projectMessage } from "../src/modules/chat/project.ts";
-import { RemoteStore } from "../src/modules/remote/store.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -194,17 +193,3 @@ test("presence requires both a recent heartbeat and a living owner", () => {
 	expect(board.live(200_000, () => true)).toEqual([]);
 });
 
-test("remote pairing is one-use, expires, persists device credentials, and revokes them", () => {
-	const root = box();
-	const path = join(root, "remote.json");
-	const store = new RemoteStore(path);
-	const pairing = store.newPairingCode(1000);
-	expect(store.checkSecret(pairing, 1001)).toBe(true);
-	expect(store.checkSecret(pairing, 1002)).toBe(false);
-	const device = store.addDevice("phone", 1001);
-	expect(new RemoteStore(path).checkDevice(device, 1002)).toBe(true);
-	expect(store.revoke("all")).toBe(1);
-	expect(store.checkDevice(device, 1003)).toBe(false);
-	const expired = store.newPairingCode(0);
-	expect(store.checkSecret(expired, 1_000_000_000)).toBe(false);
-});

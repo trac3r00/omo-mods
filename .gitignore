@@ -36,4 +36,7 @@ __pycache__/
 *.pyc
 .ruff_cache/
 .pro-review/
+# Herdr.app generates these beside every mod it loads.
+herdr-app/mods/*/gpui-kit.d.ts
+herdr-app/mods/*/jsconfig.json
 .gstack/

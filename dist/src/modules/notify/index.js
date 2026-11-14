@@ -3,7 +3,6 @@ import { ALERT_KINDS, emitAlert, isAlertKind, onAlert } from "../../shared/alert
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { formatDuration, isRecord } from "../usage/util.js";
-import { chatLink } from "../remote/index.js";
 import { DEFAULT_PUSH, Dedupe, maskTopic, readNotifyConfig, runHook, sendNtfy, sendPushover, writeNotifyConfig } from "./deliver.js";
 export function notifyConfigPath(agentDir) {
     return join(extensionDataDir(agentDir), "notify", "config.json");
@@ -67,10 +66,6 @@ export default function notifyModule(pi, _hub) {
         const entryId = ctxRef.sessionManager.getLeafId();
         return { sessionId: ctxRef.sessionManager.getSessionId(), cwd: ctxRef.cwd, ...(file ? { sessionFile: file } : {}), ...(entryId ? { entryId } : {}) };
     };
-    const withLink = async (alert) => {
-        const link = ctxRef ? await chatLink(extensionDataDir(ctxRef.agentDir), alert.sessionId).catch(() => undefined) : undefined;
-        return link ? { ...alert, link } : alert;
-    };
     const label = () => ctxRef?.sessionManager.getSessionName?.() || (ctxRef ? basename(ctxRef.cwd) : "OmO");
     let unsubscribeBlocked;
     let unsubscribeAlerts;
@@ -83,7 +78,7 @@ export default function notifyModule(pi, _hub) {
                 return;
             const config = readNotifyConfig(path);
             const push = dedupe.fresh(alert);
-            void withLink({ ...where(), ...alert }).then((full) => deliver(config, full, push));
+            void deliver(config, { ...where(), ...alert }, push);
         });
         unsubscribeBlocked?.();
         unsubscribeBlocked = pi.events.on("herdr:blocked", (data) => {
@@ -194,7 +189,7 @@ export default function notifyModule(pi, _hub) {
                         return save({ ...config, doneAfterSeconds: seconds }, `"done" is sent for turns over ${seconds}s`);
                     }
                     case "test": {
-                        const results = await deliver(config, await withLink({ kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-mods reach you.", at: Date.now(), ...where() }));
+                        const results = await deliver(config, { kind: "test", title: `OmO test · ${label()}`, body: "Notifications from omo-mods reach you.", at: Date.now(), ...where() });
                         if (results.length === 0)
                             return ctx.ui.notify("Nothing is set up to receive a test. /notify ntfy <topic> to start.", "warning");
                         return ctx.ui.notify(results.map((r) => `${r.channel}: ${r.error ? `failed · ${r.error}` : "sent"}`).join("\n"), results.some((r) => r.error) ? "warning" : "info");

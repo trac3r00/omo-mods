@@ -2,9 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { herdrCoreReporter } from "../src/herdr-omo-reporter.ts";
 import { blockKind, CoreReporter } from "../src/modules/herdr/core-reporter.ts";
 import { RemotePaneArranger } from "../src/modules/herdr/arranger.ts";
-import { classifySample, clientSockets, FreezeDetector, parseNetstat, recoverClient, stuckHelpers } from "../src/modules/herdr/freeze.ts";
+import { classifySample, clientSockets, FreezeDetector, keepsWindowOpen, parseNetstat, recoverClient, stuckHelpers } from "../src/modules/herdr/freeze.ts";
 import { HerdrReporter, herdrAgrees, selectReport } from "../src/modules/herdr/reporter.ts";
 import { readHerdrConfig, takeLease, writeHerdrConfig } from "../src/modules/herdr/runtime.ts";
 import { appWindowReady, coreRunner, hcCallTimeoutMs, hcEnv, herdrHost, osc7501, parseAppLs, parseCoreTerminal, parseTabNode, shareWeights, type CoreExec } from "../src/shared/herdr-core.ts";
@@ -144,6 +145,68 @@ test("report state prioritizes blockers and includes detached wake sources", () 
 	expect(herdrAgrees("working", "idle")).toBe(false);
 });
 
+function fakeOmo() {
+	const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
+	const bus = new Map<string, Array<(data: unknown) => void>>();
+	const pi = {
+		on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => void handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+		events: {
+			on: (name: string, handler: (data: unknown) => void) => {
+				bus.set(name, [...(bus.get(name) ?? []), handler]);
+				return () => bus.set(name, (bus.get(name) ?? []).filter(h => h !== handler));
+			},
+			emit: (name: string, data: unknown) => { for (const h of bus.get(name) ?? []) h(data); },
+		},
+	};
+	const cwd = mkdtempSync(join(tmpdir(), "omo-mods-herdr-core-"));
+	dirs.push(cwd);
+	const ctx = { mode: "tui", cwd, isIdle: () => true, sessionManager: { getSessionId: () => "herdr-core-fixture-session" } };
+	const fire = async (name: string, event: unknown = {}) => { for (const h of handlers.get(name) ?? []) await h(event, ctx); };
+	return { pi: pi as unknown as Parameters<typeof herdrCoreReporter>[0], fire, emit: pi.events.emit };
+}
+
+test("a host dialog blocker left open by a replaced dialog clears on typed input, an ask-user question does not", async () => {
+	const writes: string[] = [];
+	const omo = fakeOmo();
+	herdrCoreReporter(omo.pi, wire => writes.push(wire));
+	await omo.fire("session_start", { reason: "startup" });
+	try {
+		omo.emit("herdr:blocked", { active: true, id: "dialog-1", label: "Pick one" });
+		omo.emit("herdr:blocked", { active: true, id: "question-1", label: "Scope - which?", kind: "question" });
+		await omo.fire("input", { type: "input", source: "interactive", text: "go" });
+		expect(writes.at(-1)).toContain("state=blocked");
+		expect(writes.at(-1)).toContain("Scope - which?");
+		omo.emit("herdr:blocked", { active: false, id: "question-1" });
+		expect(writes.at(-1)).toContain("state=idle");
+		omo.emit("herdr:blocked", { active: true, id: "dialog-2", label: "Confirm" });
+		await omo.fire("input", { type: "input", source: "rpc", text: "remote" });
+		expect(writes.at(-1)).toContain("state=blocked");
+		await omo.fire("input", { type: "input", source: "interactive", text: "go" });
+		expect(writes.at(-1)).toContain("state=idle");
+	} finally {
+		await omo.fire("session_shutdown", { reason: "quit" });
+	}
+});
+
+test("a goal waiting on its continuation timer reports working, and idle once the wait ends", async () => {
+	const writes: string[] = [];
+	const omo = fakeOmo();
+	herdrCoreReporter(omo.pi, wire => writes.push(wire));
+	await omo.fire("session_start", { reason: "startup" });
+	try {
+		expect(writes.at(-1)).toContain("state=idle");
+		omo.emit("goal_continuation_timer_state", { armed: true, kind: "monitor", dueAtMs: 1 });
+		expect(writes.at(-1)).toContain("state=working");
+		expect(writes.at(-1)).toContain("keeping cache warm");
+		omo.emit("goal_continuation_timer_state", { armed: false, kind: "monitor" });
+		expect(writes.at(-1)).toContain("state=idle");
+	} finally {
+		await omo.fire("session_shutdown", { reason: "quit" });
+	}
+	const base = { turnActive: false, children: 1, monitors: 0, blocked: new Map<string, string | undefined>() };
+	expect(selectReport({ ...base, goalWait: "providerRetry" })).toEqual({ state: "working", message: "goal paused: provider retry pending + 1 subagent running" });
+});
+
 test("reporter repairs detected labels and persistent disagreement, then releases authority", async () => {
 	let now = 0;
 	let detected = "pi";
@@ -202,6 +265,10 @@ test("freeze parsing selects client sockets and helpers without probing the host
 	expect(classifySample(sample("std::fs::rename"))).toMatchObject({ blocked: true, cause: "selection-save" });
 	expect(classifySample(sample("wait4"))).toMatchObject({ blocked: true, cause: "notification" });
 	expect(classifySample("invalid").blocked).toBe(false);
+	const stalled = classifySample(sample("_RNvXs_NtNtCscEX5ZwinSox_3std2io5stdioNtB4_9StdoutRawNtB6_5Write9write_all"));
+	expect(stalled).toMatchObject({ blocked: true, cause: "terminal-output" });
+	const event = { pid: 7, cause: stalled.cause, since: 0, report: "", verdict: stalled };
+	expect([keepsWindowOpen(event, false), keepsWindowOpen(event, true), keepsWindowOpen({ ...event, cause: "unknown" }, false)]).toEqual([true, false, false]);
 	expect(stuckHelpers("70 7 00:05 terminal-notifier\n71 7 00:01 osascript\n72 8 00:10 terminal-notifier", [7])).toEqual(new Map([[7, [70]]]));
 });
 
