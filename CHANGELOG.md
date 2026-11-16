@@ -30,7 +30,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 - Skills that sent desktop input to the `apple-cua` skill now name its successor, the `opencua`
   skill (OpenCUA, formerly apple-cua); the old skill link no longer exists.
 - `CONTRIBUTING.md` no longer points at the removed `*-init` generator or a missing test file,
-  and the `docs/skills.md` cost table matches the current 47 skills.
+  and the `docs/skills.md` cost table matches the current 48 skills.
 
 ### Changed
 
@@ -83,6 +83,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Bundled skill `vaultwarden`: unlock a Vaultwarden or Bitwarden vault with the
+  `bw` CLI and sign in with its saved logins. A one-time `setup` stores the API
+  key and master password in the macOS Keychain after proving them; from then on
+  `ensure` (and every lookup) logs in and unlocks again by itself, with one
+  cross-process lock so parallel agents do not cancel each other's session.
+  Secrets stay out of output and command lines, and a login is refused for a
+  site its saved URIs do not cover.
 - Subscription before pay-per-token. At a turn boundary a session on an
   `openai` or `anthropic` model moves to the same model on
   `chatgpt-subscription` / `anthropic-subscription` while no fresh reading

@@ -10,12 +10,12 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-11-16 for the 47 bundled skills:
+Measured on 2026-11-16 for the 48 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions (auto skills) | 6,626 characters, at most 160 each | every turn |
-| Bodies | 315,051 bytes total | only when invoked |
+| Descriptions (auto skills) | 6,786 characters, at most 160 each | every turn |
+| Bodies | 320,391 bytes total | only when invoked |
 | Largest body | 17,997 bytes (`max-build`) | only when invoked |
 
 Once the installed catalog is large (over 100 skills or 16 KiB of
@@ -76,6 +76,7 @@ Similar-sounding skills, and the line between them:
 | macOS app automation | `apple-suite`, `finder`, `moffice`, `spotify`, `apple-tv` | calls (`phone-facetime`), Home (`apple-home`), iPhone UI (`iphone-mirroring`) |
 | Chat platforms | `slack-messenger`, `discord-messenger`, `kakao-messenger` | the other platforms; approvals still gate sending |
 | Knowledge lookup | `notion`, `obsidian-vault` | note-taking, auto-indexing |
+| Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
 | Author a skill | `create-skills` | installing one, doing its domain task, repo docs (`init-deep`) |
 | Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`create-skills`), audience simplification (`eli5`) |
 | Create or refresh a project README | `init-readme` (delegated overhaul) or `readme-init` (light refresh) | the other one; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
@@ -135,6 +136,7 @@ Similar-sounding skills, and the line between them:
 | `spotify` | auto | Read and control the Spotify desktop app: playback, player volume, shuffle, repeat, search. Use for Spotify on this Mac. | TV.app (apple-tv). | 2443 |
 | `sys-health` | auto | Point-in-time Mac health: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. | process inventory (session-finder). | 862 |
 | `tv-detox` | auto | Clean up a slow Android/Google TV over adb; optionally add TV Detox launcher. Use for debloating or ad removal. | non-Android TVs or TV.app (apple-tv). | 4866 |
+| `vaultwarden` | auto | Unlock a Vaultwarden or Bitwarden vault with the bw CLI and use saved logins to sign in. Use when a login needs a stored credential. | browsing (browser). | 7909 |
 | `watcher` | auto | Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. | process lists (session-finder). | 13200 |
 
 ## Relationship to init-deep
