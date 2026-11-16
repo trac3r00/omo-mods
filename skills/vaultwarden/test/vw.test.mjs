@@ -1,20 +1,27 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/vw.mjs", import.meta.url));
-const PASSWORD = "fixture-mäster pass";
-const CLIENT_ID = "user.fixture-id";
-const CLIENT_SECRET = "fixture-client-secret";
+// Fake secrets are made per run so no literal credential sits in the source; the non-ASCII part covers the Keychain encoding.
+const PASSWORD = "mäster " + randomUUID();
+const CLIENT_ID = "user." + randomUUID();
+const CLIENT_SECRET = randomUUID();
+const GH_SECRET_1 = randomUUID();
+const GH_SECRET_2 = randomUUID();
+const ROUTER_SECRET = randomUUID();
+const GIST_SECRET = randomUUID();
 const HOST = "vault.example.test";
 const ITEMS = [
-  { id: "11111111-1111-4111-8111-111111111111", type: 1, name: "GitHub", login: { username: "me@example.com", password: "gh-secret-1", totp: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP", uris: [{ uri: "https://github.com/login" }] } },
-  { id: "22222222-2222-4222-8222-222222222222", type: 1, name: "GitHub work", login: { username: "work@example.com", password: "gh-secret-2", uris: [{ uri: "https://github.com" }] } },
-  { id: "33333333-3333-4333-8333-333333333333", type: 1, name: "Router", login: { username: "admin", password: "router-secret", uris: [{ uri: "192.168.0.1" }] } },
+  { id: "11111111-1111-4111-8111-111111111111", type: 1, name: "GitHub", login: { username: "me@example.com", password: GH_SECRET_1, totp: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP", uris: [{ uri: "https://github.com/login" }] } },
+  { id: "22222222-2222-4222-8222-222222222222", type: 1, name: "GitHub work", login: { username: "work@example.com", password: GH_SECRET_2, uris: [{ uri: "https://github.com" }] } },
+  { id: "33333333-3333-4333-8333-333333333333", type: 1, name: "Router", login: { username: "admin", password: ROUTER_SECRET, uris: [{ uri: "192.168.0.1" }] } },
+  { id: "55555555-5555-4555-8555-555555555555", type: 1, name: "Gist", login: { username: "gist-user", password: GIST_SECRET, uris: [{ uri: "https://gist.github.com" }] } },
   { id: "44444444-4444-4444-8444-444444444444", type: 2, name: "GitHub note", notes: "not a login" },
 ];
 
@@ -85,7 +92,7 @@ function fixture(t, { state = "loggedin", keychain = true } = {}) {
   return { dir, env, run, json, calls, expireServerSide, sessionPath: env.VW_SESSION_FILE };
 }
 
-const secretsIn = (text) => [PASSWORD, CLIENT_SECRET, "gh-secret-1", "gh-secret-2", "router-secret", "JBSWY3DPEHPK3PXP"].filter((s) => text.includes(s));
+const secretsIn = (text) => [PASSWORD, CLIENT_SECRET, GH_SECRET_1, GH_SECRET_2, ROUTER_SECRET, GIST_SECRET, "JBSWY3DPEHPK3PXP"].filter((s) => text.includes(s));
 
 test("a missing bw reports how to install it instead of crashing", async (t) => {
   const f = fixture(t);
@@ -147,6 +154,24 @@ test("a lock left by a dead process does not block", async (t) => {
   assert.equal(existsSync(f.sessionPath + ".lock"), false);
 });
 
+test("an empty lock left by a holder that crashed before writing its pid does not block", async (t) => {
+  const f = fixture(t);
+  mkdirSync(join(f.dir, "state-dir"), { recursive: true });
+  const lock = f.sessionPath + ".lock";
+  writeFileSync(lock, "");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  assert.equal((await f.json(["ensure"])).body.status, "unlocked");
+  assert.equal(existsSync(lock), false);
+});
+
+test("unexpected bw status output is a bw_error, not a crash", async (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.dir, "bw-odd"), "#!/usr/bin/env node\nprocess.stdout.write('? Master password: [input is hidden]');\n", { mode: 0o755 });
+  const r = await f.json(["status"], { VW_BW_BIN: join(f.dir, "bw-odd") });
+  assert.deepEqual([r.body.status, r.code], ["bw_error", 1]);
+});
+
 test("without stored secrets, ensure hands setup to the user and never prompts", async (t) => {
   const f = fixture(t, { keychain: false });
   const r = await f.json(["ensure"]);
@@ -165,7 +190,7 @@ test("environment credentials work without the Keychain", async (t) => {
 
 test("a wrong stored password fails cleanly and leaves no session", async (t) => {
   const f = fixture(t, { keychain: false });
-  const r = await f.json(["ensure"], { BW_PASSWORD: "wrong" });
+  const r = await f.json(["ensure"], { BW_PASSWORD: "not-" + PASSWORD });
   assert.equal(r.body.status, "unlock_failed");
   assert.equal(existsSync(f.sessionPath), false);
 });
@@ -205,7 +230,7 @@ test("get prefers an exact name, reports ambiguity, and hides secrets by default
 test("secret fields print only with --reveal", async (t) => {
   const f = fixture(t);
   assert.equal((await f.json(["get", "GitHub", "--field", "password"])).body.status, "hidden");
-  assert.equal((await f.run(["get", "GitHub", "--field", "password", "--reveal"])).stdout, "gh-secret-1\n");
+  assert.equal((await f.run(["get", "GitHub", "--field", "password", "--reveal"])).stdout, GH_SECRET_1 + "\n");
   assert.equal((await f.run(["get", "GitHub", "--field", "totp", "--reveal"])).stdout, "123456\n");
   assert.equal((await f.json(["get", "Router", "--field", "totp", "--reveal"])).body.status, "no_field");
 });
@@ -216,7 +241,16 @@ test("a login is refused for a site its saved URIs do not cover", async (t) => {
   assert.equal(r.body.status, "uri_mismatch");
   assert.deepEqual(secretsIn(r.stdout), []);
   const ok = await f.run(["get", "11111111-1111-4111-8111-111111111111", "--url", "https://gist.github.com/x", "--field", "password", "--reveal"]);
-  assert.equal(ok.stdout, "gh-secret-1\n");
+  assert.equal(ok.stdout, GH_SECRET_1 + "\n");
+});
+
+test("a login saved for a subdomain is not handed to its parent domain", async (t) => {
+  const f = fixture(t);
+  const parent = await f.json(["get", "55555555-5555-4555-8555-555555555555", "--url", "https://github.com/login"]);
+  assert.equal(parent.body.status, "uri_mismatch");
+  assert.deepEqual(secretsIn(parent.stdout), []);
+  const same = await f.run(["get", "55555555-5555-4555-8555-555555555555", "--url", "https://gist.github.com/new", "--field", "password", "--reveal"]);
+  assert.equal(same.stdout, GIST_SECRET + "\n");
 });
 
 test("getLogin returns the secrets in-process for direct form filling", async (t) => {
@@ -226,7 +260,7 @@ test("getLogin returns the secrets in-process for direct form filling", async (t
   Object.assign(process.env, f.env);
   const { getLogin } = await import("../scripts/vw.mjs");
   const login = await getLogin("Router", { url: "http://192.168.0.1/admin" });
-  assert.deepEqual([login.status, login.username, login.password, login.totp], ["found", "admin", "router-secret", null]);
+  assert.deepEqual([login.status, login.username, login.password, login.totp], ["found", "admin", ROUTER_SECRET, null]);
 });
 
 test("lock removes the session, and forget removes the stored secrets", async (t) => {

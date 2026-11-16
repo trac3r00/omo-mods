@@ -20,6 +20,7 @@ const SECRETS = [
 ];
 const NEEDS_UNLOCK = /vault is locked|not logged in|unauthenticated|session key/i;
 const LOCK_WAIT_MS = 60_000;
+const EMPTY_LOCK_STALE_MS = 5_000; // a holder writes its pid right after creating the lock; an older empty lock is from a crash
 
 export function sessionFile() {
   if (process.env.VW_SESSION_FILE) return process.env.VW_SESSION_FILE;
@@ -105,7 +106,6 @@ async function keychainStore(host, values) {
 
 // ---- One process at a time repairs the CLI: every bw unlock cancels all earlier session keys. ----
 function alive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return true; // holder has not written its pid yet
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 }
 
@@ -129,9 +129,14 @@ async function withLock(fn) {
       break;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
-      let holder = NaN;
-      try { holder = Number(readFileSync(file, "utf8")); } catch { continue; }
-      if (!alive(holder)) { rmSync(file, { force: true }); continue; }
+      let holder;
+      let ageMs;
+      try {
+        ageMs = Date.now() - statSync(file).mtimeMs;
+        holder = Number(readFileSync(file, "utf8").trim() || NaN);
+      } catch { continue; }
+      const hasPid = Number.isInteger(holder) && holder > 0;
+      if (hasPid ? !alive(holder) : ageMs > EMPTY_LOCK_STALE_MS) { rmSync(file, { force: true }); continue; }
       if (Date.now() >= deadline) return fail("busy", "Another process held the vault lock for " + LOCK_WAIT_MS / 1000 + " s (pid " + holder + ").");
       await changed(dirname(file), Math.min(1000, deadline - Date.now()));
     }
@@ -144,7 +149,8 @@ async function bwStatus() {
   const r = await bw(["status"]);
   if (r.code === 127) return missing();
   if (r.code !== 0) return fail("bw_error", why(r));
-  const s = JSON.parse(r.stdout.slice(r.stdout.indexOf("{")));
+  let s;
+  try { s = JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))); } catch { return fail("bw_error", "bw status did not print JSON."); }
   return { ok: true, status: s.status, serverUrl: s.serverUrl ?? null, userEmail: s.userEmail ?? null, lastSync: s.lastSync ?? null };
 }
 
@@ -312,7 +318,7 @@ function hostMatches(item, url) {
   if (!want) return false;
   return (item.login?.uris ?? []).some((u) => {
     const have = hostOf(u.uri ?? "");
-    return have && (have === want || want.endsWith("." + have) || have.endsWith("." + want));
+    return have && (have === want || want.endsWith("." + have)); // a login saved for a parent domain covers its subdomains, never the reverse
   });
 }
 
