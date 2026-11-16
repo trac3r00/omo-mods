@@ -5,6 +5,7 @@ when_to_use: "Use when the user explicitly asks to inspect or change an Apple bu
 version: 1.0.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, apple, notes, reminders, maps, mail, calendar, terminal, contacts, photos, automation]
 ---
@@ -64,7 +65,7 @@ Mac's locale settings. Without `--calendar`, the event goes to the first calenda
   2s and returns the tab contents. Use only for a command the user explicitly asked for.
 - For calls and FaceTime use `phone-facetime`. `phone open` only hands a `tel:` URL to FaceTime.
 - For clicks, typing, or window control this helper does not cover, use the
-  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
   OmO's native computer-use.
 - Voice Memos, Passwords, Find My, and Activity Monitor have no supported
   AppleScript API. The helper has no command for them (argparse exits `2`).

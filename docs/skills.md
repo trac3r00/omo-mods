@@ -10,13 +10,13 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-11-13 for the 46 bundled skills:
+Measured on 2026-11-16 for the 47 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions (auto skills) | 6,628 characters, at most 160 each | every turn |
-| Bodies | 296,780 bytes total | only when invoked |
-| Largest body | 16,203 bytes (`reorient`) | only when invoked |
+| Descriptions (auto skills) | 6,626 characters, at most 160 each | every turn |
+| Bodies | 315,051 bytes total | only when invoked |
+| Largest body | 17,997 bytes (`max-build`) | only when invoked |
 
 Once the installed catalog is large (over 100 skills or 16 KiB of
 descriptions, which this machine's is), OmO lists each skill on one line and cuts
@@ -90,11 +90,11 @@ Similar-sounding skills, and the line between them:
 | Skill | Invocation | Trigger | Excluded / use instead | Body bytes |
 | --- | --- | --- | --- | ---: |
 | `anti-bs` | auto | Audit a response for invented facts, fake completion, unsupported claims, and order drift. Use for an anti-bs or order audit. | code review (review-work). | 6052 |
-| `apple-home` | auto | Read and control Apple Home via Home.app: rooms, accessory state, scenes, on/off toggles. Use for home devices. | Mac settings (macos-settings). | 4336 |
-| `apple-suite` | auto | Script Apple apps (Notes, Reminders, Calendar, Mail, Maps, Contacts, Shortcuts) via AppleScript. Use for those apps. | calls (phone-facetime). | 3532 |
-| `apple-tv` | auto | Read and control the macOS TV app via AppleScript: library search, now playing, playback. Use for TV.app on this Mac. | Spotify (spotify). | 1826 |
+| `apple-home` | auto | Read and control Apple Home via Home.app: rooms, accessory state, scenes, on/off toggles. Use for home devices. | Mac settings (macos-settings). | 4361 |
+| `apple-suite` | auto | Script Apple apps (Notes, Reminders, Calendar, Mail, Maps, Contacts, Shortcuts) via AppleScript. Use for those apps. | calls (phone-facetime). | 3557 |
+| `apple-tv` | auto | Read and control the macOS TV app via AppleScript: library search, now playing, playback. Use for TV.app on this Mac. | Spotify (spotify). | 1851 |
 | `apps-handoff` | auto | Resume an OmO desktop thread in a CLI terminal with its full history. Use for $apps-handoff <id>. | CLI session resume (project-sessions). | 6544 |
-| `appshot` | auto | Capture a macOS window, screen, or region as a PNG with screencapture. Use for visual evidence or desktop state. | UI judgment (visual-qa). | 1552 |
+| `appshot` | auto | Capture a macOS window, screen, or region as a PNG with screencapture. Use for visual evidence or desktop state. | UI judgment (visual-qa). | 1577 |
 | `browser-aside` | auto | Hand this session to Aside's browser chat on this model; resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser). | 4264 |
 | `ci-test-rebuild` | auto | Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. | one failing test (debugging). | 7606 |
 | `claude-design` | explicit | Create or revise Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. Use only as $claude-design. | — | 13203 |
@@ -105,24 +105,24 @@ Similar-sounding skills, and the line between them:
 | `discord-messenger` | auto | Read Discord channels and send replies via bot API or desktop app. Use for Discord news or replying; send only after approval. | Slack (slack-messenger). | 3483 |
 | `eli5` | auto | Explain topics, code, or errors for a named audience: age, grade, role, family. Use for ELI5 or non-technical readers. | debugging (debugging). | 7076 |
 | `fdd` | auto | Fuzz-driven development: generated inputs break invariants; shrunk repros become tests. Use for fuzzing parsers or state machines. | crashes (debugging). | 6888 |
-| `finder` | auto | Read and control Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder tasks. | Office files (moffice). | 2002 |
+| `finder` | auto | Read and control Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder tasks. | Office files (moffice). | 2027 |
 | `finish-pr` | auto | Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. | cleanup (cleanup-worktrees). | 9610 |
 | `game-film` | auto | Study a competitor's public playbook: docs, releases, pricing, community posts. Use when asked to game-film a competitor. | broad research (ulw-research). | 6777 |
 | `herdr` | auto | Drive Herdr panes, tabs, agents, and worktrees via the herdr CLI. Use when a Herdr pane or agent must be read or driven. | process lists (session-finder). | 8345 |
 | `init-readme` | auto | Overhaul a root README from file-cited explore evidence with an ultrabrain review gate. Use only for an explicit overhaul. | a refresh (readme-init). | 12016 |
 | `init-rules` | auto | Create or update a repo's root Rules.md: DO/MUST rule records grounded in project docs. Use only when asked to set project rules. | AGENTS.md (init-deep). | 8161 |
-| `iphone-mirroring` | auto | Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via apple-cua. Use for the iPhone from the Mac. | calls (phone-facetime). | 3262 |
-| `kakao-messenger` | auto | Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying. | Slack (slack-messenger) or calls (phone-facetime). | 2628 |
+| `iphone-mirroring` | auto | Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via OpenCUA. Use for the iPhone from the Mac. | calls (phone-facetime). | 3283 |
+| `kakao-messenger` | auto | Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying. | Slack (slack-messenger) or calls (phone-facetime). | 2656 |
 | `karpathy-prompt` | auto | Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. | skill authoring (create-skills). | 5530 |
 | `loe` | auto | Define LoE (Level of Expectation): observable outcomes, scope, and evidence of done. Use for acceptance criteria before work. | task plans (ulw-plan). | 4417 |
-| `macos-settings` | auto | Read macOS settings; set appearance, volume, Wi-Fi power; open Settings panes. Use for a Mac setting or pane. | health metrics (sys-health). | 3456 |
-| `max-build` | explicit | Highest-rigor all-in-one for any deliverable (code, design, video, docs, data): frames the whole picture, routes to the best domain skills, runs Q's work prompt with Code Mode batching, red-first and fuzz tests, real-surface QA and an anti-BS gate. Use only as $max-build TASK. | — | 20177 |
-| `moffice` | auto | Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. | Notes (apple-suite). | 4390 |
+| `macos-settings` | auto | Read macOS settings; set appearance, volume, Wi-Fi power; open Settings panes. Use for a Mac setting or pane. | health metrics (sys-health). | 3481 |
+| `max-build` | explicit | Highest-rigor all-in-one for any deliverable (code, design, video, docs, data): frames the whole picture, routes to the best domain skills, runs Q's work prompt with Code Mode batching, red-first and fuzz tests, real-surface QA and an anti-BS gate. Use only as $max-build TASK. | — | 17997 |
+| `moffice` | auto | Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. | Notes (apple-suite). | 4415 |
 | `notion` | auto | Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault). | 6887 |
 | `obsidian-vault` | auto | Look up answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup. | Notion (notion) or note-taking. | 7322 |
 | `omo-runner` | auto | Offload long OmO runs to remote runners, pull results, set up the pool. Use when a long run starts or runners need setup. | fleet supervision (watcher). | 5817 |
 | `optimize-omo-config` | auto | Inventory real OmO model access and draft evidence-backed routing proposals. Use when asked to optimize model routing. | first-run setup (onboarding). | 8304 |
-| `phone-facetime` | auto | Phone and FaceTime calls: preview and open call URLs, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages (apple-suite). | 3531 |
+| `phone-facetime` | auto | Phone and FaceTime calls: preview and open call URLs, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages (apple-suite). | 3556 |
 | `preflight` | auto | Build one project-specific pre-release gate script mapped to roadmap and Rules.md. Use when asked for a pre-live check. | code review (review-work). | 12333 |
 | `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 9844 |
 | `project-sessions` | auto | Create isolated Herdr task checkouts and resume their OmO chats. Use for explicit new, list, or resume. | transcript search (coding-agent-sessions). | 11630 |
@@ -132,7 +132,7 @@ Similar-sounding skills, and the line between them:
 | `session-finder` | auto | List live coding-agent processes (Claude, Codex, OmO) as text or JSON, with safe kill. Use for live process checks. | transcripts (coding-agent-sessions). | 1736 |
 | `side-hustle` | auto | Plan lawful extra income: freelancing, bug bounty, hackathons. Use when asked to start or grow a no-capital side hustle. | tax advice (tax-advisor). | 7774 |
 | `slack-messenger` | auto | Read and reply to Slack from the CLI or desktop app. Use for Slack news or messaging; send only after approval. | Discord (discord-messenger). | 5061 |
-| `spotify` | auto | Read and control the Spotify desktop app: playback, player volume, shuffle, repeat, search. Use for Spotify on this Mac. | TV.app (apple-tv). | 2418 |
+| `spotify` | auto | Read and control the Spotify desktop app: playback, player volume, shuffle, repeat, search. Use for Spotify on this Mac. | TV.app (apple-tv). | 2443 |
 | `sys-health` | auto | Point-in-time Mac health: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. | process inventory (session-finder). | 862 |
 | `tv-detox` | auto | Clean up a slow Android/Google TV over adb; optionally add TV Detox launcher. Use for debloating or ad removal. | non-Android TVs or TV.app (apple-tv). | 4866 |
 | `watcher` | auto | Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. | process lists (session-finder). | 13200 |

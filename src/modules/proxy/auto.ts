@@ -44,12 +44,6 @@ export function useProxyFor(result: EnsureProxyResult, registry: RegistryLike | 
 	return applied;
 }
 
-/** URL of the live proxy recorded in state, or undefined when none is running. */
-export function proxyUrlFromState(agentDir?: string, provider: ProxyProvider = "opengateway"): string | undefined {
-	const state = readProxyState(agentDir, provider);
-	return state && proxyAlive(state) ? state.url : undefined;
-}
-
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
 

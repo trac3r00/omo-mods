@@ -5,6 +5,7 @@ when_to_use: "Use when a macOS screenshot is needed for evidence or visual inspe
 version: 1.0.4
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [screenshot, macos, capture, visual-qa, evidence]
 ---
@@ -34,5 +35,5 @@ python3 scripts/appshot.py --screen --out -                 # base64 PNG on stdo
 
 Exit codes: `0` captured, `1` nothing captured (no window, activation or capture
 failure), `2` usage error or non-macOS. For clicks, typing, or window control
-this helper does not cover, use the `apple-cua` skill (CLI `apple-cua`). Never
+this helper does not cover, use the `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never
 write an ad-hoc input script or use OmO's native computer-use.

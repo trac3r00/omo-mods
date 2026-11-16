@@ -5,6 +5,7 @@ when_to_use: "Use when the user explicitly asks about or wants to change Apple H
 version: 1.0.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, apple, home, homekit, smart-home, lights, scenes, accessibility, automation]
 ---
@@ -65,7 +66,7 @@ python3 scripts/apple_home.py screenshot --out /tmp/home.png [--room "Kitchen" |
 - `toggle` exits `1` if the tile state does not change within `--timeout` seconds (default 6).
 - Only the selected home is read. If the user has several homes, they switch in Home.app's toolbar first.
 - For clicks, typing, or window control this helper does not cover, use the
-  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
   OmO's native computer-use.
 - For Home automations the user built as Shortcuts, use `apple-suite shortcuts run`.
 

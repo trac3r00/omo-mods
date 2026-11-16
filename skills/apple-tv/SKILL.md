@@ -5,6 +5,7 @@ when_to_use: "Use for explicit requests about TV.app on this Mac; this skill doe
 version: 1.0.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, apple, tv, apple-tv, applescript, media]
 ---
@@ -41,7 +42,7 @@ python3 scripts/apple_tv.py volume 35                   # 0-100, only during pla
 
 - This controls TV.app on this Mac, not an Apple TV set-top box.
 - For clicks, typing, or window control this helper does not cover, use the
-  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
   OmO's native computer-use.
 - `0` success, `1` app-level failure, `2` invalid usage, non-macOS, or missing
   Automation permission (AppleScript error -1743). Grant TV Automation

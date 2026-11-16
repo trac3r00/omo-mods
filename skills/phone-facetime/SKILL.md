@@ -5,6 +5,7 @@ when_to_use: "Use for macOS 26 Phone.app and FaceTime call tasks. Preview the ex
 version: 1.0.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, apple, phone, facetime, calls, accessibility, contacts]
 ---
@@ -65,7 +66,7 @@ returns the newest N stored calls.
 - Accessibility permission for the terminal/OmO host is needed for status,
   call controls, and AX recents. Contacts lookup needs Automation/Contacts
   access. SQLite history can require Full Disk Access.
-- For clicks, typing, or window control that this helper doesn't cover, use the `apple-cua` skill (CLI `apple-cua`); never write an ad-hoc input script or use OmO's native computer-use.
+- For clicks, typing, or window control that this helper doesn't cover, use the `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`); never write an ad-hoc input script or use OmO's native computer-use.
 - Calls require the caller's explicit confirmation; no command should test
   `call --yes` against a real recipient. `open` opens an app, not a call.
 - `0` success; `1` app-level failure or unavailable control/history;

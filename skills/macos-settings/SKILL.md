@@ -5,6 +5,7 @@ when_to_use: "Use on macOS when asked to inspect or change appearance, volume, W
 version: 1.0.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, tahoe, system-settings, appearance, volume, wifi, bluetooth, battery]
 ---
@@ -52,7 +53,7 @@ permission view. A pane opens in the already-running System Settings app.
 - **Explicit gate:** `wifi on|off` requires `--yes` because turning Wi-Fi off
   can disconnect this machine. `--dry-run` only prints the exact
   `networksetup -setairportpower` argv and never requires `--yes`.
-- **UI toggles inside a pane** are not scripted here. For clicks, typing, or window control that this helper doesn't cover, use the `apple-cua` skill (CLI `apple-cua`); never write an ad-hoc input script or use OmO's native computer-use. Do that only when the user named the exact control.
+- **UI toggles inside a pane** are not scripted here. For clicks, typing, or window control that this helper doesn't cover, use the `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`); never write an ad-hoc input script or use OmO's native computer-use. Do that only when the user named the exact control.
 - **Admin operations are not supported:** no privileged `sudo`, system-wide
   privacy/TCC edits, managed settings, sleep changes, or network service
   creation. Some macOS configurations also restrict Wi-Fi power changes;

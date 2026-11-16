@@ -5,6 +5,7 @@ when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes,
 version: 1.1.2
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, microsoft, office, word, excel, powerpoint, applescript, documents]
 ---
@@ -72,7 +73,7 @@ shape on each slide, in shape order.
   your terminal app > Microsoft Office app. This skill never clicks a dialog;
   the person resolves it. See [Office AppleScript notes](references/applescript.md).
 - For clicks, typing, or window control this helper does not cover, use the
-  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
   OmO's native computer-use.
 - `word create --title` puts the title as a visible Heading 1 first line (and
   sets the document's Title property). `word append` inserts a new paragraph at

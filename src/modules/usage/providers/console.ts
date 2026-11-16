@@ -8,7 +8,6 @@ import { isRecord, readJson, writeJsonAtomic } from "../util.ts";
 export const ANTHROPIC_BILLING_URL = "https://platform.claude.com/settings/billing";
 export const ANTHROPIC_KEYS_URL = "https://platform.claude.com/settings/keys";
 export const OPENCODE_GO_CONSOLE_URL = "https://opencode.ai/console/go";
-export const CONSOLE_CACHE_FILE = "console-cache.json";
 
 export interface AnthropicConsoleBilling {
 	available: number;

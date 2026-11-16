@@ -104,7 +104,3 @@ export async function refreshOmoVersionInfo(
 	return started;
 }
 
-export function omoVersionLabel(info: OmoVersionInfo): string | undefined {
-	if (!info.current) return undefined;
-	return `OmO ${info.current}${info.available ? ` (available ${info.available})` : ""}`;
-}

@@ -82,6 +82,3 @@ export async function checkOmoUpdate(
 	}
 }
 
-export async function availableOmoUpdate(currentVersion: string): Promise<string | undefined> {
-	return (await checkOmoUpdate(currentVersion)).available;
-}

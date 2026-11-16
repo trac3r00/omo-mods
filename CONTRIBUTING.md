@@ -44,9 +44,8 @@ reports a second registered copy.
 - Engine types resolve through `tsconfig.json` `paths` to `.host/senpi`; a new engine-side type
   means a `paths` entry, not a dependency.
 - Bundled skills live in `skills/<name>/` and must stay standalone (they are copied into users'
-  skill folders). Adding one means updating the expected list in `test/manager.test.ts`.
-- The four `*-init` skills are generated: edit `scripts/init-skills/` and run
-  `node scripts/build-init-skills.mjs`, never the generated `SKILL.md` files.
+  skill folders). Adding one means adding its catalog row to `docs/skills.md`; `test/core-skills.test.ts`
+  checks the row, the routing line and the body budget.
 
 ## Runtime repair recipes
 

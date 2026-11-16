@@ -10,6 +10,28 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `max-build` skill (explicit, `$max-build TASK`): one entry point that runs a task in any
+  domain at the highest rigor. It combines `prompt-builder`, `fdd` and `anti-bs` with Code
+  Mode-style batching, situation routing over native, custom and computer-use skills,
+  cost-tier delegation with in-run escalation, and exact `ask_user_question` rules. Bench and
+  eval records are in `skills/max-build/references/bench.md`.
+
+### Removed
+
+- Eight exported helpers nothing called (`isMainTurn`, `SeamLocation`, `proxyUrlFromState`,
+  `remoteSessionsDir`, `consoleBudgetShort`, `CONSOLE_CACHE_FILE`, `availableOmoUpdate`,
+  `omoVersionLabel`) and `scripts/build-init-skills.d.mts`, whose script was already gone.
+- Five finished plan and handoff notes under `docs/` that described shipped work as still to do.
+
+### Fixed
+
+- Skills that sent desktop input to the `apple-cua` skill now name its successor, the `opencua`
+  skill (OpenCUA, formerly apple-cua); the old skill link no longer exists.
+- `CONTRIBUTING.md` no longer points at the removed `*-init` generator or a missing test file,
+  and the `docs/skills.md` cost table matches the current 47 skills.
+
 ### Changed
 
 - Sessions on an engine build without a reviewed recipe no longer load the repair

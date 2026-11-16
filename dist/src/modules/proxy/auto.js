@@ -26,11 +26,6 @@ export function useProxyFor(result, registry, providers = PROXIED_PROVIDERS) {
     }
     return applied;
 }
-/** URL of the live proxy recorded in state, or undefined when none is running. */
-export function proxyUrlFromState(agentDir, provider = "opengateway") {
-    const state = readProxyState(agentDir, provider);
-    return state && proxyAlive(state) ? state.url : undefined;
-}
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
 function delay(ms) {

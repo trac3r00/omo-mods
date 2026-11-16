@@ -14,7 +14,6 @@ import { isRecord, readJson, writeJsonAtomic } from "../util.js";
 export const ANTHROPIC_BILLING_URL = "https://platform.claude.com/settings/billing";
 export const ANTHROPIC_KEYS_URL = "https://platform.claude.com/settings/keys";
 export const OPENCODE_GO_CONSOLE_URL = "https://opencode.ai/console/go";
-export const CONSOLE_CACHE_FILE = "console-cache.json";
 function moneyAfter(text, label) {
     const index = text.indexOf(label);
     if (index === -1)

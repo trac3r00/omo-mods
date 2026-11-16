@@ -81,6 +81,3 @@ export async function checkOmoUpdate(currentVersion, options = {}) {
         return { source: "none" };
     }
 }
-export async function availableOmoUpdate(currentVersion) {
-    return (await checkOmoUpdate(currentVersion)).available;
-}

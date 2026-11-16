@@ -93,8 +93,3 @@ export async function refreshOmoVersionInfo(options = {}) {
     inflight.set(cachePath, started);
     return started;
 }
-export function omoVersionLabel(info) {
-    if (!info.current)
-        return undefined;
-    return `OmO ${info.current}${info.available ? ` (available ${info.available})` : ""}`;
-}

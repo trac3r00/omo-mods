@@ -5,6 +5,7 @@ when_to_use: "Use for explicit Finder tasks on macOS. Creating folders, changing
 version: 1.0.3
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, finder, files, folders, tags, trash, eject, applescript, automation]
 ---
@@ -48,5 +49,5 @@ a file has no tags.
   permission, or a missing `--yes`.
 - macOS only; Python standard library, `/usr/bin/osascript` and `/usr/bin/xattr`.
 - For clicks, typing, or window control this helper does not cover, use the
-  `apple-cua` skill (CLI `apple-cua`). Never write an ad-hoc input script or use
+  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
   OmO's native computer-use.

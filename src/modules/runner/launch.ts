@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { defaultRunner, type HerdrRunner } from "../../shared/herdr.ts";
 import { type RunnerEntry, remoteHome, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession, ssh } from "./remote.ts";
-import { pushRepo, type PushResult, quote, sessionKey } from "./sync.ts";
+import { pushRepo, type PushResult, quote } from "./sync.ts";
 
 export interface Launched {
 	workspaceId: string;
@@ -174,6 +174,3 @@ export async function jumpToSession(options: { runner: RunnerEntry; session: Rem
 	return { action: "opened", paneId: launched.paneId };
 }
 
-export function remoteSessionsDir(runner: RunnerEntry, remoteDir: string): string {
-	return `${remoteHome(runner)}/.omo/agent/sessions/${sessionKey(remoteDir)}`;
-}

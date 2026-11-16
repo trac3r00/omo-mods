@@ -1,10 +1,11 @@
 ---
 name: iphone-mirroring
-description: "Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via apple-cua. Use for the iPhone from the Mac. Not for calls (phone-facetime)."
+description: "Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via OpenCUA. Use for the iPhone from the Mac. Not for calls (phone-facetime)."
 when_to_use: "Use when the user explicitly asks to see or operate their iPhone through iPhone Mirroring. Reading state and screenshots are safe; taps, typing and app launches act on the real phone, so run them only for the user's request and never send messages, pay, delete, or change settings without their explicit go-ahead."
 version: 1.1.0
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, apple, iphone, iphone-mirroring, continuity, screenshot, automation, accessibility]
 ---
@@ -32,11 +33,11 @@ python3 scripts/iphone_mirroring.py app-switcher         # View > App Switcher
 python3 scripts/iphone_mirroring.py spotlight            # View > Spotlight
 ```
 
-**Taps, scrolling, typing, keys and app launches go through the `apple-cua`
-skill** (CLI `apple-cua ios`, "Control an iPhone through iPhone Mirroring").
+**Taps, scrolling, typing, keys and app launches go through the `opencua`
+skill** (OpenCUA, formerly apple-cua; CLI `opencua ios`, "Control an iPhone through iPhone Mirroring").
 The user forbids ad-hoc input scripts and OmO's native computer-use, so don't
 use this script's `tap`, `scroll`, `type`, `key` or `launch`; they post raw
-CoreGraphics events. Read `apple-cua ios --help` for its subcommands before the
+CoreGraphics events. Read `opencua ios --help` for its subcommands before the
 first input; this skill doesn't restate them.
 
 ## Working loop
@@ -48,7 +49,7 @@ first input; this skill doesn't restate them.
    For `not_found`, `timed_out` or `paused`, run `retry` once, then report.
 2. `screenshot --out` and read the image. On Retina the PNG is 2x the window's
    point size (`window.width` x `window.height` from `status`).
-3. Do one action (menu navigation here, input via apple-cua), then screenshot again to confirm.
+3. Do one action (menu navigation here, input via OpenCUA), then screenshot again to confirm.
 4. Stop when the screenshot shows the requested end state, or after one failed retry.
 
 ## Boundaries

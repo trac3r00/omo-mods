@@ -53,9 +53,6 @@ export function requestKind(request) {
     return request.tools.some((t) => t.function.name === "subagent") ? "chat" : "subagent";
 }
 const INJECTED = "<system_message>";
-export function isMainTurn(request) {
-    return requestKind(request) === "chat";
-}
 /**
  * Stable per Aside chat and distinct between chats: Aside's system prompt carries the chat's own session
  * paths, and the first real user message never changes, so provider-side session affinity holds across

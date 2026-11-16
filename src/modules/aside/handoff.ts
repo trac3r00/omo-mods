@@ -114,10 +114,6 @@ export function requestKind(request: ChatRequest): RequestKind {
 
 const INJECTED = "<system_message>";
 
-export function isMainTurn(request: ChatRequest): boolean {
-	return requestKind(request) === "chat";
-}
-
 /**
  * Stable per Aside chat and distinct between chats: Aside's system prompt carries the chat's own session
  * paths, and the first real user message never changes, so provider-side session affinity holds across

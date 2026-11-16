@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { defaultRunner } from "../../shared/herdr.js";
 import { remoteHome, remoteOmo, sshTarget } from "./config.js";
 import { defaultExec, expandSessionPath, ssh } from "./remote.js";
-import { pushRepo, quote, sessionKey } from "./sync.js";
+import { pushRepo, quote } from "./sync.js";
 function parseJson(text) {
     const json = JSON.parse(text);
     return typeof json === "object" && json !== null && "result" in json && typeof json.result === "object" ? (json.result ?? {}) : {};
@@ -134,7 +134,4 @@ export async function jumpToSession(options) {
         ...(options.spaces ? { spaces: options.spaces } : {}),
     });
     return { action: "opened", paneId: launched.paneId };
-}
-export function remoteSessionsDir(runner, remoteDir) {
-    return `${remoteHome(runner)}/.omo/agent/sessions/${sessionKey(remoteDir)}`;
 }

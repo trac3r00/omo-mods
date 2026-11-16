@@ -5,6 +5,7 @@ when_to_use: "Use for explicit Spotify desktop app tasks on macOS. Playback and 
 version: 1.0.4
 license: MIT
 metadata:
+  version: "1.0.1"
   agentskills:
     tags: [macos, spotify, music, playback, applescript, automation]
 ---
@@ -31,7 +32,7 @@ python3 scripts/spotify.py --json open-search QUERY
 python3 scripts/spotify.py --json open URI
 ```
 
-`--json` is accepted anywhere before a `--` separator (tokens after `--` are data). Read `status` first and change playback only when asked. For clicks, typing, or window control that this helper doesn't cover, use the `apple-cua` skill (CLI `apple-cua`); never write an ad-hoc input script or use OmO's native computer-use.
+`--json` is accepted anywhere before a `--` separator (tokens after `--` are data). Read `status` first and change playback only when asked. For clicks, typing, or window control that this helper doesn't cover, use the `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`); never write an ad-hoc input script or use OmO's native computer-use.
 
 `status` reports player state, track name, artist, album, duration in
 milliseconds, position in seconds, Spotify URI, Spotify player volume, shuffle,

@@ -16,16 +16,3 @@ export function consoleBudgetText(account, now) {
     const organization = budget.organization ? ` · ${budget.organization}` : "";
     return `${parts.join(" · ")}${age}${organization}`;
 }
-export function consoleBudgetShort(account) {
-    const budget = account.console;
-    if (!budget)
-        return "";
-    const parts = [];
-    if (budget.available !== undefined)
-        parts.push(`${formatMoney(budget.available, budget.currency)} avail`);
-    if (budget.cap !== undefined)
-        parts.push(`${formatMoney(budget.cap, budget.currency)} cap`);
-    if (budget.percentUsed !== undefined)
-        parts.push(`${budget.percentUsed.toFixed(1)}% used`);
-    return parts.join(" · ");
-}

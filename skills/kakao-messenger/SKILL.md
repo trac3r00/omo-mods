@@ -2,7 +2,7 @@
 name: kakao-messenger
 description: "Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying. Not for Slack (slack-messenger) or calls (phone-facetime)."
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # KakaoTalk Messenger
@@ -16,7 +16,7 @@ git clone https://github.com/trac3r00/kakao-messenger.git ~/kakao-messenger
 cd ~/kakao-messenger && ./build.sh
 ```
 
-Building needs Xcode Command Line Tools (`xcode-select --install`). Open KakaoTalk, sign in, and allow the terminal in System Settings > Privacy & Security > Accessibility. Unlike Slack/Discord, this skill has **no token login or API path**: the signed-in desktop app is the sole path. For any UI interaction the CLI can't handle (e.g. navigating menus, selecting contacts), use the `apple-cua` skill instead of ad-hoc input scripts or native computer-use.
+Building needs Xcode Command Line Tools (`xcode-select --install`). Open KakaoTalk, sign in, and allow the terminal in System Settings > Privacy & Security > Accessibility. Unlike Slack/Discord, this skill has **no token login or API path**: the signed-in desktop app is the sole path. For any UI interaction the CLI can't handle (e.g. navigating menus, selecting contacts), use the `opencua` skill (OpenCUA, formerly apple-cua) instead of ad-hoc input scripts or native computer-use.
 
 ## What the user wants -> what to run
 
