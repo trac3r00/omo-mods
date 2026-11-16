@@ -16,9 +16,10 @@ const GH_SECRET_1 = randomUUID();
 const GH_SECRET_2 = randomUUID();
 const ROUTER_SECRET = randomUUID();
 const GIST_SECRET = randomUUID();
+const TOTP_SEED = randomUUID().replaceAll("-", "").toUpperCase();
 const HOST = "vault.example.test";
 const ITEMS = [
-  { id: "11111111-1111-4111-8111-111111111111", type: 1, name: "GitHub", login: { username: "me@example.com", password: GH_SECRET_1, totp: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP", uris: [{ uri: "https://github.com/login" }] } },
+  { id: "11111111-1111-4111-8111-111111111111", type: 1, name: "GitHub", login: { username: "me@example.com", password: GH_SECRET_1, totp: "otpauth://totp/x?secret=" + TOTP_SEED, uris: [{ uri: "https://github.com/login" }] } },
   { id: "22222222-2222-4222-8222-222222222222", type: 1, name: "GitHub work", login: { username: "work@example.com", password: GH_SECRET_2, uris: [{ uri: "https://github.com" }] } },
   { id: "33333333-3333-4333-8333-333333333333", type: 1, name: "Router", login: { username: "admin", password: ROUTER_SECRET, uris: [{ uri: "192.168.0.1" }] } },
   { id: "55555555-5555-4555-8555-555555555555", type: 1, name: "Gist", login: { username: "gist-user", password: GIST_SECRET, uris: [{ uri: "https://gist.github.com" }] } },
@@ -92,7 +93,7 @@ function fixture(t, { state = "loggedin", keychain = true } = {}) {
   return { dir, env, run, json, calls, expireServerSide, sessionPath: env.VW_SESSION_FILE };
 }
 
-const secretsIn = (text) => [PASSWORD, CLIENT_SECRET, GH_SECRET_1, GH_SECRET_2, ROUTER_SECRET, GIST_SECRET, "JBSWY3DPEHPK3PXP"].filter((s) => text.includes(s));
+const secretsIn = (text) => [PASSWORD, CLIENT_SECRET, GH_SECRET_1, GH_SECRET_2, ROUTER_SECRET, GIST_SECRET, TOTP_SEED].filter((s) => text.includes(s));
 
 test("a missing bw reports how to install it instead of crashing", async (t) => {
   const f = fixture(t);
@@ -190,7 +191,7 @@ test("environment credentials work without the Keychain", async (t) => {
 
 test("a wrong stored password fails cleanly and leaves no session", async (t) => {
   const f = fixture(t, { keychain: false });
-  const r = await f.json(["ensure"], { BW_PASSWORD: "not-" + PASSWORD });
+  const r = await f.json(["ensure"], { BW_PASSWORD: randomUUID() });
   assert.equal(r.body.status, "unlock_failed");
   assert.equal(existsSync(f.sessionPath), false);
 });
