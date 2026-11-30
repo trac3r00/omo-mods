@@ -1,5 +1,5 @@
-import { isRecord, num, readJson, writeJsonAtomic } from "../usage/util.js";
-import { jobsPath } from "./config.js";
+import { isRecord, num, readJson } from "../usage/util.js";
+import { jobsPath, writeSnapshot } from "./config.js";
 /**
  * OmO's cross-package liveness events. The literals are duplicated on purpose, as OmO's own packages
  * do: the engine's modules are not a stable import surface for an extension.
@@ -183,7 +183,7 @@ export function isJob(value) {
     return isRecord(value) && typeof value.id === "string" && typeof value.kind === "string" && KINDS.has(value.kind) && typeof value.description === "string" && typeof value.startedAt === "number";
 }
 export function writeJobs(dataDir, ownerPane, doc) {
-    writeJsonAtomic(jobsPath(dataDir, ownerPane), doc);
+    writeSnapshot(jobsPath(dataDir, ownerPane), doc);
 }
 export function readJobs(dataDir, ownerPane) {
     const raw = readJson(jobsPath(dataDir, ownerPane), undefined);

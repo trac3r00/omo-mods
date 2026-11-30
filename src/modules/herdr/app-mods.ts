@@ -7,7 +7,7 @@ import { extensionPackageRoot } from "../../shared/paths.ts";
 const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view"];
 
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
-const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg")];
+const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js")];
 
 export function herdrAppHome(env: NodeJS.ProcessEnv = process.env): string {
 	return env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");

@@ -145,7 +145,7 @@ test("report state prioritizes blockers and includes detached wake sources", () 
 	expect(herdrAgrees("working", "idle")).toBe(false);
 });
 
-function fakeOmo() {
+function fakeOmo(ui: Record<string, unknown> = {}) {
 	const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
 	const bus = new Map<string, Array<(data: unknown) => void>>();
 	const pi = {
@@ -160,7 +160,7 @@ function fakeOmo() {
 	};
 	const cwd = mkdtempSync(join(tmpdir(), "omo-mods-herdr-core-"));
 	dirs.push(cwd);
-	const ctx = { mode: "tui", cwd, isIdle: () => true, sessionManager: { getSessionId: () => "herdr-core-fixture-session" } };
+	const ctx = { mode: "tui", cwd, ui, isIdle: () => true, sessionManager: { getSessionId: () => "herdr-core-fixture-session" } };
 	const fire = async (name: string, event: unknown = {}) => { for (const h of handlers.get(name) ?? []) await h(event, ctx); };
 	return { pi: pi as unknown as Parameters<typeof herdrCoreReporter>[0], fire, emit: pi.events.emit };
 }
@@ -205,6 +205,26 @@ test("a goal waiting on its continuation timer reports working, and idle once th
 	}
 	const base = { turnActive: false, children: 1, monitors: 0, blocked: new Map<string, string | undefined>() };
 	expect(selectReport({ ...base, goalWait: "providerRetry" })).toEqual({ state: "working", message: "goal paused: provider retry pending + 1 subagent running" });
+});
+
+test("the host's own program status cannot report idle over live background work", async () => {
+	const writes: string[] = [];
+	const setProgramStatus = (status: { state: string } | undefined) => void writes.push(`host:${status?.state ?? "clear"}`);
+	const ui: { setProgramStatus?: typeof setProgramStatus } = { setProgramStatus };
+	const omo = fakeOmo(ui);
+	herdrCoreReporter(omo.pi, wire => writes.push(wire));
+	await omo.fire("session_start", { reason: "startup" });
+	try {
+		omo.emit("wake_source_state", { source: "terminal-background-sessions", activeCount: 1 });
+		ui.setProgramStatus?.({ state: "idle" });
+		await omo.fire("agent_settled");
+		expect(writes.at(-1)).toContain("state=working");
+		expect(writes.at(-1)).toContain("1 background session");
+		expect(writes.filter(w => w.startsWith("host:"))).toEqual([]);
+	} finally {
+		await omo.fire("session_shutdown", { reason: "quit" });
+	}
+	expect(ui.setProgramStatus).toBe(setProgramStatus);
 });
 
 test("reporter repairs detected labels and persistent disagreement, then releases authority", async () => {

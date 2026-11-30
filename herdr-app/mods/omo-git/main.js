@@ -7,7 +7,10 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, exec, nextCommand, panes, props, run, settings, spaces, theme } from "herdr";
+import { agents, exec, nextCommand, panes, props, run, settings, spaces, theme, window } from "herdr";
+
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 import { Graph } from "./graph.js";
 import { git, location, resolveRepo } from "./repo.js";
 
@@ -33,7 +36,7 @@ export default class OmoGit extends View {
     this.search.on("change", (_e, cx) => { this.query = this.search.value(); cx.notify(); });
     this.graph = new Graph({ changed: (cx) => this.refresh(cx, true), focus: () => this.handle.focus() });
     this.graph.init();
-    cx.timer.every(15000, (cx) => { this.refresh(cx, true); if (this.view === "graph") this.graph.refresh(cx, true); });
+    cx.timer.every(15000, (cx) => { if (windowHidden()) return; this.refresh(cx, true); if (this.view === "graph") this.graph.refresh(cx, true); });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();

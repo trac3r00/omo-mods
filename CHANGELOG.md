@@ -10,15 +10,103 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- OmO 5.1.90: account priority, per-session accounts and included-before-paid work again, with no engine
+  repair (the 5.1.51 repairs cannot be ported to the bundle-only engine). The engine ranks accounts by the
+  credential's own `order`, so omo-mods writes your priority (or autopilot's) there for both ChatGPT and
+  Claude and sets no pin of its own: on this engine a pin moves every session at once. An automatic pin left
+  by an older OmO is released; a pin you set stays, and setting a priority ends it. Without an order of your
+  own, the account being drained stays first until it is spent, so a new reading no longer moves live
+  sessions. Older engines keep the pin path; the choice follows what the runtime exposes, not its version.
+  The Usage pane no longer warns about unverified priority and stickiness on such an engine. Limits are in
+  `docs/runtime-repairs.md`.
+- Paid credits: an account that would draw credits stays blocked while the quota of any usable account
+  cannot be read, not only while another account has included quota. An old reading that showed its window
+  spent counts until that window resets, and an unread account with usable credits waits behind accounts
+  with proven included quota. Block deadlines are whole milliseconds, which OmO's pool state requires.
+- OmO 5.1.90 (senpi 2026.11.30-3): omo-mods loads again. The engine's public entry moved to
+  `dist/bundle/index.js`; the entry is now read from the engine's `package.json` export map, so Daybreak,
+  chat, aside and Claude token refresh find it. One module that fails to register no longer takes the
+  others down (recorded under `/mods health`).
+- Session branch reads are async on this engine: the todo near-miss fixer, bot handoffs, `/learn` evidence
+  and Aside handoffs await them again.
+- Engine contracts: all 58 match the bundled engine (`session-worker.js`), so server pause, steering,
+  Aside fallback chains and the Herdr attention events stay on.
+- No more "left handles open after session_shutdown" warning: a proxy start still waiting when the session
+  ends stops at once and clears its poll timer.
+- CLIProxyAPI quota: addresses in `~/.cpa/hub-url` are tried before the `cpa` provider's address, which may
+  be a public front that hides `/v0/management` (HTTP 404); the error says where to save the direct address.
+  The Herdr Quota panel marks a reading kept after a failed refresh as stale, with its age and the reason.
+
+- Claude env-token accounts (`CLAUDE_CODE_OAUTH_TOKEN[_N]`) are blocked and read through the credential's
+  `slotState`, where OmO 2026.11.30+ keeps their health; before, a block on one was silently dropped.
+
+### Changed
+
+- `paid never` on OmO 2026.11.30+: a Codex login left with only paid credits counts as spent, so the session
+  moves to the OpenAI API (subscription first still holds) instead of the pool probing that login and drawing
+  credits.
+- `omo-mods status`/`doctor` no longer suggest `omo-mods upgrade reviewed` (a downgrade on newer OmO), and on
+  bundled engines report that account routing runs through OmO's own account order.
+- Herdr.app panels pause their polling while macOS hides the window and catch up on the next tick after it
+  shows again. The Agents sidebar puts the number of agents that need you on the Dock icon.
+
 ### Added
 
-- `max-build` skill (explicit, `$max-build TASK`): one entry point that runs a task in any
-  domain at the highest rigor. It combines `prompt-builder`, `fdd` and `anti-bs` with Code
-  Mode-style batching, situation routing over native, custom and computer-use skills,
-  cost-tier delegation with in-run escalation, and exact `ask_user_question` rules. Bench and
-  eval records are in `skills/max-build/references/bench.md`.
+- `max-build` skill (v2.4.0, explicit, `$max-build TASK`): one self-contained powerhouse for any
+  domain that covers every spot without switching skills. Uses OmO's full tool stack start to
+  finish, enforces a Finished-Product Bar (real wiring and edge handling — zero sample/toy slop),
+  acts as an alive one-team partner (proactive `ask_user_question` when vague/unsure and
+  evidence-backed debate/pushback when the user's premise is wrong), continuously hunts for
+  codebase/CI/test/UX optimizations, and embeds Q's work prompt verbatim plus the playbooks of
+  `ulw-research`, `ultimate-browsing`, `browser`, `programming`, `debugging`, `refactor`,
+  `frontend`, `visual-qa`, `visualize`, `data-scientist`, `remove-ai-slops`, `review-work`,
+  `eval-integrity`, `ulw-loop`, `mass-ulw`, `hyperplan`, `ast-grep`, `git-master`,
+  `coding-agent-sessions`, `fdd`, `anti-bs`, Agent-Era QA/CI, Karpathy's coding and
+  autoresearch methods, pre-flight memory/git/session guardrails, and Code Mode batching.
+  2.1.0 adds an Adversarial QA Panel (`references/adversarial-qa.md`): instead of tossing one reviewer,
+  QA runs blind, receipt-backed lenses (structured devil's advocate with pre-mortem, context-free Goldfish
+  user test, forest/system view, outside-the-box moves, hostile user, future maintainer) and a rebuttal round.
+  2.2.0 replaces "read 6-8 references in Phase 0" with a trigger-based read map (a size S run opens
+  code-mode, audit and qa-gates by default), merges duplicated slop, bottleneck and intent guidance, runs the
+  Goldfish cold read as one `completion` call so it also works inside a child session, makes a minimum
+  adversarial panel mandatory at every size with a `Panel:` report line (the bench showed size S runs skipped it),
+  and adds an unchecked-enumeration audit pattern and a keep-the-evidence rule. A capability retention check
+  guards every feature the user asked for. Bench round 2026-11-23 (1.7.1 vs 2.1.0 vs 2.2.0, five fixtures,
+  graders, mutation scores and a blind judge) is in `skills/max-build/references/bench.md`.
+  2.3.0 restores intent rules that the 2.0.0 rewrite dropped and that the 1.6.0/1.7.0 evals had validated
+  ("이거 왜 이럼?" diagnoses before editing, complaints remove the cause, numbered lists keep order, delegated
+  choices like "정해줘" are not asked back, strongest reasonable reading, facts found not asked); adds a Forest
+  interop round trip over the producer's full domain; aligns UI screenshot rules with Code Mode; and writes the
+  `Panel:` line in the user's words; report numbers must point to a kept test or file. The capability retention check grew from 23 to 32 anchors.
+  2.4.0 (designed by a tier-5 lane from measured transcripts) puts the size S procedure in SKILL.md: a turn
+  budget, a build turn that chains write/edit calls and one check cell, a panel turn (cold read plus a hostile
+  review that asks for failing inputs, with an in-cell model fallback) and an apply turn; no mandatory reference
+  reads or ledger file at size S; a user-first report of at most 25 lines; a real-surface run in the build turn;
+  and a new `references/ui-probe.md` with a verified layout test and known headless-browser quirks. Bench
+  (two samples per fixture, same window as 2.3.0): tokens -24%, turns -18%, blind-judge mean 4.24 -> 4.43,
+  grader checks equal, wall time unchanged.
+  Historical 1.1.0–1.7.0 bench records are in `skills/max-build/references/bench.md`.
+- Quota for a CLIProxyAPI hub: with the `cpa` provider in `models.json` and the hub's management key in
+  `~/.cpa/management-key`, each Claude and ChatGPT login on the hub shows its 5h and weekly windows in `/usage`
+  and the Herdr.app Quota panel. The hub reads each provider's usage with its own token; a rejected key is sent
+  once and not again until the key file changes, so polling cannot trip the hub's ban.
+
+### Changed
+
+- Local CI (`npm run ci`) starts typecheck and the build together. The pre-push hook passes `--changed`, which
+  leaves out the skill tests when nothing under `skills/` differs from upstream. With
+  [rtk](https://github.com/rtk-ai/rtk) installed, a failed step prints only its failures.
+- A session under Herdr.app writes its panel files (roster, jobs, owner, automations, hud) when their content
+  changes and otherwise once every 30 s, instead of every 1.5 to 5 s; one idle session goes from 112 to 8
+  writes a minute. The OmO, Agents, Plugins and sidebar panels redraw only when a file they show changed.
+- The 30 s bot status probe runs only in a session with a Herdr pane; `/bot status` still refreshes on demand.
 
 ### Removed
+
+- `herdr-app/mods/omo-agents/bots.js`, an unused copy of the bots panel code; an existing
+  Herdr.app install has it removed on the next start.
 
 - Eight exported helpers nothing called (`isMainTurn`, `SeamLocation`, `proxyUrlFromState`,
   `remoteSessionsDir`, `consoleBudgetShort`, `CONSOLE_CACHE_FILE`, `availableOmoUpdate`,
@@ -27,6 +115,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Herdr.app no longer marks an OmO pane done while work it started is still running. OmO's built-in
+  herdr extension also wrote its own OSC 7501 status (`ui.setProgramStatus`), reporting idle once a turn
+  ended even with background sessions, open-ended monitors or a goal wait live; it landed after our
+  "working" report. The omo-mods reporter now mutes that second writer while it owns the pane.
+- `appshot` 1.0.5: `APPSHOT_SCREENCAPTURE` / `APPSHOT_OSASCRIPT` override the macOS binaries (stand-in
+  testing off macOS), and a missing `osascript` exits 2 with "macOS required" instead of a traceback.
+- `sys-health` 1.0.3 runs on Python 3.10 (the 3.11-only `NotRequired` import is type-checking only).
+- `session-finder` 1.2.1 also ignores processes inside a `core-skills` checkout.
+- Ten macOS skills' `metadata.version` now matches their top-level `version`.
+- Herdr.app: on a subagent's monitor tab the OmO, Agents, Plugins and Bots panels show the session that
+  opened it instead of "No OmO session in this tab".
 - Skills that sent desktop input to the `apple-cua` skill now name its successor, the `opencua`
   skill (OpenCUA, formerly apple-cua); the old skill link no longer exists.
 - `CONTRIBUTING.md` no longer points at the removed `*-init` generator or a missing test file,

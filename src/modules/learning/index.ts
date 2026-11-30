@@ -13,7 +13,7 @@ export interface LearningContext {
 	readonly cwd: string;
 	readonly sessionManager: {
 		getSessionId(): string;
-		getBranch(): SessionEntry[];
+		getBranch(): Promise<SessionEntry[]> | SessionEntry[];
 	};
 	readonly ui: { notify(message: string, level: "info" | "error"): void };
 }
@@ -87,7 +87,7 @@ export async function learningCommand(args: string, ctx: LearningContext): Promi
 			const excerpt = field(parts[1], "Evidence excerpt", 240);
 			const task = field(parts[2], "Task", 160);
 			const lesson = field(parts[3], "Lesson", 240);
-			const tool = evidence(ctx.sessionManager.getBranch(), match[2], excerpt, outcome);
+			const tool = evidence(await ctx.sessionManager.getBranch(), match[2], excerpt, outcome);
 			const observation: Observation = {
 				sessionId: ctx.sessionManager.getSessionId(),
 				entryId: match[2],

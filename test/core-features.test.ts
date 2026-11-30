@@ -130,7 +130,7 @@ test.each([
 			content: [{ type: "text", text: "FIXTURE_RESULT" }], ...(exitCode === undefined ? {} : { details: { exitCode } }),
 		},
 	}];
-	const ctx = { agentDir, cwd: "/fixture", sessionManager: { getSessionId: () => "s1", getBranch: () => entries }, ui: { notify: () => undefined } };
+	const ctx = { agentDir, cwd: "/fixture", sessionManager: { getSessionId: () => "s1", getBranch: async () => entries }, ui: { notify: () => undefined } };
 	const store = new LearningStore(join(agentDir, "omo-mods/learning/proposals.json"));
 	await learningCommand(`record ${outcome} entry-1 | FIXTURE_RESULT | task | lesson`, ctx);
 	expect(await store.read()).toHaveLength(accepted ? 1 : 0);

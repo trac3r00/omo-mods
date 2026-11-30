@@ -5,6 +5,7 @@ import { fetchAnthropicResetGrants, fetchAnthropicUsage, parseAnthropicUsage } f
 import { API_CREDIT_READERS } from "./providers/api-credits.js";
 import { refreshConsoleCache } from "./providers/console.js";
 import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
+import { CPA_PROVIDER, cpaHub, readCpaUsage } from "./providers/cpa.js";
 import { OpenGatewayBalanceError } from "./providers/opengateway.js";
 import { routeProviders } from "./routing.js";
 import { errorText, readJson, writeJsonAtomic } from "./util.js";
@@ -104,6 +105,11 @@ export class UsageEngine {
             accounts.push(...(await this.readApiCredits(pool)));
             for (const reader of API_CREDIT_READERS)
                 replace.add(reader.provider);
+            const hub = await this.readCpa();
+            if (hub) {
+                accounts.push(...hub);
+                replace.add(CPA_PROVIDER);
+            }
         }
         const now = this.now();
         for (const provider of providers)
@@ -173,6 +179,21 @@ export class UsageEngine {
                 };
             }
         }));
+    }
+    /** The logins of a CLIProxyAPI hub; undefined when none is set up. A hub that cannot be read keeps its last reading. */
+    async readCpa() {
+        const hub = cpaHub(this.store.agentDir);
+        if (!hub)
+            return undefined;
+        try {
+            return await readCpaUsage(hub, this.store.path("cpa-hub.json"), this.now());
+        }
+        catch (error) {
+            const previous = this.store.snapshot().accounts.filter((account) => account.provider === CPA_PROVIDER && !account.error);
+            if (previous.length > 0)
+                return previous.map((account) => ({ ...account, refreshError: errorText(error) }));
+            return [{ provider: CPA_PROVIDER, account: "hub", label: "CLIProxyAPI", source: "subscription", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) }];
+        }
     }
     async readResetGrants(account, token, signal) {
         const path = this.store.path(`anthropic-reset-grants-${encodeURIComponent(account)}.json`);

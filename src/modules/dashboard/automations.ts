@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "../control/timer.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
-import { dashboardDir } from "./config.ts";
+import { dashboardDir, writeSnapshot } from "./config.ts";
 
 export interface AutomationItem {
 	id: string;
@@ -111,7 +111,7 @@ export function automationItems(scope: AutomationScope): AutomationItem[] {
 export function publishAutomations(scope: AutomationScope, now = Date.now()): void {
 	const items = automationItems(scope);
 	writeJsonAtomic(ledgerPath(scope), items);
-	if (scope.pane) writeJsonAtomic(join(dashboardDir(scope.dataDir), "automations", `${safe(scope.pane)}.json`), { sessionId: scope.sessionId, updatedAt: now, items });
+	if (scope.pane) writeSnapshot(join(dashboardDir(scope.dataDir), "automations", `${safe(scope.pane)}.json`), { sessionId: scope.sessionId, updatedAt: now, items });
 }
 
 /** The existing control timer remains the only executor; it is armed to the earliest waiting action. */

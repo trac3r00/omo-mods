@@ -7,7 +7,10 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder } from "herdr";
+import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder, window } from "herdr";
+
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 
 const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
@@ -63,6 +66,11 @@ function parsePairs(text, what) {
 
 const splitArgs = (text) => (text.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((a) => a.replace(/^(["'])(.*)\1$/, "$2"));
 
+// A subagent's monitor tab holds no session of its own: the local terminals in other tabs whose agent slots
+// (dashboard/agents/<terminal>.json, read by `slotsOf`) name this tab, so the panel shows the session that opened it.
+const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
+  .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
+
 export default class OmoPlugins extends View {
   init(_props, cx) {
     this.view = viewOf(localStorage.getItem("view") ?? "skills");
@@ -90,7 +98,12 @@ export default class OmoPlugins extends View {
       headers: TextareaState.new({ placeholder: "Authorization: Bearer …, one per line (optional)", rows: 3 }),
     };
     for (const key of ["name", "command", "args", "url"]) this.form[key].on("submit", (_e, cx) => this.submitAdd(cx));
-    const expire = (cx, test) => { for (const key of this.cache.keys()) if (test(key)) this.stale.add(key); cx.notify(); };
+    // Marks matching keys for a fresh read; the panel redraws only when one of its own files moved.
+    const expire = (cx, test) => {
+      let any = false;
+      for (const key of this.cache.keys()) if (test(key)) { this.stale.add(key); any = true; }
+      if (any) cx.notify();
+    };
     cx.spawn(async (cx) => {
       this.dir = await dataDir();
       cx.notify();
@@ -101,8 +114,8 @@ export default class OmoPlugins extends View {
         expire(cx, (key) => changed.some((path) => path.endsWith(`/${key.split("|")[0]}`)));
       }
     });
-    cx.timer.every(5000, (cx) => { if ([...this.cache.keys()].some((k) => k.split("|")[1])) expire(cx, (k) => Boolean(k.split("|")[1])); });
-    cx.timer.every(1000, (cx) => this.settle(cx));
+    cx.timer.every(5000, (cx) => { if (windowHidden()) return; if ([...this.cache.keys()].some((k) => k.split("|")[1])) expire(cx, (k) => Boolean(k.split("|")[1])); });
+    cx.timer.every(1000, (cx) => windowHidden() || this.settle(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -134,7 +147,9 @@ export default class OmoPlugins extends View {
     if (!this.dir) return null;
     const f = focused();
     const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    for (const address of [f?.terminal, ...inTab].filter(Boolean)) {
+    const own = [f?.terminal, ...inTab].filter(Boolean);
+    const owners = () => (f ? monitorOwners(f.tab, panes(), (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const hud = on ? this.read(`dashboard/hud/${safe(id)}.json`, on, cx) : null;
       const freshHud = hud && typeof hud.updatedAt === "number" && Date.now() - hud.updatedAt < STALE_MS;

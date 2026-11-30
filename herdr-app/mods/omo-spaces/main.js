@@ -6,6 +6,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
+
 const FILTER_KEY = "omo-sidebar.filter";
 
 function find(node, id) {
@@ -62,8 +65,8 @@ export default class OmoSpaces extends View {
     for (const state of Object.values(this.reconnecting)) state.busy = false;
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     this.refreshMachines(cx);
-    cx.timer.every(15000, (cx) => this.refreshMachines(cx));
-    cx.timer.every(250, (cx) => this.checkNew(cx));
+    cx.timer.every(15000, (cx) => windowHidden() || this.refreshMachines(cx));
+    cx.timer.every(250, (cx) => windowHidden() || this.checkNew(cx));
   }
 
   checkNew(cx) {

@@ -43,11 +43,19 @@ export interface ContractResult extends ContractItem {
 
 const TYPES = "core/extensions/types.d.ts";
 const SESSION = "core/session-manager.d.ts";
+/**
+ * Since senpi 2026.11.30 the engine ships no per-module JS under dist/core: the session worker entry bundles
+ * every core module (its esbuild `__esm` markers still name them). Its file name is stable across builds,
+ * unlike the hashed shared chunks, so bundled engines are checked there with needles tight enough to match
+ * only the definition or call site the item stands for.
+ */
+const WORKER = "bundle/chunks/session-worker.js";
+const inWorker = (needle: string): readonly ContractLocation[] => [{ file: WORKER, needle }];
 
 const seams: readonly ContractItem[] = [
-	{ id: "seam:no-turn-retry", kind: "seam", feature: "server-pause", name: "engine skips retry for no-turn-retry errors", file: "core/agent-session.js", needle: '"senpi:no-turn-retry:"' },
-	{ id: "seam:message-end-replace", kind: "seam", feature: "server-pause", name: "message_end handlers may replace the message", file: "core/agent-session.js", needle: "emitMessageEnd(" },
-	{ id: "seam:credential-pool-loader", kind: "seam", feature: "steering", name: "credential pool loader", file: "core/model-runtime.js", needle: "loadCredentialPool(" },
+	{ id: "seam:no-turn-retry", kind: "seam", feature: "server-pause", name: "engine skips retry for no-turn-retry errors", file: "core/agent-session.js", needle: '"senpi:no-turn-retry:"', alternatives: inWorker('"senpi:no-turn-retry:"') },
+	{ id: "seam:message-end-replace", kind: "seam", feature: "server-pause", name: "message_end handlers may replace the message", file: "core/agent-session.js", needle: "emitMessageEnd(", alternatives: inWorker("this._extensionRunner.emitMessageEnd(") },
+	{ id: "seam:credential-pool-loader", kind: "seam", feature: "steering", name: "credential pool loader", file: "core/model-runtime.js", needle: "loadCredentialPool(", alternatives: inWorker("loadCredentialPool(){") },
 	{
 		id: "seam:rotation-slot-listing",
 		kind: "seam",
@@ -55,16 +63,16 @@ const seams: readonly ContractItem[] = [
 		name: "rotation slot listing",
 		file: "core/credential-pool/rotation-stream.js",
 		needle: "export async function listRotationSlots",
-		alternatives: [{ file: "core/credential-pool/rotation-slots.js", needle: "export async function listRotationSlots" }],
+		alternatives: [{ file: "core/credential-pool/rotation-slots.js", needle: "export async function listRotationSlots" }, ...inWorker("async function listRotationSlots(")],
 	},
-	{ id: "seam:slot-health-writes", kind: "seam", feature: "steering", name: "slot health writes", file: "core/credential-pool/state-store.js", needle: "mutateSlotState(" },
-	{ id: "seam:auth-read", kind: "seam", feature: "steering", name: "auth storage read", file: "core/auth-storage.js", needle: "async read(provider" },
-	{ id: "seam:auth-modify", kind: "seam", feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider" },
+	{ id: "seam:slot-health-writes", kind: "seam", feature: "steering", name: "slot health writes", file: "core/credential-pool/state-store.js", needle: "mutateSlotState(", alternatives: inWorker("async mutateSlotState(") },
+	{ id: "seam:auth-read", kind: "seam", feature: "steering", name: "auth storage read", file: "core/auth-storage.js", needle: "async read(provider", alternatives: inWorker("async read(provider,") },
+	{ id: "seam:auth-modify", kind: "seam", feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider", alternatives: inWorker("async modify(provider,") },
 	{ id: "seam:input-source", kind: "seam", feature: "control", name: "input events carry their source", file: TYPES, needle: 'export type InputSource = "interactive" | "rpc" | "extension"' },
 	{ id: "seam:deliver-as", kind: "seam", feature: "control", alsoBreaks: ["chat", "review"], name: "steer and follow-up delivery", file: TYPES, needle: 'deliverAs?: "steer" | "followUp"' },
 	{ id: "seam:registry-stream-simple", kind: "seam", feature: "aside", name: "model registry streams with request-time auth", file: "core/model-registry.d.ts", needle: "streamSimple(model" },
-	{ id: "seam:fallback-chains", kind: "seam", feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(" },
-	{ id: "seam:session-branch", kind: "seam", feature: "aside", alsoBreaks: ["learning", "todo"], name: "session branch reads", file: SESSION, needle: '"getBranch"' },
+	{ id: "seam:fallback-chains", kind: "seam", feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(", alternatives: inWorker("getRawFallbackChains(){") },
+	{ id: "seam:session-branch", kind: "seam", feature: "aside", alsoBreaks: ["learning", "todo"], name: "session branch reads", file: SESSION, needle: /^\s*getBranch\([^)]*\): (?:Promise<SessionEntry\[\]>|SessionEntry\[\]);/m },
 ];
 
 /** Events omo-mods subscribes to through `pi.on`; the engine's extension types must still declare them. */
@@ -108,7 +116,7 @@ const events: readonly ContractItem[] = [
 		id: `event:${event}`, kind: "event", feature, ...(alsoBreaks ? { alsoBreaks } : {}), name: `extension event ${event}`, file: TYPES, needle: `"${event}"`,
 	})),
 	...BUS.map(([event, file, feature, alsoBreaks]): ContractItem => ({
-		id: `event:${event}`, kind: "event", feature, ...(alsoBreaks ? { alsoBreaks } : {}), name: `bus event ${event}`, file, needle: `"${event}"`,
+		id: `event:${event}`, kind: "event", feature, ...(alsoBreaks ? { alsoBreaks } : {}), name: `bus event ${event}`, file, needle: `"${event}"`, alternatives: inWorker(`"${event}"`),
 	})),
 ];
 
@@ -131,8 +139,8 @@ const rest: readonly ContractItem[] = [
 	{ id: "export:SessionManager", kind: "export", feature: "chat", name: "engine exports SessionManager", file: "index.d.ts", needle: /\bSessionManager\b/ },
 	{ id: "export:SettingsManager", kind: "export", feature: "aside", name: "engine exports SettingsManager", file: "index.d.ts", needle: /\bSettingsManager\b/ },
 	{ id: "export:matchesKey", kind: "export", feature: "usage", name: "pi-tui exports matchesKey", base: "tui", file: "dist/index.d.ts", needle: /\bmatchesKey\b/ },
-	{ id: "registry:getAuth", kind: "registry", feature: "steering", name: "model runtime getAuth", file: "core/model-runtime.js", needle: "getAuth(" },
-	{ id: "registry:prepareRequest", kind: "registry", feature: "steering", name: "model runtime prepareRequest", file: "core/model-runtime.js", needle: "prepareRequest(" },
+	{ id: "registry:getAuth", kind: "registry", feature: "steering", name: "model runtime getAuth", file: "core/model-runtime.js", needle: "getAuth(", alternatives: inWorker("async getAuth(") },
+	{ id: "registry:prepareRequest", kind: "registry", feature: "steering", name: "model runtime prepareRequest", file: "core/model-runtime.js", needle: "prepareRequest(", alternatives: inWorker("async prepareRequest(model,") },
 	{ id: "path:omo-bin", kind: "path", feature: "repair", alsoBreaks: ["manager"], name: "omo-ai bin/omo.js exists", base: "omo", file: "bin/omo.js" },
 	{ id: "recipe:repair", kind: "recipe", feature: "repair", name: "reviewed repair recipe for this exact omo-ai / engine / pi-ai build" },
 ];

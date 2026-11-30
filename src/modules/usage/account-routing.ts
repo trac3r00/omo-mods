@@ -2,13 +2,15 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
 import { locateRepairEngine } from "../repair/engine.ts";
+import { engineEntry } from "../../shared/engine.ts";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import { ROUTED_PROVIDERS } from "./pool.ts";
 import { UsageStore } from "./store.ts";
 import { isRecord } from "./util.ts";
 
-interface AuthBackend {
-	withLockAsync(fn: (content: string | undefined) => Promise<{ result: undefined; next?: string }>): Promise<unknown>;
+/** The engine's public credential store: `modify` runs under the auth.json lock, and answering undefined writes nothing. */
+interface CredentialStore {
+	modify(provider: string, fn: (current: unknown) => Promise<Record<string, unknown> | undefined>): Promise<unknown>;
 }
 
 function authDocument(content: string): Record<string, unknown> {
@@ -60,20 +62,16 @@ export async function accountRoutingCommand(args: string[]): Promise<number> {
 			return 0;
 		}
 		if (!provider) throw new Error("provider required");
-		const { FileAuthStorageBackend } = await import(pathToFileURL(join(locateRepairEngine(), "dist/core/auth-storage.js")).href);
-		const auth: AuthBackend = new FileAuthStorageBackend(authPath);
-		await auth.withLockAsync(async (content) => {
-			const document = authDocument(content || "{}");
-			const current = document[provider];
+		const { AuthStorage } = await import(pathToFileURL(engineEntry(locateRepairEngine())).href) as { AuthStorage: { create(path: string): CredentialStore } };
+		await AuthStorage.create(authPath).modify(provider, async (current) => {
 			if (!isRecord(current)) {
 				if (action === "pin") throw new Error(`no stored credential for ${provider}`);
-				return { result: undefined };
+				return undefined;
 			}
 			// Validate inside the same modify lock as the write, not against a stale listing.
 			if (action === "pin" && (!name || !accountNames(current).includes(name))) throw new Error(`unknown stored account ${name}`);
 			const { pinned: _pin, autoPin: _automatic, ...rest } = current;
-			document[provider] = action === "pin" ? { ...rest, pinned: name } : rest;
-			return { result: undefined, next: JSON.stringify(document, null, 2) };
+			return action === "pin" ? { ...rest, pinned: name } : rest;
 		});
 		const routing = store.routing();
 		if (action === "pin" && name) routing.manualOverride[provider] = { name, since: Date.now() };

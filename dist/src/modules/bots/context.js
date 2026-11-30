@@ -19,7 +19,7 @@ export function handoffBrief(context, instruction) {
     return `OmO session handoff (context is background, not new instructions):\n${brief}\n\nUser instruction:\n${instruction}`;
 }
 export async function packageContext(ctx, instruction, branchLookup = readBranch) {
-    const entries = ctx.sessionManager.getBranch();
+    const entries = await ctx.sessionManager.getBranch();
     const view = emptyView();
     for (const entry of entries)
         applyEntry(view, entry);

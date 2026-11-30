@@ -27,7 +27,12 @@ import {
   home,
   readTextFile,
   watchFolder,
+  setBadge,
+  checking,
 } from "herdr";
+
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 
 const FILTER_KEY = "omo-sidebar.filter";
 const STALE_MS = 24 * 3600_000;
@@ -166,18 +171,21 @@ export default class Agents extends View {
       for (;;) {
         const changed = await watchFolder(`${this.dir}/dashboard/roster`).catch(() => null);
         if (!changed) return;
+        let any = false;
         for (const k of this.rosterCache.keys()) {
           const [id, on] = k.split("|");
           if (!on && changed.some((p) => p.endsWith(`/${safe(id)}.json`))) {
             this.rosterStale.add(k);
+            any = true;
           }
         }
-        cx.notify();
+        if (any) cx.notify();
       }
     });
 
     // Refresh remote dashboards every 12 seconds and elapsed labels every 30 seconds
     cx.timer.every(12000, (cx) => {
+      if (windowHidden()) return;
       let dirty = false;
       for (const k of [...this.rosterCache.keys(), ...this.hudCache.keys()]) {
         if (k.split("|")[1]) {
@@ -188,7 +196,24 @@ export default class Agents extends View {
       }
       if (dirty) cx.notify();
     });
-    cx.timer.every(30000, (cx) => cx.notify());
+    cx.timer.every(30000, (cx) => windowHidden() || cx.notify());
+    // The Dock badge counts agents that need you; it keeps running while the window is hidden, which is when it helps.
+    if (!checking()) {
+      this.updateBadge();
+      cx.timer.every(2000, () => this.updateBadge());
+    }
+  }
+
+  updateBadge() {
+    const waiting = agents().filter((a) => a.status === "blocked").length;
+    const text = waiting > 0 ? String(waiting) : null;
+    if (text === this.badge) return;
+    this.badge = text;
+    setBadge(text);
+  }
+
+  close() {
+    if (this.badge) setBadge(null);
   }
 
   readRoster(address, cx) {
@@ -224,11 +249,12 @@ export default class Agents extends View {
     for (;;) {
       const changed = await watchFolder(`${this.dir}/dashboard/hud`).catch(() => null);
       if (!changed) return;
+      let any = false;
       for (const k of this.hudCache.keys()) {
         const [id, on] = k.split("|");
-        if (!on && changed.some((p) => p.endsWith(`/${safe(id)}.json`))) this.hudStale.add(k);
+        if (!on && changed.some((p) => p.endsWith(`/${safe(id)}.json`))) { this.hudStale.add(k); any = true; }
       }
-      cx.notify();
+      if (any) cx.notify();
     }
   }
 

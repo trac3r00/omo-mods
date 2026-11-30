@@ -9,6 +9,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { appHome, exec, focused, home, notify, panes, props, readTextFile, settings, theme, watchFolder, window as appWindow } from "herdr";
 
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => appWindow()?.visible === false;
+
 const ANSWER_MS = 20_000;
 const POLL_MS = 1500;
 const STALE_MS = 24 * 3600_000;
@@ -227,9 +230,10 @@ export default class OmoAgentView extends View {
         if (!this.owner && changed.some((path) => path.includes("/roster/"))) cx.spawn(async (cx) => { await this.findOwner(); cx.notify(); });
       }
     });
-    cx.timer.every(1000, (cx) => { this.settle(cx); if (this.live()) cx.notify(); });
+    cx.timer.every(1000, (cx) => { if (windowHidden()) return; this.settle(cx); if (this.live()) cx.notify(); });
     // Another machine's folder cannot be watched: it is read every 1.5 s while the agent runs, every 4.5 s after.
     cx.timer.every(POLL_MS, (cx) => {
+      if (windowHidden()) return;
       this.ticks++;
       if (this.dir && (this.live() || (this.on && this.ticks % 3 === 0) || (!this.feed && this.ticks % 4 === 0))) this.reload(cx);
     });

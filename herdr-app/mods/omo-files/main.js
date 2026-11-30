@@ -5,6 +5,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, nextCommand, run, shared } from "herdr";
+
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 import { kind, dirname, basename, extension, resolveLink, normalize, fitSize, reference, resolvePath } from "./paths.js";
 import { loadMedia, openFile } from "./media.js";
 import { stageMarkdown } from "./markdown.js";
@@ -55,8 +58,8 @@ export default class Files extends View {
     this.openSequence = 0;
     this.viewport = { width: 400, height: 500 }; this.zoom = null; this.page = 1; this.total = 0; this.source = false;
     this.refresh(cx);
-    cx.timer.every(10000, cx => this.refresh(cx));
-    cx.timer.every(3000, cx => this.sharedOpen(cx));
+    cx.timer.every(10000, cx => windowHidden() || this.refresh(cx));
+    cx.timer.every(3000, cx => windowHidden() || this.sharedOpen(cx));
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();

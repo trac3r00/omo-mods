@@ -5,7 +5,10 @@
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, exec, focused, home, notify, panes, readTextFile, theme, watchFolder } from "herdr";
+import { appHome, exec, focused, home, notify, panes, readTextFile, theme, watchFolder, window } from "herdr";
+
+// Redraws stop while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 
 async function paths() {
   const raw = await readTextFile(`${appHome()}/mods/omo-quota/paths.json`).catch(() => null);
@@ -19,6 +22,7 @@ const PROVIDERS = {
   openai: "OpenAI API",
   "opencode-go": "OpenCode Go",
   cursor: "Cursor",
+  cpa: "CLIProxyAPI",
   opengateway: "OpenGateway",
   openrouter: "OpenRouter",
   xai: "xAI",
@@ -113,8 +117,8 @@ export default class OmoQuota extends View {
         if (changed.some((p) => /\/auth\.json$/.test(p))) await this.loadPins(cx);
       }
     });
-    cx.timer.every(30000, (cx) => cx.notify());
-    cx.timer.every(3000, (cx) => cx.notify());
+    cx.timer.every(30000, (cx) => windowHidden() || cx.notify());
+    cx.timer.every(3000, (cx) => windowHidden() || cx.notify());
   }
 
   sessionRead(key, load, cx) {
@@ -425,6 +429,7 @@ export default class OmoQuota extends View {
           ];
         })())
         .when(Boolean(st?.forecast?.note) && !this.prefs.compact, (el) => el.child(div().pt(2).text_size(12).text_color(t.ansi3).child(`⚠ ${st.forecast.note}`)))
+        .when(Boolean(a.refreshError), (el) => el.child(this.staleNote(t, a, now)))
         .when(Boolean(a.error) && limits.length === 0, (el) => el.child(div().text_size(12.5).text_color(t.dim).child(a.error)));
     };
 
@@ -500,9 +505,15 @@ export default class OmoQuota extends View {
                   .child(div().flex_1().min_w(0).h(8).rounded(4).bg(t.raised).child(div().h_full().rounded(4).bg(level(t, c.percentUsed ?? 0)).w(`${Math.min(100, c.percentUsed ?? 0).toFixed(1)}%`)))
                   .child(div().w(48).flex_none().text_right().text_size(14).font_semibold().child(`${Math.round(c.percentUsed ?? 0)}%`)))
                 .child(div().pl(142).text_size(12).text_color(t.dim).child(`${money(c.available, c.currency)} of ${money(c.cap, c.currency)} available · ${c.organization ?? ""}`)))
+              .when(Boolean(a.refreshError), (el) => el.child(this.staleNote(t, a, Date.now())))
               .when(Boolean(a.error), (el) => el.child(div().text_size(12).text_color(t.dim).child(a.error)));
           }));
       }));
+  }
+
+  // A failed refresh keeps the last good reading; without this line it would pass for a live one.
+  staleNote(t, a, now) {
+    return div().pt(2).text_size(12).text_color(t.ansi3).child(`⚠ Stale reading from ${ago(now - a.fetchedAt)} · ${a.refreshError}`);
   }
 
   render(cx) {

@@ -56,6 +56,8 @@ export function createUsageActions(rt: UsageRuntime): UsageAction {
 				const current = store.config().accountPriority;
 				const known = store.snapshot().accounts.filter((a) => a.provider === provider).map((a) => a.account);
 				store.saveConfig({ accountPriority: { ...current, [provider]: priorityOrder(body, known) } });
+				// A pin-routed engine has its pin replaced by the next route; a natively ranking pool is never pinned by routing.
+				if (engine.pool?.ordersNatively) await engine.pool.clearManualPin(provider);
 				engine.clearManualOverride(provider);
 				rt.announce(await engine.route({ allowPinChange: true }));
 				break;

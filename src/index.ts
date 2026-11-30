@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub, HubSection } from "./hub/hub.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
+import { health } from "./shared/health.ts";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
 import { isEarly } from "./shared/early-start.ts";
@@ -16,8 +17,12 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
 	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
 	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
-		const module = await MODULE_LOADERS[id]?.();
-		if (module) loaded.set(id, module.default);
+		try {
+			const module = await MODULE_LOADERS[id]?.();
+			if (module) loaded.set(id, module.default);
+		} catch (error) {
+			health.recordError(`module ${id}`, error);
+		}
 	}));
 
 	let hubInstance: Hub | undefined;
@@ -79,7 +84,14 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			return typeof value === "function" ? (value as Handler).bind(target) : value;
 		},
 	});
-	for (const { id } of MODULE_INFO) await loaded.get(id)?.(modulePi, hub);
+	// One module that cannot start (an OmO update moved what it needs) must not take every other module down with it.
+	for (const { id } of MODULE_INFO) {
+		try {
+			await loaded.get(id)?.(modulePi, hub);
+		} catch (error) {
+			health.recordError(`module ${id}`, error);
+		}
+	}
 	for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
 		on("session_start", async (...args: unknown[]) => {
 			await new Promise<void>((resolve) => setImmediate(resolve));

@@ -61,6 +61,21 @@ export function orderedSlots(slots: readonly SlotView[], priority: readonly stri
 	return [...slots].sort((a, b) => rank(a.name) - rank(b.name));
 }
 
+/**
+ * The account order for a pool that ranks natively. An explicit priority is written as it is. Otherwise the
+ * account at the head keeps draining while it is usable, and the rest is re-ranked only when it is spent: that
+ * pool sends every session without an account of its own to the head, so re-ranking a usable head on each new
+ * reading would move live sessions, and their prompt caches, for no gain.
+ */
+export function drainOrder(ranked: readonly string[], stored: readonly string[], usable: readonly string[], explicit: boolean): string[] {
+	if (explicit) return [...ranked];
+	const draining = stored[0] !== undefined && usable.includes(stored[0]) ? stored[0] : undefined;
+	const head = draining ?? ranked.find((name) => usable.includes(name));
+	if (head === undefined) return [...ranked];
+	const sameAccounts = stored.length === ranked.length && ranked.every((name) => stored.includes(name));
+	return draining !== undefined && sameAccounts ? [...stored] : [head, ...ranked.filter((name) => name !== head)];
+}
+
 type Tier = AccountUsage["tier"];
 
 export function planRouting(input: RoutingInput): RoutingPlan {
@@ -68,24 +83,34 @@ export function planRouting(input: RoutingInput): RoutingPlan {
 	const ordered = orderedSlots(input.slots, input.priority);
 	const tierOf = (name: string): Tier => {
 		const usage = input.accounts.get(name);
-		if (!usage || usage.error || now - usage.fetchedAt > input.staleAfterMs) return "unknown";
-		return usage.tier;
+		if (!usage || usage.error) return "unknown";
+		if (now - usage.fetchedAt <= input.staleAfterMs) return usage.tier;
+		// A spent window stays spent until it resets, so an old `paid` reading still proves the account would draw credits.
+		return usage.tier === "paid" && exhaustedUntil(usage, now) !== undefined ? "paid" : "unknown";
 	};
 	const selectable = ordered.filter((slot) => !nativelyBlocked(slot, owned, now));
 	const includedAvailable = selectable.some((slot) => tierOf(slot.name) === "included");
-	const paidAllowed = input.paidPolicy === "last-resort" && !includedAvailable;
+	// An account that cannot be read may still hold included quota, so credits are not yet the last resort.
+	const unknownAvailable = selectable.some((slot) => tierOf(slot.name) === "unknown");
+	const paidAllowed = input.paidPolicy === "last-resort" && !includedAvailable && !unknownAvailable;
 
 	const desired = new Map<string, { until: number; reason: string }>();
+	// The native pool state accepts whole milliseconds only; one fractional deadline makes it discard every block.
+	const block = (name: string, until: number, reason: string): void => {
+		desired.set(name, { until: Math.ceil(until), reason });
+	};
+	const soft = now + input.softBlockMs;
 	for (const slot of selectable) {
 		const tier = tierOf(slot.name);
 		const usage = input.accounts.get(slot.name);
-		if (tier === "exhausted" && usage) {
-			desired.set(slot.name, { until: exhaustedUntil(usage, now) ?? now + input.softBlockMs, reason: "quota exhausted" });
-		} else if (tier === "paid" && usage) {
-			if (includedAvailable) desired.set(slot.name, { until: now + input.softBlockMs, reason: "prefer included quota over paid credits" });
-			else if (input.paidPolicy === "never") {
-				desired.set(slot.name, { until: exhaustedUntil(usage, now) ?? now + input.softBlockMs, reason: PAID_DISABLED });
-			}
+		if (!usage) continue;
+		if (tier === "exhausted") block(slot.name, exhaustedUntil(usage, now) ?? soft, "quota exhausted");
+		else if (tier === "paid") {
+			if (includedAvailable) block(slot.name, soft, "prefer included quota over paid credits");
+			else if (input.paidPolicy === "never") block(slot.name, exhaustedUntil(usage, now) ?? soft, PAID_DISABLED);
+			else if (unknownAvailable) block(slot.name, soft, "another account's quota is unknown; paid credits wait");
+		} else if (tier === "unknown" && includedAvailable && usage.credits?.usable) {
+			block(slot.name, soft, "quota unknown with credits on; using proven included quota first");
 		}
 	}
 

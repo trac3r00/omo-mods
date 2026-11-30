@@ -217,7 +217,7 @@ export default function asideModule(pi) {
                 mkdirSync(debugDir, { recursive: true, mode: 0o700 });
                 writeFileSync(join(debugDir, `${String(++debugSeq).padStart(4, "0")}-${kind}.json`), JSON.stringify(value), { mode: 0o600 });
             };
-            const session = new HandoffSession({ title: ctx.sessionManager.getSessionName?.() ?? "untitled", cwd: ctx.cwd, brief, recent: recentConversation(ctx.sessionManager.getBranch()) }, access, new AssistantCache(), {
+            const session = new HandoffSession({ title: ctx.sessionManager.getSessionName?.() ?? "untitled", cwd: ctx.cwd, brief, recent: recentConversation(await ctx.sessionManager.getBranch()) }, access, new AssistantCache(), {
                 onLine: (line) => appendFileSync(log, `${JSON.stringify({ type: "line", ...line })}\n`, { mode: 0o600 }),
                 onMetric: (metric) => appendFileSync(log, `${JSON.stringify({ type: "metric", ...metric })}\n`, { mode: 0o600 }),
                 onReturn: (summary) => void finish("returned", summary).catch((error) => health.recordError("aside handback", error)),

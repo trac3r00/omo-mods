@@ -127,7 +127,7 @@ function fixture(agentDir = "/nonexistent/bots-test-agent") {
 		cwd: "/work", agentDir,
 		sessionManager: {
 			getSessionId: () => session, getSessionDir: () => undefined, getSessionName: () => "Test session",
-			getBranch: () => [
+			getBranch: async () => [
 				{ type: "message", message: { role: "user", content: "prior user message" } },
 				{ type: "custom", customType: "senpi.todo-state", data: { phases: [{ name: "Build", tasks: [{ content: "Implement task", status: "in_progress" }] }] } },
 			],

@@ -47,6 +47,49 @@ Restarting only an extension is not sufficient.
   capture leases, and widget remounts retain capture until the widget is
   explicitly removed.
 
+## Engines that rank accounts natively
+
+From senpi 2026.11.30 (OmO 5.1.90) the engine ships only bundles, so the routing
+repairs above cannot be applied. Three of their behaviours are rebuilt in the
+usage module from mechanisms the engine has, with no engine change. The module
+takes this path when the runtime publishes its per-session account record
+(`getActiveCredentialAccount`) and carries no repair seam
+(`credentialSelectionState`); every other engine keeps the pin path above.
+
+- Account priority: the order is written to the credential's `order`, which
+  both lanes read (`pooled.order` in the Codex rotation, `accountOrder` in the
+  Claude lane). OmO's account picker edits the same field. `autoPin` and
+  `accountPriority` are removed; nothing in this engine reads them.
+- Session stickiness: no automatic pin is written, and one left by an older
+  engine is released, because this engine gives `pinned` to every session at
+  once. A pin you set stays. The Claude lane keeps a session on its resident
+  account ahead of the order. The Codex pool has no resident account: it
+  recomputes a session's account from the pin, the order and reported headroom
+  on each request, and remembers an account only after a headroom skip. So the
+  order is kept stable: with no explicit priority, the account at its head
+  keeps draining until it is spent, and only then is the rest re-ranked.
+- Quota admission: health blocks. An account that would draw credits is blocked
+  while any account has included quota, while the quota of any usable account
+  is unknown, and always under `paid never`.
+
+Not rebuilt:
+
+- When every account is blocked, the Codex pool sends the request to the
+  rate-limited account due back first (`coolingProbe`), so a block is only a
+  preference once nothing else is usable. `paid never` cannot hold when every
+  Codex account is on credits. The pool state accepts `auth_error`,
+  `rate_limit` and `account_disabled` only; the one that is never probed,
+  `account_disabled`, never expires, so it is not used.
+- An account whose quota cannot be read is not blocked when no account has
+  proven included quota. If its included quota is spent and it has credits,
+  the provider draws them.
+- A Codex session returns to a higher account of an explicit priority as soon
+  as that account is usable again, without waiting for its prompt cache to go
+  cold.
+- Run-cost aware switching (`reservePercent`, the learned cost of a run)
+  applies on the pin path only. This engine skips an account once a polled
+  window reaches 95% (`preferHeadroom`).
+
 A recipe may also repair the omo-ai plugin (`plugin/extensions/*.js`, for the
 role/subagent fallback handoff). Those paths belong to the omo-ai package that
 owns the engine, nested or hoisted beside it, and the recipe then applies only

@@ -79,7 +79,9 @@ export function registerBots(pi, runtime = {}) {
         sessions.set(pi, { book, send });
         publish(ctx, book.snapshot());
         guarded("bot status", () => book.refresh())();
-        timer = safeInterval("bot status", () => book.refresh(), 30_000);
+        // Only the Herdr.app Bots panel follows statuses between commands; `/bot status` refreshes on demand elsewhere.
+        if (ownPaneId())
+            timer = safeInterval("bot status", () => book.refresh(), 30_000);
     });
     pi.on("session_shutdown", async () => {
         if (timer)

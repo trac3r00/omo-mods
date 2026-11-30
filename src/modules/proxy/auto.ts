@@ -10,6 +10,8 @@ export interface EnsureProxyOptions {
 	spawnDetached?: (argv: readonly string[]) => number;
 	waitMs?: number;
 	now?: () => number;
+	/** The session's lifetime: once aborted, no proxy is spawned and a running wait ends with its timer cleared. */
+	signal?: AbortSignal;
 }
 
 export type EnsureProxyResult =
@@ -47,12 +49,28 @@ export function useProxyFor(result: EnsureProxyResult, registry: RegistryLike | 
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
 
-function delay(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
+const SESSION_ENDED = "the session ended before the proxy came up";
+
+function delay(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	return new Promise((resolve) => {
+		if (signal?.aborted) return resolve();
+		const done = (): void => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal?.addEventListener("abort", done, { once: true });
+	});
 }
 
-function defaultSpawn(argv: readonly string[]): number {
-	const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore" });
+/**
+ * Runs `argv[0] <script> ...` detached. Under OmO.app, `process.execPath` is the compiled `omo`
+ * binary, which ignores the script and boots a whole OmO session (whose extension would spawn the
+ * proxy again) unless BUN_BE_BUN=1 makes it behave as plain bun. Bun and Node ignore the variable.
+ */
+export function spawnScriptDetached(argv: readonly string[]): number {
+	const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore", env: { ...process.env, BUN_BE_BUN: "1" } });
 	child.unref();
 	return child.pid ?? 0;
 }
@@ -73,13 +91,13 @@ export function proxyArgv(port?: number, provider: ProxyProvider = "opengateway"
 	return argv;
 }
 
-async function waitForLive(agentDir: string | undefined, provider: ProxyProvider, waitMs: number, now: () => number): Promise<ProxyState | undefined> {
+async function waitForLive(agentDir: string | undefined, provider: ProxyProvider, waitMs: number, now: () => number, signal: AbortSignal | undefined): Promise<ProxyState | undefined> {
 	const deadline = now() + waitMs;
 	for (;;) {
 		const state = readProxyState(agentDir, provider);
 		if (state && proxyAlive(state)) return state;
-		if (now() >= deadline) return undefined;
-		await delay(POLL_MS);
+		if (signal?.aborted || now() >= deadline) return undefined;
+		await delay(POLL_MS, signal);
 	}
 }
 
@@ -94,11 +112,12 @@ export async function ensureProxy(options: EnsureProxyOptions = {}): Promise<Ens
 	if (existing && proxyAlive(existing)) {
 		return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
 	}
+	if (options.signal?.aborted) return { status: "unavailable", reason: SESSION_ENDED };
 	try {
-		const pid = (options.spawnDetached ?? defaultSpawn)(proxyArgv(options.port, provider, options.agentDir));
+		const pid = (options.spawnDetached ?? spawnScriptDetached)(proxyArgv(options.port, provider, options.agentDir));
 		if (pid === 0) return { status: "unavailable", reason: "spawn reported no pid" };
-		const state = await waitForLive(options.agentDir, provider, options.waitMs ?? WAIT_MS, options.now ?? Date.now);
-		if (!state) return { status: "unavailable", reason: "no live state file appeared" };
+		const state = await waitForLive(options.agentDir, provider, options.waitMs ?? WAIT_MS, options.now ?? Date.now, options.signal);
+		if (!state) return { status: "unavailable", reason: options.signal?.aborted ? SESSION_ENDED : "no live state file appeared" };
 		return { status: "running", url: state.url, port: state.port, pid: state.pid, started: true };
 	} catch (error) {
 		return { status: "unavailable", reason: error instanceof Error ? error.message : String(error) };

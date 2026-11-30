@@ -1,13 +1,53 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const HOST = join(import.meta.dir, "..", ".host", "senpi", "dist", "core", "extensions", "builtin", "anthropic-subscription");
-const accountsModule = await import(join(HOST, "accounts.js"));
-const affinity = await import(join(HOST, "affinity.js"));
-const failover = await import(join(HOST, "failover.js"));
-const nativeProvider = await import(join(HOST, "index.js"));
+const ENGINE = join(import.meta.dir, "..", ".host", "senpi", "dist");
+const HOST = join(ENGINE, "core", "extensions", "builtin", "anthropic-subscription");
+const scratch = mkdtempSync(join(tmpdir(), "omo-anthropic-native-"));
+const dropScratch = (): void => rmSync(scratch, { recursive: true, force: true });
+afterAll(dropScratch);
+
+/**
+ * The engine's own native functions, never re-implementations. Engines before senpi 2026.11.30 ship them as
+ * dist/core files. Bundled engines keep them in a hashed chunk, found by its definitions; a name the chunk does not
+ * export is reached through a scratch copy of the same bytes with one export line added, its relative imports
+ * pointed back at the installed chunks (so it shares their module instances).
+ */
+async function nativeModule(legacyFile: string, names: readonly string[]): Promise<Record<string, any>> {
+	if (existsSync(join(HOST, legacyFile))) return import(join(HOST, legacyFile));
+	const chunks = join(ENGINE, "bundle", "chunks");
+	const defines = (text: string, name: string): boolean => new RegExp(`(?:function\\*?\\s*|class\\s+)${name}\\b|\\b(?:var|let|const)\\s+${name}\\s*=\\s*(?:class\\b|\\(|async\\b|function\\b)`).test(text);
+	const found = readdirSync(chunks).filter((file) => /^chunk-[\w-]+\.js$/.test(file))
+		.map((file) => join(chunks, file)).sort((a, b) => statSync(a).size - statSync(b).size)
+		.map((path) => ({ path, text: readFileSync(path, "utf8") })).find(({ text }) => names.every((name) => defines(text, name)));
+	if (!found) throw new Error(`no engine chunk defines ${names.join(", ")}`);
+	const exported = new Map([...found.text.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((match) => match[1]!.split(","))
+		.map((entry) => entry.trim().split(/\s+as\s+/)).filter(([local]) => local).map(([local, alias]) => [local!, alias ?? local!] as const));
+	const missing = names.filter((name) => !exported.has(name));
+	let path = found.path;
+	if (missing.length > 0) {
+		path = join(scratch, `${missing.join("-")}.js`);
+		writeFileSync(path, `${found.text
+			.replace(/(["'])\.\/(chunk-[\w-]+\.js)\1/g, (_all, quote: string, file: string) => `${quote}${pathToFileURL(join(chunks, file)).href}${quote}`)
+			.replaceAll("import.meta.url", JSON.stringify(pathToFileURL(found.path).href))}\nexport { ${missing.join(", ")} };\n`);
+	}
+	const module: Record<string, unknown> = await import(path);
+	return Object.fromEntries(names.map((name) => [name, module[exported.get(name) ?? name]]));
+}
+
+// A load failure ends the file before afterAll is registered with a test, so the scratch folder goes here too.
+const [accountsModule, affinity, failover, nativeProvider] = await Promise.all([
+	nativeModule("accounts.js", ["listAccounts"]),
+	nativeModule("affinity.js", ["selectAccount"]),
+	nativeModule("failover.js", ["runFailover", "ClassifiedSdkError"]),
+	nativeModule("index.js", ["anthropicSubscriptionModels"]),
+]).catch((error: unknown) => {
+	dropScratch();
+	throw error;
+});
 const { updateModelCatalog } = await import("../src/modules/usage/model-catalog.ts");
 const { UsageStore } = await import("../src/modules/usage/store.ts");
 

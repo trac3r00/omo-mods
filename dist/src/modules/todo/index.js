@@ -16,7 +16,7 @@ export default function todoModule(pi, _hub) {
         if (typeof op === "string" && !TARGETED_OPS.has(op))
             return undefined;
         try {
-            const fixes = fixTodoInput(event.input, latestTodos(ctx.sessionManager.getBranch()));
+            const fixes = fixTodoInput(event.input, latestTodos(await ctx.sessionManager.getBranch()));
             if (fixes.length > 0 && process.env.OMO_MODS_DEBUG === "1")
                 ctx.ui.notify(`todo: matched ${fixes.map((f) => `"${f.from}" → "${f.to}"`).join(", ")}`, "info");
         }

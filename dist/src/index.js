@@ -1,4 +1,5 @@
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.js";
+import { health } from "./shared/health.js";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.js";
 import { isEarly } from "./shared/early-start.js";
@@ -11,9 +12,14 @@ export default async function omoMods(pi) {
     const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
     const loaded = new Map();
     await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
-        const module = await MODULE_LOADERS[id]?.();
-        if (module)
-            loaded.set(id, module.default);
+        try {
+            const module = await MODULE_LOADERS[id]?.();
+            if (module)
+                loaded.set(id, module.default);
+        }
+        catch (error) {
+            health.recordError(`module ${id}`, error);
+        }
     }));
     let hubInstance;
     let hubLoading;
@@ -74,8 +80,15 @@ export default async function omoMods(pi) {
             return typeof value === "function" ? value.bind(target) : value;
         },
     });
-    for (const { id } of MODULE_INFO)
-        await loaded.get(id)?.(modulePi, hub);
+    // One module that cannot start (an OmO update moved what it needs) must not take every other module down with it.
+    for (const { id } of MODULE_INFO) {
+        try {
+            await loaded.get(id)?.(modulePi, hub);
+        }
+        catch (error) {
+            health.recordError(`module ${id}`, error);
+        }
+    }
     for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
         on("session_start", async (...args) => {
             await new Promise((resolve) => setImmediate(resolve));

@@ -1,10 +1,28 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureProxy } from "../src/modules/proxy/auto.ts";
 import { startProxyServer, type ProxyServer } from "../src/modules/proxy/server.ts";
 import { startGoProxyServer } from "../src/modules/proxy/go-server.ts";
 import { parseModelPrices, PricingUnavailableError, type ModelPrice } from "../src/modules/proxy/pricing.ts";
 import { applyGoSessionHeader } from "../src/modules/proxy/session-header.ts";
 import { dropForeignThinking } from "../src/modules/proxy/foreign-thinking.ts";
+
+test("a proxy start still waiting when the session ends stops waiting at once", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "proxy-abort-"));
+	try {
+		const session = new AbortController();
+		const started = ensureProxy({ agentDir, spawnDetached: () => 4242, now: () => 0, signal: session.signal });
+		session.abort();
+		expect(await started).toEqual({ status: "unavailable", reason: "the session ended before the proxy came up" });
+		const late = await ensureProxy({ agentDir, spawnDetached: () => { throw new Error("must not spawn after the session ended"); }, signal: session.signal });
+		expect(late).toEqual({ status: "unavailable", reason: "the session ended before the proxy came up" });
+	} finally {
+		rmSync(agentDir, { recursive: true, force: true });
+	}
+});
 
 type Kind = "go" | "gateway";
 type Options = {

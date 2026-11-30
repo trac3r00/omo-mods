@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
@@ -58,7 +58,9 @@ export async function collectStatus(deps) {
         const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
         const reviewed = ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
         const repair = deps.repair(engineRoot);
-        omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail };
+        // Bundled engines (senpi 2026.11.30+) ship no dist/core; omo-mods routes them through the credential's own order.
+        const nativeRouting = !existsSync(join(engineRoot, "dist", "core", "model-runtime.js")) && existsSync(join(engineRoot, "dist", "bundle", "chunks", "session-worker.js"));
+        omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
     }
     catch (error) {
         omo = { error: errorText(error) };
@@ -91,14 +93,18 @@ export function renderStatus(report) {
     lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
     if (omo.repair === "patched" || omo.repair === "fixed")
         lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
-    else if (!omo.reviewed)
-        lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); stock OmO remains usable. Run omo-mods update to get new recipes, or omo-mods upgrade reviewed to use a reviewed build`));
+    // Reviewed builds are older OmO releases, so pointing at them would mean a downgrade; only newer recipes are offered.
+    else if (!omo.reviewed && omo.repairScope === undefined)
+        lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); stock OmO remains usable. Run omo-mods update to get new recipes`));
     else if (omo.repair === "pristine" || omo.repair === "outdated")
         lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
     else
         lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
-    if (omo.repairScope === "account-management")
-        lines.push(warn("Anthropic account-management mods only; full Codex/Claude account-routing repairs are not covered."));
+    if (omo.repairScope === "account-management") {
+        lines.push(omo.nativeRouting
+            ? ok("repairs cover Anthropic account management; account routing runs through OmO's own account order (priority, stickiness, quota admission)")
+            : warn("Anthropic account-management mods only; full Codex/Claude account-routing repairs are not covered."));
+    }
     return lines;
 }
 /** Fetches the checkout's upstream and reads package.json there; install.sh installs omo-mods as a git checkout. */

@@ -117,9 +117,12 @@ export interface UsageConfig {
 	paidPolicy: PaidPolicy;
 	/** Move a session on a pay-per-token API model to the same model on its subscription while that quota lasts. */
 	preferSubscription: boolean;
-	/** Steer the native credential pool (write health blocks and pins). Off = observe only. */
+	/** Steer the native credential pool (write health blocks, and a pin or the account order). Off = observe only. */
 	steering: boolean;
-	/** `priority`: drain accounts in `accountPriority` order, switching only at new-work boundaries. `native`: leave selection to the pool. */
+	/**
+	 * `priority`: drain accounts in `accountPriority` order. A pin-routed engine switches at new-work boundaries; a pool that
+	 * ranks natively gets the order itself and leaves each session on the account it has. `native`: leave selection to the pool.
+	 */
 	routing: "priority" | "native";
 	accountPriority: Record<string, string[]>;
 	/** With no explicit priority for a provider, drain the account whose quota resets soonest first. */
@@ -189,6 +192,7 @@ export interface SteeringReport {
 	notes: string[];
 	/** Slot names that remain selectable after steering. */
 	usable: string[];
+	/** Where new work starts: the pin, or on a pool that ranks natively the manual pin, else the first usable account of the order. */
 	pin?: string;
 	pinReason?: string;
 	needPercent?: number;

@@ -10,7 +10,7 @@ import { showAgentPane, syncAgentPanes } from "./agents.js";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.js";
 import { closeSessionPanes, restartSessionPanes } from "./teardown.js";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
-import { MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.js";
+import { HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.js";
 import { followGoalHud, readGoalHud, readSessionAccount, writeHud } from "./hud.js";
 import { isRecord } from "../usage/util.js";
 import { SessionLogFollower, todosFromPayload } from "./log.js";
@@ -239,7 +239,7 @@ export default function dashboardModule(pi, _hub) {
             now,
         });
     }
-    /** Publishes OmO's HUD figures for native Herdr.app panels; unchanged snapshots are rewritten at most every 5s. */
+    /** Publishes OmO's HUD figures for native Herdr.app panels; an unchanged snapshot is rewritten once per heartbeat. */
     function snapshotHud(ctx, force = false, model = (ctxRef ?? ctx).model) {
         const owner = selfPane();
         if (!dataDir || !owner || ctx.mode !== "tui" || !inHerdr())
@@ -290,7 +290,7 @@ export default function dashboardModule(pi, _hub) {
             updatedAt: now,
         };
         const key = JSON.stringify({ ...hud, now: undefined, updatedAt: 0 });
-        if (!force && key === lastHud && nowText === lastHudNow && now - hudAt < 5_000)
+        if (!force && key === lastHud && nowText === lastHudNow && now - hudAt < HEARTBEAT_MS)
             return;
         lastHud = key;
         lastHudNow = nowText;

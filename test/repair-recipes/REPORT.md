@@ -1,5 +1,47 @@
 # Portable repair qualification
 
+## Scoped subset for the bundle-only engine (2026-11-30): OmO 5.1.90 / Senpi 2026.11.30-3
+
+This is an `account-management` mod, not qualification of the Codex/Claude
+account-routing repair. Senpi, pi-ai and pi-tui are `2026.11.30-3`; the
+owner is exactly `omo-ai@5.1.90`. The eight preimages came from the
+existing, unpatched installed reference, read-only. Qualification used a
+copy-on-write copy of the installed packages under a uniquely named
+directory in `/tmp`, with HOME, the agent directory and the repair state
+quarantined inside it and synthetic credentials.
+
+| Qualification | Result |
+| --- | --- |
+| Copy of the installed OmO package | Exact recipe match: omo-ai 5.1.90; Senpi, pi-ai and pi-tui 2026.11.30-3. |
+| Apply and status | Eight files change; every after-hash matches; status reports `patched` with `account-management` coverage. |
+| Idempotence | A second apply changes zero files. |
+| Revert | All eight original hashes are restored. |
+| `scripts/repair-qa-verify.ts` | Eight exact before-hashes on the installed reference; eight exact after-hashes and `node --check` on the copy. |
+| `account-management-20261130.case.mjs` on the copy | 6 passed, 0 failed after apply; 0 passed, 6 failed on the stock copy. |
+| RPC worker smoke, offline | The repaired worker bundle opens a session, runs `/account anthropic list` and exits 0 without exposing key material. |
+
+The case covers duplicate Anthropic API-key rejection with the committed
+account receipt, the account picker and its completions in the main bundle
+and the worker bundle, both cursor-position reply forms, mouse-capture
+leases across a renderer replacement in the nested and bundled pi-tui, and
+the launcher running in place: the stock launcher creates
+`<agentDir>/runtime/<buildId>-<installId>`, the repaired one does not.
+
+No earlier case applies to this engine: each loads `dist/core` modules or
+`dist/index.js`, which Senpi 2026.11.30-3 does not ship. The picker is not
+exported by any bundle, so the case evaluates the patched command source of
+each bundle copy against the engine's own exported account helpers. The
+interactive login prompt for a display name and the full-screen renderer
+swap were not driven through a terminal.
+
+Run the case with Node, not the Bun `node` shim of OmO agent shells:
+
+```sh
+SENPI_TEST_PACKAGE_ROOT="$COPY" node --test test/repair-recipes/account-management-20261130.case.mjs
+```
+
+No installed runtime files were changed during qualification.
+
 ## Combined account routing and Anthropic account management: OmO 5.1.51 / Senpi 2026.10.27-1
 
 The exact-build recipe `2026.10.27-1.ts` combines the full Codex/Claude

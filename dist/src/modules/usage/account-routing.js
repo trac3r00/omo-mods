@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
 import { locateRepairEngine } from "../repair/engine.js";
+import { engineEntry } from "../../shared/engine.js";
 import { resolveAgentDir } from "../../shared/paths.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
 import { UsageStore } from "./store.js";
@@ -64,22 +65,18 @@ export async function accountRoutingCommand(args) {
         }
         if (!provider)
             throw new Error("provider required");
-        const { FileAuthStorageBackend } = await import(__rewriteRelativeImportExtension(pathToFileURL(join(locateRepairEngine(), "dist/core/auth-storage.js")).href));
-        const auth = new FileAuthStorageBackend(authPath);
-        await auth.withLockAsync(async (content) => {
-            const document = authDocument(content || "{}");
-            const current = document[provider];
+        const { AuthStorage } = await import(__rewriteRelativeImportExtension(pathToFileURL(engineEntry(locateRepairEngine())).href));
+        await AuthStorage.create(authPath).modify(provider, async (current) => {
             if (!isRecord(current)) {
                 if (action === "pin")
                     throw new Error(`no stored credential for ${provider}`);
-                return { result: undefined };
+                return undefined;
             }
             // Validate inside the same modify lock as the write, not against a stale listing.
             if (action === "pin" && (!name || !accountNames(current).includes(name)))
                 throw new Error(`unknown stored account ${name}`);
             const { pinned: _pin, autoPin: _automatic, ...rest } = current;
-            document[provider] = action === "pin" ? { ...rest, pinned: name } : rest;
-            return { result: undefined, next: JSON.stringify(document, null, 2) };
+            return action === "pin" ? { ...rest, pinned: name } : rest;
         });
         const routing = store.routing();
         if (action === "pin" && name)

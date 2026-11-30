@@ -60,11 +60,11 @@ export class PoolAdapter {
         const observed = requestSelections.get(runtime);
         this.selections = observed ?? new Map();
         const prepareRequest = runtime.prepareRequest;
-        if (observed || typeof prepareRequest !== "function")
+        if (observed || typeof prepareRequest !== "function" || typeof runtime.getActiveCredentialAccount === "function")
             return;
         requestSelections.set(runtime, this.selections);
-        // Current OmO no longer publishes a selection map. Observe the resolved slot only
-        // when its request reaches the payload hook; quota reads and request previews do not count.
+        // OmO builds between the selection map and the native per-session record publish neither. Observe
+        // the resolved slot only when its request reaches the payload hook; quota reads and request previews do not count.
         runtime.prepareRequest = async (model, options, slotAuth) => {
             const prepared = await prepareRequest.call(runtime, model, options, slotAuth);
             const onPayload = prepared.options.onPayload;
@@ -92,6 +92,16 @@ export class PoolAdapter {
             return { unavailable: "this OmO build does not expose auth storage" };
         return new PoolAdapter(runtime, auth, registry, claudeCliToken);
     }
+    /**
+     * senpi 2026.11.30+ ranks accounts by the credential's stored `order` and keeps a session on its own account
+     * (the Claude lane's resident account; in the Codex pool a stable order plus the account a headroom skip
+     * chose). It applies `pinned` to every session at once, so routing writes the order there and no pin. An
+     * engine with the routing repair keeps its own per-session record (`credentialSelectionState`) and reads
+     * `autoPin` and `accountPriority`; it, and every engine before the native record, is routed by pin.
+     */
+    get ordersNatively() {
+        return typeof this.runtime.getActiveCredentialAccount === "function" && !(this.runtime.credentialSelectionState instanceof Map);
+    }
     /** Auth storage re-reads auth.json when it changes; the runtime's view can hold a merged in-memory pool that misses a token rotated by another process. */
     async credential(provider) {
         const fresh = typeof this.auth.read === "function" ? await this.auth.read(provider) : undefined;
@@ -111,7 +121,12 @@ export class PoolAdapter {
             const env = Array.from({ length: 16 }, (_, index) => {
                 const name = index === 0 ? "env" : `env-${index + 1}`;
                 const variable = index === 0 ? "CLAUDE_CODE_OAUTH_TOKEN" : `CLAUDE_CODE_OAUTH_TOKEN_${index + 1}`;
-                return process.env[variable] ? [{ provider, lane: "env", name, pinned: credential?.pinned === name }] : [];
+                const state = credential?.slotState?.[name];
+                return process.env[variable] ? [{
+                        provider, lane: "env", name, pinned: credential?.pinned === name,
+                        ...(state?.blockedUntil === undefined ? {} : { blockedUntil: state.blockedUntil }),
+                        ...(state?.blockReason === undefined ? {} : { blockReason: state.blockReason }),
+                    }] : [];
             }).flat();
             return [...stored, ...env];
         }
@@ -141,6 +156,8 @@ export class PoolAdapter {
     /** The last account selected for this session, if the native lane exposes a reliable record. */
     async lastUsed(provider, sessionId) {
         if (provider === CODEX_PROVIDER) {
+            if (typeof this.runtime.getActiveCredentialAccount === "function")
+                return this.runtime.getActiveCredentialAccount(provider, sessionId);
             const key = `${provider}\0${sessionId}`;
             const selected = this.selections.has(key) ? this.selections.get(key) : this.runtime.credentialSelectionState?.get(key);
             return typeof selected === "string" ? selected : undefined;
@@ -255,8 +272,8 @@ export class PoolAdapter {
         return typeof auth?.apiKey === "string" ? auth.apiKey : typeof result.apiKey === "string" ? result.apiKey : undefined;
     }
     /**
-     * `autoPin` marks the pin as this extension's own: the repaired engine then moves only new
-     * work to it and keeps a live session on its account (and prompt cache). A pin set any other
+     * Engines routed by pin. `autoPin` marks the pin as this extension's own: the repaired engine then moves
+     * only new work to it and keeps a live session on its account (and prompt cache). A pin set any other
      * way no longer matches `autoPin`, so a manual pin still switches live sessions at once.
      */
     async setPin(provider, name) {
@@ -267,7 +284,42 @@ export class PoolAdapter {
             return { ...credential, pinned: name, autoPin: name };
         });
     }
-    /** Records the user's order beside the pin, where the repaired engine ranks failover candidates by it. */
+    /** The account order the native pool ranks by (`ordersNatively`); names it does not hold are ignored there. */
+    async order(provider) {
+        const stored = (await this.credential(provider))?.order;
+        return Array.isArray(stored) ? stored.filter((name) => typeof name === "string") : [];
+    }
+    async setOrder(provider, names) {
+        await this.auth.modify(provider, async (current) => {
+            const credential = asCredential(current);
+            if (!credential)
+                return undefined;
+            const stored = Array.isArray(credential.order) ? credential.order : [];
+            if (stored.length === names.length && stored.every((name, i) => name === names[i]))
+                return undefined;
+            return { ...credential, order: [...names] };
+        });
+    }
+    /**
+     * Removes what only a pin-routed engine reads: `autoPin`, `accountPriority`, and the pin itself when it
+     * is the automatic one, which a natively ranking pool would apply to every session. A manual pin stays.
+     */
+    async releaseLegacyRouting(provider) {
+        const leftover = (credential) => credential?.autoPin !== undefined || credential?.accountPriority !== undefined;
+        if (!leftover(await this.credential(provider)))
+            return;
+        await this.auth.modify(provider, async (current) => {
+            const credential = asCredential(current);
+            if (!credential || !leftover(credential))
+                return undefined;
+            const { autoPin, accountPriority: _priority, ...rest } = credential;
+            if (autoPin === undefined || autoPin !== credential.pinned)
+                return rest;
+            const { pinned: _pin, ...unpinned } = rest;
+            return unpinned;
+        });
+    }
+    /** Engines routed by pin: records the user's order beside the pin, where the repaired engine ranks failover candidates by it. */
     async setPriority(provider, names) {
         await this.auth.modify(provider, async (current) => {
             const credential = asCredential(current);
@@ -283,6 +335,16 @@ export class PoolAdapter {
         if (action.provider === ANTHROPIC_PROVIDER) {
             await this.auth.modify(action.provider, async (current) => {
                 const credential = asCredential(current);
+                if (action.lane === "env") {
+                    if (!credential)
+                        return current;
+                    const { [action.name]: slot = {}, ...others } = credential.slotState ?? {};
+                    if (!steerable(slot, action))
+                        return current;
+                    const { blockedUntil: _until, blockReason: _reason, ...kept } = slot;
+                    const next = action.kind === "block" ? { ...kept, blockedUntil: action.blockedUntil, blockReason: "rate_limit" } : kept;
+                    return { ...credential, slotState: Object.keys(next).length > 0 ? { ...others, [action.name]: next } : others };
+                }
                 if (!credential?.accounts)
                     return current;
                 const accounts = credential.accounts.map((account) => {

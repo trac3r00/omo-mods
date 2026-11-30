@@ -231,7 +231,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 				writeFileSync(join(debugDir, `${String(++debugSeq).padStart(4, "0")}-${kind}.json`), JSON.stringify(value), { mode: 0o600 });
 			};
 			const session = new HandoffSession(
-				{ title: ctx.sessionManager.getSessionName?.() ?? "untitled", cwd: ctx.cwd, brief, recent: recentConversation(ctx.sessionManager.getBranch()) },
+				{ title: ctx.sessionManager.getSessionName?.() ?? "untitled", cwd: ctx.cwd, brief, recent: recentConversation(await ctx.sessionManager.getBranch()) },
 				access,
 				new AssistantCache(),
 				{

@@ -21,37 +21,45 @@ function freshReadings(accounts, provider, now, maxAgeMs) {
  * Every reading of the lane is fresh and spent: its windows are at 100% and its credits are not
  * usable (`exhausted`). A missing, failed-without-reading or stale reading of any login is not proof.
  */
-export function subscriptionExhausted(accounts, provider, now, maxAgeMs) {
+export function subscriptionExhausted(accounts, provider, now, maxAgeMs, paidSpent = false) {
     const all = accounts.filter((a) => a.provider === provider);
     const fresh = freshReadings(accounts, provider, now, maxAgeMs);
-    return all.length > 0 && fresh.length === all.length && fresh.every((a) => a.tier === "exhausted");
+    return all.length > 0 && fresh.length === all.length && fresh.every((a) => a.tier === "exhausted" || (paidSpent && a.tier === "paid"));
 }
 /** Some login of the lane can serve again: window headroom (`included`) or usable credits (`paid`). */
-export function subscriptionUsable(accounts, provider, now, maxAgeMs) {
-    return freshReadings(accounts, provider, now, maxAgeMs).some((a) => a.tier === "included" || a.tier === "paid");
+export function subscriptionUsable(accounts, provider, now, maxAgeMs, paidSpent = false) {
+    return freshReadings(accounts, provider, now, maxAgeMs).some((a) => a.tier === "included" || (!paidSpent && a.tier === "paid"));
 }
+/**
+ * Under `paid never`, a Codex login left with only credits counts as spent: on senpi 2026.11.30+ the pool still
+ * probes a blocked login when every login is blocked, so a block alone cannot keep credits from being drawn.
+ */
+const paidCountsAsSpent = (provider, paidPolicy) => paidPolicy === "never" && provider === CODEX_PROVIDER;
 /**
  * One subscription lane, both directions: a session on the subscription moves to the API only once
  * every account is proven spent, and a session on the API moves back to the subscription while any
  * quota is left there, so pay-per-token is the last resort. Unproven readings stay put.
  */
 export function decideFallback(input) {
-    const { model, fallback, accounts, now, maxAgeMs } = input;
+    const { model, fallback, accounts, now } = input;
     const lane = subscriptionLane(model?.provider);
     if (!model || !lane)
         return { kind: "stay" };
+    const { maxAgeMs } = input;
+    const paidSpent = paidCountsAsSpent(lane.subscription, input.paidPolicy);
+    const spent = () => subscriptionExhausted(accounts, lane.subscription, now, maxAgeMs, paidSpent);
     if (fallback && sameModel(model, fallback.to)) {
         if (lane.apis.includes(fallback.to.provider)) {
-            return subscriptionUsable(accounts, lane.subscription, now, maxAgeMs)
+            return subscriptionUsable(accounts, lane.subscription, now, maxAgeMs, paidSpent)
                 ? { kind: "restore", to: fallback.from, reason: `${lane.label} quota is usable again` }
                 : { kind: "stay" };
         }
-        return subscriptionExhausted(accounts, lane.subscription, now, maxAgeMs)
+        return spent()
             ? { kind: "restore", to: fallback.from, reason: `${lane.label} quota is used up; spending ${lane.apiName} credits` }
             : { kind: "stay" };
     }
     if (model.provider === lane.subscription) {
-        if (!subscriptionExhausted(accounts, lane.subscription, now, maxAgeMs))
+        if (!spent())
             return { kind: "stay" };
         const api = lane.apis.find((provider) => input.modelReady(provider, model.id));
         if (!api)
@@ -59,10 +67,12 @@ export function decideFallback(input) {
         return {
             kind: "fallback",
             to: { provider: api, id: model.id },
-            reason: `${lane.label} windows are at 100% and its credits are used up`,
+            reason: paidSpent && accounts.some((a) => a.provider === lane.subscription && a.tier === "paid")
+                ? `${lane.label} included quota is used up and paid credits are off (paid never)`
+                : `${lane.label} windows are at 100% and its credits are used up`,
         };
     }
-    if (!input.preferSubscription || subscriptionExhausted(accounts, lane.subscription, now, maxAgeMs))
+    if (!input.preferSubscription || spent())
         return { kind: "stay" };
     if (!input.modelReady(lane.subscription, model.id))
         return { kind: "stay" };
@@ -108,6 +118,7 @@ export class ApiFallbackRouter {
             preferSubscription: config.preferSubscription && !this.chosen.has(sessionId),
             now,
             maxAgeMs: config.pollSeconds * 3_000,
+            paidPolicy: config.paidPolicy,
         });
         if (decision.kind === "stay") {
             if (decision.reason && !this.warned.has(sessionId)) {

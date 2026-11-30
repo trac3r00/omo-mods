@@ -8,7 +8,10 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder } from "herdr";
+import { appHome, exec, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
+
+// Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
+const windowHidden = () => window()?.visible === false;
 
 const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
@@ -75,6 +78,11 @@ function countdown(ms) {
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (ms) => { const d = new Date(ms); return `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
+// A subagent's monitor tab holds no session of its own: the local terminals in other tabs whose agent slots
+// (dashboard/agents/<terminal>.json, read by `slotsOf`) name this tab, so the panel shows the session that opened it.
+const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
+  .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
+
 export default class OmoAgents extends View {
   init(_props, cx) {
     this.cache = new Map();
@@ -98,9 +106,11 @@ export default class OmoAgents extends View {
     this.addError = null;
     this.addMinutes = InputState.new({ placeholder: "minutes", value: "30" });
     this.addMinutes.on("submit", (_e, cx) => this.submitAutomation(cx));
+    // Marks matching keys for a fresh read; the panel redraws only when one of its own files moved.
     const expire = (cx, test) => {
-      for (const key of this.cache.keys()) if (test(key)) this.stale.add(key);
-      cx.notify();
+      let any = false;
+      for (const key of this.cache.keys()) if (test(key)) { this.stale.add(key); any = true; }
+      if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
       this.dir = await dataDir();
@@ -113,8 +123,9 @@ export default class OmoAgents extends View {
       }
     });
     // Elapsed times move without a file change; another machine's files are read again every few seconds.
-    cx.timer.every(3000, (cx) => expire(cx, (key) => Boolean(key.split("|")[1])));
+    cx.timer.every(3000, (cx) => { if (windowHidden()) return; expire(cx, (key) => Boolean(key.split("|")[1])); cx.notify(); });
     cx.timer.every(1000, (cx) => {
+      if (windowHidden()) return;
       this.settle(cx);
       if (this.ticking && this.view === "automations") cx.notify();
     });
@@ -149,7 +160,9 @@ export default class OmoAgents extends View {
     if (!this.dir) return null;
     const f = focused();
     const inTab = this.pin ? [] : panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    for (const address of [this.pin ?? f?.terminal, ...inTab].filter(Boolean)) {
+    const own = [this.pin ?? f?.terminal, ...inTab].filter(Boolean);
+    const owners = () => (f && !this.pin ? monitorOwners(f.tab, panes(), (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const hud = this.read(`dashboard/hud/${safe(id)}.json`, on, cx);
       if (hud && typeof hud.updatedAt === "number" && Date.now() - hud.updatedAt < STALE_MS) {

@@ -32,6 +32,7 @@ test.each([false, true])("quota separates the focused session account from routi
 	const provider = "anthropic-subscription";
 	files.set(`${root}/usage/snapshot.json`, JSON.stringify({ updatedAt: now, steering: [{ provider, pin: "a" }], accounts: ["a", "b"].map(account => ({
 		provider, account, label: account, source: "subscription", windows: [], tier: "included",
+		...(account === "a" ? { fetchedAt: now - 3 * 3_600_000, refreshError: "no management API at https://hub.test (HTTP 404)" } : { fetchedAt: now }),
 	})) }));
 	files.set(`${root}/usage/anthropic-reset-grants-b.json`, JSON.stringify({ grants: [{ id: "reset", label: "Free reset", left: 1, total: 2, usableNow: false, unavailableReason: "paused", clears: ["seven_day"], endsAt: Date.UTC(2026, 11, 1) }] }));
 	files.set(`${root}/dashboard/hud/focus.json`, JSON.stringify({ provider, sessionId: "session", updatedAt: now }));
@@ -90,6 +91,7 @@ test.each([false, true])("quota separates the focused session account from routi
 	expect(text.filter(t => t === "pinned")).toEqual(["pinned"]);
 	expect(text).toContain("switches on next turn");
 	expect(text.some(t => t.includes("Claude b · this session"))).toBe(true);
+	expect(text.filter(t => t.startsWith("⚠ Stale reading"))).toEqual(["⚠ Stale reading from 3h ago · no management API at https://hub.test (HTTP 404)"]);
 	const using = nodes.find(n => n.kids.includes("Using now"));
 	expect(using?.props.bg).toBe("#aa88ff");
 	expect(nodes.find(n => n.props.id === "resets-0-1")?.props.tooltip).toBe("Free reset: 1/2 · paused · expires 2026-12-01 · clears seven_day");

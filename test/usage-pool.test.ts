@@ -29,7 +29,7 @@ interface Health {
 	failureCount?: number;
 	credentialRevision?: string;
 }
-function pool(initial: unknown, slots: SlotView[] = []) {
+function pool(initial: unknown, slots: SlotView[] = [], seams: Record<string, unknown> = {}) {
 	let credential = initial;
 	let writes = 0;
 	let health: Health | undefined;
@@ -42,6 +42,7 @@ function pool(initial: unknown, slots: SlotView[] = []) {
 		},
 	};
 	const native = {
+		...seams,
 		credentials: auth,
 		getAuth: async (_provider: string, options?: { slotName?: string }) => ({ auth: { apiKey: `fresh-${options?.slotName ?? "oauth"}` } }),
 		prepareRequest: async (_model: { provider: string }, options?: { sessionId?: string }, _slot?: { slotName?: string }) => ({
@@ -126,6 +127,23 @@ test("request identity starts at payload dispatch, remains session scoped and pr
 	expect(await h.adapter.lastUsed(CODEX, "s2")).toBe("b");
 });
 
+test("the runtime's native per-session slot record replaces request observation", async () => {
+	const active = new Map([[`${CODEX}\0s1`, "b"]]);
+	const prepareRequest = async () => ({ options: {} });
+	const runtime = {
+		credentials: { read: async () => ({ accounts: [{ name: "a" }, { name: "b" }] }) },
+		getAuth: async () => undefined,
+		loadCredentialPool: async () => ({}),
+		prepareRequest,
+		getActiveCredentialAccount(provider: string, sessionId: string) { return active.get(`${provider}\0${sessionId}`); },
+	};
+	const adapter = PoolAdapter.from({ modelRuntime: runtime, authStorage: { modify: async () => undefined } });
+	if (!(adapter instanceof PoolAdapter)) throw new Error(adapter.unavailable);
+	expect(runtime.prepareRequest).toBe(prepareRequest);
+	expect(await adapter.lastUsed(CODEX, "s1")).toBe("b");
+	expect(await adapter.lastUsed(CODEX, "s2")).toBeUndefined();
+});
+
 test("routing blocks exhausted accounts, switches to included quota and persists ownership", async () => {
 	const s = store();
 	s.saveConfig({ accountPriority: { [CODEX]: ["a", "b"] } });
@@ -136,6 +154,23 @@ test("routing blocks exhausted accounts, switches to included quota and persists
 	expect(h.value()).toMatchObject({ pinned: "b", autoPin: "b" });
 	expect(new UsageStore(s.agentDir).owned()[0]).toMatchObject({ name: "a", blockedUntil: NOW + 60_000 });
 	expect(s.events().map((event) => event.kind)).toEqual(["block", "switch"]);
+});
+
+test.each([
+	{ engine: "pin-routed", seams: {}, ranksNatively: false },
+	{ engine: "repaired", seams: { getActiveCredentialAccount: () => undefined, credentialSelectionState: new Map<string, string>() }, ranksNatively: false },
+	{ engine: "natively ranking", seams: { getActiveCredentialAccount: () => undefined }, ranksNatively: true },
+])("a $engine engine gets a pin or the account order by its own seams, not its version", async ({ seams, ranksNatively }) => {
+	const s = store();
+	// This double serves one credential to both providers, so both get the same priority.
+	s.saveConfig({ accountPriority: { [CODEX]: ["b", "a"], [CLAUDE]: ["b", "a"] } });
+	s.mergeAccounts([reading("a"), reading("b")], NOW);
+	const accounts = [{ name: "a" }, { name: "b" }];
+	const h = pool({ accounts }, slots(["a", "b"]), seams);
+	expect(h.adapter.ordersNatively).toBe(ranksNatively);
+	const reports = await routeProviders({ store: s, pool: h.adapter, now: () => NOW, neededPercent: () => 3 }, { allowPinChange: true });
+	expect(h.value()).toEqual(ranksNatively ? { accounts, order: ["b", "a"] } : { accounts, pinned: "b", autoPin: "b", accountPriority: ["b", "a"] });
+	expect(reports[0]).toMatchObject({ pin: "b", usable: ["b", "a"] });
 });
 
 test.each(["single", "disabled", "manual"] as const)("routing does not overwrite %s selection", async (mode) => {
@@ -276,4 +311,32 @@ test("custom patterns take precedence and paused errors carry the native sentine
 	expect(classifyFailure("500 internal server error", { account: ["(invalid"] })).toBe("server");
 	expect(pausedErrorMessage("502").startsWith(TURN_RETRY_SUPPRESSION_PREFIX)).toBe(true);
 	expect(accountChoices([...slots(["a", "b"]), { provider: CODEX, lane: "env", name: "env" }], "b").map((choice) => choice.name)).toEqual(["b", "a", undefined]);
+});
+
+test("a Claude env-token account is blocked and read back through the credential's slotState", async () => {
+	const saved = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+	process.env.CLAUDE_CODE_OAUTH_TOKEN = "fixture-env-token";
+	try {
+		const h = pool({ type: "oauth", accounts: [{ name: "a" }], slotState: { other: { blockedUntil: 7 } } });
+		await h.adapter.apply({ kind: "block", provider: CLAUDE, lane: "env", name: "env", blockedUntil: NOW + 60_000, reason: "quota exhausted" });
+		expect(h.value()).toMatchObject({ accounts: [{ name: "a" }], slotState: { other: { blockedUntil: 7 }, env: { blockedUntil: NOW + 60_000, blockReason: "rate_limit" } } });
+		expect((await h.adapter.slots(CLAUDE)).find((slot) => slot.lane === "env")).toMatchObject({ name: "env", blockedUntil: NOW + 60_000, blockReason: "rate_limit" });
+		await h.adapter.apply({ kind: "clear", provider: CLAUDE, lane: "env", name: "env", blockedUntil: NOW + 60_000, reason: "quota available again" });
+		expect(h.value()).toMatchObject({ slotState: { other: { blockedUntil: 7 } } });
+		expect((h.value() as { slotState: Record<string, unknown> }).slotState.env).toBeUndefined();
+	} finally {
+		if (saved === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+		else process.env.CLAUDE_CODE_OAUTH_TOKEN = saved;
+	}
+});
+
+test("paid never counts a credits-only Codex login as spent, so the API takes over instead of credits", () => {
+	const decide = (paidPolicy: "never" | "last-resort", accounts: AccountUsage[], provider = CODEX) => decideFallback({
+		model: { provider, id: "fixture-model" }, fallback: undefined, accounts, modelReady: () => true, preferSubscription: true, now: NOW, maxAgeMs: 180_000, paidPolicy,
+	}).kind;
+	const codex = [reading("a", "exhausted"), reading("b", "paid")];
+	expect(decide("never", codex)).toBe("fallback");
+	expect(decide("last-resort", codex)).toBe("stay");
+	expect(decide("never", [reading("a", "exhausted"), reading("b", "included")])).toBe("stay");
+	expect(decide("never", [claude("a", "exhausted"), claude("b", "paid")], CLAUDE)).toBe("stay");
 });

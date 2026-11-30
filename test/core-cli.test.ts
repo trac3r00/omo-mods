@@ -6,7 +6,24 @@ import { collectDoctor } from "../src/modules/doctor.ts";
 import { CONTRACT } from "../src/modules/guard/contract.ts";
 import { classifyInstall, installCommand, upgradeOmo, type UpgradeDeps } from "../src/modules/repair/upgrade.ts";
 import { registeredCopies, setupOmoMods } from "../src/modules/setup.ts";
-import { collectStatus } from "../src/modules/status.ts";
+import { collectStatus, renderStatus } from "../src/modules/status.ts";
+
+test("status never suggests going back to an older OmO, and a scoped recipe reads as present", () => {
+	const report = (omo: Record<string, unknown>) => renderStatus({
+		extension: { version: "0.8.1", root: "/repo", registered: true, otherCopies: [] }, problems: 1,
+		omo: { version: "5.1.90", engine: "2026.11.30-3", tested: false, reviewed: false, accountRouting: "unsupported", repairDetail: "", ...omo } as never,
+	}).join("\n");
+	const scoped = report({ repair: "pristine", repairScope: "account-management" });
+	expect(scoped).not.toContain("no reviewed runtime repairs");
+	expect(scoped).toContain("runtime repairs pristine; re-applied automatically");
+	const none = report({ repair: "unsupported" });
+	expect(none).toContain("no reviewed runtime repairs for this OmO (unsupported)");
+	for (const text of [scoped, none]) expect(text).not.toContain("upgrade reviewed");
+	expect(scoped).toContain("full Codex/Claude account-routing repairs are not covered");
+	const native = report({ repair: "pristine", repairScope: "account-management", nativeRouting: true });
+	expect(native).not.toContain("account-routing repairs are not covered");
+	expect(native).toContain("account routing runs through OmO's own account order");
+});
 import { updateExtension } from "../src/modules/update.ts";
 
 const roots: string[] = [];

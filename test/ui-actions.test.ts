@@ -6,6 +6,7 @@ import type { AgentActivity, TaskActivity, TaskState } from "../src/modules/acti
 import { ControlRoom } from "../src/modules/activity/control-room.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, postMessage, takeReceipt, writeReceipt } from "../src/modules/dashboard/agent-inbox.ts";
 import { applyEntry, emptyView, SessionLogFollower } from "../src/modules/dashboard/log.ts";
+import todoModule from "../src/modules/todo/index.ts";
 import { fixTodoInput, latestTodos, resolveReference } from "../src/modules/todo/resolve.ts";
 
 const dirs: string[] = [];
@@ -110,4 +111,15 @@ test("todo resolution repairs unique near matches but refuses ambiguity and exac
 	const input: Record<string, unknown> = { op: "done", task: "run full check after layout changes and sizing", phase: "verification phase" };
 	expect(fixTodoInput(input, phases).map(change => change.field)).toEqual(["task", "phase"]);
 	expect(input).toMatchObject({ task: "Run full check after layout changes", phase: "Verification" });
+});
+
+test("todo near-miss repair reads the engine's async session branch", async () => {
+	let onToolCall: ((event: unknown, ctx: unknown) => Promise<unknown>) | undefined;
+	const pi = { on: (name: string, handler: typeof onToolCall) => { if (name === "tool_call") onToolCall = handler; } };
+	todoModule(pi as never, undefined as never);
+	const branch = [{ type: "custom", customType: "senpi.todo-state", data: { phases: [{ name: "Build", tasks: [{ content: "Fix engine entry discovery", status: "pending" }] }] } }];
+	const ctx = { sessionManager: { getBranch: async () => branch }, ui: { notify: () => undefined } };
+	const input: Record<string, unknown> = { op: "done", task: "fix engine entry discovery." };
+	await onToolCall?.({ toolName: "todo", input }, ctx);
+	expect(input.task).toBe("Fix engine entry discovery");
 });

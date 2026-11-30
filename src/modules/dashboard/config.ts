@@ -79,8 +79,24 @@ function ownerPath(dataDir: string, ownerPane: string): string {
 	return join(dashboardDir(dataDir), "owners", `${safe(ownerPane)}.json`);
 }
 
+/** An unchanged snapshot is rewritten this often, so its file reappears if removed; the sidebar treats a hud older than 120 s as gone. */
+export const HEARTBEAT_MS = 30_000;
+const published = new Map<string, { body: string; at: number }>();
+
+/**
+ * Writes a panel snapshot unless only its `updatedAt` moved since this process last wrote that path.
+ * Every write under dashboard/ wakes the Herdr.app panels, so an idle session must not rewrite the same content on each tick.
+ */
+export function writeSnapshot<T extends { updatedAt: number }>(path: string, doc: T): void {
+	const body = JSON.stringify({ ...doc, updatedAt: 0 });
+	const last = published.get(path);
+	if (last?.body === body && doc.updatedAt - last.at < HEARTBEAT_MS) return;
+	published.set(path, { body, at: doc.updatedAt });
+	writeJsonAtomic(path, doc);
+}
+
 export function writeOwner(dataDir: string, ownerPane: string, owner: OwnerPointer): void {
-	writeJsonAtomic(ownerPath(dataDir, ownerPane), owner);
+	writeSnapshot(ownerPath(dataDir, ownerPane), owner);
 }
 
 export function readOwner(dataDir: string, ownerPane: string): OwnerPointer | undefined {

@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import type { TaskState } from "../activity/collect.ts";
 import type { RunnerHandoff } from "../runner/handoffs.ts";
-import { writeJsonAtomic } from "../usage/util.ts";
-import { dashboardDir } from "./config.ts";
+import { dashboardDir, writeSnapshot } from "./config.ts";
 import { todoProgress } from "./log.ts";
 import { agentLabel, type SubagentView } from "./render.ts";
 import type { RosterDag } from "./dags.ts";
@@ -112,5 +111,5 @@ export function rosterRunners(rows: readonly RunnerHandoff[]): RosterRunner[] {
 }
 
 export function writeRoster(dataDir: string, ownerPane: string, snapshot: RosterSnapshot): void {
-	writeJsonAtomic(join(dashboardDir(dataDir), "roster", `${ownerPane.replace(/[^\w.-]/g, "_")}.json`), snapshot);
+	writeSnapshot(join(dashboardDir(dataDir), "roster", `${ownerPane.replace(/[^\w.-]/g, "_")}.json`), snapshot);
 }

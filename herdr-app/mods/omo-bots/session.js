@@ -38,6 +38,11 @@ async function request(dir, on, id, body) {
 
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no bot actions yet; restart OmO on the current build" : error || "failed");
 
+// A subagent's monitor tab holds no session of its own: the local terminals in other tabs whose agent slots
+// (dashboard/agents/<terminal>.json, read by `slotsOf`) name this tab, so the panel shows the session that opened it.
+const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
+  .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
+
 export class Session {
   constructor(cx) {
     this.dir = null;
@@ -95,7 +100,9 @@ export class Session {
     if (!this.dir) return null;
     const f = focused();
     const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    for (const address of new Set([f?.terminal, ...inTab].filter(Boolean))) {
+    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
+    const owners = () => (f ? monitorOwners(f.tab, panes(), (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const snap = this.read(`dashboard/bots/${safe(id)}.json`, on, cx);
       if (snap && Date.now() - (snap.updatedAt ?? 0) < STALE_MS) return { address, on, id, snap };

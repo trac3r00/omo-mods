@@ -1,5 +1,5 @@
-import { readFileSync, unwatchFile, watchFile } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, unwatchFile, watch, watchFile } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardDir } from "./config.js";
 import { sessionIdentityPath } from "../usage/store.js";
@@ -51,6 +51,16 @@ export function readGoalHud(sessionDir, sessionId) {
 /** Stat watching survives atomic replacements and a goal created after session_start. */
 export function followGoalHud(sessionDir, sessionId, changed) {
     const path = goalHudPath(sessionDir, sessionId);
+    // The native store writes through a rename; a folder watch sees it at once, where stat polling can miss a creation under load.
+    if (existsSync(dirname(path))) {
+        const name = basename(path);
+        const watcher = watch(dirname(path), { persistent: false }, (_event, file) => {
+            if (file === null || file === name)
+                changed();
+        });
+        watcher.on("error", () => watcher.close());
+        return () => watcher.close();
+    }
     watchFile(path, { persistent: false, interval: 1_000 }, changed);
     return () => unwatchFile(path, changed);
 }

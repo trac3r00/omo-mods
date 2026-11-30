@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { LaptopWatch, parsePmset, SLEEP_GAP_MS } from "../src/modules/control/laptop.ts";
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
 import { effectivePriority, forecastAccount, type HistoryRow } from "../src/modules/usage/forecast.ts";
-import { planRouting, type RoutingInput } from "../src/modules/usage/policy.ts";
+import { drainOrder, planRouting, type RoutingInput } from "../src/modules/usage/policy.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import omoMods, { MODULES } from "../src/index.ts";
 import { early, isEarly } from "../src/shared/early-start.ts";
+import { engineEntryCandidates } from "../src/shared/engine.ts";
 import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
 import { onBeforeAgentStart } from "../src/shared/preview.ts";
 import { checkOmoUpdate, compareReleaseVersions } from "../src/shared/omo-update.ts";
@@ -21,6 +22,24 @@ afterEach(() => {
 	else process.env.SENPI_BRAND = savedBrand;
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+function omoAiFixture(senpiPackage: Record<string, unknown>): { root: string; engine: string } {
+	const root = mkdtempSync(join(tmpdir(), "engine-entry-"));
+	roots.push(root);
+	const engine = join(root, "node_modules", "@code-yeongyu", "senpi");
+	mkdirSync(engine, { recursive: true });
+	writeFileSync(join(engine, "package.json"), JSON.stringify(senpiPackage));
+	return { root, engine };
+}
+
+test("engine entry follows the engine package's export map before the legacy dist/index.js", () => {
+	const bundled = omoAiFixture({ main: "./dist/bundle/index.js", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/bundle/index.js" } } });
+	expect(engineEntryCandidates(bundled.root)[0]).toBe(join(bundled.engine, "dist", "bundle", "index.js"));
+	const legacy = omoAiFixture({ name: "@code-yeongyu/senpi" });
+	expect(engineEntryCandidates(legacy.root)[0]).toBe(join(legacy.engine, "dist", "index.js"));
+	const stringExport = omoAiFixture({ exports: "./dist/entry.js" });
+	expect(engineEntryCandidates(stringExport.root)[0]).toBe(join(stringExport.engine, "dist", "entry.js"));
+});
+
 const NOW = 1_000_000_000_000, HOUR = 3_600_000;
 function account(name: string, used = 10, extra: Partial<AccountUsage> = {}): AccountUsage {
 	return {
@@ -64,6 +83,31 @@ test("exhaustion cannot block every native account but paid-never remains enforc
 	expect(plan.actions.map((a) => [a.kind, a.name])).toEqual([["block", "a"], ["block", "b"]]);
 	const stale = [account("old", 100, { tier: "exhausted", fetchedAt: NOW - HOUR }), account("fresh")];
 	expect(planRouting(input(stale)).actions).toEqual([]);
+});
+
+test("paid credits wait until every usable account's reading proves the included quota spent", () => {
+	const credits = { kind: "codex-credits" as const, enabled: true, usable: true };
+	const paid = account("paid", 100, { tier: "paid", credits });
+	const unread = account("unread", 0, { tier: "unknown", windows: [], error: "fixture" });
+	const waiting = planRouting(input([paid, unread]));
+	expect(waiting).toMatchObject({ usable: ["unread"], pin: "unread" });
+	expect(waiting.actions).toMatchObject([{ kind: "block", name: "paid", blockedUntil: NOW + 600_000 }]);
+	// An old reading that showed the window spent still proves it until that window resets.
+	const stalePaid = { ...paid, fetchedAt: NOW - HOUR };
+	expect(planRouting(input([stalePaid, unread])).actions.map((action) => [action.kind, action.name])).toEqual([["block", "paid"]]);
+	const staleWithCredits = account("old", 40, { fetchedAt: NOW - HOUR, credits });
+	expect(planRouting(input([staleWithCredits, account("fresh")])).actions.map((action) => [action.kind, action.name])).toEqual([["block", "old"]]);
+	expect(planRouting(input([staleWithCredits, unread])).actions).toEqual([]);
+	expect(planRouting(input([paid, unread], { softBlockMs: 1_000.5 })).actions).toMatchObject([{ blockedUntil: NOW + 1_001 }]);
+});
+
+test("the native account order keeps draining a usable head and re-ranks when it is spent or the priority is explicit", () => {
+	expect(drainOrder(["b", "a"], ["a", "b"], ["a", "b"], false)).toEqual(["a", "b"]);
+	expect(drainOrder(["b", "a"], ["a", "b"], ["a", "b"], true)).toEqual(["b", "a"]);
+	expect(drainOrder(["c", "b", "a"], ["a", "b", "c"], ["b", "c"], false)).toEqual(["c", "b", "a"]);
+	expect(drainOrder(["c", "b", "a"], ["a", "b"], ["a", "b", "c"], false)).toEqual(["a", "c", "b"]);
+	expect(drainOrder(["b", "a"], ["gone", "a"], ["a"], false)).toEqual(["a", "b"]);
+	expect(drainOrder(["b", "a"], ["a", "b"], [], false)).toEqual(["b", "a"]);
 });
 
 test("routing clears its own block without shortening native cooldowns", () => {
@@ -143,6 +187,33 @@ test("module loader forwards handler options such as previewSafe to the host", a
 		else process.env.OMO_CODING_AGENT_DIR = saved;
 	}
 	expect(registrations.filter(({ name }) => name === "before_agent_start")).toEqual(Array(3).fill({ name: "before_agent_start", options: { previewSafe: true } }));
+});
+
+test("a module that fails to register leaves the other modules and /mods working", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-core-isolate-"));
+	roots.push(agentDir);
+	mkdirSync(join(agentDir, "omo-mods"));
+	const disabled = MODULES.map(({ id }) => id).filter((id) => !["daybreak", "handoff"].includes(id));
+	writeFileSync(join(agentDir, "omo-mods/modules.json"), JSON.stringify({ profile: "full", enabled: [], disabled }));
+	const saved = { agent: process.env.OMO_CODING_AGENT_DIR, root: process.env.OMO_AI_ROOT };
+	process.env.OMO_CODING_AGENT_DIR = agentDir;
+	process.env.OMO_AI_ROOT = join(agentDir, "no-omo-here");
+	const events: string[] = [];
+	const commands: string[] = [];
+	try {
+		await omoMods({
+			on: (name: string) => events.push(name),
+			registerCommand: (name: string) => commands.push(name),
+			registerProvider: () => undefined,
+		} as never);
+	} finally {
+		for (const [key, value] of [["OMO_CODING_AGENT_DIR", saved.agent], ["OMO_AI_ROOT", saved.root]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+	expect(events).toContain("before_agent_start");
+	expect(commands).toContain("mods");
 });
 
 test.each(["nested", "hoisted"] as const)("paths resolve %s engines from the owning package", (layout) => {

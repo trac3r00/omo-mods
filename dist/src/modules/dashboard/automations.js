@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readTimer, timerPath, writeTimer } from "../control/timer.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
-import { dashboardDir } from "./config.js";
+import { dashboardDir, writeSnapshot } from "./config.js";
 const safe = (id) => id.replace(/[^\w.-]/g, "_");
 const ledgerPath = (scope) => join(scope.dataDir, "control", "automations", `${safe(scope.sessionId)}.json`);
 function ledger(scope) {
@@ -115,7 +115,7 @@ export function publishAutomations(scope, now = Date.now()) {
     const items = automationItems(scope);
     writeJsonAtomic(ledgerPath(scope), items);
     if (scope.pane)
-        writeJsonAtomic(join(dashboardDir(scope.dataDir), "automations", `${safe(scope.pane)}.json`), { sessionId: scope.sessionId, updatedAt: now, items });
+        writeSnapshot(join(dashboardDir(scope.dataDir), "automations", `${safe(scope.pane)}.json`), { sessionId: scope.sessionId, updatedAt: now, items });
 }
 /** The existing control timer remains the only executor; it is armed to the earliest waiting action. */
 function arm(scope, items) {

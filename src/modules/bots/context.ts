@@ -31,7 +31,7 @@ export function handoffBrief(context: HandoffContext, instruction: string): stri
 }
 
 export async function packageContext(ctx: ExtensionContext, instruction: string, branchLookup: typeof readBranch = readBranch): Promise<string> {
-	const entries = ctx.sessionManager.getBranch();
+	const entries = await ctx.sessionManager.getBranch();
 	const view = emptyView();
 	for (const entry of entries) applyEntry(view, entry);
 	const pane = ownPaneId();

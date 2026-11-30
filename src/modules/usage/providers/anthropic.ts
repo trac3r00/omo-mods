@@ -205,14 +205,13 @@ export function parseAnthropicUsage(body: unknown, account: string, displayName:
 	};
 }
 
+export function anthropicUsageHeaders(token: string): Record<string, string> {
+	return { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", Accept: "application/json", "User-Agent": `claude-code/${CLAUDE_VERSION}` };
+}
+
 export async function fetchAnthropicUsage(token: string, signal?: AbortSignal): Promise<unknown> {
 	const response = await fetch(ANTHROPIC_USAGE_URL, {
-		headers: {
-			Authorization: `Bearer ${token}`,
-			"anthropic-beta": "oauth-2025-04-20",
-			Accept: "application/json",
-			"User-Agent": `claude-code/${CLAUDE_VERSION}`,
-		},
+		headers: anthropicUsageHeaders(token),
 		...(signal ? { signal } : {}),
 	});
 	if (!response.ok) throw new Error(`usage endpoint returned HTTP ${response.status}`);

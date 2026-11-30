@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnScriptDetached } from "./auto.js";
 import { startProxyServer } from "./server.js";
 import { startGoProxyServer } from "./go-server.js";
 import { GO_PROXY_APIS } from "./go-routing.js";
@@ -92,9 +92,7 @@ async function startDetached(port, provider, agentDir, overrides) {
         const entry = process.argv[1];
         if (entry === undefined)
             throw new Error("proxy: cannot resolve the CLI entry to detach");
-        const child = spawn(process.execPath, [entry, ...argv], { detached: true, stdio: "ignore" });
-        child.unref();
-        return child.pid ?? 0;
+        return spawnScriptDetached([process.execPath, entry, ...argv]);
     });
     spawnDetached(childArgv);
     const state = await waitForState(agentDir, provider, (candidate) => proxyAlive(candidate));

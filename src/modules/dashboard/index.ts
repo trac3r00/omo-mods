@@ -12,7 +12,7 @@ import { showAgentPane, syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.ts";
 import { closeSessionPanes, restartSessionPanes } from "./teardown.ts";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
-import { type DashboardConfig, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
+import { type DashboardConfig, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
 import { followGoalHud, type HudSnapshot, readGoalHud, readSessionAccount, writeHud } from "./hud.ts";
 import { isRecord } from "../usage/util.ts";
 import { SessionLogFollower, todosFromPayload } from "./log.ts";
@@ -237,7 +237,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		});
 	}
 
-	/** Publishes OmO's HUD figures for native Herdr.app panels; unchanged snapshots are rewritten at most every 5s. */
+	/** Publishes OmO's HUD figures for native Herdr.app panels; an unchanged snapshot is rewritten once per heartbeat. */
 	function snapshotHud(ctx: ExtensionContext, force = false, model = (ctxRef ?? ctx).model): void {
 		const owner = selfPane();
 		if (!dataDir || !owner || ctx.mode !== "tui" || !inHerdr()) return;
@@ -286,7 +286,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			updatedAt: now,
 		};
 		const key = JSON.stringify({ ...hud, now: undefined, updatedAt: 0 });
-		if (!force && key === lastHud && nowText === lastHudNow && now - hudAt < 5_000) return;
+		if (!force && key === lastHud && nowText === lastHudNow && now - hudAt < HEARTBEAT_MS) return;
 		lastHud = key;
 		lastHudNow = nowText;
 		hudAt = now;

@@ -155,6 +155,7 @@ export default function usageModule(pi, hub) {
     let stopAuthWatch;
     // One instance serves every session in the multi-session host; polling stops with the last one.
     let liveSessions = 0;
+    let proxyLifetime = new AbortController();
     const readingTimers = new Map();
     async function tick(force = false) {
         if (!rt.parts)
@@ -187,7 +188,7 @@ export default function usageModule(pi, hub) {
             || (rt.lastCtx?.modelRegistry.getAll().some((model) => model.provider === "opencode-go") ?? false);
         if (goModelsAvailable && rt.lastCtx?.mode !== "json") {
             try {
-                const proxy = await ensureProxy({ agentDir: store.agentDir, provider: "opencode-go" });
+                const proxy = await ensureProxy({ agentDir: store.agentDir, provider: "opencode-go", signal: proxyLifetime.signal });
                 if (proxy.status === "running") {
                     if (rt.lastCtx && useGoProxyFor(rt.lastCtx.modelRegistry, store.agentDir)) {
                         if (proxy.started)
@@ -212,7 +213,7 @@ export default function usageModule(pi, hub) {
             try {
                 if (rt.lastCtx?.mode !== "json") {
                     // A proxy that died mid-session would fail every OpenGateway turn; bring it back.
-                    const proxy = await ensureProxy({ agentDir: store.agentDir });
+                    const proxy = await ensureProxy({ agentDir: store.agentDir, signal: proxyLifetime.signal });
                     if (proxy.status === "running" && proxy.started)
                         rt.lastCtx?.ui.notify(`Local proxy restarted on ${proxy.url}.`, "info");
                 }
@@ -291,7 +292,7 @@ export default function usageModule(pi, hub) {
         if (ctx.mode !== "json" && hasGoModels) {
             guarded("OpenCode Go proxy auto-start", async () => {
                 try {
-                    const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opencode-go" });
+                    const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opencode-go", signal: proxyLifetime.signal });
                     if (result.status === "unavailable") {
                         if (ctx.hasUI)
                             ctx.ui.notify(`OpenCode Go proxy unavailable (${result.reason}); traffic goes direct.`, "warning");
@@ -310,7 +311,7 @@ export default function usageModule(pi, hub) {
         }
         if (ctx.mode !== "json" && Object.values(parts.store.models()).some((model) => model.provider === "opengateway")) {
             guarded("OpenGateway proxy auto-start", async () => {
-                const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opengateway" });
+                const result = await ensureProxy({ agentDir: parts.store.agentDir, provider: "opengateway", signal: proxyLifetime.signal });
                 if (result.status === "unavailable") {
                     if (ctx.hasUI)
                         ctx.ui.notify(`Local proxy unavailable (${result.reason}); OpenGateway traffic goes direct.`, "warning");
@@ -378,7 +379,7 @@ export default function usageModule(pi, hub) {
             }
         }, 2_000);
         guarded("proxy settle", async () => {
-            await ensureProxy({ agentDir: parts.store.agentDir });
+            await ensureProxy({ agentDir: parts.store.agentDir, signal: proxyLifetime.signal });
             await rt.refreshIdentity(ctx);
             rt.updateStatus();
         })();
@@ -486,6 +487,8 @@ export default function usageModule(pi, hub) {
         liveSessions = Math.max(0, liveSessions - 1);
         if (liveSessions > 0)
             return;
+        proxyLifetime.abort();
+        proxyLifetime = new AbortController();
         stopAuthWatch?.();
         stopAuthWatch = undefined;
         if (pollTimer)

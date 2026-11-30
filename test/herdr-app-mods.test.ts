@@ -56,12 +56,15 @@ test("removes files earlier versions installed and this one no longer ships", ()
 	mkdirSync(join(target, "mods", "omo-files"), { recursive: true });
 	writeFileSync(join(target, "mods", "omo-files", "mentions.js"), "retired\n");
 	writeFileSync(join(target, "mods", "omo-files", "main.js"), "current\n");
+	mkdirSync(join(target, "mods", "omo-agents"), { recursive: true });
+	writeFileSync(join(target, "mods", "omo-agents", "bots.js"), "retired\n");
 	mkdirSync(join(target, "mods", "files"), { recursive: true });
 	writeFileSync(join(target, "mods", "files", "main.js"), "herdr's own\n");
 	expect(installAppMods("/data/omo-mods", { source, target })).toContain(join("mods", "omo-browser"));
 	expect(existsSync(join(target, "mods", "omo-browser"))).toBe(false);
 	expect(existsSync(join(target, "mods", "omo-phone"))).toBe(false);
 	expect(existsSync(join(target, "mods", "omo-files", "mentions.js"))).toBe(false);
+	expect(existsSync(join(target, "mods", "omo-agents", "bots.js"))).toBe(false);
 	expect(readFileSync(join(target, "mods", "omo-files", "main.js"), "utf8")).toBe("current\n");
 	expect(readFileSync(join(target, "mods", "files", "main.js"), "utf8")).toBe("herdr's own\n");
 });

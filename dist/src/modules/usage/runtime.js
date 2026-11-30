@@ -65,12 +65,13 @@ export class UsageRuntime {
         }
     }
     dashboard() {
-        const { store, ledger, analytics, external } = this.ready();
+        const { store, ledger, analytics, external, engine } = this.ready();
         return buildDashboard({
             store,
             ledgerDays: ledger.days(),
             steeringAvailable: this.steeringAvailable,
-            repairState: this.repairState,
+            // A pool that ranks natively takes the priority order and keeps sessions on their accounts without the repair.
+            ...(engine.pool?.ordersNatively ? {} : { repairState: this.repairState }),
             fallbackChains: this.fallbackChains(),
             analytics: analytics.data(),
             externalDays: external.days(),

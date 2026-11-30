@@ -212,14 +212,12 @@ export function parseAnthropicUsage(body, account, displayName, now) {
         fetchedAt: now,
     };
 }
+export function anthropicUsageHeaders(token) {
+    return { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", Accept: "application/json", "User-Agent": `claude-code/${CLAUDE_VERSION}` };
+}
 export async function fetchAnthropicUsage(token, signal) {
     const response = await fetch(ANTHROPIC_USAGE_URL, {
-        headers: {
-            Authorization: `Bearer ${token}`,
-            "anthropic-beta": "oauth-2025-04-20",
-            Accept: "application/json",
-            "User-Agent": `claude-code/${CLAUDE_VERSION}`,
-        },
+        headers: anthropicUsageHeaders(token),
         ...(signal ? { signal } : {}),
     });
     if (!response.ok)

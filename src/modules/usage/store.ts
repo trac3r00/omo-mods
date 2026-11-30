@@ -7,7 +7,10 @@ import { DEFAULT_CONFIG, type AccountUsage, type ModelInfo, type OwnedBlock, typ
 import { readJson, writeJsonAtomic } from "./util.ts";
 
 export interface RoutingState {
-	/** Pin this extension last wrote per provider, so a manual pin change is detected and respected. */
+	/**
+	 * Account this extension last sent new work to per provider: the pin it wrote (so a manual pin change is
+	 * detected and respected), or the head of the order on a pool that ranks natively.
+	 */
 	pins: Record<string, { name: string; setAt: number; previous?: string }>;
 	manualOverride: Record<string, { name: string; since: number }>;
 	cooled: Record<string, Record<string, number>>;

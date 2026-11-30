@@ -44,6 +44,24 @@ export function writeTerminal(sequence) {
         process.stdout.write(sequence);
     }
 }
+/**
+ * OmO's built-in herdr extension also writes an OSC 7501 status through `ui.setProgramStatus` when it defers to this
+ * reporter (deferring only stops its socket client). Its report calls a finished turn idle while background sessions or
+ * open-ended monitors run and knows no goal waits; both writers dedupe only against themselves, so its idle landed
+ * after our working and Herdr.app showed the pane done. Every extension shares one `ui` (see hud-extras.ts), so muting
+ * the setter makes this reporter the pane's only status writer. Returns the restore.
+ */
+export function muteHostProgramStatus(ui) {
+    const original = ui.setProgramStatus;
+    if (typeof original !== "function")
+        return () => { };
+    const muted = () => { };
+    ui.setProgramStatus = muted;
+    return () => {
+        if (ui.setProgramStatus === muted)
+            ui.setProgramStatus = original;
+    };
+}
 /** Herdr.app (herdr-core) reads agent status from OSC 7501 records the program writes to its own terminal. */
 export function herdrCoreReporter(pi, write = writeTerminal) {
     let reporter;
@@ -62,7 +80,7 @@ export function herdrCoreReporter(pi, write = writeTerminal) {
         const active = new CoreReporter(write);
         reporter = active;
         refresh(ctx);
-        unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
+        unsubscribe.push(muteHostProgramStatus(ctx.ui), pi.events.on("herdr:blocked", (data) => {
             if (!isBlockedEvent(data))
                 return;
             active.setBlocked(data.id, data.active, data.label, data.kind);

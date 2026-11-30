@@ -1,5 +1,185 @@
 # Repair recipe provenance
 
+## Scoped subset for the bundle-only engine: OmO 5.1.90 (2026-11-30)
+
+`2026.11.30-3.ts` is scoped to `account-management` for exactly
+`omo-ai@5.1.90`, Senpi/AI/TUI `2026.11.30-3`. It is a subset of the 5.1.51
+recipe, not a port of its account routing: 8 files and 36 bounded edits
+cover Anthropic API-key account management, terminal mouse and cursor
+handling, and the in-place launch. Account-routing status stays
+`unsupported` on this engine, as it did for the scoped 5.1.45 recipe.
+
+Senpi 2026.11.30-3 ships no `dist/core/**/*.js` or `dist/modes/**/*.js`
+(only declarations and the export-html assets). All core code is bundled
+into `dist/bundle/chunks/session-worker.js` (stable name, 19 MB) and shared
+hashed chunks. The 5.1.51 recipe patched the canonical `dist/core` modules
+and made both bundles import them (`../../core/...`); those import targets
+and their module graph no longer exist, so that design cannot be rebased.
+An exact anchor match is not sufficient on this engine: the old
+`manageAnthropicAccounts` edit still matches once in both bundles, but its
+`statusOf` now resolves to an unrelated error helper in the worker and to
+nothing in the main chunk. Every carried edit was therefore checked for the
+identifiers its replacement text uses, in each file it lands in.
+
+Preimages were read from the unpatched installed reference at
+`/Users/cminseo/.bun/install/global/node_modules/omo-ai`, read-only. No
+install, downgrade or live repair was used. The retained payloads are
+`../patches/terminal-capture-2026.11.30-3.json` and
+`../patches/account-management-2026.11.30-3.json`.
+
+Generation (all hashes come from the tool; Node, not the Bun `node` shim of
+OmO agent shells, which executes a file given to `--check`):
+
+```sh
+node scripts/recipe-amend.ts 2026.11.30-3 "$ENGINE" --new \
+  --scope account-management --omo-version 5.1.90 \
+  src/modules/repair/patches/terminal-capture-2026.11.30-3.json \
+  src/modules/repair/patches/account-management-2026.11.30-3.json
+```
+
+### Accounting
+
+Of the 343 edits in the 5.1.51 recipe, 26 are unchanged, 9 are
+semantically rebased and 308 are dropped; 1 edit is new. The four helper
+files with complete source are dropped as well. The 308 dropped edits are:
+
+- 160 in 27 `dist/core` and `dist/modes` files that are not shipped as
+  JavaScript: no target file exists.
+- 42 bundle edits that only import, or hand a function over to, one of
+  those canonical modules (the `../../core/...` imports, the wholesale
+  `runOpenAiRemoteCompaction`, `btwExtension`, `runLookAt` and
+  `anthropicSubscriptionExtension` delegations, and the
+  `unusedOriginal...` renames that made room for them).
+- 18 bundle edits dropped as native (cited below).
+- 88 bundle, dependency and plugin edits not ported: each needs a dropped
+  helper or the dropped rotation, or its seam was rewritten upstream.
+
+| 5.1.51 file group | Edits | Outcome on 5.1.90 |
+| --- | --- | --- |
+| `dist/bundle/cli.js` | 1 | 1 unchanged |
+| pi-tui `terminal.js`, `tui.js` | 4 | 4 unchanged (package now nested in the engine) |
+| `chunk-FDL4CF6F.js` (bundled pi-tui) | 7 | 7 unchanged in `chunk-AG5S6S4X.js` |
+| `chunk-ZXIAVLJV.js` (main bundle) | 65 | 8 unchanged, 1 rebased, 1 new in `chunk-3UO5QGJQ.js`; 8 native; 9 delegations; 39 not ported |
+| `session-worker.js` | 81 | 6 unchanged, 3 rebased; 9 native; 21 delegations; 42 not ported |
+| `chunk-5W3DTM2J.js` (bundled pi-ai) | 3 | 2 rebased in `chunk-I4PL6DU2.js`; 1 not ported |
+| pi-ai `models.js` | 3 | 3 rebased |
+| pi-ai `auth/pool/slots.js` | 2 | not ported (its producer is in the dropped Claude lane) |
+| `chunk-RQ5JTXUC.js` (classify, failover) | 6 | 1 native; 5 delegations |
+| `rotation-stream-2PCZWNKF.js` | 5 | 5 delegations |
+| `chunk-PDG4XWO2.js` (settings) | 3 | 2 delegations; 1 not ported |
+| `chunk-DNDZPKIQ.js` (usage limit) | 1 | not ported |
+| `plugin/extensions/omo-task.js` | 2 | not ported (handoff rewritten upstream) |
+| `dist/core/credential-pool/*` | 30 | file not shipped |
+| `dist/core/model-runtime.js`, `agent-session.js` | 46 | file not shipped |
+| `dist/core/extensions/builtin/{btw,look-at,compaction,account}/*` | 37 | file not shipped |
+| `dist/core/extensions/builtin/anthropic-subscription/*` | 25 | file not shipped |
+| `dist/core/{retry-fallback/*,settings-manager,prompt-cache-prefix-request}.js` | 8 | file not shipped |
+| `dist/modes/{print-mode,interactive/interactive-mode}.js` | 14 | file not shipped |
+| four helper files (`codex-quota`, `account-notices`, `internal-model-request`, `provider-recovery`) | content | dropped |
+
+### Relocations
+
+- `dist/bundle/chunks/chunk-ZXIAVLJV.js` -> `dist/bundle/chunks/chunk-3UO5QGJQ.js`.
+- `dist/bundle/chunks/chunk-FDL4CF6F.js` -> `dist/bundle/chunks/chunk-AG5S6S4X.js`.
+- `dist/bundle/chunks/chunk-5W3DTM2J.js` -> `dist/bundle/chunks/chunk-I4PL6DU2.js`.
+- pi-ai and pi-tui moved from beside the engine to
+  `<engine>/node_modules/@earendil-works/{pi-ai,pi-tui}`. Recipe paths are
+  unchanged. Both are also inlined in the bundle (the runtime manifest
+  lists neither as an external), so the nested copies and the bundle copies
+  are patched together.
+- `plugin/extensions/omo-task.js` keeps its path under omo-ai.
+- Located but not patched: classify and failover in `chunk-MGZPB6AI.js`,
+  rotation in `rotation-stream-VKEGO5V4.js`, the model runtime in
+  `chunk-O5BRIF6G.js`, settings in `chunk-PCTQZVLE.js`, usage limits in
+  `chunk-EXVKWC6J.js`, the Claude lane in `chunk-7RTLAP4Z.js` and account
+  helpers in `chunk-GHHJ6TNS.js`.
+
+### Rebased and new edits
+
+Numbers are one-based positions in the 5.1.51 file's `edits` array.
+
+- `chunk-ZXIAVLJV.js` #59 and `session-worker.js` #75 (rebased): the
+  account picker formats rows with the native
+  `describeCredentialAccount`; the former `statusOf` helper is gone.
+- `chunk-3UO5QGJQ.js` (new): import `renameCredentialAccount` from
+  `chunk-GHHJ6TNS.js`, which the picker's rename action calls.
+- `chunk-5W3DTM2J.js` #2, `session-worker.js` #73 and pi-ai `models.js` #2
+  (rebased): the duplicate Anthropic API-key check sits inside the native
+  `stampLogin(appendLoginSlot(...))` commit and is skipped for the native
+  `reauthorizeSlot` path, which re-enters a key for an existing slot.
+- `chunk-5W3DTM2J.js` #3, `session-worker.js` #74 and pi-ai `models.js` #3
+  (rebased): a `ModelsError` is passed through beside the native
+  `ReauthorizeAccountMismatchError`.
+- pi-ai `models.js` #1 (rebased): `listSlots` joins the native import list.
+
+The launch bypass is still required: 5.1.90 `prepareRuntimeSnapshot` hands
+a launch to `<agentDir>/runtime/<buildId>-<installId>`, keyed by build and
+install path, not by bytes.
+
+### Dropped as native
+
+- Usage-limit prose in the credential classifier (`session-worker.js` #2,
+  `chunk-RQ5JTXUC.js` #1): native `classifyCredentialFailure` computes
+  `usageLimit` from `isAccountUsageLimitText(text)`.
+- Account-switch notices in the session and interactive mode
+  (`chunk-ZXIAVLJV.js` #18, #20, #21, #27; `session-worker.js` #12, #14,
+  #15, #27): native `emitProviderAccountFailover` is called from
+  `streamWithCredentialRotation` and the Claude lane; interactive mode
+  shows `formatAccountFailoverNotice(event)` and RPC mode writes an
+  `account_failover` event. Native notices carry no session id or source,
+  are not passed through our label sanitizer, and print mode shows none.
+- Warm compaction job from another model (`chunk-ZXIAVLJV.js` #14,
+  `session-worker.js` #24): native `claimWarmSummaryForCoreRoute` returns
+  no job unless `isSameModelIdentity(job.snapshot.model, ctx.model)`.
+- Provider recovery in the fallback controller (`chunk-ZXIAVLJV.js`
+  #55-#57, `session-worker.js` #68-#70): native `releaseOnCredentialChange`
+  compares `state.recoveryRevision` with
+  `credentialRecoveryRevision(authStorage, provider)`, and a billing pin
+  carries `pinnedUntil` from the stated reset.
+
+Two behaviours of dropped canonical edits are also native, in a different
+form: request-owned probe leases (`heldLeaseId`, `releaseSlot`,
+`releaseProbeLease` in the rotation chunk) and revoked OAuth prose as an
+auth fault (`REVOKED_TOKEN_TEXT` in the classifier).
+
+### Not covered
+
+These 5.1.51 behaviours are absent on 5.1.90 with this recipe applied:
+
+- Codex quota admission from WHAM: included quota before paid credits, and
+  no credit spending on an unknown quota. Native rotation only prefers
+  accounts below 95% of a polled window (`preferHeadroom`); it does not
+  read credits.
+- Automatic-pin session stickiness (`autoPin`) and `accountPriority`
+  ranking in the Codex rotation and the Claude lane. Native rotation
+  applies `pinned` to every session at once and reads `order` and
+  `accountStrategy` instead.
+- Refreshed-material revisions in rotation, selected-account payload
+  metadata, and session affinity for internal requests.
+- The shared internal model fallback for titles, summaries, compaction,
+  btw and look-at, and its `internal_model_fallback` notices.
+- The recovery policy (`pauseOnServerError`, `preserveInternalFallback`)
+  and the bounded credential-pool recovery budget.
+- Remote compaction inside the account rotation, and compaction
+  authorization through the runtime.
+- The Claude lane edits: CLI and sticky pins, the attempted-account filter,
+  session affinity persistence, clock-aware retry hints, config-directory
+  credentials, session sync and the login-slot merge.
+- `usage_not_included` as a request-scoped block with model scope. Native
+  treats the structured code as a spent account limit.
+- Session retry-policy binding and its inheritance in the plugin handoff.
+- Account notices in print mode.
+
+The recipe changes no model, provider or account selection, so the native
+order is kept: the session's own provider first, the fallback chain only
+after a failure.
+
+The first two items are since rebuilt outside this recipe, in the usage
+module, from the engine's own `order`, resident account and health blocks:
+see `docs/runtime-repairs.md`, "Engines that rank accounts natively".
+
+Qualification is recorded in `test/repair-recipes/REPORT.md`.
+
 ## Combined account routing and management: OmO 5.1.51 (2026-10-31)
 
 `2026.10.27-1.ts` is one combined `account-routing` recipe for exactly

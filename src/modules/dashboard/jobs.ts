@@ -1,5 +1,5 @@
-import { isRecord, num, readJson, writeJsonAtomic } from "../usage/util.ts";
-import { jobsPath } from "./config.ts";
+import { isRecord, num, readJson } from "../usage/util.ts";
+import { jobsPath, writeSnapshot } from "./config.ts";
 
 /**
  * OmO's cross-package liveness events. The literals are duplicated on purpose, as OmO's own packages
@@ -214,7 +214,7 @@ export function isJob(value: unknown): value is BackgroundJob {
 }
 
 export function writeJobs(dataDir: string, ownerPane: string, doc: JobsDoc): void {
-	writeJsonAtomic(jobsPath(dataDir, ownerPane), doc);
+	writeSnapshot(jobsPath(dataDir, ownerPane), doc);
 }
 
 export function readJobs(dataDir: string, ownerPane: string): JobsDoc | undefined {
