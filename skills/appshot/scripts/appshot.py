@@ -7,12 +7,15 @@ import argparse
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-CAPTURE = "/usr/sbin/screencapture"
+# The macOS binaries behind the platform boundary; the env overrides let the CLI contract run with stand-ins off macOS.
+CAPTURE = os.environ.get("APPSHOT_SCREENCAPTURE", "/usr/sbin/screencapture")
+OSASCRIPT = os.environ.get("APPSHOT_OSASCRIPT", "osascript")
 
 
 def list_windows() -> tuple[list[dict[str, str]], list[dict[str, str]], str | None]:
@@ -33,7 +36,7 @@ set AppleScript's text item delimiters to (ASCII character 30)
 return winList as string
 end tell"""
     result = subprocess.run(
-        ["osascript", "-e", script],
+        [OSASCRIPT, "-e", script],
         capture_output=True,
         text=True,
         check=False,
@@ -56,7 +59,7 @@ end tell"""
 def capture_app(app_name: str, output: str) -> tuple[bool, str]:
     activate = subprocess.run(
         [
-            "osascript",
+            OSASCRIPT,
             "-e",
             'on run argv\ntell application "System Events" to set frontmost of process (item 1 of argv) to true\nend run',
             app_name,
@@ -70,7 +73,7 @@ def capture_app(app_name: str, output: str) -> tuple[bool, str]:
 
     window = subprocess.run(
         [
-            "osascript",
+            OSASCRIPT,
             "-l",
             "JavaScript",
             "-e",
@@ -112,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if not Path(CAPTURE).exists():
         print("error: screencapture not found — macOS required", file=sys.stderr)
+        return 2
+    if shutil.which(OSASCRIPT) is None:
+        print("error: osascript not found — macOS required", file=sys.stderr)
         return 2
     if args.list:
         # "is not None": an explicit empty value is still a conflicting argument.

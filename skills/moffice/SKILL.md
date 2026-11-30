@@ -5,7 +5,7 @@ when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes,
 version: 1.1.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.1.2"
   agentskills:
     tags: [macos, microsoft, office, word, excel, powerpoint, applescript, documents]
 ---

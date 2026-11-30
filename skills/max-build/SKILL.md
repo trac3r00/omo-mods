@@ -1,36 +1,39 @@
 ---
 name: max-build
-description: "Highest-rigor all-in-one for any deliverable (code, design, video, docs, data): frames the whole picture, routes to the best domain skills, runs Q's work prompt with Code Mode batching, red-first and fuzz tests, real-surface QA and an anti-BS gate. Use only as $max-build TASK."
+description: "Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK."
 disable-model-invocation: true
 metadata:
-  version: "1.7.1"
+  version: "2.4.0"
   status: "unbenchmarked"
 ---
 
 # Max Build
 
-Throw one task at this skill and get the whole job done at the highest rigor
-the host supports: framing, design, build, tests, QA and an honest report, in
-whatever domain the task lives (code, UI design, video, images, docs, slides,
-data, research, automation).
+One self-contained skill for any deliverable (code, UI/TUI, research,
+blocked/live web, video, images, docs, slides, data, automation). It embeds
+Q's work prompt verbatim plus the working core of OmO's native skills and
+Karpathy's engineering methods, so one skill covers every step without
+switching skills. Provenance: [references/sources.md](references/sources.md).
 
-It contains `prompt-builder` (Q's work prompt, verbatim), `fdd` (calibrated
-generated-input tests) and `anti-bs` (order map, evidence labels), runs tool
-calls the way Claude Code's Code Mode does, and adds the best working methods
-from pstack, mattpocock/skills and gajae-code plus domain routing informed by
-the best-skills rankings. Sources and what was taken: [references/sources.md](references/sources.md).
+Six habits run through every phase:
 
-Two habits run through every phase:
-
-- **See the forest first.** Know why the task exists, who it touches, what else
-  it moves, and what a top professional would do, before choosing the trees.
-- **Proof, not prose.** A claim is worth the evidence behind it. Tokens are
-  saved only by removing waste, never by skipping proof.
+- **Full OmO power.** Use the real tool stack (`eval`, `parallel`, LSP,
+  `ast-grep`, `tool.monitor`, tasks, teams, workflows, MCPs, `memory`,
+  `ask_user_question`), never weak manual loops.
+- **Finished products only.** Unless a throwaway prototype is asked for, ship
+  wired, edge-handled, verified work, never a happy-path demo.
+- **One-team partner.** Ask crisp `ask_user_question` forks when vague; push
+  back with evidence when the premise or path fights the end goal; no
+  sycophancy, then commit once decided.
+- **Intent and history first.** Surface ask -> intent -> end goal; past
+  mistakes become guardrails.
+- **Proof, not prose.** Tiered checks, sealed oracles, receipts.
+- **Hunt improvements.** Fix in-scope waste now; rank the rest as feedback.
 
 ## Read the request
 
 - Text after `$max-build` is TASK. TASK's deliverable, exclusions and
-  authorization bound every step; "report only" means read and report, no edits.
+  authorization bound edits; "report only" means read and report, no edits.
 - Empty TASK: ask for it in one line and stop.
 - `preview` (or `--preview`) first: print the composed prompt in one ```text
   block and stop.
@@ -65,254 +68,272 @@ set goal and go mass ulw loop, create multiple workflows and workflows, take wor
 
 ## How it runs here
 
-The rest of this file maps Q's prompt onto OmO. It is this skill's adapter, not
-Q's words. When a host mechanism is missing, say so; never claim it ran.
+The rest maps Q's prompt onto OmO. When a host tool is absent, say so once
+under Open and use the plain equivalent; never claim it ran. Files named
+`x.md` are in `references/`; a name in parentheses is a pointer, and a file is
+opened only when its Phase 0 read-map trigger fires. This file alone covers a
+size S code change.
 
 ### Code Mode request model
 
-Claude Code's Code Mode has the model write one JavaScript piece that makes
-many tool calls, runs independent ones in parallel, feeds one result into the
-next, and returns only what the model must read. OmO's `eval` cell is the same
-mechanism; use it everywhere:
+Every turn re-sends the whole context, so turns cost the most, then what piles
+up in it: references, tool output, your own output. More in code-mode.md.
 
-A request is one model turn; every top-level tool call costs one. Batch
-independent reads, edits, checks and bookkeeping into one `eval` cell, digest
-output inside the cell, wait by subscription, and count the requests a run
-made. Full rules: [references/code-mode.md](references/code-mode.md).
+- **One step, one turn.** Independent reads and checks go in one `eval` cell
+  via `parallel(...)`. This host runs the tool calls of one response in the
+  order written, so a step with no judgment between its parts is ONE response
+  that chains calls: `write`/`edit` carry file bodies as raw text (never in
+  an `eval` string, where quoting breaks), then an `eval` cell runs the
+  checks and prints a digest (counts, full assertion messages, final
+  traceback frames; raw logs to a file).
+- **No bookkeeping or waiting turns.** Init `todo` with two phases (Build,
+  Report); the response that ends a phase closes it with a `todo` call
+  (`op: "done"`, `phase`) as its last call. A todo-only turn, or an item
+  open at the final message, costs two turns. Wait with `tool.monitor`,
+  never sleep-poll.
+- **Turn budget**, in model turns after this file is read; every step but
+  the final message is one response:
+  - S code, 6: recon -> build -> fix (only if a check failed) -> report +
+    panel -> apply -> final message.
+  - S UI, 8: recon -> build + measure + look -> fix-all -> second fix (only
+    if needed) -> report + panel -> apply -> final message.
+  - Other work: set the number in the route line.
 
-### Phase 0: Frame the forest
+  Over budget: the final message's last line gives turns used, the budget
+  and the step that cost the extra; a report file never carries run notes.
 
-Before the contract, answer these in a short block (method in
-[references/judgment.md](references/judgment.md)):
+### Phase 0: Frame
 
-1. **In your own words:** the user's goal and the problem behind TASK, and the
-   smallest change you expect to meet it. If evidence rules out the requested
-   change, show the evidence and stop instead of building it.
-2. **Sharpen:** what a top professional in this domain would do here that TASK
-   does not ask for, the rawest material they would start from, their methods
-   and tools, and what outside you and the user would show the result is right.
-   Adopt what serves the goal; list the rest as optional, not as scope.
-3. **Blast radius:** what else this touches (callers, data, users, docs,
-   operations, cost) and the one or two facts its safety depends on.
-4. **Doors and rigor:** mark one-way doors (public API, data shape, schema,
-   published media, anything costly to undo). More gates there; fewer on
-   reversible steps.
-5. **Domain:** pick every domain the deliverable spans and load its route from
-   [references/domains.md](references/domains.md): installed skills to read,
-   quality bar, QA surface.
-6. **Size and toolkit:** size the task S, M or L from facts, and name the
-   native skills its situation triggers, per
-   [references/native.md](references/native.md). Say both in one line, e.g.
-   `Size S: programming, debugging; no goal, children or workflow`.
+Write a route line from TASK's text (item 5) before the recon cell, then one
+framing block (items 1-4 and the contract, about ten lines at S) as the text
+of the build turn. Neither is a turn of its own.
 
-### Toolkit: native, custom and computer use
+1. **Surface ask -> Intent -> End goal:** what TASK asks literally, the real
+   outcome it unlocks, and the end goal (finished product, leaner
+   code/CI/tests). If evidence shows the asked path is wrong or fights the
+   end goal, push back and debate it with receipts before writing code
+   (intent.md). A complaint asks for its cause removed, not a question back;
+   an explicit request approves reversible work in its scope; facts are
+   found by running or reading, never asked.
+2. **Pre-flight history & past mistakes:** recalled OmO memory, agreements,
+   boundaries, `git log`/reverts on target paths, `coding-agent-sessions`
+   when history is unclear. Each past failure becomes a pre-edit guardrail.
+3. **Vagueness / uncertainty kickback:** when building would be guessing
+   (requirements, taste, scope, a one-way door), ask one crisp
+   `ask_user_question` round now: Option 1 always `(Recommended)`,
+   `waitForAnswer: false` when other work can proceed. Q's "no more questions"
+   covers plan approval only. When nobody can answer (a child session, or
+   told not to ask), deliver the ask in its safest form together with
+   your recommended fix when both can coexist, replace the ask only when it
+   would cause harm, and put that assumption first in the report.
+4. **Sharpen, bottleneck & doors:** what a principal engineer would build
+   from the rawest material; the #1 bottleneck; the 1-2 safety facts, each
+   pushed as far as "ran real code"; the one-way doors (public API, schema,
+   auth, migrations, external sends), where autonomy goes DOWN.
+5. **Route and read map:** one line with size (S is one behaviour in a few
+   files), turn budget and the references triggered; inside the recon cell
+   that reads the repo, open only the references whose trigger fires:
+   - terse, slangy or doubtful request; any question to the user: intent.md
+   - target paths carry history, memory notes or reverts: history-memory.md
+   - design choice, one-way door, taste call: judgment.md
+   - feature or product build beyond one screen: finished-product.md
+   - UI, page or component: ui-probe.md
+   - debugging, refactor, data, git, TUI, loops: embedded-playbooks.md section
+   - parser, codec, validator, protocol, state machine: oracles.md
+   - CLI, API, release, config, docs or async deliverable: its qa-gates.md row
+   - the test suite or CI is the deliverable; AI/agent evals: qa-testing-ci.md
+   - measurable optimization loop: karpathy.md
+   - research or web access: research-browsing.md (embedded `ulw-research`,
+     `ultimate-browsing`, `browser`)
+   - non-code domain, desktop apps, unclear route or tool: situations.md,
+     domains.md, omo-features.md
+   - size M/L; before spawning: native.md, delegation.md, code-mode.md
+   - a step is blocked (classify it, reroute in the same turn; a permission
+     denial is final): adapt.md
+   - size M/L, one-way door, warning or blocked action: adversarial-qa.md,
+     audit.md
 
-Every run carries OmO's native skills ([references/native.md](references/native.md)),
-its host features ([references/omo-features.md](references/omo-features.md):
-kernel helpers, monitors, LSP, isolated tasks, teams, MCPs, memory), the
-user's custom skills and computer use. Choose fast, by trigger only:
+Size sets orchestration and planning length only, and overrides Q's prompt
+on both (native.md): S spawns nothing and works in batched `eval` cells; M
+adds `create_goal`, recon or parallel tasks and gate review; L adds durable
+loops, teams and DAG workflows. Quality, proof, taste, optimization hunting
+and auditing never scale down.
 
-1. Match TASK to rows in [references/situations.md](references/situations.md)
-   (intent, computer-use order, category).
-2. Check the session's skill list once; an installed skill whose description
-   matches the job beats a generic one. Read a skill's body only when this run
-   executes its workflow.
-3. Standing choices in memory or agreements override every default here.
-   Before calling a tool missing, check for a rename (apple-cua is OpenCUA).
-4. Name the picks in the Phase 0 line; correct a wrong pick at once and record
-   it (see Learn).
+### Phase 1: Pre-registered contract
 
-Size sets orchestration, never rigor: at S work directly with no goal,
-children or workflow; at M add a goal, evidence children and parallel `quick`
-tasks; at L add `ulw-loop`, `mass-ulw` workflows, the plan critic and
-`review-work`. Proof, QA and audit never scale down. Move up a size the moment
-a fact demands it; never down.
+**Pre-Registered Acceptance:** frozen before the first edit; a later change
+is an explicit amendment. Orders O# are the user's words (never merge, drop
+or reorder); each maps to >=1 check C# (a literal command or action with a
+binary PASS/FAIL); scenarios S# include one unhappy path and one thing that
+must not change; Ideal is the end state Q's prompt asks for.
 
-### Phase 1: Contract and ledger
-
-Write `.omo/max-build/<slug>/plan.md` in the target project (session scratch
-for report-only tasks) and mirror its checks in the todo list:
-
-```text
-Goal: <Phase 0 restatement>
-Orders: O1 <user's words> ... (user's order; never merge, drop or reorder)
-User: <who the result touches: code, a programmer, a customer> and how they use it
-Ideal: <state where nothing catches, feels strange, regresses or degrades>, with reasons
-Gaps: <every difference from now>, with the evidence that shows it
-Checks: C1 (O1) <command or observable> -> <expected>  [surface: test|cli|ui|api|media|doc|metric]
-QA: S1 <scenario from the user's side: setup, action, expected, regression watched>
-Doors: <one-way decisions and the gate each gets>
-Decisions: <log: decision, options, evidence, reversible?>
-Phases: <dependency phases, each with tasks and write scopes>
-Out of scope / Risks: ...
-```
-
-Every O# maps to at least one C#; a check that cannot run is UNKNOWN now. Pick
-checks from [references/qa-gates.md](references/qa-gates.md) and the domain
-route. At size M or L (or whenever work outlives the turn), `create_goal` with
-completion = every C# and S# VERIFIED against Ideal. At S the ledger can live
-in the reply instead of a file.
-
-### Understand, ask, adapt
-
-- **Understand.** Expand terse or slangy requests into the outcome the user
-  wants, using memory and earlier turns; keep every listed item in order; act
-  on the strongest reasonable reading ([references/intent.md](references/intent.md)).
-- **Ask exactly.** Facts are found or prototyped, never asked. Decisions only
-  the user can make go to `ask_user_question` per the field rules in intent.md:
-  option 1 of every question is the recommendation, labeled "(Recommended)";
-  `waitForAnswer` false when work can continue; `required` for gated actions.
-- **Adapt.** A failed, missing or denied step gets classified and the next
-  route taken in the same turn ([references/adapt.md](references/adapt.md));
-  permission denials are final for that action.
+- **S:** no ledger file: the contract sits in the framing block, each C# is
+  one `todo` item, receipts go in the report.
+- **M/L or multi-turn:** the ledger `.omo/max-build/<slug>/plan.md` (template
+  in native.md), steps mirrored in `todo`, and `create_goal` with completion
+  = every C# and S# VERIFIED against Ideal.
 
 ### Phase 2: Evidence
 
-At S, one local `eval` wave is the whole phase. At M and L, in one response:
-background `explore` children for code, history and config, `librarian` for
-external docs and APIs, and one local `eval` wave for what is
-cheap to read directly (target files, neighbor tests, runner, `AGENTS.md`,
-`Rules.md`, glossary or ADRs). Give each child a narrow question, a digest
-format and an output file. Stop when a wave answers the open questions or two
-waves add nothing; update Gaps and Checks.
+One recon cell: target files, their tests and docs, LSP lookups, `ast-grep`
+hits and bounded git history.
 
 ### Phase 3: Plan
 
-1. Subtract first: remove dead code, redundant guards and stale references the
-   change would otherwise build on. Prefer the smallest change; add no layer
-   without a caller that needs it.
-2. Name the data shape before logic; put tests at the public seams.
-3. Order units riskiest-unknown first; scaffold and verification before
-   features. Each unit ends in a check that proves it.
-4. Orchestrate by size. S: no split. M: parallel `quick` tasks, one per
-   disjoint write scope. L: follow `ulw-loop` and `mass-ulw` (read their
-   `SKILL.md`), one workflow run per dependency phase. Each child prompt
-   carries the restated goal, numbered must-do steps, forbidden scope, exact
-   files, the C# it must pass, and `load_skills` for the native skills its job
-   triggers. Two children never share a file.
-5. **Delegate only when it pays, to the cheapest capable lane.** A child costs
-   a whole session (0.7M to 4.5M tokens in the 2026-11-16 bench), so work a few
-   cells can finish stays local. A unit that goes out starts at the lowest cost
-   tier that can do it (`explore`/`librarian`/`quick` before `unspecified-low`,
-   before `deep-low`; `deep-high`, `ultrabrain`, `architect` only for a named
-   decision). Escalate one tier at a time on evidence, without asking the user,
-   and drop back for the next unit ([references/delegation.md](references/delegation.md)).
-6. **Critic pass** before execution: read the plan as a hostile reviewer would.
-   Is every unit actionable without guessing, every risk concrete, every check
-   able to fail? Revise until it is. On re-review, check only the delta.
+1. **Karpathy coding discipline** (karpathy.md): think before coding; the
+   simplest code that keeps real wiring and error handling; surgical
+   changes; goal-driven checks.
+2. **Finished-product architecture** (finished-product.md): data shapes and
+   illegal states first; real wiring, error boundaries and UI states; zero
+   stubs or sample mocks.
+3. **Orchestrate by cheapest capable lane** (delegation.md): stay local when
+   a few `eval` cells finish the job; otherwise start at the lowest capable
+   lane and escalate one tier at a time on evidence.
+4. **Critic pass:** attack the plan with the Devil's Advocate and
+   Outside-the-box lenses; at S, one line each in the framing block (the
+   likeliest way this fails; the simpler design weighed).
 
 ### Adjacent artifacts
 
-A change is not done while something it made stale remains. Before proving,
-search for every reference to the names, commands, flags, behavior and numbers
-the change touched, in one cell, and update what is stale in the same run:
-tests and fixtures, CI and scripts (workflows, `package.json` scripts, test
-runners, gates), `docs/*.md`, README, changelog, catalogs, examples, types and
-config samples. Fix only what the change made stale; never add new docs,
-config or tests the project would not keep (no bloat). Record each touched
-artifact against its O# in the ledger.
+Search in one cell for every reference to touched names, commands, flags,
+behavior, and numbers, and update stale tests, fixtures, CI/scripts,
+`docs/*.md`, README, changelog, catalogs, examples, types, and mirrors in the
+same run. Zero bloat.
 
 ### Phase 4: Build
 
-Spawn each phase's `quick` tasks in the background in one call and work on
-independent pieces meanwhile. A worker's "done" is a claim: read its diff, run
-diagnostics, run its C#, and confirm nothing changed outside its scope. On
-failure inspect its last verified state, then resume or replace it; never run
-two workers on one write scope.
+**Build turn.** When no judgment sits between the steps, one response chains
+these calls in order:
+
+1. `write` the tests; an `eval` cell runs them on the unfixed code (a
+   skeleton for a new file): each new-behaviour test fails on its assertion
+   (red), not on a load error; tests that pin unchanged behaviour stay green.
+2. `write`/`edit` the implementation and the adjacent-artifact edits.
+3. One `eval` cell: the focused tests, then diagnostics or the strict
+   typecheck on the changed files (green);
+4. then a mutation spot-check: break up to five behaviour-carrying lines one
+   at a time (an exact string replace that must match), run the focused
+   tests, record which test failed, restore, and assert the file is byte for
+   byte the fixed version;
+5. then the full suite once, and one real-surface run: call the changed
+   entry point as its user would (the real CLI, a real request to a local
+   server, the module from a fresh process) with one normal and one messy
+   input, and print what came back;
+6. one digest: red failures, green counts, typecheck, each break -> the
+   test that caught it, survivors, the real-surface output.
+
+A survivor, a red that passed or a green that failed needs judgment: settle
+all of them in ONE fix turn (the edits, then the cell of steps 3-6); a
+survivor gets a test that kills it or one line on why the break changes
+nothing. Where the repo keeps
+tests, every edge or boundary input you try becomes a test kept in its suite
+(no `git commit` unless asked); a throwaway script is not evidence. When the
+repo has a producer and a consumer of the same data, one test runs the round
+trip over everything the producer accepts.
 
 ### Phase 5: Prove
 
-Run the ladder cheapest first, each rung batched into one cell:
+Cheapest tier first (V0 -> V1 -> V2 -> V3, budgets in qa-testing-ci.md); for
+an S code change the build turn is this phase.
 
-1. Diagnostics on every changed file.
-2. **Red first:** each new or changed test fails on the unfixed code or an
-   isolated wrong variant, for the right reason.
-3. Focused tests green, asserting observable behavior at public seams with
-   spec-derived values, an independent model or the real consumer.
-4. **Generated inputs** for parsers, codecs, validators, protocols, state
-   machines and input boundaries: seeded, bounded, calibrated, counted, shrunk
-   ([references/oracles.md](references/oracles.md)).
-5. **Safety facts** from Phase 0 pushed down the ladder said → pointed at the
-   line → walked the failure → ran real code → reproduced in the app, as far as
-   is cheap; report where each stopped.
-6. Real surface per domain: run the CLI, call the API, render and look at the
-   UI or frames, play the media, open the document ([references/qa-gates.md](references/qa-gates.md)).
-   Run every S# scenario.
-7. Numbers: state the decision the number drives, the noise floor, the limiter,
-   and what else it could be measuring; before/after on the same workload.
-8. Full suite once at the end. Report pre-existing failures separately.
+- **Red first & Sealed Oracles:** a test that never failed proves nothing.
+  Never weaken, skip or silently alter an existing test to go green.
+- **Real surface:** run the real CLI/API/app cold with messy inputs and every
+  S#, unhappy paths included; grep shipped paths for `TODO`/stub/mock leaks.
+  UI/TUI: machine layout checks plus real desktop & mobile screenshots, never
+  markup or `tmux capture-pane`; all widths in one pass, ALL defects fixed
+  in one cell (ui-probe.md). Other deliverables: their qa-gates.md row.
+- **No timing luck:** no sleeps; exact events with bounded deadlines. After
+  two failed fixes on one premise, test the premise.
 
-Bugs: build a tight pass/fail feedback loop first (failing test, script, CLI
-diff, browser script, replay, bisect, differential run), then hypothesize. When
-two fixes resting on one premise fail the same check, write the premise down
-and test it directly before a third fix.
+### Phase 6: Gate, Optimize, and Compound
 
-Deterministic only: no sleeps or timing luck; subscribe to the exact event
-before triggering it. Never weaken an oracle, skip a test or suppress an error.
+1. **Parity and anti-slop:** compare the result with Ideal and the
+   finished-product bar item by item (finished-product.md); any gap loops
+   back to Phase 3. Strip toy, code, test and prose slop (judgment.md).
+2. **Claim audit:** build the report *from* observed receipts; label claims
+   VERIFIED, INFERRED or UNKNOWN; remove FABRICATED ones. Walk an "every" or
+   "all" sentence case by case, or narrow it. A number, width, input or case
+   in the report is shown by a test or file kept in the repo (never only
+   under `.omo/` or scratch), or dropped; counts come from the final run.
+   Unrun checks and "should work" are
+   UNKNOWN (more patterns: audit.md).
+3. **Adversarial QA Panel:** never toss one "please review". Lenses are
+   blind and receipt-backed (Devil's Advocate, context-free Goldfish, Forest,
+   Outside-the-box, hostile user, future maintainer), then a rebuttal round
+   (adversarial-qa.md). Every size runs at least these four, each landing in
+   the report's `Panel:` lines or the run is not done: a falsifying check
+   that could fail (the mutation spot-check or an attack input on the real
+   surface); one Goldfish cold read of the report or user-facing artifact;
+   one Forest finding (callers, docs, the repo's own producers and consumers
+   of the same data); one Outside-the-box finding (the simpler design).
 
-### Phase 6: Gate and loop
+   **Panel turn:** one response writes the report draft with `write`, then
+   an `eval` cell reads it and runs the panel on it. The calls are stateless (they work inside a child
+   session) and fall back in the cell, strongest model first, so a quota
+   error costs no turn:
 
-1. Compare the result with Ideal item by item; every mismatch becomes a gap and
-   goes back to Phase 3 (ulw-loop) with no exception or excuse.
-2. High-risk or contested changes get an adversarial pass: try to break it; a
-   finding counts only when a run reproduces it.
-3. Self-audit the draft report per [references/audit.md](references/audit.md):
-   label every claim VERIFIED, INFERRED or UNKNOWN; remove FABRICATED ones; map
-   every change to an O#; record each warning once.
-4. For code deliverables at size M or L, run the `review-work` gate.
-5. **Leave it cheaper.** Name the costliest repeated step of this run (a slow or
-   flaky test, a missing script, a command found by trial, a lookup done
-   twice, a wrong first guess). Fix it now when it is inside TASK's scope (a
-   script, a faster test, one AGENTS.md line); otherwise record it in memory
-   and list it under Open, so the next run starts cheaper.
-6. **Learn.** Every mistake this run surfaced (wrong skill or category, failed
-   premise, user correction, a check that caught a regression, a reverted
-   edit) goes into memory the moment it is found, using the host memory tool:
-   what broke, which check caught it, and the right move next time. Read
-   recalled memory in Phase 0 and follow it. Never store secrets, and record a
-   user decision only in the user's own words.
-7. Complete the goal only when every C# and S# is VERIFIED. A blocker that
-   survives three goal turns is reported with its evidence.
+   ```js
+   const ask = async (p) => { let err; for (const model of ["slow", "default", "smol"]) try { return await completion(p, { model }); } catch (e) { err = e; } return "PANEL CALL FAILED: " + err; };
+   const [cold, hostile] = await parallel([() => ask(coldPrompt), () => ask(hostilePrompt)]);
+   ```
+
+   - `coldPrompt`: only what the real user gets (the report, plus changed
+     signatures and docs for a code change; never the plan or your summary)
+     plus "You have no context. Using only this, do <the user's job in their
+     words>. In under 100 words, list up to three places where you hesitated,
+     guessed, or met an unsupported claim."
+   - `hostilePrompt`: the request and the changed files, tests included
+     (the diff when large) plus "Assume this change is wrong somewhere. In under 100 words:
+     the two inputs or situations most likely to give a wrong result, a
+     crash or a missed requirement, each with expected vs actual from
+     tracing the code."
+
+   **Apply turn:** the next response turns each valid finding into a test
+   or a report correction with `edit` calls (report: changed
+   lines only, never a rewrite or a later turn). Change code
+   only when that test fails or a stated requirement is unmet; where a fix
+   would add a special case or post-processing for a debatable reading, keep
+   the simpler code and put the choice under "Decide or know first". Style
+   or speculative findings go under Core issues, unfixed. Then one
+   `eval` cell reruns the tests and prints the final digest, and a `todo`
+   call closes the phase; refute a finding only with a receipt. The panel runs once
+   at S; M/L code then gets ONE `omo-native-gate-reviewer`. Where
+   `show_html_page` exists and a visual report beats prose, show it inline.
+4. **Optimize & feed back core issues:** ship surgical in-scope improvements
+   now, and emit a ranked **Core issues & next leverage** section covering
+   architecture, testing/CI, token/turn cost and UX; never widen edit scope
+   silently.
+5. **Compound memory (Learn):** record mistakes, catching checks, tool quirks
+   and recurring bottlenecks in OmO `memory` immediately, consolidating into
+   existing topic notes (history-memory.md). Inside isolated eval/bench
+   sandboxes, or when told not to write memory, put the lessons at the end of the final
+   message instead.
+6. Complete the goal only when every C# and S# is VERIFIED and all owned
+   processes, teams, browsers, monitors and scratch dirs are torn down.
 
 ## Report
 
-Open with the goal in one plain sentence, then:
+For a busy reader, in the user's language and words: what they must know or
+decide first, each fact once, at S at most 25 lines. Labels are
+plain words in that language; never print lens names, O#/C# ids, tool or
+skill names, or tool-call counts. Order:
 
 ```text
-Verdict: PASS | PASS WITH GAPS | FAIL
-Orders: O1 done (C1 VERIFIED: <evidence>) ... On gap (<why>)
-QA: S1 <observed result> ...
-Tests: <test> red -> green; property <counts>, seed, replay; suite <cmd> <result>
-Metrics: <before -> after, noise, limiter>, when measured
-Size: <S|M|L>, native skills used, and Q-prompt mechanisms scaled down with why
-Decisions: <the calls that changed the outcome, and why>
-Ledger: .omo/max-build/<slug>/plan.md
-Open: UNKNOWN checks, optional upgrades from Sharpen, anything still running
+<one sentence: what now works and what does not, or the answer>
+Decide or know first: <assumptions made for the user, changed behaviour, limits, any pushback with its evidence>
+Asked -> result: <each thing asked, in order -> what was done and where; a gap says why>
+Checked: <commands -> results with the final run's literal summary line; red -> green; the real-surface output; property counts, seed; anything not run, marked UNKNOWN>
+Panel: <one line in the user's words, two at most, with all four: what was broken on purpose and which test caught it; where a cold reader tripped; the wider effect; the alternative weighed>
+Core issues & next leverage: <ranked: issue -> evidence -> next move>
+Open: <UNKNOWN checks, anything still running; the ledger path at M/L>
 ```
 
-Plain words; no jargon the reader did not use first. Any time, token or cost
-figure names its source and scope ("goal tool: 112 s since create_goal"); with
-no measured source, leave it out.
+Drop an empty field (never Panel); repeat nothing from a field above. Metrics (before
+-> after, noise, limiter) appear only when measured, with source and scope.
+When a report file is asked for, the panel turn writes it and the apply turn
+corrects it in place; the final chat message is then at most five lines
+in the user's language (outcome, what to decide, the path), never a second copy. Otherwise the
+report is the final message.
 
-## Recovery and cleanup
-
-- Name the coordinator, each worker's scope, its completion signal and its
-  recovery route in the ledger.
-- Stop task-owned processes, browsers and monitors before deleting their
-  scratch files; keep deliverables in the project. Never touch another task's
-  resources. Keep credentials out of logs, screenshots and reports.
-
-## Boundaries
-
-- Rigor is fixed; orchestration scales. Mass ulw can run for days at size L.
-  At S or M, say the size and what was scaled down; never skip a proof, QA or
-  audit step to save time.
-- When TASK cannot name a user or an ideal state, explore first, state the
-  reading chosen, and continue; ask only when readings lead to different work.
-- Sharpen widens understanding, not scope: extras stay optional unless the user
-  takes them.
-- A zero-failure campaign is evidence within its budget, not proof.
-
-Unbenchmarked: no measurement shows this beats running the source skills
-separately. Revisit after OmO changes `eval`, task, goal or monitor contracts,
-or when a source skill changes its rules.
+Bench history and limits: [references/bench.md](references/bench.md).

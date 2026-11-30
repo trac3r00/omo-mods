@@ -9,7 +9,10 @@ import math
 import os
 import re
 import subprocess
-from typing import Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
+
+if TYPE_CHECKING:  # Python 3.11+ at runtime; annotations stay strings here.
+    from typing import NotRequired
 
 
 class DiskReport(TypedDict):

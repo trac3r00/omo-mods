@@ -10,13 +10,13 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-11-16 for the 48 bundled skills:
+Measured on 2026-11-23 for the 48 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
 | Descriptions (auto skills) | 6,786 characters, at most 160 each | every turn |
-| Bodies | 320,391 bytes total | only when invoked |
-| Largest body | 17,997 bytes (`max-build`) | only when invoked |
+| Bodies | 323,417 bytes total | only when invoked |
+| Largest body | 20,467 bytes (`max-build`) | only when invoked |
 
 Once the installed catalog is large (over 100 skills or 16 KiB of
 descriptions, which this machine's is), OmO lists each skill on one line and cuts
@@ -84,7 +84,7 @@ Similar-sounding skills, and the line between them:
 | Define done, fuzz, dogfood, or gate a release | `loe` (acceptance criteria), `fdd` (generated inputs), `dft` (real-product journeys), `preflight` (release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init-rules` (Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer or review completed work | `anti-bs` (invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
-| Run one task in any domain (code, design, video, docs, data) at maximum rigor: framing, contract, evidence, build, tests, QA, audit | `max-build` (explicit; contains Q's prompt, fdd, anti-bs, Code Mode, domain routes) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`fdd`), auditing another answer (`anti-bs`) |
+| Run one task in any domain at maximum rigor in one self-contained skill: full OmO tools & embedded playbooks (`ulw-research`, `ultimate-browsing`, code/UI/data/QA), finished-product bar, evidence debate, optimization hunt | `max-build` (explicit; v2.4.0 self-contained powerhouse embedding Q's prompt, `ulw-research`, `ultimate-browsing`, `browser`, code/UI/data/review playbooks, `fdd`, `anti-bs`, Agent-Era QA/CI, Karpathy methods, Code Mode) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`fdd`), auditing another answer (`anti-bs`) |
 
 ## Catalog
 
@@ -117,7 +117,7 @@ Similar-sounding skills, and the line between them:
 | `karpathy-prompt` | auto | Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. | skill authoring (create-skills). | 5530 |
 | `loe` | auto | Define LoE (Level of Expectation): observable outcomes, scope, and evidence of done. Use for acceptance criteria before work. | task plans (ulw-plan). | 4417 |
 | `macos-settings` | auto | Read macOS settings; set appearance, volume, Wi-Fi power; open Settings panes. Use for a Mac setting or pane. | health metrics (sys-health). | 3481 |
-| `max-build` | explicit | Highest-rigor all-in-one for any deliverable (code, design, video, docs, data): frames the whole picture, routes to the best domain skills, runs Q's work prompt with Code Mode batching, red-first and fuzz tests, real-surface QA and an anti-BS gate. Use only as $max-build TASK. | — | 17997 |
+| `max-build` | explicit | Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK. | — | 20467 |
 | `moffice` | auto | Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. | Notes (apple-suite). | 4415 |
 | `notion` | auto | Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault). | 6887 |
 | `obsidian-vault` | auto | Look up answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup. | Notion (notion) or note-taking. | 7322 |

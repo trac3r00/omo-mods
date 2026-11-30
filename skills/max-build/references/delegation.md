@@ -27,7 +27,7 @@ first, was:
 
 | Tier | Lane | Model class seen |
 | --- | --- | --- |
-| 0 | Local `eval` cells, `completion` with `smol` | no child session |
+| 0 | Local `eval` cells; `completion` (`smol` for cheap classification, strongest name first for the Phase 6 panel calls) | no child session |
 | 1 | `explore`, `librarian` (read-only agents); `quick` | small fast model |
 | 2 | `unspecified-low` | mid model, medium reasoning |
 | 3 | `writing`, `visual-engineering` | strong model tuned for prose or visuals |
@@ -62,6 +62,11 @@ Rules:
   Never an implementation lane.
 - Never pass `model` together with `category`. Routing may fall back to another
   model when quota runs out; record the model each child actually ran on.
+- Two children never share a file. Use `isolated: true` for risky parallel
+  edits, `team_create` for interdependent lanes, and `tool.workflow` only for
+  real dependencies.
+- A worker's "done" is a claim: read its diff, verify guardrails, run
+  diagnostics and its C#, and confirm it stayed in scope.
 
 ## Escalate inside the run, one step at a time
 

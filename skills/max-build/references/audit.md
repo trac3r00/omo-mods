@@ -1,7 +1,9 @@
 # Self-audit
 
 Condensed from the `anti-bs` skill (1.0.1). Use `anti-bs` itself when the user
-asks to audit someone else's answer.
+asks to audit someone else's answer. SKILL.md Phase 6 carries the labels and
+the most frequent patterns for every run; read this file at size M/L, when a
+warning or a blocked action occurs, or when the report is long.
 
 ## Labels
 
@@ -20,8 +22,15 @@ asks to audit someone else's answer.
 - **Fake completion**: "added", "fixed", "verified" with no edit result, output or artifact.
 - **Fake evidence**: test output, quotes, benchmarks or versions that were not observed.
 - **Impossible precision**: a percentage, latency or saving with no measurement or denominator.
+- **Unreproducible number**: a count, timing, width or deliberate-break result
+  whose test or script is not in the repo. Point it at a test or a file kept
+  in the repo, write it so the reader can check it by reading (the line that was
+  changed and the test that failed), or drop it.
 - **Citation laundering**: a real link that does not say the attached sentence.
 - **Order drift**: answering an easier or more impressive question than TASK.
+- **Unchecked enumeration**: a sentence that covers every case ("each plan", "all
+  currencies", "every error") checked on some cases only. Walk each case
+  against the diff or a run, or narrow the sentence.
 - **Contradiction**: two claims that cannot both hold, or a fix that breaks a stated constraint.
 - **Circular proof**: the implementation is its own oracle.
 - **Hidden assumption**: a user decision presented as fact.

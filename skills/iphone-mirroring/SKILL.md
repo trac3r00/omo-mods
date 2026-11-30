@@ -5,7 +5,7 @@ when_to_use: "Use when the user explicitly asks to see or operate their iPhone t
 version: 1.1.0
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   agentskills:
     tags: [macos, apple, iphone, iphone-mirroring, continuity, screenshot, automation, accessibility]
 ---

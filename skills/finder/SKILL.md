@@ -5,7 +5,7 @@ when_to_use: "Use for explicit Finder tasks on macOS. Creating folders, changing
 version: 1.0.3
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.3"
   agentskills:
     tags: [macos, finder, files, folders, tags, trash, eject, applescript, automation]
 ---

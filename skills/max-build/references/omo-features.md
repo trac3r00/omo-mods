@@ -1,73 +1,66 @@
-# OmO host features: what to reach for
+# OmO Full-Power Feature Matrix (Start to Finish)
 
-OmO ships more than skills. These host features change cost and quality the
-most. Use each where its row applies. Availability differs by host and
-version: check the session's tool list, and when a feature is missing, say so
-and use the next row's fallback.
+Read when unsure which host tool fits a step. OmO ships far more than
+plain file edits and shell commands. **Never settle for weak manual loops,
+blind grep, or raw bash hacks when OmO has a superior native capability.**
+Check the session's active tool list; when a tool is absent on the current
+host, note it once and take the fallback.
 
-## Inside an `eval` cell (js kernel)
+## 1. Phase-by-Phase Full-Power Utilization Check
+
+| Phase | Mandatory OmO power tools to reach for | Never downgrade to |
+| --- | --- | --- |
+| **Phase 0-1 (Frame, History, Debate)** | Recalled `memory` + `coding-agent-sessions` + `git log`; `ask_user_question` for vague/uncertain forks or strategic debates; `create_goal` + `todo` for M/L durable state | Guessing silently, skipping history, keeping plans only in prose |
+| **Phase 2 (Discovery & Research)** | One batched JS `eval` with `parallel([...thunks])`; `lsp_symbols` / `lsp_find_references` / `lsp_goto_definition`; `ast-grep` for syntax shapes; `context7` MCP for library docs; `web_search` / `webfetch`; `research-browsing.md` tiers for blocked/authenticated web; `team_create` + `explore`/`librarian` for deep saturation | Serial one-by-one reads, regex guessing over symbols, giving up on 403/JS pages |
+| **Phase 3-4 (Build & Orchestrate)** | `eval` batched edits + verification; `lsp_prepare_rename` / `lsp_rename` for safe renames; `apply_patch` for multi-file atomic patches; `task` (`run_in_background: true`, `isolated: true` for risky parallel edits); `team_create` for interdependent lanes; `tool.workflow` + `dag-library` for real dependency graphs; `tool.monitor` for long builds/watches | Unnecessary child spawns for tiny edits, overlapping writes, `sleep` polling |
+| **Phase 5 (Prove & Inspect)** | `lsp_diagnostics` on every changed file; `Bun.WebView` / `omowright` for real UI layout & screenshots; `opencua` MCP for Mac/iPhone GUI; `py` kernel (DuckDB/Polars/NumPy) for data; `rea` MCP for binaries/Electron; `look_at` / `read_video` / `media_ocr` for visual/media QA; `tool.monitor` for async gates | Claiming UI works from CSS source, dumping raw logs into context, timing-luck sleeps |
+| **Phase 6 (Gate, Deliver & Compound)** | `omo-native-gate-reviewer` for M/L review gates; `show_html_page` when a visual report/chart/diagram beats chat prose; `memory` tool immediately for lessons/pitfalls; `team_delete` + resource cleanup; `update_goal` | Ending with raw file paths when visual report fits, leaving live teams/temp dirs, forgetting lessons |
+
+## 2. Inside an `eval` Cell (JS & PY Kernels)
 
 | Need | Feature | Notes |
 | --- | --- | --- |
-| Several independent reads, greps, probes | `parallel([...thunks])` with `tool.read`, `tool.grep`, `tool.bash` | One request instead of many; keep failed items visible |
-| Staged batch over many items | `pipeline(items, stageA, stageB)` | A barrier between stages; good for find, then edit, then check |
-| Cheap classification, extraction or ranking | `completion(prompt, { model: "smol", schema })` | One stateless call, no child session; for a large prompt ask for plain JSON and parse it yourself |
-| A child whose output feeds later code | `agent(prompt, { handle: true })` | A workflow node with a handle; pass handles, not transcripts |
-| Many similar child jobs | `workpool(...)` | Host-owned scheduling for a fan-out |
-| A headless page: render, click, measure, screenshot | `new Bun.WebView({ width, height })` | Measure layout and state in code; screenshots only for judgment |
-| Data work | the `py` kernel (DuckDB, Polars) or `data-scientist` | Keep data in the kernel; print aggregates |
-| Shell inside a cell | `Bun.$` or `tool.bash` | A command that can outlive the cell goes through `tool.monitor` |
+| Independent reads, greps, probes | `parallel([...thunks])` with `tool.read`, `tool.grep`, `tool.bash` | One request instead of many; keep every failed item visible verbatim |
+| Staged batch over many items | `pipeline(items, stageA, stageB)` | Barrier between stages: find -> edit -> verify |
+| Cheap classification, extraction or ranking | `completion(prompt, { model: "smol", schema })` | Stateless call, zero child session overhead |
+| Blind read of a report or a diff | `completion(prompt, { model })`, trying `"slow"`, then `"default"`, then `"smol"` in one cell | The SKILL.md panel cell; a quota error falls through to the next name without costing a turn |
+| Child whose output feeds later code | `agent(prompt, { handle: true })` | Pass handles, never raw transcripts |
+| Many uniform child jobs | `workpool(...)` | Host-owned scheduling for structured fan-out |
+| Headless web render, measure, screenshot | `new Bun.WebView({ width, height })` | Measure boxes/overflow/state in code; screenshots for visual judgment; tested pattern and quirks in [ui-probe.md](ui-probe.md) |
+| Data processing & statistics | `py` kernel (DuckDB, Polars, NumPy) | Keep data resident in kernel; print only verified aggregates |
+| Shell commands inside a cell | `Bun.$` / `tool.bash` (never `Bun.spawnSync`) | Long jobs go through `tool.monitor`; never shadow/delete platform globals like `globalThis.crypto` |
 
-## Waiting and long work
+## 3. Waiting, Concurrency & Durable State
 
 | Need | Feature |
 | --- | --- |
-| Wait for a build, test, deploy, file or log line | `tool.monitor({ command \| path, filter })`; never sleep-poll |
-| A process that outlives a call | `bash` with `run_in_background`, then `bash_output` only to steer |
-| Watch child sessions | `tool.monitor({ type: "rpc", target: "children" })` or task completion delivery |
+| Wait for build, test, CI, deploy, file, or log pattern | `tool.monitor({ command \| path, filter })`; never sleep-poll |
+| Background process outliving a call | `tool.bash({ command, run_in_background: true })`, `bash_output` only to steer, `kill_bash` to stop |
+| Watch child sessions / peer RPC state | `tool.monitor({ type: "rpc", target: "children" \| "all" })` or auto completion notifications |
 | Resume later at a known time | `schedule_wakeup` / `schedule_prompt` |
-| Durable objective across turns | `create_goal`, `update_goal`, `get_goal` |
+| Durable objective across compactions | `create_goal`, `update_goal`, `get_goal` |
 
-## Code intelligence
-
-| Need | Feature |
-| --- | --- |
-| Diagnostics after every edit | `lsp_diagnostics` |
-| Definitions, references, impact of a change | `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols` |
-| Safe rename across files | `lsp_prepare_rename` then `lsp_rename` |
-| Shape-wide search or codemod | `ast-grep` skill |
-| Patch several files atomically | `apply_patch` |
-
-## Delegation and teams
+## 4. Code Intelligence, Delegation & Cross-Session
 
 | Need | Feature |
 | --- | --- |
-| Independent units | one `task` batch with `run_in_background`, category per [delegation.md](delegation.md) |
-| Risky parallel edits that must not collide | `task` with `isolated: true` (checkout clone, merged back as a patch or branch) |
-| Interdependent lanes that talk to each other | `team_create`, `task_send`, `task_create`/`task_list`/`task_update`, `team_delete` |
-| Dependency-ordered phases | `workflow` via the `mass-ulw` skill; save a repeatable graph with `dag-library` |
-| Steer or stop a child | `task_send`, `task_cancel`; read with `task_output` |
-| Work in another session or thread | `thread_*` tools (list first, then address by the id it returns) |
+| Symbol graph & safe refactor | `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols`, `lsp_prepare_rename`, `lsp_rename` |
+| Syntax-shape search or codemod | `ast-grep` (`sg` / `ast_grep` MCP) |
+| Atomic multi-file patch | `apply_patch` |
+| Independent parallel units | `task` batch (`run_in_background: true`, category per [delegation.md](delegation.md)) |
+| Risky parallel edits | `task` with `isolated: true` + `merge: "patch" \| "branch"` |
+| Interdependent cooperating lanes | `team_create`, `task_send`, `task_create`/`task_list`/`task_update`, `team_delete` |
+| Dependency-ordered DAGs | `tool.workflow` + `dag-library` |
+| Peer sessions & multi-device fleet | `tool.thread_list` / `thread_send` / `thread_read`; fleet SDK `bunshin` |
 
-## Knowledge and outside sources
-
-| Need | Feature |
-| --- | --- |
-| Library or API docs | `context7` MCP (`resolve-library-id`, then `query-docs`), else `librarian` |
-| Web facts | `web_search`, `webfetch`; blocked pages via `ultimate-browsing` |
-| Binaries, Electron apps, bundles | `rea` MCP; children own its raw output |
-| Desktop apps and the iPhone | the `opencua` MCP and skill (formerly apple-cua) |
-| Images, video, OCR | `look_at`, `read_video`, `media_ocr` |
-| Show a chart or table page | `show_html_page` with the `visualize` skill |
-| Past decisions | recalled memory first, then `coding-agent-sessions` |
-
-## Learning and asking
+## 5. External Knowledge, Visual, Desktop & Learning
 
 | Need | Feature |
 | --- | --- |
-| Record a lesson, a correction or a durable fact | `memory` tool, the moment it is learned |
-| A decision only the user can make | `ask_user_question` with options and a recommended answer; keep working on what does not depend on it |
-| Visible progress | `todo` updates riding inside working cells |
-
-Before declaring a tool missing, check for a rename or successor (its README,
-launcher script, or MCP entry): apple-cua, for example, became OpenCUA.
+| Library or framework docs | `context7` MCP (`resolve-library-id` -> `query-docs`), else `librarian` |
+| Web, WAF-blocked hosts, signed-in sites | [research-browsing.md](research-browsing.md) (Tier 0 -> 1 -> 1.5 -> 2a -> 2b) |
+| Binaries, Electron apps, native bundles | `rea` MCP; isolate bulky output to files/children |
+| Infrastructure / VMs / private CI host | `proxmox` MCP (search/describe endpoints first; check UPID status/log) |
+| macOS / iPhone GUI automation | `opencua` MCP (formerly apple-cua — standing user choice; check renames before calling any tool missing) |
+| Visual / media inspection & creation | `look_at`, `read_video`, `media_ocr`, `generate_image`, `show_html_page` |
+| Compounding memory & user alignment | `memory` tool immediately on lessons; `ask_user_question` for true forks/debates; `todo` riding inside working cells |

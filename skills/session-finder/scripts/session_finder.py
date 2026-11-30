@@ -43,7 +43,7 @@ AGENT_PATTERNS: tuple[tuple[str, Pattern], ...] = (
 )
 
 EXCLUDE = re.compile(
-    r"(?:session[_-]finder|agent-skills|pytest|(?:^|[\s/])grep(?:[\s/]|$))",
+    r"(?:session[_-]finder|(?:agent|core)-skills|pytest|(?:^|[\s/])grep(?:[\s/]|$))",
     re.I,
 )
 NON_SESSION_HELPER = re.compile(r"(?:crashpad_handler|lsp-daemon)", re.I)

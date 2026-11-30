@@ -2,7 +2,7 @@
 name: sys-health
 description: "Point-in-time Mac health: disk, memory, load, top CPU, zombies. Use when a Mac looks starved or before heavy jobs. Not for process inventory (session-finder)."
 when_to_use: "Use when checking whether the current Mac is resource-starved or when a heavy agent workload needs a disk or memory preflight."
-version: 1.0.2
+version: 1.0.3
 license: MIT
 metadata:
   agentskills:

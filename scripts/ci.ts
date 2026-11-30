@@ -1,8 +1,13 @@
 #!/usr/bin/env bun
 // Local CI: the merge gate for this repository (there is no hosted CI).
 //   bun scripts/ci.ts            typecheck, build + dist parity, Bun tests, bundled skills' Node tests
+//   bun scripts/ci.ts --changed  the same, without the skill tests when nothing under skills/ changed
 // Needs a prepared host (`npm run link-host`). Every step runs even after a failure, so one run
 // reports everything; the exit code is 1 when any step failed. `npm run ci:hook` runs it before each push.
+// Typecheck and build start together; the test steps follow them one at a time: tests read dist/, and
+// both suites already use every core (run together they slowed each other past a 5 s test timeout).
+// With rtk (github.com/rtk-ai/rtk) on PATH a failed step prints rtk's failures-only view and its
+// `rtk recall` id for the full output; without it, the last 40 raw lines.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, existsSync, readFileSync } from "node:fs";
@@ -27,7 +32,23 @@ function distSnapshot(directory: string, prefix = ""): Map<string, string> {
 interface Step {
 	name: string;
 	argv: string[];
+	/** Wrapper used when rtk is installed: same command, same exit code, failures-only output. */
+	rtk?: string[];
+	/** Runs after typecheck and the build have ended, one such step at a time. */
+	afterBuild?: boolean;
 	after?: () => Promise<string | undefined>;
+}
+
+const hasRtk = spawnSync("rtk", ["--version"], { encoding: "utf8", timeout: 5_000 }).status === 0;
+
+/** Paths that differ from the upstream branch, committed or not; undefined when git cannot say. */
+function changedPaths(): string[] | undefined {
+	const git = (...args: string[]) => spawnSync("git", ["--git-dir=.git", "--work-tree=.", ...args], { cwd: root, encoding: "utf8", timeout: 10_000 });
+	const base = git("merge-base", "HEAD", "@{upstream}");
+	const committed = base.status === 0 ? git("diff", "--name-only", base.stdout.trim(), "HEAD") : base;
+	const local = git("status", "--porcelain", "--untracked-files=all");
+	if (committed.status !== 0 || local.status !== 0) return undefined;
+	return [...committed.stdout.split("\n"), ...local.stdout.split("\n").map((line) => line.slice(3).split(" -> ").pop() ?? "")].filter(Boolean);
 }
 
 function run(argv: string[]): Promise<{ code: number; out: string }> {
@@ -57,7 +78,13 @@ const skillTests = readdirSync(join(root, "skills"))
 	.flatMap((dir) => readdirSync(join(root, dir)).filter((f) => f.endsWith(".test.mjs")).map((f) => join(dir, f)));
 const distBeforeBuild = distSnapshot(join(root, "dist"));
 
+// The skill suites depend only on skills/ (skills are standalone) and on how this runner starts them.
+const changed = process.argv.includes("--changed") ? changedPaths() : undefined;
+const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/ci\.ts$|package\.json$)/.test(path));
+const node = realNode();
+
 const steps: Step[] = [
+	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
 	{
 		name: "build + dist parity",
@@ -69,24 +96,38 @@ const steps: Step[] = [
 			return changed.length > 0 ? `build changed dist/; rebuild and commit the generated files:\n${changed.map((file) => `  ${file}`).join("\n")}` : undefined;
 		},
 	},
-	{ name: "bun tests", argv: ["bun", "test"] },
-	...(skillTests.length ? [{ name: "skill tests", argv: [realNode(), "--test", ...skillTests] }] : []),
+	{ name: "bun tests", argv: ["bun", "test"], rtk: ["rtk", "test", "bun", "test"], afterBuild: true },
+	// `rtk test` keeps only the last lines of node:test output; `rtk err` keeps each failure.
+	...(skillTests.length && !skipSkills ? [{ name: "skill tests", argv: [node, "--test", ...skillTests], rtk: ["rtk", "err", node, "--test", ...skillTests], afterBuild: true }] : []),
 ];
 
 let failed = 0;
-const summary: string[] = [];
-for (const step of steps) {
+const wallStart = performance.now();
+async function runStep(step: Step): Promise<string> {
 	const started = performance.now();
 	process.stdout.write(`▶ ${step.name}\n`);
-	const result = await run(step.argv);
+	const result = await run(hasRtk && step.rtk ? step.rtk : step.argv);
 	const problem = result.code !== 0 ? `exit ${result.code}` : await step.after?.();
 	const seconds = ((performance.now() - started) / 1000).toFixed(1);
 	if (problem) {
 		failed++;
-		const tail = (result.code !== 0 ? result.out : problem).trimEnd().split("\n").slice(-40).join("\n");
-		process.stdout.write(`${tail}\n✗ ${step.name} (${seconds}s): ${problem.split("\n")[0]}\n\n`);
+		const lines = (result.code !== 0 ? result.out : problem).trimEnd().split("\n");
+		// rtk output is already failures only, so it is shown whole up to a bound; raw output keeps its tail.
+		const shown = (hasRtk && step.rtk ? lines.slice(0, 200) : lines.slice(-40)).join("\n");
+		process.stdout.write(`${shown}\n✗ ${step.name} (${seconds}s): ${problem.split("\n")[0]}\n\n`);
 	}
-	summary.push(`  ${problem ? "✗" : "✓"} ${step.name}  ${seconds}s`);
+	return `  ${problem ? "✗" : "✓"} ${step.name}  ${seconds}s`;
 }
-process.stdout.write(`\nLocal CI\n${summary.join("\n")}\n${failed ? `FAIL · ${failed} step${failed === 1 ? "" : "s"} failed` : "PASS"}\n`);
+
+const runs = new Map<Step, Promise<string>>();
+for (const step of steps.filter((s) => !s.afterBuild)) runs.set(step, runStep(step));
+let previous = Promise.all(runs.values()).then(() => "");
+for (const step of steps.filter((s) => s.afterBuild)) {
+	previous = previous.then(() => runStep(step));
+	runs.set(step, previous);
+}
+const summary = await Promise.all(steps.map((step) => runs.get(step)!));
+if (skipSkills) summary.push("  - skill tests  skipped (no change under skills/)");
+const wall = ((performance.now() - wallStart) / 1000).toFixed(1);
+process.stdout.write(`\nLocal CI (${wall}s${hasRtk ? ", rtk" : ""})\n${summary.join("\n")}\n${failed ? `FAIL · ${failed} step${failed === 1 ? "" : "s"} failed` : "PASS"}\n`);
 process.exit(failed ? 1 : 0);

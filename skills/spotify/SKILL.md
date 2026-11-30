@@ -5,7 +5,7 @@ when_to_use: "Use for explicit Spotify desktop app tasks on macOS. Playback and 
 version: 1.0.4
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.4"
   agentskills:
     tags: [macos, spotify, music, playback, applescript, automation]
 ---

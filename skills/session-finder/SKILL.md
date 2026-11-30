@@ -2,7 +2,7 @@
 name: session-finder
 description: "List live coding-agent processes (Claude, Codex, OmO) as text or JSON, with safe kill. Use for live process checks. Not for transcripts (coding-agent-sessions)."
 when_to_use: "Use when the user asks which coding agents are running, which client owns a process, whether an OmO host is alive, or to inspect a stuck live agent. For past sessions or transcript history, use OmO's native coding-agent-sessions skill instead; this skill does not read transcripts."
-version: 1.2.0
+version: 1.2.1
 license: MIT
 metadata:
   agentskills:

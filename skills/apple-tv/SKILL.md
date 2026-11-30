@@ -5,7 +5,7 @@ when_to_use: "Use for explicit requests about TV.app on this Mac; this skill doe
 version: 1.0.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   agentskills:
     tags: [macos, apple, tv, apple-tv, applescript, media]
 ---

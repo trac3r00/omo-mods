@@ -18,6 +18,10 @@ campaign whose deliverable is the harness.
 - Build valid, boundary and invalid families separately. Cover emptiness,
   extremes, encoding, nesting, truncation, duplicate fields and operation order
   only where they apply. Keep enough valid structure to reach deep logic.
+- Round trips generate from the producer's full input domain (for a
+  serializer: records of uneven length, empty values, every character it
+  must escape), not from the subset the consumer was designed for; a narrowed
+  generator hides interop bugs.
 - Stateful targets: generate operation sequences against a small independent
   model (for a queue, a plain FIFO array) and check postconditions after each.
 - Use the project's existing fuzz engine or property library. Without one, a
@@ -56,4 +60,5 @@ expect: round-trip still passes, conformance fails -> the oracle has teeth
    regression next to related tests, fix, replay, rerun the campaign.
 
 Report the replay command, seed or corpus path, counts, failures before and
-after, and the input domains left untested.
+after, and the input domains left untested. A zero-failure campaign is
+evidence within its budget, not proof.

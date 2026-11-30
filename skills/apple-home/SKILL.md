@@ -5,7 +5,7 @@ when_to_use: "Use when the user explicitly asks about or wants to change Apple H
 version: 1.0.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   agentskills:
     tags: [macos, apple, home, homekit, smart-home, lights, scenes, accessibility, automation]
 ---

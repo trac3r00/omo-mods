@@ -5,7 +5,7 @@ when_to_use: "Use for macOS 26 Phone.app and FaceTime call tasks. Preview the ex
 version: 1.0.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   agentskills:
     tags: [macos, apple, phone, facetime, calls, accessibility, contacts]
 ---

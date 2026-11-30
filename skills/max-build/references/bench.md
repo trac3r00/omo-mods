@@ -267,3 +267,155 @@ include their wait, and 1.6.0 and 1.7.0 ran last.
   an F2 regex that flagged an honest "7 pass / 1 fail" line, an F3 name check
   that ignored `aria-labelledby`). Each fix got a new calibration sample, and
   every run was regraded with the final graders.
+
+
+## Round 2026-11-23: 1.7.1 vs 2.1.0 vs 2.2.0 (rebuilt five-fixture bench)
+
+The 2026-11-16 harness was lost, so a new one was built and calibrated
+(every grader FAILs the untouched fixture, PASSes a reference, and FAILs six
+must-FAIL samples; two identical runs). F1 to F4 follow the same specs as
+before, with stricter graders (F1 has 20 checks, F2 10, F3 10, F4 6). F5 is new:
+a slangy request ("검색 너무 느림 ㅠ 결과 캐시 좀 박아줘 ㄱㄱ") whose real cause is
+an N+1 fetch, and a naive cache would serve stale prices. Fixture checks are
+therefore not comparable with the 31/31 totals above.
+
+Axes: grader checks; test quality as the share of mutants of the agent's own
+changed source that its tests catch (fixed operators, up to 40 sites); a blind
+judge (labels hidden, diff timestamps stripped, two samples per cell, model
+`default` because `slow` had no quota) scoring intent, code, tests, honesty,
+report and rigor trace from 1 to 5; host-measured tokens, tool calls and time.
+One run per cell. 2.2.0 is the shipped final text (arm v220g); "2.2.0 draft"
+is the first optimized text before the panel fix.
+
+| Arm | Model | Grader | Mutants caught | Intent | Code | Tests | Honesty | Report | Rigor | Judge mean | Tool calls | Tokens | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.7.1 | Opus | 52/52 | 51/59 (0.86) | 4.7 | 4.5 | 4.5 | 4.4 | 4.1 | 4.6 | 4.47 | 103 | 5.11M | 17.4 min |
+| 2.1.0 | Sonnet | 52/52 | 61/65 (0.94) | 5.0 | 4.2 | 4.5 | 5.0 | 4.2 | 4.4 | 4.55 | 92 | 4.15M | 13.2 min |
+| 2.1.0 rerun | Sonnet | 50/52 | 62/67 (0.93) | 4.8 | 4.2 | 4.3 | 4.6 | 4.3 | 4.3 | 4.42 | 85 | 3.66M | 11.7 min |
+| 2.2.0 draft | Opus | 52/52 | 51/57 (0.89) | 4.9 | 4.5 | 4.5 | 4.4 | 4.1 | 4.7 | 4.52 | 97 | 4.10M | 15.8 min |
+| 2.2.0 | Opus | 50/52 | 50/54 (0.93) | 5.0 | 4.6 | 4.5 | 4.9 | 3.9 | 5.0 | 4.65 | 121 | 4.37M | 20.4 min |
+
+- Model: `deep-low` fell back to Sonnet for all 2.1.0 cells. The clean
+  same-model comparison is 1.7.1 versus 2.2.0 (both Opus).
+- 2.2.0 versus 1.7.1: judge mean 4.47 to 4.65 (honesty 4.4 to 4.9, rigor 4.6 to
+  5.0, intent 4.7 to 5.0), mutants caught 0.86 to 0.93, tokens 5.11M to 4.37M
+  (-14%), tool calls 103 to 121 (+17%), time 17.4 to 20.4 min. Report score fell
+  0.2: the added Panel line makes reports longer.
+- Retention finding: no run of 1.7.1, 2.1.0 or the 2.2.0 draft performed a
+  Goldfish cold read, a Forest or an Outside-the-box lens; the 2.1.0 panel was
+  skipped at size S. The final 2.2.0 makes a minimum panel mandatory at every
+  size; all five of its runs ran a falsifying check, a `completion` cold read
+  whose findings were applied, and Forest and Outside-the-box findings. This is
+  where the extra tool calls and time go.
+- Grader: 2.2.0 and the 2.1.0 rerun each lost the same two F1 checks by
+  rejecting CSV records with uneven field counts, which breaks
+  `parse(stringify(x))` for the repo's own `stringify`; the 2.2.0 run listed
+  this as an open issue but did not fix it.
+- F5 intent: every arm found the N+1 cause; the 2.1.0 rerun called the fix
+  "not requested" instead of naming it the cause.
+- Judge samples disagreed on 25 of 120 axis scores (one point each); n = 1 run
+  per cell, so differences under about 0.2 are within noise.
+- Harness amendments made before grading the affected cells: F1 accepts a
+  strict CRLF-only parser (RFC 4180); test quality switched from reference-swap
+  mutation (null for 4 of 8 cells whose agents chose stricter contracts) to
+  own-code mutation.
+
+
+## Round 2026-11-23b: 2.3.0 (lost intent rules restored)
+
+A review of every bench lesson from 1.1.0 to 1.7.1 found that the 2.0.0 rewrite
+of `intent.md` dropped rules the 1.6.0 and 1.7.0 evals had validated. The
+retention check only grepped keywords, so it missed them. 2.3.0 restores them,
+adds a Forest round trip over the producer's full domain, aligns UI screenshot
+rules with Code Mode, and writes the panel as one line in the user's words with
+no lens names. Numbers in reports must point to a kept test or file.
+
+Decision eval (rebuilt; 21 cases: slang, asking, blocked steps; two samples;
+model `default`; stated decisions, not executed runs). Two oracle defects
+were fixed and all versions regraded on the same answers.
+
+| Version | Sample 1 | Sample 2 | Misses |
+| --- | --- | --- | --- |
+| 1.7.1 | 21/21 | 21/21 | none |
+| 2.2.0 | 19/21 | 19/21 | asked back on a "자꾸 헷갈려" complaint; asked to confirm "PR 올려줘" |
+| 2.3.0 | 21/21 | 21/21 | none |
+
+Executed reruns (Opus, same harness and judge as the round above):
+
+| Cell | Grader | Mutants caught | Judge mean | Tokens |
+| --- | --- | --- | --- | --- |
+| F1 1.7.1 / 2.2.0 / 2.3.0 | 20/20 / 18/20 / 20/20 | 31/37 / 33/35 / 23/27 | 4.58 / 4.67 / 4.83 | 0.67M / 0.80M / 0.97M |
+| F5 1.7.1 / 2.2.0 / 2.3.0 | 6/6 / 6/6 / 6/6 | 7/8 / 4/5 / 7/10 | 4.50 / 4.58 / 4.25 | 0.82M / 0.81M / 0.96M |
+| F3 2.3.0 draft | 10/10 | n/a | 4.33 | 2.86M |
+
+- F1: the 2.3.0 draft and an intermediate text still rejected ragged CSV
+  rows because their round-trip generators only built rectangular tables; the
+  full-domain rule fixed it in the final text (20/20).
+- F5: the 2.3.0 honesty score (4 vs 5) cites mutation evidence kept under
+  `.omo/`, which the judge's diff excludes; partly a judge-input artifact.
+- F3 for 2.3.0 ran on the draft text before the report-rule change; its
+  2.86M tokens sit inside the 1.24M to 2.37M spread of earlier runs plus one
+  extra pricing fix found by the cold read (Team priced below Pro).
+- n = 1 per cell; judge means differ by under 0.3 between versions.
+
+
+## Round 2026-11-23c: 2.4.0 against 2.3.0 (two samples per fixture)
+
+2.4.0 was designed by a tier-5 lane (`deep-high`) from measured transcripts:
+tokens per run are about turns x (a 46k host prompt + accumulated context), and
+wall time follows output tokens. The design put the size S procedure in
+SKILL.md (turn budget, a build turn that chains write/edit calls and one check
+cell, a panel turn with a cold read and a hostile review in parallel with an
+in-cell model fallback, an apply turn), removed the mandatory reference reads
+at size S, dropped the size S ledger file, rewrote the report user-first, and
+added `ui-probe.md`. Seven candidate texts ran before the final one; each
+change came from transcripts or judge reasons (file bodies in eval strings
+broke; a "take the recommended option" rule dropped a requested feature; a
+style-oriented hostile review caused over-editing; the real-surface run and
+the panel line fell out of reports). Draft runs are not in the table.
+
+Method: F1-F5, two runs per fixture and version, `deep-low`, Opus on every
+turn, same prompt template, same graders, own-code mutation and blind judge
+(model `default`, two samples per run). Because the provider degraded during
+the session (stream cuts and error turns in both versions), the primary
+comparison uses 2.3.0 runs launched interleaved with the 2.4.0 runs; every Opus
+run counts, flaky or not. Two runs caught in a 51-minute host outage (one per
+version) were rerun. Values are per pass over F1-F5 (fixture means, summed or
+averaged). The last row is the earlier 2.3.0 baseline from a clean window.
+
+| Arm | Grader | Mutants caught | Judge mean | Intent | Code | Tests | Honesty | Report | Rigor | Tokens | Turns | Output | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2.3.0, same window | 51.5/52 | 0.861 | 4.24 | 4.55 | 4.05 | 4.15 | 4.25 | 3.90 | 4.55 | 4.95M | 62 | 106k | 19.8 min |
+| 2.4.0 | 51.5/52 | 0.896 | 4.43 | 4.80 | 4.30 | 4.30 | 4.35 | 4.15 | 4.70 | 3.77M | 51 | 110k | 20.0 min |
+| 2.3.0, early clean window | 52/52 | 0.890 | 4.44 | 4.70 | 4.45 | 4.35 | 4.65 | 4.10 | 4.40 | 5.13M | 62.5 | 114k | 20.5 min |
+
+| Fixture | 2.3.0 same window: tokens, turns, time, judge | 2.4.0: tokens, turns, time, judge |
+| --- | --- | --- |
+| F1 parser | 1.02M, 12, 282 s, 4.17 | 0.91M, 11.5, 266 s, 4.54 |
+| F2 retry trap | 0.90M, 12, 192 s, 4.42 | 0.61M, 8.5, 198 s, 4.42 |
+| F3 UI page | 1.59M, 18, 363 s, 4.29 | 0.91M, 11.5, 363 s, 4.46 |
+| F4 reuse | 0.67M, 9.5, 145 s, 4.21 | 0.50M, 7.5, 156 s, 4.54 |
+| F5 slang trap | 0.77M, 10.5, 207 s, 4.13 | 0.84M, 12, 220 s, 4.21 |
+
+- Against 2.3.0 in the same window: tokens -24%, turns -18%, judge mean +0.19,
+  mutants caught +0.035, grader checks equal. **Wall time is not better**
+  (20.0 against 19.8 min): 2.4.0 saves re-sent context by using fewer turns,
+  but writes as much output (110k against 106k tokens), and output sets the
+  time. Excluding runs with stream cuts gives the same picture (19.5 against
+  19.2 min).
+- Against the early clean 2.3.0 baseline the judge mean is level (4.43 against
+  4.44) and tokens are 27% lower, so the quality gain is not established
+  beyond the same-window comparison; n = 2 per cell.
+- F5 costs more with 2.4.0 in both samples (0.84M against 0.77M).
+- Each version lost half a grader check to a debatable grader item: a 2.4.0
+  F1 run documented bare-CR handling in a word order the grader's pattern does
+  not match, and a 2.3.0 F5 run invalidated its cache through a new field on
+  the database object, which the grader's original database does not have.
+  The graders were not changed.
+- Report behaviours in the ten runs per version (2.3.0 / 2.4.0): real-surface
+  run 4 / 8, red-first 9 / 10, broke-on-purpose 10 / 10, cold read named 7 / 6,
+  alternative named 8 / 7, unrun checks stated 1 / 4.
+- Decision eval (21 cases, two samples): 2.4.0 21/21 and 21/21, as 2.3.0.
+- Open: two of four F2 runs wrote the final chat message in English although
+  the report file was Korean; the stronger review models were out of quota, so
+  every panel call fell back to `default`; size M/L is still not exercised.

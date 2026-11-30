@@ -5,7 +5,7 @@ when_to_use: "Use on macOS when asked to inspect or change appearance, volume, W
 version: 1.0.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   agentskills:
     tags: [macos, tahoe, system-settings, appearance, volume, wifi, bluetooth, battery]
 ---

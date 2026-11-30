@@ -17,7 +17,11 @@ engine. `check:linked` runs the same checks against an already prepared host.
 
 There is no hosted CI: `npm run ci` is the merge gate. It runs typecheck, the build with a
 `dist/` parity check, the Bun tests and the bundled skills' Node tests against your prepared host,
-and prints one summary. `npm run ci:hook` runs it before every push (`git push --no-verify` skips it once).
+and prints one summary. Typecheck and the build start together; the test steps follow the build one
+at a time. `npm run ci:hook` runs it before every push (`git push --no-verify` skips it once); the hook
+passes `--changed`, which leaves out the skill tests when nothing under `skills/` differs from upstream.
+With [rtk](https://github.com/rtk-ai/rtk) on `PATH`, a failed step prints only its failures and an
+`rtk recall` id for the full output; without rtk it prints the last 40 raw lines.
 The Spotify skill's native compile test uses a committed terminology fixture, so it does not need
 Spotify.app installed and never launches an app.
 

@@ -5,7 +5,7 @@ when_to_use: "Use when the user explicitly asks to inspect or change an Apple bu
 version: 1.0.2
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   agentskills:
     tags: [macos, apple, notes, reminders, maps, mail, calendar, terminal, contacts, photos, automation]
 ---
