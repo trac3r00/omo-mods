@@ -1,8 +1,8 @@
 ---
 name: karpathy-prompt
-description: "Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. Not for skill authoring (create-skills)."
+description: "Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. Not for skill authoring (init)."
 metadata:
-  version: "0.1.1"
+  version: "0.1.2"
 ---
 
 # Karpathy Prompt
@@ -106,7 +106,7 @@ it, so they tell the same story.
 ## Boundary
 
 Not for: execution-prompt orchestration (prompt-builder), skill authoring
-(create-skills), audience simplification for a named reader (eli5), page or
+(`$init skill`), audience simplification for a named reader (eli5), page or
 diagram rendering (visualize, frontend), or publication drafts in a personal
 voice, those keep natural, varied sentences. When a request lands in another
 skill's lane, route there and stop.

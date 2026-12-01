@@ -3,7 +3,7 @@ name: finish-pr
 description: "Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. Not for cleanup (cleanup-worktrees)."
 compatibility: "Instruction-only. Requires repository tools and GitHub CLI access for publication and CI monitoring."
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   status: "unbenchmarked"
 ---
 
@@ -112,7 +112,7 @@ Record the PR URL, base, branch, current head SHA, commit IDs, and labels.
 ## 4. Monitor CI for the exact PR head
 
 The user's own projects run checks locally with Bun and full suites on their
-private Proxmox CI box (see `ci-test-rebuild`), not on GitHub Actions. Never
+private Proxmox CI box (see `$qa ci-test-rebuild`), not on GitHub Actions. Never
 add a workflow or dispatch hosted CI to get a green badge. When the repository
 has no hosted checks, the evidence is the local check command and its exit
 code on the pushed head SHA, plus the CI box result when one exists; report

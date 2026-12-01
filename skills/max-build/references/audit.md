@@ -1,6 +1,6 @@
 # Self-audit
 
-Condensed from the `anti-bs` skill (1.0.1). Use `anti-bs` itself when the user
+Condensed from the `anti-bs` skill (1.0.1). Use `$qa anti-bs` itself when the user
 asks to audit someone else's answer. SKILL.md Phase 6 carries the labels and
 the most frequent patterns for every run; read this file at size M/L, when a
 warning or a blocked action occurs, or when the report is long.
