@@ -1,11 +1,3 @@
----
-name: ci-test-rebuild
-description: "Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. Not for one failing test (debugging)."
-metadata:
-  version: "0.5.0"
-  status: "unbenchmarked"
----
-
 # CI Test Rebuild (local, Bun)
 
 Make the check loop local, targeted and fast, then prove it with numbers.
@@ -147,9 +139,9 @@ the table.
 [--cwd DIR] [--runs 1..50] [--warmup 0..10] [--timeout SEC] --cmd label=command
 ...`; `compare BEFORE AFTER [--allow-fewer-tests LABEL]... [--tolerance PCT]`.
 Exit 0 ok, 1 gate failed, 2 usage, 3 runtime error. Tests:
-`node --test <skill-dir>/test/*.test.mjs` (Node 24+ and Bun on PATH).
+`node --test <skill-dir>/../test/*.test.mjs` (Node 24+ and Bun on PATH).
 
-Invoke: `/skill:ci-test-rebuild <repo or goal>` or `$ci-test-rebuild`.
+Invoke: `/skill:qa ci-test-rebuild <repo or goal>` or `$qa ci-test-rebuild`.
 Revisit when Bun changes `bun test --changed`, `bun check`, or `bun fmt`
 behavior. Effectiveness is unbenchmarked beyond one synthetic demo
 (references/sources.md).

@@ -1,10 +1,3 @@
----
-name: anti-bs
-description: "Audit a response for invented facts, fake completion, unsupported claims, and order drift. Use for an anti-bs or order audit. Not for code review (review-work)."
-metadata:
-  version: "1.0.1"
----
-
 # Anti-BS
 
 Call out the failure, fix it, and keep the user's order. Confidence is not evidence.

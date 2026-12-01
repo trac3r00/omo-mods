@@ -1,12 +1,3 @@
----
-name: init-rules
-description: "Create or update a repo's root Rules.md: DO/MUST rule records grounded in project docs. Use only when asked to set project rules. Not for AGENTS.md (init-deep)."
-compatibility: "Instruction-only. Requires host model identity and native file/delegation tools; no routing configuration changes."
-metadata:
-  version: "0.1.3"
-  status: "unbenchmarked"
----
-
 # Init Rules
 
 Create the project's rules of engagement in root `Rules.md`: what to do, not do,
@@ -139,9 +130,9 @@ changes, conflicts, checks actually run and unrun commands. Stop after the file
 and report are complete or a model/input gate prevents meaningful work.
 Do not launch Preflight, benchmark, push or deploy as part of this skill.
 
-Invoke in OmO: `/skill:init-rules <repo>` or `$init-rules <repo>`.
-Example: `$init-rules establish our release and contribution obligations`.
-A request to document repo layout alone belongs to init-deep, not init-rules.
+Invoke in OmO: `/skill:init rules <repo>` or `$init rules <repo>`.
+Example: `$init rules establish our release and contribution obligations`.
+A request to document repo layout alone belongs to init-deep, not init rules.
 
 Unbenchmarked. Revisit when rules, authority, sources, model identity or host
-routing change. Review history: `../preflight/references/`.
+routing change. Review history: `../../qa/preflight/references/`.

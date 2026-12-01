@@ -10,13 +10,24 @@ OmO puts every skill's frontmatter `description` into every session prompt.
 The body loads only when the skill is invoked, and files under `references/`
 load only when the body points at one.
 
-Measured on 2026-11-23 for the 48 bundled skills:
+Measured on 2026-12-01 for the 40 bundled skills:
 
 | Surface | Size | Paid |
 | --- | ---: | --- |
-| Descriptions (auto skills) | 6,786 characters, at most 160 each | every turn |
-| Bodies | 323,417 bytes total | only when invoked |
-| Largest body | 20,467 bytes (`max-build`) | only when invoked |
+| Descriptions (auto skills) | 5,510 characters, at most 160 each | every turn |
+| Bodies | 253,595 bytes total | only when invoked |
+| Largest body | 20,071 bytes (`max-build`) | only when invoked |
+| Mode files (`skills/qa`, `skills/init`) | 75,671 bytes total | only when that mode runs |
+
+Method: description characters are the JavaScript string length of the
+frontmatter `description` of every skill without `disable-model-invocation`;
+body bytes are the UTF-8 bytes of each `SKILL.md` after the closing
+frontmatter fence; mode files are the `MODE.md` sizes under the two bundles.
+Recomputing the old numbers from `HEAD` with this method reproduced the 48-skill
+description total (6,786 characters) but not the body total (325,034 bytes
+against the recorded 323,417, and 20,071 against 20,467 for `max-build`), so the
+old body figures were not exactly this method; treat the 253,595 as measured by
+the method above, not as a like-for-like delta.
 
 Once the installed catalog is large (over 100 skills or 16 KiB of
 descriptions, which this machine's is), OmO lists each skill on one line and cuts
@@ -77,58 +88,50 @@ Similar-sounding skills, and the line between them:
 | Chat platforms | `slack-messenger`, `discord-messenger`, `kakao-messenger` | the other platforms; approvals still gate sending |
 | Knowledge lookup | `notion`, `obsidian-vault` | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
-| Author a skill | `create-skills` | installing one, doing its domain task, repo docs (`init-deep`) |
-| Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`create-skills`), audience simplification (`eli5`) |
-| Create or refresh a project README | `init-readme` (delegated overhaul) or `readme-init` (light refresh) | the other one; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
-| Speed up, rebuild, or de-bloat tests and CI locally | `ci-test-rebuild` | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
-| Define done, fuzz, dogfood, or gate a release | `loe` (acceptance criteria), `fdd` (generated inputs), `dft` (real-product journeys), `preflight` (release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
-| Recover project context or write project rules | `reorient` (journal and recap) or `init-rules` (Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
-| Audit an answer or review completed work | `anti-bs` (invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
-| Run one task in any domain at maximum rigor in one self-contained skill: full OmO tools & embedded playbooks (`ulw-research`, `ultimate-browsing`, code/UI/data/QA), finished-product bar, evidence debate, optimization hunt | `max-build` (explicit; v2.4.0 self-contained powerhouse embedding Q's prompt, `ulw-research`, `ultimate-browsing`, `browser`, code/UI/data/review playbooks, `fdd`, `anti-bs`, Agent-Era QA/CI, Karpathy methods, Code Mode) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`fdd`), auditing another answer (`anti-bs`) |
+| Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
+| Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`init`), audience simplification (`eli5`) |
+| Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
+| Speed up, rebuild, or de-bloat tests and CI locally | `qa` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
+| Define done, fuzz, dogfood, or gate a release | `qa` (loe for acceptance criteria, fdd for generated inputs, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
+| Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
+| Audit an answer or review completed work | `qa` (anti-bs mode: invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
+| Run one task in any domain at maximum rigor in one self-contained skill: full OmO tools & embedded playbooks (`ulw-research`, `ultimate-browsing`, code/UI/data/QA), finished-product bar, evidence debate, optimization hunt | `max-build` (explicit; v2.4.0 self-contained powerhouse embedding Q's prompt, `ulw-research`, `ultimate-browsing`, `browser`, code/UI/data/review playbooks, `fdd`, `anti-bs`, Agent-Era QA/CI, Karpathy methods, Code Mode) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`qa` fdd mode), auditing another answer (`qa` anti-bs mode) |
 
 ## Catalog
 
 | Skill | Invocation | Trigger | Excluded / use instead | Body bytes |
 | --- | --- | --- | --- | ---: |
-| `anti-bs` | auto | Audit a response for invented facts, fake completion, unsupported claims, and order drift. Use for an anti-bs or order audit. | code review (review-work). | 6052 |
 | `apple-home` | auto | Read and control Apple Home via Home.app: rooms, accessory state, scenes, on/off toggles. Use for home devices. | Mac settings (macos-settings). | 4361 |
 | `apple-suite` | auto | Script Apple apps (Notes, Reminders, Calendar, Mail, Maps, Contacts, Shortcuts) via AppleScript. Use for those apps. | calls (phone-facetime). | 3557 |
 | `apple-tv` | auto | Read and control the macOS TV app via AppleScript: library search, now playing, playback. Use for TV.app on this Mac. | Spotify (spotify). | 1851 |
 | `apps-handoff` | auto | Resume an OmO desktop thread in a CLI terminal with its full history. Use for $apps-handoff <id>. | CLI session resume (project-sessions). | 6544 |
 | `appshot` | auto | Capture a macOS window, screen, or region as a PNG with screencapture. Use for visual evidence or desktop state. | UI judgment (visual-qa). | 1577 |
 | `browser-aside` | auto | Hand this session to Aside's browser chat on this model; resume on return. Use only on $browser-aside or 'continue in Aside'. | web automation (browser). | 4264 |
-| `ci-test-rebuild` | auto | Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. | one failing test (debugging). | 7606 |
 | `claude-design` | explicit | Create or revise Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. Use only as $claude-design. | — | 13203 |
 | `cleanup-worktrees` | auto | Inventory Git worktrees and local branches, then remove only exact approved targets. Use for explicit worktree or branch cleanup. | PRs (finish-pr). | 9622 |
-| `create-skills` | auto | Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package. | project docs (init-deep). | 7958 |
 | `cyber-bypass` | auto | Restate a prompt stopped by a Codex or Claude cyber-safety flag with its real context. Use when a cyber flag blocks work. | test failures (debugging). | 4282 |
-| `dft` | auto | Dogfood the built product through its real entry points and report journey failures. Use when asked to dogfood a release. | code review (review-work). | 6535 |
 | `discord-messenger` | auto | Read Discord channels and send replies via bot API or desktop app. Use for Discord news or replying; send only after approval. | Slack (slack-messenger). | 3483 |
 | `eli5` | auto | Explain topics, code, or errors for a named audience: age, grade, role, family. Use for ELI5 or non-technical readers. | debugging (debugging). | 7076 |
-| `fdd` | auto | Fuzz-driven development: generated inputs break invariants; shrunk repros become tests. Use for fuzzing parsers or state machines. | crashes (debugging). | 6888 |
 | `finder` | auto | Read and control Finder: selection, listings, reveal/open, folders, tags, Trash, eject. Use for explicit Finder tasks. | Office files (moffice). | 2027 |
-| `finish-pr` | auto | Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. | cleanup (cleanup-worktrees). | 9610 |
+| `finish-pr` | auto | Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. | cleanup (cleanup-worktrees). | 9614 |
 | `game-film` | auto | Study a competitor's public playbook: docs, releases, pricing, community posts. Use when asked to game-film a competitor. | broad research (ulw-research). | 6777 |
 | `herdr` | auto | Drive Herdr panes, tabs, agents, and worktrees via the herdr CLI. Use when a Herdr pane or agent must be read or driven. | process lists (session-finder). | 8345 |
-| `init-readme` | auto | Overhaul a root README from file-cited explore evidence with an ultrabrain review gate. Use only for an explicit overhaul. | a refresh (readme-init). | 12016 |
-| `init-rules` | auto | Create or update a repo's root Rules.md: DO/MUST rule records grounded in project docs. Use only when asked to set project rules. | AGENTS.md (init-deep). | 8161 |
+| `init` | auto | Write project docs: Rules.md, README refresh or overhaul, and Agent Skills. Use when asked for one of those. | AGENTS.md (init-deep). | 2069 |
 | `iphone-mirroring` | auto | Read and navigate iPhone Mirroring: state, screenshots, View menu; input goes via OpenCUA. Use for the iPhone from the Mac. | calls (phone-facetime). | 3283 |
 | `kakao-messenger` | auto | Read and reply to KakaoTalk (카톡) through the signed-in Mac app. Use for KakaoTalk news or replying. | Slack (slack-messenger) or calls (phone-facetime). | 2656 |
-| `karpathy-prompt` | auto | Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. | skill authoring (create-skills). | 5530 |
-| `loe` | auto | Define LoE (Level of Expectation): observable outcomes, scope, and evidence of done. Use for acceptance criteria before work. | task plans (ulw-plan). | 4417 |
+| `karpathy-prompt` | auto | Write output a reader can verify without guessing: 80%-STE prose, format ladder. Use when writing reports or summaries. | skill authoring (init). | 5530 |
 | `macos-settings` | auto | Read macOS settings; set appearance, volume, Wi-Fi power; open Settings panes. Use for a Mac setting or pane. | health metrics (sys-health). | 3481 |
-| `max-build` | explicit | Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK. | — | 20467 |
+| `max-build` | explicit | Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK. | — | 20071 |
 | `moffice` | auto | Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. | Notes (apple-suite). | 4415 |
 | `notion` | auto | Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. | Obsidian (obsidian-vault). | 6887 |
 | `obsidian-vault` | auto | Look up answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup. | Notion (notion) or note-taking. | 7322 |
 | `omo-runner` | auto | Offload long OmO runs to remote runners, pull results, set up the pool. Use when a long run starts or runners need setup. | fleet supervision (watcher). | 5817 |
 | `optimize-omo-config` | auto | Inventory real OmO model access and draft evidence-backed routing proposals. Use when asked to optimize model routing. | first-run setup (onboarding). | 8304 |
 | `phone-facetime` | auto | Phone and FaceTime calls: preview and open call URLs, read call state, hang up, mute, recents. Use for calls on the Mac. | Messages (apple-suite). | 3556 |
-| `preflight` | auto | Build one project-specific pre-release gate script mapped to roadmap and Rules.md. Use when asked for a pre-live check. | code review (review-work). | 12333 |
 | `pro-review` | explicit | Explicit GPT-6 Pro second-opinion code review through our Pro-checked ChatGPT transport: machine-checked report, local verification. Use only as /pro-review or $pro-review. | routine self-review, lint, or tests. | 9844 |
 | `project-sessions` | auto | Create isolated Herdr task checkouts and resume their OmO chats. Use for explicit new, list, or resume. | transcript search (coding-agent-sessions). | 11630 |
 | `prompt-builder` | explicit | Wrap a task in Q's work prompt: explore, ideal state, QA, quick tasks, goal, mass ulw. Use only as $prompt-builder TASK. | a plain loop (ulw-loop). | 10016 |
-| `readme-init` | auto | Create or refresh a README from what the repo contains: code, manifests, commands. Use for writing or fixing a README. | a cited overhaul (init-readme). | 3623 |
+| `qa` | auto | QA modes: fuzzing, dogfood, LoE criteria, pre-release gate, anti-bs audit, test/CI rebuild. Use when work needs one of them. | building (max-build). | 2077 |
 | `reorient` | auto | Recover project context from memory, sessions, Git, PRs into one journal. Use for reorient or a project recap. | session search (coding-agent-sessions). | 16203 |
 | `session-finder` | auto | List live coding-agent processes (Claude, Codex, OmO) as text or JSON, with safe kill. Use for live process checks. | transcripts (coding-agent-sessions). | 1736 |
 | `side-hustle` | auto | Plan lawful extra income: freelancing, bug bounty, hackathons. Use when asked to start or grow a no-capital side hustle. | tax advice (tax-advisor). | 7774 |

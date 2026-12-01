@@ -1,11 +1,3 @@
----
-name: loe
-description: "Define LoE (Level of Expectation): observable outcomes, scope, and evidence of done. Use for acceptance criteria before work. Not for task plans (ulw-plan)."
-metadata:
-  version: "0.1.2"
-  status: "unbenchmarked"
----
-
 # LoE - Level of Expectation
 
 Agree on what must be true, not how impressive the implementation should look.
@@ -92,8 +84,8 @@ Stop once the expectation contract is complete or its missing decisions are
 identified. FDD may test invariants, DFT may prove real journeys, and Preflight
 may enforce release criteria later; do not invoke them recursively.
 
-Invoke in OmO: `/skill:loe <task>` or `$loe <task>`.
-Example: `$loe define expectations for offline invoice export`.
+Invoke in OmO: `/skill:qa loe <task>` or `$qa loe <task>`.
+Example: `$qa loe define expectations for offline invoice export`.
 A request to estimate implementation hours alone is a near miss.
 
 Unbenchmarked. Revisit when acceptance escapes are found or routing changes.

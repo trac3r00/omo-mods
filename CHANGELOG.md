@@ -47,6 +47,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Ten bundled skills are folded into two router skills, `qa` and `init`, taking the bundled count from 48 to 40.
+  Each old skill is now a mode with its procedure unchanged: `fdd` -> `$qa fdd`, `dft` -> `$qa dft`,
+  `loe` -> `$qa loe`, `preflight` -> `$qa preflight`, `anti-bs` -> `$qa anti-bs`, `ci-test-rebuild` ->
+  `$qa ci-test-rebuild`, `init-rules` -> `$init rules`, `readme-init` -> `$init readme`, `init-readme` ->
+  `$init readme-overhaul` and `create-skills` -> `$init skill`. The existing bundled-skill sync moves an
+  unedited installed copy of each of the ten to the restorable `/skills` trash (retired handling in
+  `src/modules/manager/skill-import.ts`); an edited copy is kept as user-owned.
 - `paid never` on OmO 2026.11.30+: a Codex login left with only paid credits counts as spent, so the session
   moves to the OpenAI API (subscription first still holds) instead of the pool probing that login and drawing
   credits.

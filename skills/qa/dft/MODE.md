@@ -1,11 +1,3 @@
----
-name: dft
-description: "Dogfood the built product through its real entry points and report journey failures. Use when asked to dogfood a release. Not for code review (review-work)."
-metadata:
-  version: "0.1.3"
-  status: "unbenchmarked"
----
-
 # DFT - Dog-Food-Testing
 
 Use what will ship as its intended user. A successful build or a mocked test
@@ -118,8 +110,8 @@ EXP ID alone is insufficient after its meaning changes. Invalidate affected
 rows when these inputs change, while retaining unaffected evidence. Follow
 project freshness requirements without inventing a universal expiry period.
 
-Invoke in OmO: `/skill:dft <candidate and user job>` or `$dft <feature>`.
-Example: `$dft dogfood packaged invoice export from onboarding through reimport`.
+Invoke in OmO: `/skill:qa dft <candidate and user job>` or `$qa dft <feature>`.
+Example: `$qa dft dogfood packaged invoice export from onboarding through reimport`.
 A request for a static code review alone is a near miss; use `review-work`.
 
 Unbenchmarked. Revisit after escaped user journeys, onboarding changes, or

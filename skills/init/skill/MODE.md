@@ -1,12 +1,3 @@
----
-name: create-skills
-description: "Author or revise Agent Skills from reports, docs, and workflows. Use when asked to write a SKILL.md package. Not for project docs (init-deep)."
-compatibility: "Instruction-only. Use the current host's file tools, skill discovery rules, and permission controls."
-metadata:
-  version: "0.1.3"
-  status: "unbenchmarked"
----
-
 # Create Skills
 
 Turn source material into the smallest reusable procedure that addresses a
@@ -148,10 +139,10 @@ when a simpler baseline supplies the same verified outcome more economically.
 ## OmO invocation
 
 With this package installed, OmO's native invocation is
-`/skill:create-skills <source or task>` or `$create-skills <source or task>`.
+`/skill:init skill <source or task>` or `$init skill <source or task>`.
 For the shorter `/create-skills` command, copy
 [assets/omo-command.md](assets/omo-command.md) into the active agent directory
 as `prompts/create-skills.md` (normally `~/.omo/agent/prompts/create-skills.md`),
 then run `/reload`. The template reads the installed skill at
-`~/.agents/skills/create-skills/SKILL.md`; adjust that path if using another
+`~/.agents/skills/init/skill/MODE.md`; adjust that path if using another
 installation root. The template is an alias, not a second procedure.

@@ -1,12 +1,3 @@
----
-name: init-readme
-description: "Overhaul a root README from file-cited explore evidence with an ultrabrain review gate. Use only for an explicit overhaul. Not for a refresh (readme-init)."
-compatibility: "Instruction-only. Requires the host's native task delegation with the explore agent and the writing and ultrabrain categories, plus file and shell tools."
-metadata:
-  version: "0.2.0"
-  status: "unbenchmarked"
----
-
 # Init README
 
 Produce one root `README.md` that a new user can trust: what the project is,
@@ -16,7 +7,7 @@ front door, not a dump of internals; link to deeper docs instead of inlining.
 
 ## Activation and scope
 
-Use only for an explicit request such as `$init-readme`, `/skill:init-readme`,
+Use only for an explicit request such as `$init readme-overhaul`, `/skill:init readme-overhaul`,
 "write a professional README" or "overhaul the README". Target the requested
 repository, otherwise the unambiguous current project; never the home
 directory. Write exactly one file, the root README: resolve `README_PATH`
@@ -197,11 +188,11 @@ supports; sections intentionally omitted.
   run; without that gate the result is a draft at a scratch path, not
   `README_PATH`.
 
-Invoke in OmO: `/skill:init-readme <repo or request>` or `$init-readme <repo>`.
-Example: `$init-readme rewrite the README for this CLI; keep the logo and badges`.
+Invoke in OmO: `/skill:init readme-overhaul <repo or request>` or `$init readme-overhaul <repo>`.
+Example: `$init readme-overhaul rewrite the README for this CLI; keep the logo and badges`.
 
 Source: the user's definition (parallel explore agents, categorized drafting,
 a fixed professional section standard, AGENTS.md treated as unreliable, and an
-ultrabrain `approved` verdict gate) and the local create-skills conventions.
+ultrabrain `approved` verdict gate) and the local init skill conventions.
 Revisit when the host's agent categories, the explore agent, or the section
 standard change. Effectiveness is unbenchmarked.

@@ -1,17 +1,8 @@
----
-name: readme-init
-description: "Create or refresh a README from what the repo contains: code, manifests, commands. Use for writing or fixing a README. Not for a cited overhaul (init-readme)."
-compatibility: "Instruction-only. Uses the host's file, search, and shell tools; no credentials, scripts, or runtime patch."
-metadata:
-  version: "1.1.0"
-  evaluation: "unbenchmarked"
----
-
 # README Init
 
 Produce a README whose every claim a reader can verify in the repository.
 For a full overhaul with delegated evidence and a review gate, use
-`init-readme`; for AGENTS.md use `init-deep`, for rules use `init-rules`. A README speaks to people who want to
+`init readme-overhaul`; for AGENTS.md use `init-deep`, for rules use `init rules`. A README speaks to people who want to
 understand, install, and use the project.
 
 ## 1. Scope the target

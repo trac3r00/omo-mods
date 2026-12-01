@@ -1,11 +1,3 @@
----
-name: fdd
-description: "Fuzz-driven development: generated inputs break invariants; shrunk repros become tests. Use for fuzzing parsers or state machines. Not for crashes (debugging)."
-metadata:
-  version: "0.1.3"
-  status: "unbenchmarked"
----
-
 # FDD - Fuzz-Driven-Development
 
 Generate counterexamples before trusting the implementation, then keep the
@@ -113,8 +105,8 @@ replay command, failures before/after, and untested domains. A zero-failure
 campaign is evidence within its budget, never proof of absence of bugs.
 Do not broaden a parser fix into unrelated hardening.
 
-Invoke in OmO: `/skill:fdd <target and contract>` or `$fdd <target>`.
-Example: `$fdd harden the CSV decoder against malformed quoted fields`.
+Invoke in OmO: `/skill:qa fdd <target and contract>` or `$qa fdd <target>`.
+Example: `$qa fdd harden the CSV decoder against malformed quoted fields`.
 Running an existing unit suite without generated inputs is a near miss; for
 crash triage without a fuzz loop, use `debugging`.
 
