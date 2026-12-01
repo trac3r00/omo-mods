@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { errorText } from "../usage/util.js";
+import { TITLE_PROMPTS } from "./compat.js";
 import { cannedEvents, textOf, toContext, ZERO_USAGE } from "./openai.js";
 export const RETURN_TOOL = "return_to_omo";
 export const HANDBACK_TEXT = "Done. I handed this back to OmO. Go back to your terminal to continue there.";
@@ -40,7 +41,7 @@ function systemText(request) {
 }
 export function requestKind(request) {
     const system = systemText(request);
-    if (system.startsWith("You are a title generator"))
+    if (TITLE_PROMPTS.some((prompt) => system.startsWith(prompt)))
         return "title";
     if (system.startsWith("You are Aside's memory dreaming pass"))
         return "dream";

@@ -39,6 +39,9 @@ private npm registry; the public npm package stopped at 0.3.0.
   be a public front that hides `/v0/management` (HTTP 404); the error says where to save the direct address.
   The Herdr Quota panel marks a reading kept after a failed refresh as stale, with its age and the reason.
 
+- Aside 1.26.1126+: the Aside handoff stays on. Its rewritten title prompt is recognised, and the lower-capability
+  warning follows Aside's new trusted-model version rule (family plus minimum version, never mini/nano/haiku)
+  instead of the removed model-id list. A compatibility report cached by an older scanner is redone.
 - Claude env-token accounts (`CLAUDE_CODE_OAUTH_TOKEN[_N]`) are blocked and read through the credential's
   `slotState`, where OmO 2026.11.30+ keeps their health; before, a block on one was silently dropped.
 

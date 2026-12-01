@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { ASIDE_MARKERS, scanDaemon } from "../src/modules/aside/compat.ts";
+import { ASIDE_MARKERS, asideCompat, describeCompat, scanDaemon } from "../src/modules/aside/compat.ts";
 import { conversationKey, decideDream, DREAM_VALVE_MS, requestKind } from "../src/modules/aside/handoff.ts";
 import { handleMcp, within, writeMcpConfig, type McpDeps } from "../src/modules/aside/mcp.ts";
 import { AssistantCache, collectCompletion, encodeStream, parseChatRequest, toContext, ZERO_USAGE } from "../src/modules/aside/openai.ts";
@@ -97,12 +97,46 @@ test("Aside request classification and affinity separate chats while ignoring in
 });
 
 test("compatibility scanning detects missing protocol markers and parses capability ids", () => {
-	const text = ASIDE_MARKERS.filter(marker => marker.id !== "capability-list").map(marker => marker.needle).join("\n") +
+	const text = ASIDE_MARKERS.filter(marker => marker.id !== "capability-list").map(marker => marker.needles[0]).join("\n") +
 		"\nHIGH_CAPABILITY_UNTRUSTED_OUTPUT_MODEL_IDS=/* @__PURE__ */ new Set(`model-a,model-b`.split(`,`))";
 	expect(scanDaemon(Buffer.from(text), "1.2.3", 10)).toMatchObject({ checkedAt: 10, missing: [], highCapabilityModels: ["model-a", "model-b"] });
 	const marker = ASIDE_MARKERS.find(marker => marker.id === "dream-prompt");
 	if (!marker) throw new Error("Missing protocol marker");
-	expect(scanDaemon(Buffer.from(text.replace(marker.needle, "")), "1.2.3", 10).missing.map(marker => marker.id)).toContain("dream-prompt");
+	expect(scanDaemon(Buffer.from(text.replace(marker.needles[0]!, "")), "1.2.3", 10).missing.map(marker => marker.id)).toContain("dream-prompt");
+});
+
+// Aside 1.26.1126.1736: the title prompt was rewritten and the trusted-model id list became a version rule.
+const NEW_DAEMON = [
+	"You are Aside, a helpful, proactive, and smart AI assistant.", "You are now acting as the memory extraction subagent",
+	"You are Aside's memory dreaming pass", "subagent_profile",
+	"SESSION_TITLE_SYSTEM_PROMPT=`You name conversations in the app's task list, not the content the user asks to create.",
+	"MIN_TRUSTED_MODEL_VERSIONS={gpt:[5,4],claude:[4,6],gemini:[4,0],grok:[4,5],muse:[1,3]},MODEL_VERSION_PATTERN=/^(gpt|claude|gemini|grok|muse)-(?:[a-z]+-)?(\\d+)(?:[.-](\\d{1,2}))?(?=$|[-.])/,SMALL_MODEL_TIER_PATTERN=/(?:^|-)(?:mini|nano|haiku)(?:-|$)/}));",
+].join("\n");
+
+test("Aside 1.26 daemons keep every protocol marker and their version rule decides the lower-capability warning", () => {
+	const report = scanDaemon(Buffer.from(NEW_DAEMON), "1.26.1126.1736", 10);
+	expect(report.missing).toEqual([]);
+	const warned = (modelId: string) => describeCompat(report, modelId).notes.length > 0;
+	expect(describeCompat(report).ok).toBe(true);
+	expect(warned("claude-opus-5-5")).toBe(false);
+	expect(warned("cpa/claude-sonnet-5-5")).toBe(false);
+	expect(warned("claude-haiku-5-5")).toBe(true);
+	expect(warned("gpt-5.3-codex")).toBe(true);
+	expect(warned("gpt-5.4")).toBe(false);
+	expect(warned("glm-5.3-flash")).toBe(true);
+	expect(requestKind(parseChatRequest({ messages: [{ role: "system", content: "You name conversations in the app's task list, not the content the user asks to create." }] }))).toBe("title");
+});
+
+test("a compatibility report cached by an older scanner is scanned again for the same Aside version", () => {
+	const home = box();
+	const version = "1.26.1126.1736";
+	const dir = join(home, "Library", "Application Support", "Aside", "AsideDaemon", process.arch === "arm64" ? "mac-arm64" : "mac-x64", version, "Aside Daemon.app", "Contents", "MacOS");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "aside-daemon"), NEW_DAEMON);
+	const dataDir = join(home, "data");
+	mkdirSync(dataDir);
+	writeFileSync(join(dataDir, "aside-compat.json"), JSON.stringify({ daemonVersion: version, checkedAt: 1, missing: [{ id: "title-prompt", affects: "x" }], highCapabilityModels: [] }));
+	expect(asideCompat(dataDir, home)?.missing).toEqual([]);
 });
 
 function mcpFixture() {

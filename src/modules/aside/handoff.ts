@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Api, AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, Context, Model, SimpleStreamOptions, ThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import { errorText } from "../usage/util.ts";
+import { TITLE_PROMPTS } from "./compat.ts";
 import { type AssistantCache, type ChatRequest, cannedEvents, type OpenAIMessage, type OpenAITool, textOf, toContext, ZERO_USAGE } from "./openai.ts";
 
 export const RETURN_TOOL = "return_to_omo";
@@ -103,7 +104,7 @@ function systemText(request: ChatRequest): string {
 
 export function requestKind(request: ChatRequest): RequestKind {
 	const system = systemText(request);
-	if (system.startsWith("You are a title generator")) return "title";
+	if (TITLE_PROMPTS.some((prompt) => system.startsWith(prompt))) return "title";
 	if (system.startsWith("You are Aside's memory dreaming pass")) return "dream";
 	if (request.tools.length === 0 || !system.startsWith("You are Aside")) return "other";
 	const lastUser = textOf(request.messages.findLast((m) => m.role === "user")?.content).trimStart();
