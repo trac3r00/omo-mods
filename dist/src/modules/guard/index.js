@@ -14,7 +14,7 @@ import { ensureHotfixes } from "../repair/hotfix.js";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair } from "../repair/auto.js";
 import { processAlive } from "../herdr/runtime.js";
 import { affectedFeatures, probeContract } from "./contract.js";
-import { engineVersions, findEngineDir } from "./seams.js";
+import { engineVersions, findEngineDir, ordersAccountsNatively } from "./seams.js";
 const STATUS_KEY = "omo-mods.guard";
 const STARTUP_NOTICE_MS = 1_500;
 const HOTFIX_DELAY_MS = 3_000;
@@ -64,9 +64,15 @@ export function guardNotice(versions, failures, tested) {
  * wrong is said out loud. `unsupported` - an OmO build with no reviewed recipe, where OmO's stock code runs
  * by design - stays in the status line, /mods health and `omo-mods doctor` instead of a startup warning.
  */
-export function repairNotice(repair) {
+export function repairNotice(repair, nativeRouting = false) {
     if (repair.state === "unsupported")
         return undefined;
+    // Where OmO orders accounts itself, routing does not depend on the recipe; only a broken repair is worth a word.
+    if (repair.scope === "account-management" && nativeRouting) {
+        return repair.state === "mixed" || repair.state === "recovery-needed"
+            ? `Anthropic account-management mods: ${repair.state}. ${repair.detail} Close OmO and run \`omo-mods repair apply\`.`.replace(/\s+/g, " ")
+            : undefined;
+    }
     if (repair.scope === "account-management") {
         return `Anthropic account-management mods: ${repair.state}. Full Codex/Claude account-routing repairs are not covered by this recipe.`;
     }
@@ -76,7 +82,10 @@ export function repairNotice(repair) {
         return undefined;
     return `Runtime repairs: ${repair.state}. ${repair.detail} The Codex/Claude account fixes are not fully applied to this OmO build. Close OmO and run \`omo-mods upgrade\` in a terminal; it waits for OmO to exit, re-applies the repair and tells you when to restart.`;
 }
-export function autoRepairNotice(repair, action) {
+export function autoRepairNotice(repair, action, nativeRouting = false) {
+    if (repair.scope === "account-management" && nativeRouting) {
+        return action.kind === "done" ? "Anthropic account-management mods were re-applied automatically after OmO closed." : undefined;
+    }
     if (repair.scope !== "account-routing") {
         const coverage = repair.scope === "account-management" ? "Anthropic account-management mods" : "Runtime mods with unverified coverage";
         if (action.kind === "done")
@@ -106,14 +115,14 @@ function autoRepair(repair, engineDir, dataDir) {
         const cli = existsSync(built) ? built : join(root, "bin", "omo-mods.ts");
         try {
             const armed = armAutoRepair({ dataDir, engineRoot: engineDir, command: process.execPath, args: [cli, "upgrade", "installed", "--when-idle"], alive: processAlive });
-            return { text: autoRepairNotice(repair, armed ? { kind: "armed", record: armed } : action), level: "info" };
+            return { text: autoRepairNotice(repair, armed ? { kind: "armed", record: armed } : action, ordersAccountsNatively(engineDir)), level: "info" };
         }
         catch (error) {
             health.recordError("repair auto-apply", error);
             return undefined;
         }
     }
-    return { text: autoRepairNotice(repair, action), level: "info" };
+    return { text: autoRepairNotice(repair, action, ordersAccountsNatively(engineDir)), level: "info" };
 }
 export default function guardModule(pi, _hub, deps = {}) {
     const probe = deps.probe ?? probeContract;
@@ -149,11 +158,12 @@ export default function guardModule(pi, _hub, deps = {}) {
         const auto = engineDir ? autoRepair(repair, engineDir, extensionDataDir(ctx.agentDir)) : undefined;
         if (auto?.text?.startsWith("Runtime repairs: "))
             repairState = `${repair.state}, re-applied when OmO closes`;
-        const repairWarning = auto ?? { text: repairNotice(repair), level: "warning" };
+        const nativeRouting = engineDir ? ordersAccountsNatively(engineDir) : false;
+        const repairWarning = auto ?? { text: repairNotice(repair, nativeRouting), level: "warning" };
         const { text, level } = repairWarning;
         // OmO 5.1 drops some notices sent while the session is still starting (seen live: a notice sent one tick
         // into session_start never rendered), so the repair notice waits until startup has settled.
-        const coverageWarning = repair.scope !== "account-routing" ? repairNotice(repair) : undefined;
+        const coverageWarning = repair.scope !== "account-routing" ? repairNotice(repair, nativeRouting) : undefined;
         const noticeText = text ?? coverageWarning;
         if (ctx.hasUI && noticeText) {
             if (noticeTimer)

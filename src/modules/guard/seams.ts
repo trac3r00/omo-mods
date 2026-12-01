@@ -20,6 +20,11 @@ export function probeSeams(engineDir: string): SeamResult[] {
 	return evaluateContract(engineDir, SEAMS);
 }
 
+/** Bundled engines (senpi 2026.11.30+) ship no dist/core; omo-mods routes accounts there through the credential's own order. */
+export function ordersAccountsNatively(engineDir: string): boolean {
+	return !existsSync(join(engineDir, "dist", "core", "model-runtime.js")) && existsSync(join(engineDir, "dist", "bundle", "chunks", "session-worker.js"));
+}
+
 export function findEngineDir(from: string | undefined): string | undefined {
 	let dir = from ? dirname(from) : undefined;
 	while (dir && dir !== dirname(dir)) {

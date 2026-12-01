@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
-import { engineVersions } from "./guard/seams.ts";
+import { engineVersions, ordersAccountsNatively } from "./guard/seams.ts";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./repair/catalog.ts";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
 import { registeredEntries } from "./setup.ts";
@@ -82,8 +82,7 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 		const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
 		const reviewed = ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
 		const repair = deps.repair(engineRoot);
-		// Bundled engines (senpi 2026.11.30+) ship no dist/core; omo-mods routes them through the credential's own order.
-		const nativeRouting = !existsSync(join(engineRoot, "dist", "core", "model-runtime.js")) && existsSync(join(engineRoot, "dist", "bundle", "chunks", "session-worker.js"));
+		const nativeRouting = ordersAccountsNatively(engineRoot);
 		omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
 	} catch (error) {
 		omo = { error: errorText(error) };

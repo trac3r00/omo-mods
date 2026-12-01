@@ -48,7 +48,8 @@ private npm registry; the public npm package stopped at 0.3.0.
   moves to the OpenAI API (subscription first still holds) instead of the pool probing that login and drawing
   credits.
 - `omo-mods status`/`doctor` no longer suggest `omo-mods upgrade reviewed` (a downgrade on newer OmO), and on
-  bundled engines report that account routing runs through OmO's own account order.
+  bundled engines report that account routing runs through OmO's own account order. The startup notice
+  "Full account-routing repairs are not covered" no longer appears there; only a broken repair is reported.
 - Herdr.app panels pause their polling while macOS hides the window and catch up on the next tick after it
   shows again. The Agents sidebar puts the number of agents that need you on the Dock icon.
 

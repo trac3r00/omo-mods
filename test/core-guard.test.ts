@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { affectedFeatures, CONTRACT, evaluateContract, type ContractItem } from "../src/modules/guard/contract.ts";
-import { applyChecks, guardNotice, repairNotice } from "../src/modules/guard/index.ts";
+import { applyChecks, autoRepairNotice, guardNotice, repairNotice } from "../src/modules/guard/index.ts";
 import { probeSeams, SEAMS, usedMembers } from "../src/modules/guard/seams.ts";
 import { autoRepairAction, autoRepairEnabled, type AutoRepairRecord } from "../src/modules/repair/auto.ts";
 import type { RepairStatus } from "../src/modules/repair/engine.ts";
@@ -133,6 +133,17 @@ test.each(["patched", "fixed", "pristine", "mixed", "outdated", "recovery-needed
 			const { scope: _scope, ...unscoped } = status(state);
 			expect(repairNotice(unscoped)).toBeDefined();
 		}
+	},
+);
+
+test.each(["patched", "fixed", "pristine", "outdated", "mixed", "recovery-needed"] as const)(
+	"where OmO orders accounts itself, an account-management recipe warns only when it is broken: %s", (state) => {
+		const broken = state === "mixed" || state === "recovery-needed";
+		const notice = repairNotice(status(state, "account-management"), true);
+		expect(notice !== undefined).toBe(broken);
+		if (notice) expect(notice).not.toContain("not covered");
+		for (const action of [{ kind: "arm" }, { kind: "armed", record: {} }] as never[]) expect(autoRepairNotice(status(state, "account-management"), action, true)).toBeUndefined();
+		expect(autoRepairNotice(status(state, "account-management"), { kind: "done", record: {} } as never, true)).not.toContain("unavailable");
 	},
 );
 
