@@ -12,6 +12,7 @@ import { installAppMods } from "./app-mods.ts";
 import { RemotePaneArranger } from "./arranger.ts";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.ts";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig, type FreezePolicy } from "./runtime.ts";
+import { registerWebTool } from "./web.ts";
 
 const WATCH_MS = 10_000;
 
@@ -51,6 +52,7 @@ export default function herdrModule(pi: ExtensionAPI, _hub: Hub): void {
 	let renameAttempted = false;
 	let lastLabel: string | undefined;
 	const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
+	registerWebTool(pi);
 
 	async function rename(ctx: ExtensionContext, name?: string): Promise<void> {
 		const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();

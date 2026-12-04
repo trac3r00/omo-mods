@@ -32,6 +32,7 @@ test("installs the shipped files and data paths, then writes nothing while they 
 		join("mods", "omo-quota", "main.js"),
 		join("mods", "omo-quota", "paths.json"),
 		join("mods", "omo-session", "paths.json"),
+		join("mods", "omo-web", "paths.json"),
 	]);
 	expect(readFileSync(join(target, "mods", "omo-quota", "main.js"), "utf8")).toBe("export default 1;\n");
 	expect(JSON.parse(readFileSync(join(target, "mods", "omo-session", "paths.json"), "utf8"))).toEqual({ dataDir: "/data/omo-mods" });

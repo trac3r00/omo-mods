@@ -2,6 +2,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
+const WEB_WIDTH = 760;
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -15,6 +17,7 @@ export default class Tabs extends View {
   init() {
     this.pressed = null;
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
+    this.widths = JSON.parse(localStorage.getItem("panelWidths") ?? "{}");
     this.omoPanes = new Set();
   }
 
@@ -57,6 +60,32 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
+  // The Web tab keeps a width of its own (pages want room); the other panel tabs share theirs. Switching between
+  // them restores the width last dragged there.
+  syncWidth(panel, body) {
+    const px = panel?.size?.px;
+    if (!panel || panel.hidden || typeof px !== "number") return;
+    const group = body?.active === "web" ? "web" : "rest";
+    if (group !== this.widthGroup) {
+      const first = this.widthGroup === undefined;
+      this.widthGroup = group;
+      const want = this.widths[group] ?? (group === "web" && !first ? Math.max(px, WEB_WIDTH) : undefined);
+      if (want !== undefined && Math.abs(want - px) > 1) {
+        this.resizing = { px: want, until: Date.now() + 1000 };
+        run("layout.resize", { id: "panel", px: want });
+        return;
+      }
+    }
+    // Until the resize lands, the old width isn't a choice.
+    if (this.resizing) {
+      if (Math.abs(this.resizing.px - px) > 1 && Date.now() < this.resizing.until) return;
+      this.resizing = null;
+    }
+    if (this.widths[group] === px) return;
+    this.widths[group] = px;
+    localStorage.setItem("panelWidths", JSON.stringify(this.widths));
+  }
+
   render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
@@ -89,8 +118,9 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "plugins"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "plugins", "web"];
     this.syncPanel(space, panel, body, enabled);
+    this.syncWidth(panel, body);
     this.revealOmo(space, shown, panel, body);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -114,6 +144,7 @@ export default class Tabs extends View {
       .child(panelButton("quota", "Quota", "mods/omo-tabs/gauge.svg"))
       .child(panelButton("omo-agents", "Agents", "mods/omo-tabs/bot.svg"))
       .child(panelButton("plugins", "Plugins", "mods/omo-tabs/puzzle.svg"))
+      .child(panelButton("web", "Web", "mods/omo-tabs/web.svg"))
       .when(window()?.buttons, el => el.child(button("minimize", "−", () => run("window.minimize")))
         .child(button("maximize", "□", () => run("window.maximize")))
         .child(button("close-window", svg("mods/pane/close.svg").size(13), () => run("window.close"))));

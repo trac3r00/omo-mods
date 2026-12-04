@@ -74,7 +74,7 @@ export function readSlots(dataDir, ownerPane) {
     const raw = readJson(slotsPath(dataDir, ownerPane), undefined);
     const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
     return list.flatMap((slot) => isRecord(slot) && typeof slot.paneId === "string"
-        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}) }]
+        ? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}), ...(slot.native === true ? { native: true } : {}) }]
         : []);
 }
 export function writeSlots(dataDir, ownerPane, slots) {

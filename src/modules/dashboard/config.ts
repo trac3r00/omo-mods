@@ -44,6 +44,8 @@ export interface AgentSlot {
 	pinned?: boolean;
 	/** Last known job detail for a pinned tab after the source's finished-history window expires. */
 	job?: BackgroundJob;
+	/** A Herdr.app omo-agent-view tab (no terminal); paneId is then "native:<tabId>". */
+	native?: boolean;
 }
 
 export function dashboardDir(dataDir: string): string {
@@ -126,7 +128,7 @@ export function readSlots(dataDir: string, ownerPane: string): AgentSlot[] {
 	const list = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
 	return list.flatMap((slot): AgentSlot[] =>
 		isRecord(slot) && typeof slot.paneId === "string"
-			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}) }]
+			? [{ paneId: slot.paneId, assignedAt: typeof slot.assignedAt === "number" ? slot.assignedAt : 0, ...(typeof slot.tabId === "string" ? { tabId: slot.tabId } : {}), ...(typeof slot.taskId === "string" ? { taskId: slot.taskId } : {}), ...(slot.pinned === true ? { pinned: true } : {}), ...(isJob(slot.job) ? { job: slot.job } : {}), ...(slot.native === true ? { native: true } : {}) }]
 			: [],
 	);
 }

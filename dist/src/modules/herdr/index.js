@@ -10,6 +10,7 @@ import { installAppMods } from "./app-mods.js";
 import { RemotePaneArranger } from "./arranger.js";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.js";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig } from "./runtime.js";
+import { registerWebTool } from "./web.js";
 const WATCH_MS = 10_000;
 /** Herdr.app draws its window itself instead of attaching a terminal client, so the legacy freeze checks do not apply there. */
 export async function coreDoctorReport(run = coreRunner()) {
@@ -48,6 +49,7 @@ export default function herdrModule(pi, _hub) {
     let renameAttempted = false;
     let lastLabel;
     const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
+    registerWebTool(pi);
     async function rename(ctx, name) {
         const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
         if (inHerdrCore()) {

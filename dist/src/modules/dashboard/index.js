@@ -31,7 +31,8 @@ import { addAutomation, cancelAutomation, publishAutomations } from "./automatio
 import { applyRunnerRequest, canPullRunner } from "./runner-requests.js";
 import { applyBotRequest } from "../bots/index.js";
 import { AgentFeeds } from "./feeds.js";
-import { openAgentMonitor } from "./monitor-tab.js";
+import { nativeAgentTabs, openAgentMonitor } from "./monitor-tab.js";
+import { hasApp, inHerdrCore } from "../../shared/herdr-core.js";
 import { DashboardNotifications } from "./notifications.js";
 import { HerdrFileLinks } from "../herdr/file-links-runtime.js";
 const COMMANDS = ["help", "close", "status", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off", "footer native", "footer hidden", "notify on", "notify off", "links on", "links off"];
@@ -214,7 +215,8 @@ export default function dashboardModule(pi, _hub) {
     };
     const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
     jobFeed.start();
-    const tiler = (dir, owner) => ({ herdr: herdr(), dataDir: dir, ownerPane: owner });
+    // In Herdr.app a subagent's tab is the native agent view, not a terminal running one more bun process per tab.
+    const tiler = (dir, owner) => ({ herdr: herdr(), dataDir: dir, ownerPane: owner, ...(inHerdrCore() && hasApp() ? { native: nativeAgentTabs(owner) } : {}) });
     let lastHud = "";
     let lastHudNow;
     let hudAt = 0;
