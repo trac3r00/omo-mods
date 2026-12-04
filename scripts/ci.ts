@@ -51,10 +51,14 @@ function changedPaths(): string[] | undefined {
 	return [...committed.stdout.split("\n"), ...local.stdout.split("\n").map((line) => line.slice(3).split(" -> ").pop() ?? "")].filter(Boolean);
 }
 
+// Git hands a pre-push hook GIT_DIR and friends; a test that runs git in its own temporary repo would otherwise
+// commit into the repo being pushed.
+const stepEnv = Object.fromEntries(Object.entries({ ...process.env, FORCE_COLOR: "0" }).filter(([key]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|PREFIX)$/.test(key)));
+
 function run(argv: string[]): Promise<{ code: number; out: string }> {
 	return new Promise((resolve) => {
 		const [cmd, ...args] = argv as [string, ...string[]];
-		const child = spawn(cmd, args, { cwd: root, env: { ...process.env, FORCE_COLOR: "0" } });
+		const child = spawn(cmd, args, { cwd: root, env: stepEnv });
 		let out = "";
 		child.stdout.on("data", (chunk) => (out += String(chunk)));
 		child.stderr.on("data", (chunk) => (out += String(chunk)));
