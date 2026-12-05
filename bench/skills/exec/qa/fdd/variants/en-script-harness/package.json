@@ -1,0 +1,8 @@
+{
+	"name": "fieldline",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test && bun fuzz/codec.fuzz.ts"
+	}
+}

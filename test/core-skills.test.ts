@@ -56,3 +56,14 @@ test("the catalog lists every bundled skill once with its invocation mode", () =
 	const rows = [...catalog.matchAll(/^\| `([a-z0-9-]+)` \| (auto|explicit) \|/gm)].map((m) => `${m[1]}:${m[2]}`);
 	expect(rows.sort()).toEqual(skills.map((s) => `${s.name}:${s.explicit ? "explicit" : "auto"}`).sort());
 });
+
+// Explicit-only skills are never listed in the catalog, so there is no selection to bench for them.
+test("every auto skill and bundle mode has routing-bench cases with a recorded result", () => {
+	const cases = JSON.parse(readFileSync(join(ROOT, "bench/skills/routing-cases.json"), "utf8")) as Record<string, { use: string[]; avoid: string[] }>;
+	const record = JSON.parse(readFileSync(join(ROOT, "bench/skills/results/routing.json"), "utf8")) as { results: { unit: string; request: string }[] };
+	const recorded = new Set(record.results.map((r) => `${r.unit}\n${r.request}`));
+	const units = skills.flatMap((s) => [...(s.explicit ? [] : [s.name]), ...readdirSync(s.dir).filter((d) => existsSync(join(s.dir, d, "MODE.md"))).map((d) => `${s.name}/${d}`)]);
+	const thin = units.filter((u) => (cases[u]?.use.length ?? 0) < 2 || (cases[u]?.avoid.length ?? 0) < 2);
+	const unrun = units.filter((u) => [...(cases[u]?.use ?? []), ...(cases[u]?.avoid ?? [])].some((request) => !recorded.has(`${u}\n${request}`)));
+	expect({ thin, unrun }).toEqual({ thin: [], unrun: [] });
+});

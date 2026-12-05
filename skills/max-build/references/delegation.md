@@ -96,6 +96,14 @@ Every child prompt starts with `TASK:` and states DELIVERABLE, SCOPE (exact
 files it may write), VERIFY (the C# it must pass) and STOP WHEN. Add the
 restated goal, forbidden scope, and `load_skills` for the native skills the job
 triggers ([native.md](native.md)). A `quick` brief also lists numbered steps.
+Right after `TASK:`, a GUARDRAILS block copies, word for word, every past
+failure, agreement and repo rule that applies to that child (for example "run
+git only as `git --git-dir=.git --work-tree=.`", "never delete the jest
+config"). Fill it from recalled memory, agreements and the framing block's
+history guardrails, and name the TASK-approved actions (deploy, commit,
+install) the child may take; it asks for nothing else. Children see neither
+memory nor your plan, and community runs found that lanes ignore global
+lessons but follow a block fixed at the top of the brief.
 Ask each child to return `ESCALATE: <lane> because <decision>` instead of
 guessing when its lane cannot settle something. Run independent children in one
 `task` batch with `run_in_background: true` and check each artifact yourself

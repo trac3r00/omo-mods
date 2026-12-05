@@ -1,0 +1,9 @@
+{
+	"name": "invoice-desk",
+	"version": "2.3.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test"
+	}
+}

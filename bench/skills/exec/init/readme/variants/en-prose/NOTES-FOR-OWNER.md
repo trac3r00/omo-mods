@@ -1,0 +1,1 @@
+Rewrote the README in prose from the code. Facts checked against src/options.ts (default 5, --ext), src/cli.ts (LINECOUNT_IGNORE), package.json (engines, scripts) and a real run of the demo directory. docs/configuration.md no longer exists, so its link is gone. The two personal sections are copied unchanged.

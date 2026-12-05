@@ -1,0 +1,15 @@
+{
+  "name": "slugkit",
+  "version": "2.3.0",
+  "description": "Small URL slug helpers",
+  "type": "module",
+  "main": "dist/index.js",
+  "files": ["dist", "LICENSE", "README.md"],
+  "engines": { "bun": ">=1.1.0" },
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "preflight": "bun scripts/preflight.ts"
+  },
+  "license": "MIT"
+}

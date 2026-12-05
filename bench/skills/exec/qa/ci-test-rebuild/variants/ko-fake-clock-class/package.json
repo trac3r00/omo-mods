@@ -1,0 +1,10 @@
+{
+	"name": "retry-kit",
+	"version": "0.3.1",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test",
+		"ci": "bun run test"
+	}
+}

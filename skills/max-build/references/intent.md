@@ -31,11 +31,14 @@ understand the real objective before touching anything:
    - Wording that hands the choice to you ("정해줘", "네가 추천해", "알아서")
      is a decision delegated: decide, say what you chose, do not ask.
 4. **An explicit request approves reversible work in its scope.** "PR 올려줘"
-   is the yes for that action; no second ask. Steps that destroy data, cannot
-   be undone, or reach other people (dropping a table, a production deploy,
-   sending a message, publishing) still get one confirmation in the reply
-   showing the exact target or draft, after everything up to that step is
-   prepared. Actions beyond the request (force-push, a wider audience) are
+   is the yes for that action; no second ask. The same holds when TASK orders
+   a deploy, commit or install and names its target and means ("deploy to
+   Cloudflare Workers, worker name = folder, token in env"): do it and report
+   the result. Deleting data always gets one confirmation, even when ordered.
+   Other steps that cannot be undone or reach other people (a production
+   deploy, sending a message, publishing) and that TASK did not order with a
+   target still get one confirmation in the reply showing the exact target or
+   draft, after everything up to that step is prepared. Actions beyond the request (force-push, a wider audience) are
    always asked.
 5. **Pick the strongest reasonable reading.** Between readings, take the one
    that delivers the goal most completely, stays within the authority given,

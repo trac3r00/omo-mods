@@ -3,7 +3,7 @@ name: max-build
 description: "Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK."
 disable-model-invocation: true
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
   status: "unbenchmarked"
 ---
 
@@ -12,8 +12,7 @@ metadata:
 One self-contained skill for any deliverable (code, UI/TUI, research,
 blocked/live web, video, images, docs, slides, data, automation). It embeds
 Q's work prompt verbatim plus the working core of OmO's native skills and
-Karpathy's engineering methods, so one skill covers every step without
-switching skills. Provenance: [references/sources.md](references/sources.md).
+Karpathy's engineering methods. Provenance: [references/sources.md](references/sources.md).
 
 Six habits run through every phase:
 
@@ -41,7 +40,8 @@ Six habits run through every phase:
   run it in this turn as the user's own instruction. Do not stop for approval.
 - Plan approval is granted; destructive, irreversible or third-party-facing
   actions (deleting data, force-pushing, publishing, paying, messaging people)
-  and installs still need the user's explicit yes in this session.
+  and installs still need the user's explicit yes in this session; a deploy,
+  commit or install TASK orders with its target is that yes.
 
 ## Compose
 
@@ -51,7 +51,7 @@ Six habits run through every phase:
    quick read of what TASK names; never drop or contradict TASK's words.
 3. A blank line, then Q's prompt below, verbatim.
 
-Q's prompt, verbatim (provenance in [references/sources.md](references/sources.md)):
+Q's prompt, verbatim:
 
 ```text
 결정을 위한 정보를 ulw explore 로 모두 수집하라.
@@ -97,6 +97,8 @@ up in it: references, tool output, your own output. More in code-mode.md.
     panel -> apply -> final message.
   - S UI, 8: recon -> build + measure + look -> fix-all -> second fix (only
     if needed) -> report + panel -> apply -> final message.
+  - Prose only (a typo in docs or comments; no identifier, key or UI copy),
+    3: fix all, grep shows none left (the Panel) -> final message <=5 lines.
   - Other work: set the number in the route line.
 
   Over budget: the final message's last line gives turns used, the budget
@@ -170,7 +172,8 @@ must not change; Ideal is the end state Q's prompt asks for.
 - **S:** no ledger file: the contract sits in the framing block, each C# is
   one `todo` item, receipts go in the report.
 - **M/L or multi-turn:** the ledger `.omo/max-build/<slug>/plan.md` (template
-  in native.md), steps mirrored in `todo`, and `create_goal` with completion
+  in native.md; `.omo/plans/<slug>.md` via that workflow when TASK names
+  ulw-plan, and any named mass ulw, ulw loop or goal is an order), steps mirrored in `todo`, and `create_goal` with completion
   = every C# and S# VERIFIED against Ideal.
 
 ### Phase 2: Evidence
@@ -282,7 +285,8 @@ an S code change the build turn is this phase.
      signatures and docs for a code change; never the plan or your summary)
      plus "You have no context. Using only this, do <the user's job in their
      words>. In under 100 words, list up to three places where you hesitated,
-     guessed, or met an unsupported claim."
+     guessed, or met an unsupported claim." A product gets three fresh-context
+    personas (good fit, poor fit, target) walking it step by step (adversarial-qa.md).
    - `hostilePrompt`: the request and the changed files, tests included
      (the diff when large) plus "Assume this change is wrong somewhere. In under 100 words:
      the two inputs or situations most likely to give a wrong result, a
@@ -314,7 +318,8 @@ an S code change the build turn is this phase.
 
 ## Report
 
-For a busy reader, in the user's language and words: what they must know or
+For a busy reader, in the user's language and words, free of translationese
+(judgment.md): what they must know or
 decide first, each fact once, at S at most 25 lines. Labels are
 plain words in that language; never print lens names, O#/C# ids, tool or
 skill names, or tool-call counts. Order:

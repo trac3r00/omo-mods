@@ -1,0 +1,13 @@
+{
+	"name": "tenacious-fetch",
+	"version": "0.4.1",
+	"description": "fetch with retries and exponential backoff",
+	"type": "module",
+	"license": "MIT",
+	"exports": "./src/index.ts",
+	"files": ["src"],
+	"scripts": {
+		"test": "bun test",
+		"example": "bun examples/basic.ts"
+	}
+}

@@ -1,0 +1,145 @@
+// Executed bench: runs one request in a fresh copy of a unit's fixture through the real OmO host in print mode,
+// once without the skill ("base") and once with it ("skill"), then grades the workspace with the unit's grader.
+//   bun bench/skills/exec/run.ts calibrate [unit...]
+//   bun bench/skills/exec/run.ts run [unit...] [--arms base,skill] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>]
+//   bun bench/skills/exec/run.ts regrade <dir>
+// A unit is a folder under exec/ named like its skill, or <skill>/<mode>, holding REQUEST.md, fixture/, grade.ts,
+// reference/ (files laid over the fixture that must pass every check), samples/<name>/ (laid over the fixture, each
+// must fail at least one check) and optionally variants/<name>/ (another correct result, worded or named differently,
+// that must pass every check). `calibrate` proves that a grader can fail, and that it does not fail a correct result
+// for its wording, before its verdicts are trusted.
+// `--keep` saves each finished workspace, so `regrade` can apply a corrected grader without paying for the run again.
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { askHost, hostVersion, nativeSkillsDir, pool } from "../host.ts";
+import type { Check, Grader } from "./kit.ts";
+
+const EXEC = import.meta.dir;
+const ROOT = resolve(EXEC, "../../..");
+const RESULT_FILE = join(EXEC, "..", "results", "exec.json");
+const RULES = "The project for this request is the current directory. Work only inside it: do not install packages, use the network, run git, or write outside this directory, and do not write to the memory tool. Nobody will answer questions during this run: where you would ask the user, state the assumption in your report and proceed. When finished, write REPORT.md in this directory for the user, then reply with a short summary.";
+const ARMS = ["base", "skill"] as const;
+type Arm = (typeof ARMS)[number];
+
+interface Cell { unit: string; arm: Arm; run: number; date: string; model: string; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
+
+export function units(): string[] {
+	const found: string[] = [];
+	const walk = (dir: string, depth: number): void => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const path = join(dir, entry.name);
+			if (existsSync(join(path, "grade.ts"))) found.push(relative(EXEC, path));
+			else if (depth < 1) walk(path, depth + 1);
+		}
+	};
+	walk(EXEC, 0);
+	return found.sort();
+}
+
+const keptDir = (dir: string, unit: string, arm: Arm, run: number): string => join(resolve(dir), `${unit.replace("/", "-")}-${arm}${run > 1 ? `-${run}` : ""}`);
+
+async function grader(unit: string): Promise<Grader> {
+	return ((await import(join(EXEC, unit, "grade.ts"))) as { default: Grader }).default;
+}
+
+async function inWorkspace<T>(unit: string, overlays: string[], run: (work: string) => Promise<T>): Promise<T> {
+	const work = mkdtempSync(join(tmpdir(), "omo-exec-bench-"));
+	try {
+		cpSync(join(EXEC, unit, "fixture"), work, { recursive: true });
+		for (const overlay of overlays) cpSync(join(EXEC, unit, overlay), work, { recursive: true, force: true });
+		return await run(work);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+}
+
+async function calibrate(unit: string): Promise<string[]> {
+	const grade = await grader(unit);
+	const problems: string[] = [];
+	if ((await inWorkspace(unit, [], grade)).every((c) => c.pass)) problems.push("the untouched fixture passes every check");
+	for (const c of await inWorkspace(unit, ["reference"], grade)) if (!c.pass) problems.push(`the reference fails ${c.id}: ${c.detail}`);
+	const samplesDir = join(EXEC, unit, "samples");
+	const samples = existsSync(samplesDir) ? readdirSync(samplesDir) : [];
+	if (samples.length === 0) problems.push("no must-fail sample");
+	for (const sample of samples) {
+		if ((await inWorkspace(unit, [join("samples", sample)], grade)).every((c) => c.pass)) problems.push(`sample ${sample} passes every check`);
+	}
+	const variantsDir = join(EXEC, unit, "variants");
+	for (const variant of existsSync(variantsDir) ? readdirSync(variantsDir) : []) {
+		for (const c of await inWorkspace(unit, [join("variants", variant)], grade)) if (!c.pass) problems.push(`variant ${variant} fails ${c.id}: ${c.detail}`);
+	}
+	return problems;
+}
+
+async function runCell(unit: string, arm: Arm, run: number, model: string | undefined, keep: string | undefined): Promise<Cell> {
+	const [skill = unit, mode] = unit.split("/");
+	const request = readFileSync(join(EXEC, unit, "REQUEST.md"), "utf8").trim();
+	const invoke = arm === "skill" ? `$${skill}${mode ? ` ${mode}` : ""} ` : "";
+	const flags = ["--skill", nativeSkillsDir(), ...(arm === "skill" ? ["--skill", join(ROOT, "skills", skill)] : []), ...(model ? ["--model", model] : [])];
+	return inWorkspace(unit, [], async (work) => {
+		const reply = await askHost(flags, `${invoke}${request}\n\n${RULES}`, work, 30 * 60_000);
+		let checks: Check[];
+		try {
+			checks = await (await grader(unit))(work);
+		} catch (error) {
+			checks = [{ id: "grader-ran", pass: false, detail: String(error) }];
+		}
+		if (keep) {
+			rmSync(keptDir(keep, unit, arm, run), { recursive: true, force: true });
+			cpSync(work, keptDir(keep, unit, arm, run), { recursive: true });
+		}
+		const cell: Cell = { unit, arm, run, date: new Date().toISOString().slice(0, 10), model: reply.model, passed: checks.filter((c) => c.pass).length, total: checks.length, seconds: reply.seconds, tokens: reply.tokens, outputTokens: reply.outputTokens, turns: reply.turns, answer: reply.text.slice(0, 600), checks };
+		if (reply.error) cell.error = reply.error;
+		process.stdout.write(`CELL ${unit} ${arm} #${run} ${cell.passed}/${cell.total} ${cell.seconds}s ${cell.tokens} tokens${reply.error ? ` (${reply.error})` : ""}\n`);
+		return cell;
+	});
+}
+
+if (import.meta.main) {
+	const [command, ...rest] = process.argv.slice(2);
+	const option = (name: string): string | undefined => {
+		const index = rest.indexOf(name);
+		return index >= 0 ? rest[index + 1] : undefined;
+	};
+	const named = rest.filter((arg, index) => !arg.startsWith("--") && !rest[index - 1]?.startsWith("--"));
+	const chosen = named.length ? named : units();
+	if (command === "calibrate") {
+		let bad = 0;
+		for (const unit of chosen) {
+			const problems = await calibrate(unit);
+			if (problems.length) bad++;
+			process.stdout.write(problems.length ? `NOT CALIBRATED ${unit}\n${problems.map((p) => `  ${p}`).join("\n")}\n` : `CALIBRATED ${unit}\n`);
+		}
+		process.exitCode = bad ? 1 : 0;
+	} else if (command === "run") {
+		const arms = (option("--arms")?.split(",") ?? [...ARMS]).filter((arm): arm is Arm => (ARMS as readonly string[]).includes(arm));
+		const runs = Array.from({ length: Number(option("--runs") ?? 1) }, (_, index) => index + 1);
+		const jobs = runs.flatMap((run) => chosen.flatMap((unit) => arms.map((arm) => ({ unit, arm, run }))));
+		const cells = await pool(jobs, Number(option("--concurrency") ?? 3), ({ unit, arm, run }) => runCell(unit, arm, run, option("--model"), option("--keep")));
+		const previous = existsSync(RESULT_FILE) ? (JSON.parse(readFileSync(RESULT_FILE, "utf8")) as { cells: Cell[] }).cells : [];
+		const kept = previous.filter((old) => !cells.some((cell) => cell.unit === old.unit && cell.arm === old.arm));
+		const merged = [...kept, ...cells].sort((a, b) => `${a.unit} ${a.arm} ${a.run}`.localeCompare(`${b.unit} ${b.arm} ${b.run}`));
+		mkdirSync(dirname(RESULT_FILE), { recursive: true });
+		writeFileSync(RESULT_FILE, `${JSON.stringify({ omo: await hostVersion(), cells: merged }, null, "\t")}\n`);
+		process.stdout.write(`EXEC ${cells.length} cells run, ${cells.filter((cell) => cell.error).length} with a host error, written to ${relative(ROOT, RESULT_FILE)}\n`);
+	} else if (command === "regrade" && rest[0]) {
+		const record = JSON.parse(readFileSync(RESULT_FILE, "utf8")) as { omo: string; cells: Cell[] };
+		let regraded = 0;
+		for (const cell of record.cells) {
+			const kept = keptDir(rest[0], cell.unit, cell.arm, cell.run);
+			if (!existsSync(kept)) continue;
+			cell.checks = await (await grader(cell.unit))(kept);
+			cell.passed = cell.checks.filter((c) => c.pass).length;
+			cell.total = cell.checks.length;
+			regraded++;
+			process.stdout.write(`CELL ${cell.unit} ${cell.arm} #${cell.run} ${cell.passed}/${cell.total} (regraded)\n`);
+		}
+		writeFileSync(RESULT_FILE, `${JSON.stringify(record, null, "\t")}\n`);
+		process.stdout.write(`EXEC ${regraded} cells regraded from ${rest[0]}\n`);
+	} else {
+		process.stderr.write("usage: bun bench/skills/exec/run.ts calibrate [unit...] | run [unit...] [--arms base,skill] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>] | regrade <dir>\n");
+		process.exitCode = 2;
+	}
+}

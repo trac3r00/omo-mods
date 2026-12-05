@@ -76,6 +76,17 @@ The value is the missing context, so protect it:
   artifact (name, message, doc, default), not the Goldfish's prompt.
 - Rerun a fresh Goldfish after fixes; never reuse the one that already learned.
 
+### Persona walkthrough (user-facing products)
+
+For a product, page, flow or CLI that people use, run the Goldfish as at least
+three personas, each in its own fresh context: one who fits the product well,
+one who may not fit, and the main target user. Give each the persona (role,
+goal, skill level, device) and the real surface (screenshots per step, a
+running URL, or the CLI), never the plan. Each records, step by step, what it
+sees, what it does next, and where it stalls, guesses or leaves. Merge the
+stalls into the findings table; a stall the target persona hits is a defect
+fixed in this run. This is Q's own method for product work (sources.md).
+
 ### Forest checklist
 
 - Does the change fit the codebase's existing concepts, or add a parallel one?

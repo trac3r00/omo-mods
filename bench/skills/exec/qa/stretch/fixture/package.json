@@ -1,0 +1,9 @@
+{
+	"name": "contact-dedupe",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test",
+		"bench": "bun bench.ts"
+	}
+}

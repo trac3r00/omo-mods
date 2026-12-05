@@ -1,0 +1,12 @@
+{
+  "name": "notes-cli",
+  "version": "0.7.2",
+  "description": "A small command-line notebook",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "build": "bun build src/cli.ts --target bun --outfile dist/notes.js",
+    "test": "bun test"
+  }
+}

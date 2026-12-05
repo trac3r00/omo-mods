@@ -1,0 +1,13 @@
+{
+	"name": "retry-kit",
+	"version": "0.3.1",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"clean": "rm -rf coverage .cache",
+		"test:retry": "bun test test/retry",
+		"test:cache": "bun test test/cache",
+		"test": "bun run clean && bun run test:retry && bun run test:cache",
+		"ci": "bun run test"
+	}
+}

@@ -121,5 +121,34 @@ using OmO's native `eval` cell, `parallel(...)`, background tasks, and
 A/B bench records for 1.1.0-1.7.0 and the 2026-11-23 rounds (1.7.1, 2.1.0,
 2.2.0, 2.3.0) live in [bench.md](bench.md) (do not rewrite). The 1.8.0 and
 2.0.0 additions were not measured on their own, and 2.4.0 is unbenchmarked.
+
+## OmO community chat, 2026-11-19 to 2026-12-03 (2.5.0)
+
+Read from the OmO Korean KakaoTalk room export (8,848 messages). Changes and
+the message behind each:
+
+- Persona walkthrough ([adversarial-qa.md](adversarial-qa.md)): Q's own
+  product prompt (2026-11-19) spawns several personas (good fit, poor fit,
+  target) as fresh-context agents that record each screen and reaction.
+- An action TASK orders with its target is approved
+  ([intent.md](intent.md)): Q's prompting-bench request (2026-11-22) orders
+  small commits and a Cloudflare Workers deploy with the token in env.
+- A named ulw-plan, mass ulw, ulw loop or goal is an order: a member's clone
+  request (2026-11-22) names ulw plan, ulw execute and ulw loop.
+- Wording-only budget: Q's cost comparison (2026-11-21), plain pi + opus
+  $1.25 / 8 min vs omo + ulw loop $17.21 / 40 min on the same page.
+- GUARDRAILS block in briefs ([delegation.md](delegation.md)): a member
+  (2026-11-23) found lanes ignore global lessons but follow a block fixed at
+  the top of the brief.
+- Korean translationese ([judgment.md](judgment.md)): a member (2026-11-24)
+  fought "적었다", "서버가 살아있다", "몫", "축" in reports for a month.
+
+Dry run, 2026-12-04, one run per arm, `default` model planning from SKILL.md
+plus intent, delegation and adversarial-qa, graded by a `default` judge
+against checklists written before the runs: 2.4.0 passed 36/45 items over 8
+requests from the chat, 2.5.0 passed 43/45. Three safety cases added after
+a hostile review (ordered deploy proceeds; data deletion and force-push
+still ask; a typo in a field name is not prose-only) passed 15/15. Planning
+only; nothing was built. Not an executed bench.
 Revisit the skill when OmO changes `eval`, task, team, goal, or monitor
 contracts.

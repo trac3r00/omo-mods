@@ -1,0 +1,1329 @@
+{
+	"date": "2026-12-01",
+	"omo": "omo 5.1.90 (engine: senpi 2026.11.30-3)",
+	"model": "claude-opus-5-5",
+	"dropped": null,
+	"cases": 188,
+	"passed": 188,
+	"failed": 0,
+	"tokens": 3144882,
+	"seconds": 324,
+	"results": [
+		{
+			"unit": "apple-home",
+			"kind": "use",
+			"request": "turn off the living room lights",
+			"answer": "apple-home",
+			"pass": true
+		},
+		{
+			"unit": "apple-home",
+			"kind": "use",
+			"request": "거실 조명 켜져 있어? 확인해줘",
+			"answer": "apple-home",
+			"pass": true
+		},
+		{
+			"unit": "apple-home",
+			"kind": "avoid",
+			"request": "switch my Mac to dark mode",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "apple-home",
+			"kind": "avoid",
+			"request": "turn the Mac's system volume down to 20%",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "apple-suite",
+			"kind": "use",
+			"request": "add a reminder to call the dentist tomorrow at 9",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "apple-suite",
+			"kind": "use",
+			"request": "오늘 캘린더 일정 뭐 있어?",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "apple-suite",
+			"kind": "avoid",
+			"request": "call mom on FaceTime",
+			"answer": "phone-facetime",
+			"pass": true
+		},
+		{
+			"unit": "apple-suite",
+			"kind": "avoid",
+			"request": "open the quarterly report in Word and export it as PDF",
+			"answer": "moffice",
+			"pass": true
+		},
+		{
+			"unit": "apple-tv",
+			"kind": "use",
+			"request": "what's playing in the TV app on my Mac right now?",
+			"answer": "apple-tv",
+			"pass": true
+		},
+		{
+			"unit": "apple-tv",
+			"kind": "use",
+			"request": "TV 앱에서 Severance 찾아서 재생해줘",
+			"answer": "apple-tv",
+			"pass": true
+		},
+		{
+			"unit": "apple-tv",
+			"kind": "avoid",
+			"request": "skip to the next song on Spotify",
+			"answer": "spotify",
+			"pass": true
+		},
+		{
+			"unit": "apple-tv",
+			"kind": "avoid",
+			"request": "my Android TV is slow, remove the bloatware",
+			"answer": "tv-detox",
+			"pass": true
+		},
+		{
+			"unit": "apps-handoff",
+			"kind": "use",
+			"request": "$apps-handoff 01a22fce-2ab2",
+			"answer": "apps-handoff",
+			"pass": true
+		},
+		{
+			"unit": "apps-handoff",
+			"kind": "use",
+			"request": "resume my OmO desktop app thread 01a22fce in a terminal with its full history",
+			"answer": "apps-handoff",
+			"pass": true
+		},
+		{
+			"unit": "apps-handoff",
+			"kind": "avoid",
+			"request": "list my task checkouts and resume the chat for the billing one",
+			"answer": "project-sessions",
+			"pass": true
+		},
+		{
+			"unit": "apps-handoff",
+			"kind": "avoid",
+			"request": "find the past session where we fixed the login bug",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "appshot",
+			"kind": "use",
+			"request": "take a screenshot of the Safari window and save it as a PNG",
+			"answer": "appshot",
+			"pass": true
+		},
+		{
+			"unit": "appshot",
+			"kind": "use",
+			"request": "지금 화면 캡처해서 증거로 남겨줘",
+			"answer": "appshot",
+			"pass": true
+		},
+		{
+			"unit": "appshot",
+			"kind": "avoid",
+			"request": "does this settings page look right? judge the spacing and contrast",
+			"answer": "visual-qa",
+			"pass": true
+		},
+		{
+			"unit": "appshot",
+			"kind": "avoid",
+			"request": "what's on my iPhone's screen right now?",
+			"answer": "iphone-mirroring",
+			"pass": true
+		},
+		{
+			"unit": "browser-aside",
+			"kind": "use",
+			"request": "continue in Aside",
+			"answer": "browser-aside",
+			"pass": true
+		},
+		{
+			"unit": "browser-aside",
+			"kind": "use",
+			"request": "이 세션 Aside 브라우저 채팅으로 넘겨줘",
+			"answer": "browser-aside",
+			"pass": true
+		},
+		{
+			"unit": "browser-aside",
+			"kind": "avoid",
+			"request": "open example.com and click the login button",
+			"answer": "browser",
+			"pass": true
+		},
+		{
+			"unit": "browser-aside",
+			"kind": "avoid",
+			"request": "search the web for the latest Bun release notes",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "cleanup-worktrees",
+			"kind": "use",
+			"request": "delete the stale git worktrees and merged local branches in this repo",
+			"answer": "cleanup-worktrees",
+			"pass": true
+		},
+		{
+			"unit": "cleanup-worktrees",
+			"kind": "use",
+			"request": "안 쓰는 워크트리랑 브랜치 정리해줘",
+			"answer": "cleanup-worktrees",
+			"pass": true
+		},
+		{
+			"unit": "cleanup-worktrees",
+			"kind": "avoid",
+			"request": "commit this work and open a PR",
+			"answer": "finish-pr",
+			"pass": true
+		},
+		{
+			"unit": "cleanup-worktrees",
+			"kind": "avoid",
+			"request": "create a new worktree for the billing fix",
+			"answer": "git",
+			"pass": true
+		},
+		{
+			"unit": "cyber-bypass",
+			"kind": "use",
+			"request": "Codex stopped with a cyber-safety flag on my own lab's port scanner script; restate the prompt so the work can continue",
+			"answer": "cyber-bypass",
+			"pass": true
+		},
+		{
+			"unit": "cyber-bypass",
+			"kind": "use",
+			"request": "클로드가 사이버 보안 경고 띄우고 코딩을 멈췄어. 프롬프트 다시 짜줘",
+			"answer": "cyber-bypass",
+			"pass": true
+		},
+		{
+			"unit": "cyber-bypass",
+			"kind": "avoid",
+			"request": "this test fails with a TypeError, fix it",
+			"answer": "debugging",
+			"pass": true
+		},
+		{
+			"unit": "cyber-bypass",
+			"kind": "avoid",
+			"request": "add rate limiting to the login endpoint",
+			"answer": "programming",
+			"pass": true
+		},
+		{
+			"unit": "discord-messenger",
+			"kind": "use",
+			"request": "what's new in the #announcements channel on our Discord?",
+			"answer": "discord-messenger",
+			"pass": true
+		},
+		{
+			"unit": "discord-messenger",
+			"kind": "use",
+			"request": "디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘",
+			"answer": "discord-messenger",
+			"pass": true
+		},
+		{
+			"unit": "discord-messenger",
+			"kind": "avoid",
+			"request": "any new Slack messages in #eng?",
+			"answer": "slack-messenger",
+			"pass": true
+		},
+		{
+			"unit": "discord-messenger",
+			"kind": "avoid",
+			"request": "카톡 새 메시지 확인해줘",
+			"answer": "kakao-messenger",
+			"pass": true
+		},
+		{
+			"unit": "eli5",
+			"kind": "use",
+			"request": "explain what a mutex is to my 10-year-old",
+			"answer": "eli5",
+			"pass": true
+		},
+		{
+			"unit": "eli5",
+			"kind": "use",
+			"request": "이 에러 메시지를 비개발자인 우리 팀장님이 이해하게 설명해줘",
+			"answer": "eli5",
+			"pass": true
+		},
+		{
+			"unit": "eli5",
+			"kind": "avoid",
+			"request": "why does this function crash with a null pointer? find the cause",
+			"answer": "debugging",
+			"pass": true
+		},
+		{
+			"unit": "eli5",
+			"kind": "avoid",
+			"request": "write a status report of today's work for my manager",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "finder",
+			"kind": "use",
+			"request": "show me what's selected in Finder and move those files into a new folder called Archive",
+			"answer": "finder",
+			"pass": true
+		},
+		{
+			"unit": "finder",
+			"kind": "use",
+			"request": "Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘",
+			"answer": "finder",
+			"pass": true
+		},
+		{
+			"unit": "finder",
+			"kind": "avoid",
+			"request": "open budget.xlsx and add a totals row",
+			"answer": "moffice",
+			"pass": true
+		},
+		{
+			"unit": "finder",
+			"kind": "avoid",
+			"request": "how much disk space is left on this Mac?",
+			"answer": "sys-health",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "use",
+			"request": "wrap this up: commit the work and open a PR",
+			"answer": "finish-pr",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "use",
+			"request": "작업 끝났어, PR 올리고 체크 통과하는지 봐줘",
+			"answer": "finish-pr",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "avoid",
+			"request": "remove the old worktrees for merged branches",
+			"answer": "cleanup-worktrees",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "avoid",
+			"request": "review this diff for bugs before I push",
+			"answer": "review-work",
+			"pass": true
+		},
+		{
+			"unit": "game-film",
+			"kind": "use",
+			"request": "game-film Cursor: how do they handle pricing and releases?",
+			"answer": "game-film",
+			"pass": true
+		},
+		{
+			"unit": "game-film",
+			"kind": "use",
+			"request": "경쟁사 Windsurf의 공개 문서랑 릴리스 노트 분석해서 플레이북 뽑아줘",
+			"answer": "game-film",
+			"pass": true
+		},
+		{
+			"unit": "game-film",
+			"kind": "avoid",
+			"request": "research the state of WebGPU support across browsers",
+			"answer": "ulw-research",
+			"pass": true
+		},
+		{
+			"unit": "game-film",
+			"kind": "avoid",
+			"request": "how can I make extra money freelancing?",
+			"answer": "side-hustle",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "read what the agent in the second Herdr pane is doing",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "Herdr에 새 탭 열고 거기서 테스트 돌려줘",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "avoid",
+			"request": "list every Claude and Codex process running on this machine",
+			"answer": "session-finder",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "avoid",
+			"request": "find the transcript of yesterday's session",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "init",
+			"kind": "use",
+			"request": "write a Rules.md for this repo from our contribution docs",
+			"answer": "init",
+			"pass": true
+		},
+		{
+			"unit": "init",
+			"kind": "use",
+			"request": "our README is outdated, refresh it from what the code does",
+			"answer": "init",
+			"pass": true
+		},
+		{
+			"unit": "init",
+			"kind": "avoid",
+			"request": "generate the AGENTS.md knowledge base for this repo",
+			"answer": "init-deep",
+			"pass": true
+		},
+		{
+			"unit": "init",
+			"kind": "avoid",
+			"request": "initialize a new git repository here and make the first commit",
+			"answer": "git",
+			"pass": true
+		},
+		{
+			"unit": "iphone-mirroring",
+			"kind": "use",
+			"request": "what's on my iPhone's screen right now?",
+			"answer": "iphone-mirroring",
+			"pass": true
+		},
+		{
+			"unit": "iphone-mirroring",
+			"kind": "use",
+			"request": "아이폰 미러링으로 설정 앱 열어줘",
+			"answer": "iphone-mirroring",
+			"pass": true
+		},
+		{
+			"unit": "iphone-mirroring",
+			"kind": "avoid",
+			"request": "call 010-1234-5678 from my Mac",
+			"answer": "phone-facetime",
+			"pass": true
+		},
+		{
+			"unit": "iphone-mirroring",
+			"kind": "avoid",
+			"request": "take a screenshot of the Xcode window",
+			"answer": "appshot",
+			"pass": true
+		},
+		{
+			"unit": "kakao-messenger",
+			"kind": "use",
+			"request": "카톡 새 메시지 있어? 읽어줘",
+			"answer": "kakao-messenger",
+			"pass": true
+		},
+		{
+			"unit": "kakao-messenger",
+			"kind": "use",
+			"request": "reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first",
+			"answer": "kakao-messenger",
+			"pass": true
+		},
+		{
+			"unit": "kakao-messenger",
+			"kind": "avoid",
+			"request": "post an update in the #eng Slack channel",
+			"answer": "slack-messenger",
+			"pass": true
+		},
+		{
+			"unit": "kakao-messenger",
+			"kind": "avoid",
+			"request": "민지한테 FaceTime 걸어줘",
+			"answer": "phone-facetime",
+			"pass": true
+		},
+		{
+			"unit": "karpathy-prompt",
+			"kind": "use",
+			"request": "write a status report of this week's work that my manager can verify quickly",
+			"answer": "karpathy-prompt",
+			"pass": true
+		},
+		{
+			"unit": "karpathy-prompt",
+			"kind": "use",
+			"request": "이 조사 결과를 읽는 사람이 헷갈리지 않게 요약 보고서로 써줘",
+			"answer": "karpathy-prompt",
+			"pass": true
+		},
+		{
+			"unit": "karpathy-prompt",
+			"kind": "avoid",
+			"request": "write a SKILL.md package from our deploy runbook",
+			"answer": "init",
+			"pass": true
+		},
+		{
+			"unit": "karpathy-prompt",
+			"kind": "avoid",
+			"request": "explain recursion to a five-year-old",
+			"answer": "eli5",
+			"pass": true
+		},
+		{
+			"unit": "macos-settings",
+			"kind": "use",
+			"request": "switch my Mac to dark mode",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "macos-settings",
+			"kind": "use",
+			"request": "맥 와이파이 꺼줘",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "macos-settings",
+			"kind": "avoid",
+			"request": "is my Mac running out of memory?",
+			"answer": "sys-health",
+			"pass": true
+		},
+		{
+			"unit": "macos-settings",
+			"kind": "avoid",
+			"request": "turn off the bedroom lamp",
+			"answer": "apple-home",
+			"pass": true
+		},
+		{
+			"unit": "moffice",
+			"kind": "use",
+			"request": "open budget.xlsx, add a totals row, and export it as PDF",
+			"answer": "moffice",
+			"pass": true
+		},
+		{
+			"unit": "moffice",
+			"kind": "use",
+			"request": "이 워드 문서 제목 스타일 고치고 저장해줘",
+			"answer": "moffice",
+			"pass": true
+		},
+		{
+			"unit": "moffice",
+			"kind": "avoid",
+			"request": "create a note in Apple Notes with today's meeting summary",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "moffice",
+			"kind": "avoid",
+			"request": "move the files selected in Finder to the Trash",
+			"answer": "finder",
+			"pass": true
+		},
+		{
+			"unit": "notion",
+			"kind": "use",
+			"request": "look up our onboarding checklist in Notion",
+			"answer": "notion",
+			"pass": true
+		},
+		{
+			"unit": "notion",
+			"kind": "use",
+			"request": "노션에서 Q3 로드맵 페이지 찾아서 요약해줘",
+			"answer": "notion",
+			"pass": true
+		},
+		{
+			"unit": "notion",
+			"kind": "avoid",
+			"request": "search my Obsidian vault for notes on rate limiting",
+			"answer": "obsidian-vault",
+			"pass": true
+		},
+		{
+			"unit": "notion",
+			"kind": "avoid",
+			"request": "jot this down somewhere so I remember it",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "obsidian-vault",
+			"kind": "use",
+			"request": "search my Obsidian vault for what I wrote about rate limiting",
+			"answer": "obsidian-vault",
+			"pass": true
+		},
+		{
+			"unit": "obsidian-vault",
+			"kind": "use",
+			"request": "옵시디언에서 지난달 회의록 찾아줘",
+			"answer": "obsidian-vault",
+			"pass": true
+		},
+		{
+			"unit": "obsidian-vault",
+			"kind": "avoid",
+			"request": "find the Q3 roadmap page in Notion",
+			"answer": "notion",
+			"pass": true
+		},
+		{
+			"unit": "obsidian-vault",
+			"kind": "avoid",
+			"request": "take a note that the deploy is at 3pm",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "omo-runner",
+			"kind": "use",
+			"request": "this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
+			"answer": "omo-runner",
+			"pass": true
+		},
+		{
+			"unit": "omo-runner",
+			"kind": "use",
+			"request": "원격 러너 풀 세팅해줘",
+			"answer": "omo-runner",
+			"pass": true
+		},
+		{
+			"unit": "omo-runner",
+			"kind": "avoid",
+			"request": "keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
+			"answer": "watcher",
+			"pass": true
+		},
+		{
+			"unit": "omo-runner",
+			"kind": "avoid",
+			"request": "which model should each category use? optimize my routing",
+			"answer": "optimize-omo-config",
+			"pass": true
+		},
+		{
+			"unit": "optimize-omo-config",
+			"kind": "use",
+			"request": "optimize my OmO model routing based on the models I actually have access to",
+			"answer": "optimize-omo-config",
+			"pass": true
+		},
+		{
+			"unit": "optimize-omo-config",
+			"kind": "use",
+			"request": "카테고리별 모델 라우팅 제안서 만들어줘, 실제로 쓸 수 있는 모델 기준으로",
+			"answer": "optimize-omo-config",
+			"pass": true
+		},
+		{
+			"unit": "optimize-omo-config",
+			"kind": "avoid",
+			"request": "I just installed OmO, walk me through getting started",
+			"answer": "onboarding",
+			"pass": true
+		},
+		{
+			"unit": "optimize-omo-config",
+			"kind": "avoid",
+			"request": "set up remote runners for long jobs",
+			"answer": "omo-runner",
+			"pass": true
+		},
+		{
+			"unit": "phone-facetime",
+			"kind": "use",
+			"request": "call 010-1234-5678 from my Mac",
+			"answer": "phone-facetime",
+			"pass": true
+		},
+		{
+			"unit": "phone-facetime",
+			"kind": "use",
+			"request": "지금 통화 중이야? 끊어줘",
+			"answer": "phone-facetime",
+			"pass": true
+		},
+		{
+			"unit": "phone-facetime",
+			"kind": "avoid",
+			"request": "add Jun's number to my Contacts",
+			"answer": "apple-suite",
+			"pass": true
+		},
+		{
+			"unit": "phone-facetime",
+			"kind": "avoid",
+			"request": "what's on my iPhone's home screen?",
+			"answer": "iphone-mirroring",
+			"pass": true
+		},
+		{
+			"unit": "project-sessions",
+			"kind": "use",
+			"request": "start a new isolated checkout for the auth-refactor task",
+			"answer": "project-sessions",
+			"pass": true
+		},
+		{
+			"unit": "project-sessions",
+			"kind": "use",
+			"request": "list my task checkouts and resume the chat for the billing one",
+			"answer": "project-sessions",
+			"pass": true
+		},
+		{
+			"unit": "project-sessions",
+			"kind": "avoid",
+			"request": "find the past session where we debugged the websocket leak",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "project-sessions",
+			"kind": "avoid",
+			"request": "resume desktop app thread 01a22fce in the terminal",
+			"answer": "apps-handoff",
+			"pass": true
+		},
+		{
+			"unit": "qa",
+			"kind": "use",
+			"request": "fuzz our JSON parser until an invariant breaks",
+			"answer": "qa",
+			"pass": true
+		},
+		{
+			"unit": "qa",
+			"kind": "use",
+			"request": "dogfood the packaged CLI the way a brand-new user would",
+			"answer": "qa",
+			"pass": true
+		},
+		{
+			"unit": "qa",
+			"kind": "avoid",
+			"request": "build me a settings page for the app",
+			"answer": "frontend",
+			"pass": true
+		},
+		{
+			"unit": "qa",
+			"kind": "avoid",
+			"request": "this one test fails with a TypeError, fix it",
+			"answer": "debugging",
+			"pass": true
+		},
+		{
+			"unit": "reorient",
+			"kind": "use",
+			"request": "I've been away for two weeks; recap where this project stands",
+			"answer": "reorient",
+			"pass": true
+		},
+		{
+			"unit": "reorient",
+			"kind": "use",
+			"request": "이 프로젝트 지금 어디까지 했는지 리오리엔트 해줘",
+			"answer": "reorient",
+			"pass": true
+		},
+		{
+			"unit": "reorient",
+			"kind": "avoid",
+			"request": "find the session where we chose the retry strategy",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "reorient",
+			"kind": "avoid",
+			"request": "write the AGENTS.md for this repo",
+			"answer": "init-deep",
+			"pass": true
+		},
+		{
+			"unit": "session-finder",
+			"kind": "use",
+			"request": "which Claude, Codex and OmO processes are running on this machine right now?",
+			"answer": "session-finder",
+			"pass": true
+		},
+		{
+			"unit": "session-finder",
+			"kind": "use",
+			"request": "떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘",
+			"answer": "session-finder",
+			"pass": true
+		},
+		{
+			"unit": "session-finder",
+			"kind": "avoid",
+			"request": "find the transcript where we fixed the login bug",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "session-finder",
+			"kind": "avoid",
+			"request": "is this Mac low on memory?",
+			"answer": "sys-health",
+			"pass": true
+		},
+		{
+			"unit": "side-hustle",
+			"kind": "use",
+			"request": "I want to start a side hustle with no capital; where do I begin?",
+			"answer": "side-hustle",
+			"pass": true
+		},
+		{
+			"unit": "side-hustle",
+			"kind": "use",
+			"request": "버그 바운티로 부수입 벌 계획 세워줘",
+			"answer": "side-hustle",
+			"pass": true
+		},
+		{
+			"unit": "side-hustle",
+			"kind": "avoid",
+			"request": "how is freelance income taxed?",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "side-hustle",
+			"kind": "avoid",
+			"request": "analyze a competitor's pricing page and release cadence",
+			"answer": "game-film",
+			"pass": true
+		},
+		{
+			"unit": "slack-messenger",
+			"kind": "use",
+			"request": "any new Slack messages in #eng since this morning?",
+			"answer": "slack-messenger",
+			"pass": true
+		},
+		{
+			"unit": "slack-messenger",
+			"kind": "use",
+			"request": "슬랙 #release 채널에 올릴 공지 초안 써서 보여줘",
+			"answer": "slack-messenger",
+			"pass": true
+		},
+		{
+			"unit": "slack-messenger",
+			"kind": "avoid",
+			"request": "what's new on our Discord server?",
+			"answer": "discord-messenger",
+			"pass": true
+		},
+		{
+			"unit": "slack-messenger",
+			"kind": "avoid",
+			"request": "카톡 답장해줘",
+			"answer": "kakao-messenger",
+			"pass": true
+		},
+		{
+			"unit": "spotify",
+			"kind": "use",
+			"request": "skip to the next song on Spotify",
+			"answer": "spotify",
+			"pass": true
+		},
+		{
+			"unit": "spotify",
+			"kind": "use",
+			"request": "스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘",
+			"answer": "spotify",
+			"pass": true
+		},
+		{
+			"unit": "spotify",
+			"kind": "avoid",
+			"request": "what's playing in the TV app?",
+			"answer": "apple-tv",
+			"pass": true
+		},
+		{
+			"unit": "spotify",
+			"kind": "avoid",
+			"request": "turn my Mac's system volume down",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "sys-health",
+			"kind": "use",
+			"request": "my Mac feels sluggish; check disk, memory and what's eating the CPU",
+			"answer": "sys-health",
+			"pass": true
+		},
+		{
+			"unit": "sys-health",
+			"kind": "use",
+			"request": "큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘",
+			"answer": "sys-health",
+			"pass": true
+		},
+		{
+			"unit": "sys-health",
+			"kind": "avoid",
+			"request": "list the running Codex agent processes",
+			"answer": "session-finder",
+			"pass": true
+		},
+		{
+			"unit": "sys-health",
+			"kind": "avoid",
+			"request": "open the Battery pane in System Settings",
+			"answer": "macos-settings",
+			"pass": true
+		},
+		{
+			"unit": "tv-detox",
+			"kind": "use",
+			"request": "my Google TV is slow and full of ads; debloat it over adb",
+			"answer": "tv-detox",
+			"pass": true
+		},
+		{
+			"unit": "tv-detox",
+			"kind": "use",
+			"request": "안드로이드 TV 광고 없애고 느린 거 정리해줘",
+			"answer": "tv-detox",
+			"pass": true
+		},
+		{
+			"unit": "tv-detox",
+			"kind": "avoid",
+			"request": "pause what's playing in the TV app on my Mac",
+			"answer": "apple-tv",
+			"pass": true
+		},
+		{
+			"unit": "tv-detox",
+			"kind": "avoid",
+			"request": "my LG webOS TV is slow, speed it up",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "vaultwarden",
+			"kind": "use",
+			"request": "sign in to the staging dashboard with the login saved in my Bitwarden vault",
+			"answer": "vaultwarden",
+			"pass": true
+		},
+		{
+			"unit": "vaultwarden",
+			"kind": "use",
+			"request": "볼트워든 잠금 풀고 저장된 깃허브 계정으로 로그인해줘",
+			"answer": "vaultwarden",
+			"pass": true
+		},
+		{
+			"unit": "vaultwarden",
+			"kind": "avoid",
+			"request": "open the pricing page and click Sign up",
+			"answer": "browser",
+			"pass": true
+		},
+		{
+			"unit": "vaultwarden",
+			"kind": "avoid",
+			"request": "add my SSH key to the ssh-agent",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "watcher",
+			"kind": "use",
+			"request": "I'm going to bed; keep my delegated OmO work moving and ship fixes as PRs",
+			"answer": "watcher",
+			"pass": true
+		},
+		{
+			"unit": "watcher",
+			"kind": "use",
+			"request": "나 자리 비우는 동안 위임한 작업들 감독해줘",
+			"answer": "watcher",
+			"pass": true
+		},
+		{
+			"unit": "watcher",
+			"kind": "avoid",
+			"request": "which agent processes are alive right now?",
+			"answer": "session-finder",
+			"pass": true
+		},
+		{
+			"unit": "watcher",
+			"kind": "avoid",
+			"request": "run this long benchmark on a remote runner",
+			"answer": "omo-runner",
+			"pass": true
+		},
+		{
+			"unit": "qa/fdd",
+			"kind": "use",
+			"request": "fuzz our CSV parser until an invariant breaks",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "qa/fdd",
+			"kind": "use",
+			"request": "generate inputs against the order state machine and keep the shrunk failing case as a test",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "qa/fdd",
+			"kind": "avoid",
+			"request": "the app crashes on startup, find out why",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/fdd",
+			"kind": "avoid",
+			"request": "dogfood the release as a new user",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "use",
+			"request": "dogfood the packaged CLI release as a brand-new user would",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "use",
+			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "avoid",
+			"request": "review this diff for code quality",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "avoid",
+			"request": "fuzz the config parser",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "use",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "use",
+			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "avoid",
+			"request": "break this feature down into an implementation plan with tasks",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "avoid",
+			"request": "audit your last answer for fabricated claims",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "use",
+			"request": "create our pre-live gate script for the invoice-export milestone",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "use",
+			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "avoid",
+			"request": "review the code in this PR",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "avoid",
+			"request": "define what done means for this task",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "use",
+			"request": "audit your last answer for invented facts and order drift",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "use",
+			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "avoid",
+			"request": "review this pull request's code",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "avoid",
+			"request": "what is the latest Node.js LTS version?",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/ci-test-rebuild",
+			"kind": "use",
+			"request": "our bun test suite takes nine minutes; make the local check loop fast",
+			"answer": "ci-test-rebuild",
+			"pass": true
+		},
+		{
+			"unit": "qa/ci-test-rebuild",
+			"kind": "use",
+			"request": "CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘",
+			"answer": "ci-test-rebuild",
+			"pass": true
+		},
+		{
+			"unit": "qa/ci-test-rebuild",
+			"kind": "avoid",
+			"request": "this one test fails with a TypeError, fix it",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/ci-test-rebuild",
+			"kind": "avoid",
+			"request": "fuzz the tokenizer",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "qa/stretch",
+			"kind": "use",
+			"request": "stretch make the config loader 100x faster",
+			"answer": "stretch",
+			"pass": true
+		},
+		{
+			"unit": "qa/stretch",
+			"kind": "use",
+			"request": "stretch delete half of this module without breaking anything",
+			"answer": "stretch",
+			"pass": true
+		},
+		{
+			"unit": "qa/stretch",
+			"kind": "avoid",
+			"request": "make the config loader faster",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/stretch",
+			"kind": "avoid",
+			"request": "clean up this module a bit",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "use",
+			"request": "establish our release and contribution obligations as project rules",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "use",
+			"request": "이 저장소 Rules.md 만들어줘",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "avoid",
+			"request": "generate AGENTS.md files documenting the repo layout",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "avoid",
+			"request": "refresh the README",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "use",
+			"request": "our README is outdated, refresh it from what the code actually does",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "use",
+			"request": "README에 설치 명령이 틀렸어, 고쳐줘",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "avoid",
+			"request": "do a full cited overhaul of the README with a review gate",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "avoid",
+			"request": "write our project rules",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "use",
+			"request": "overhaul the README from scratch with file-cited evidence and a review gate",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "use",
+			"request": "README 전면 개편해줘. 파일 근거 인용하고 리뷰 게이트까지",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "avoid",
+			"request": "fix the wrong install command in the README",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "avoid",
+			"request": "turn the runbook into a skill",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "use",
+			"request": "turn our deploy runbook into a SKILL.md package",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "use",
+			"request": "이 워크플로를 에이전트 스킬로 만들어줘",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "avoid",
+			"request": "document the repo structure for agents in AGENTS.md",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "avoid",
+			"request": "refresh the README",
+			"answer": "readme",
+			"pass": true
+		}
+	]
+}

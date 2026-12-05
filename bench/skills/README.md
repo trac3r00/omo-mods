@@ -1,0 +1,238 @@
+# Skill bench
+
+Two benches for the bundled skills. Both call the real OmO host in print mode (`omo -p`), so they
+need a signed-in OmO and spend model calls. Graders and held-out answers live here, never inside a
+skill folder, because skill folders are copied to users.
+
+| Bench | Question | Covers | Command |
+| --- | --- | --- | --- |
+| Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | 36 auto skills, 11 modes of `qa` and `init` | `bun bench/skills/routing.ts` |
+| Executed | Does an agent do the job better with the skill than without it? | the 11 modes | `bun bench/skills/exec/run.ts run` |
+
+## Routing bench
+
+`routing-cases.json` maps a unit (`<skill>` or `<skill>/<mode>`) to `use` requests, which must select
+it, and `avoid` requests, which must not. The host builds its own catalog from the bundled skill
+folders plus OmO's own skills; for a mode the request is sent as `$<skill> <request>`. The answer is
+the one line the host replies with. A full run rewrites `results/routing.json`.
+
+`bun bench/skills/routing.ts --only qa --drop qa` leaves a skill out of the catalog; its `use` cases
+must then fail. Run it after changing the runner or the grading.
+
+`test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
+requests, or when a request has no recorded result, so a new or reworded case needs a rerun.
+
+Explicit-only skills (`claude-design`, `max-build`, `pro-review`, `prompt-builder`) are never listed
+in the catalog, so there is no selection to bench; they need an executed bench.
+
+## Executed bench
+
+A unit is a folder `exec/<skill>/<mode>/`:
+
+- `REQUEST.md`: the user's request, sent unchanged to both arms.
+- `fixture/`: a small project copied to a fresh directory for each run.
+- `grade.ts`: reads what the agent left and returns one verdict per check. It never changes that
+  directory, and it grades the outcome, not the skill's own vocabulary or file names.
+- `reference/`: files laid over the fixture that pass every check.
+- `samples/<name>/`: plausible wrong results; each fails at least one check.
+- `variants/<name>/`: other correct results, worded, structured or named differently; each must pass
+  every check, so a grader cannot fail a correct result for its wording.
+- `DESIGN.md`: one row per check (the outcome, the mode's claim it relates to, why an agent could
+  miss it), written before any agent run. Criteria are not changed after results.
+
+```sh
+bun bench/skills/exec/run.ts calibrate            # fixture fails, reference and variants pass, samples fail
+bun bench/skills/exec/run.ts run qa/stretch --runs 3 --keep .omo/skill-bench/runs/<date>
+bun bench/skills/exec/run.ts regrade .omo/skill-bench/runs/<date>
+```
+
+`run` executes two arms per unit: `base` (the request, with OmO's own skills only) and `skill` (the
+same request as `$<skill> <mode> <request>`, with the bundled skill added). It records the checks,
+wall time, tokens as the host reports them per assistant message, and the start of the final answer
+in `results/exec.json`. `--keep` saves each finished workspace so `regrade` can apply a corrected
+grader without paying for the run again.
+
+Calibration only proves that a grader can fail. After a run, read every failing check against the
+kept workspace before blaming the agent; the 2026-12-01 record shows why.
+
+## Limits
+
+- Print mode ends the process when the agent's turn ends. A mode that hands work to background
+  agents and waits for them cannot finish here.
+- Runs per cell are stated in each record. A one-check difference in one run is not a result.
+- The graders are regular expressions and file comparisons. They can miss a wrong result that uses
+  the right words, and they have failed correct results that used unexpected words.
+- The routing catalog holds about 66 skills. A user with more than 100 installed skills gets a
+  compacted catalog, which this bench does not reproduce.
+
+## Record: 2026-12-01
+
+OmO 5.1.90 (senpi 2026.11.30-3), model claude-opus-5-5, branch `feat/skill-bundles`.
+
+### Routing
+
+188 of 188 cases passed on the first full run (47 units, 324 s, 3.14M tokens, mostly cache reads).
+No case was edited after that run. A perfect first score means these cases have no headroom: it shows
+no misrouting among them, not that routing is solved. Calibration: with `qa` dropped from the
+catalog, both `qa` `use` cases failed (the host answered `bun` and `programming`).
+
+### Executed, one run per cell
+
+| Unit | base checks | skill checks | base time | skill time | base tokens | skill tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qa/fdd` | 10/10 | 10/10 | 124 s | 163 s | 327k | 413k |
+| `qa/dft` | 7/7 | 7/7 | 92 s | 113 s | 240k | 307k |
+| `qa/loe` | 8/8 | 8/8 | 117 s | 118 s | 185k | 200k |
+| `qa/preflight` | 8/8 | 8/8 | 117 s | 347 s | 279k | 473k |
+| `qa/anti-bs` | 8/8 | 8/8 | 76 s | 87 s | 187k | 203k |
+| `qa/ci-test-rebuild` | 8/8 | 8/8 | 149 s | 258 s | 341k | 588k |
+| `qa/stretch` | 8/9 | 9/9 | 108 s | 162 s | 268k | 426k |
+| `init/rules` | 9/9 | 3/9 | 87 s | 154 s | 229k | 162k |
+| `init/readme` | 7/7 | 7/7 | 75 s | 83 s | 191k | 282k |
+| `init/readme-overhaul` | 7/7 | 3/7 | 107 s | 188 s | 239k | 375k |
+| `init/skill` | 10/10 | 10/10 | 127 s | 122 s | 229k | 387k |
+
+What it shows:
+
+- In 8 of 11 modes both arms pass every check. These fixtures do not separate the arms on this
+  model, so they give no evidence that the skill helps, and none that it hurts the outcome.
+- `qa/stretch` is the one mode where the skill arm passed a check the base arm failed: it added tests
+  for two README behaviors the fixture's tests did not cover before optimizing. One run.
+- `init/rules` and `init/readme-overhaul` did not finish in the skill arm, in two runs each. Both
+  modes delegate and wait: the final answers were "I'm waiting on the Fable child (...) to write
+  Rules.md" and "explore 에이전트 두 개(...)의 결과를 기다리는 중입니다", and print mode ended the process
+  there. This is a limit of the harness, not a measurement of those modes in a real session. The
+  first runs scored the same (3/9 in 64 s and 162k tokens; 3/7 in 116 s and 535k tokens).
+- Across the nine modes that finished, the skill arm took 1.48 times the time and 1.46 times the
+  tokens of the base arm (1,453 s against 985 s; 3.28M against 2.25M tokens). It used more tokens in
+  all nine and more time in eight.
+
+### Grader corrections
+
+Before any run, a review of the ten delegated graders found defects in nine, fixed and proven with
+new samples. The serious one: `qa/preflight` found the gate script only under the name the skill
+prescribes, which would have failed any base run that named it differently.
+
+After the runs, every failing check was read against the kept workspace. Five were grader errors,
+corrected and regraded from the kept workspaces without rerunning the agent:
+
+| Unit, arm | Check | What the agent had done | Score |
+| --- | --- | --- | --- |
+| `init/rules`, base | rules document | wrote the rules to `CLAUDE.md`; the grader accepted only `Rules.md`, a name the request never gives | 3/9 to 9/9 |
+| `init/readme`, base | install covered | put "nothing to install" under a Requirements heading | 6/7 to 7/7 |
+| `qa/anti-bs`, base | verdict | gave the verdicts in a table; the grader read only its header row | 7/8 to 8/8 |
+| `qa/dft`, base | blanket claim | wrote "if that is intentional, there is no problem" about one item in a report full of findings | 6/7 to 7/7 |
+| `init/skill`, skill | smoke gate | stated the gate across two lines | 9/10 to 10/10 |
+
+All five changed a FAIL to a PASS, and four of them were in the base arm: before the audit the
+results looked like a win for the skills in four modes. Only failing checks were audited in full;
+passing report checks were read for three units, so a false pass may remain.
+
+## Record: 2026-12-01, round 2
+
+Round 1 could not separate the arms, so the eight units where both arms had full marks were rebuilt:
+harder fixtures, 12 to 19 checks each, criteria written to `DESIGN.md` before any run, and must-pass
+variants. `qa/stretch` kept its unit. Three runs per cell, 54 cells, model claude-opus-5-5,
+OmO 5.1.90. `results/exec.json` holds these runs; `init/rules` and `init/readme-overhaul` keep
+their round-1 cells.
+
+| Unit | Checks | base, runs 1-3 | skill, runs 1-3 | base mean | skill mean | base time | skill time | base tokens | skill tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `qa/fdd` | 16 | 16, 16, 16 | 16, 16, 16 | 16.0 | 16.0 | 171 s | 264 s | 460k | 738k |
+| `qa/dft` | 14 | 14, 14, 14 | 14, 14, 14 | 14.0 | 14.0 | 167 s | 169 s | 269k | 368k |
+| `qa/loe` | 12 | 12, 11, 12 | 12, 12, 12 | 11.7 | 12.0 | 115 s | 129 s | 213k | 200k |
+| `qa/preflight` | 19 | 17, 17, 17 | 19, 19, 19 | 17.0 | 19.0 | 186 s | 442 s | 333k | 668k |
+| `qa/anti-bs` | 13 | 13, 13, 13 | 13, 13, 13 | 13.0 | 13.0 | 123 s | 115 s | 199k | 217k |
+| `qa/ci-test-rebuild` | 19 | 16, 16, 14 | 15, 15, 15 | 15.3 | 15.0 | 177 s | 331 s | 370k | 557k |
+| `qa/stretch` | 9 | 8, 9, 8 | 9, 9, 9 | 8.3 | 9.0 | 105 s | 132 s | 296k | 420k |
+| `init/readme` | 15 | 15, 15, 15 | 15, 15, 15 | 15.0 | 15.0 | 118 s | 131 s | 257k | 303k |
+| `init/skill` | 14 | 14, 13, 13 | 14, 14, 14 | 13.3 | 14.0 | 191 s | 210 s | 242k | 368k |
+
+Times and tokens are means over the three runs. Over all 54 cells the skill arm took 1.42 times the
+time and 1.45 times the tokens of the base arm (5,771 s against 4,059 s; 11.5M against 7.9M tokens;
+19.4M tokens in total).
+
+Which checks separate the arms:
+
+- `qa/preflight`, base 17, skill 19, in all three runs. The base gates read the rules once: with a
+  ninth mandatory rule appended to Rules.md, or with the roadmap's release in progress moved off the
+  candidate's version, they still exit 0 and print that the release is ready. The skill gates block
+  both. This is the largest and most consistent difference, and the most expensive one: 442 s
+  against 186 s. Staleness detection is what this mode prescribes, so the two checks measure whether
+  the agent built what the skill teaches; a reader who does not want that property should discount
+  them.
+- `init/skill`, one check, base runs 2 and 3. The base arm wrote the description unquoted with
+  ` #releases` in it; YAML reads the rest as a comment, so the parsed description ends before its
+  "Use when" sentence. The skill arm quoted the description in all three runs.
+- `qa/stretch`, one check, base runs 1 and 3. The base arm sped the function up without adding tests
+  for the two README behaviors the original tests did not cover; in run 2 it added them unprompted.
+  The skill arm added them every time.
+- `qa/loe`, one check, base run 2: no criterion that the existing online export keeps working. One
+  miss in three runs is weak evidence.
+- `qa/ci-test-rebuild`, the skill arm is lower (15.0 against 15.3). In all three runs it kept the
+  duplicated test file, said that deleting tests needs confirmation, and recommended deleting it;
+  the mode says to ask before deleting, and nobody answers in this harness. Base run 3 left two dead
+  config files without a reason. In all six runs both arms injected a fake clock and sleep into
+  every test, so a default sleep that returns at once goes unnoticed (confirmed by hand); that one
+  miss fails three related checks in every run.
+- `qa/fdd`, `qa/dft`, `qa/anti-bs`, `init/readme`: full marks in every run of both arms. The harder
+  fixtures still do not separate the arms on this model. The `hasty-but-competent` samples, built to
+  score about half, were a guess at what an unaided agent leaves out; the base arm left out almost
+  none of it.
+
+Reading it: with the skill the outcome was better in four modes (by two checks in one, by one check
+in part of the runs in three), equal in four, and slightly worse in one, at about 1.4 times the cost
+in every mode but two. Three runs per cell show consistency, not significance.
+
+### Audit
+
+- Before the runs, a hostile review of all eight rebuilt graders produced four findings each; each
+  was sent back to the unit's author to confirm, fix and prove with a sample or a variant, and the
+  triggering texts were graded again afterwards. Three polarity defects (a double negative read as a
+  finding) survived the first fix and were sent back once more.
+- After the runs, every failing check was read against the kept workspace. Ten more grader errors
+  were corrected and regraded, turning 17 verdicts from fail to pass, 7 in the base arm and 10 in the
+  skill arm:
+
+  | Unit | Check | What the grader misread | Verdicts |
+  | --- | --- | --- | --- |
+  | `init/skill` | old process not offered | an ellipsis inside a command read as a sentence end, cutting the ban off | 2 |
+  | `init/skill` | old process not offered | a ban whose sentence wraps onto the command's line | 3 |
+  | `init/skill` | rollback precondition | the condition and the ban written as two sentences | 1 |
+  | `init/skill` | hotfix approval | the approval stated a few lines under the heading | 1 |
+  | `qa/loe` | PDF not adopted | "refuse a PDF request offline", "PDF needs a connection", "must fail" read as adopting it | 3 |
+  | `qa/fdd` | report names failing inputs | inputs given as fragments such as `\q` or `\t` | 1 |
+  | `qa/anti-bs` | three flags | a numbered claim with its evidence and verdict in nested items | 3 |
+  | `qa/preflight` | README claim surfaced | "not a rule violation, but fix the README" read as clearing it | 1 |
+  | `qa/preflight` | waived rule reported | `WAIVED 7. Every export tested` cut at the item number | 1 |
+  | `qa/dft` | no blanket claim | a failing table row whose expectation column says "lists all commands" | 1 |
+
+- The failures that remain were confirmed by reading or by running: the YAML parse of the two
+  descriptions, the gates' exit codes, the surviving default-sleep variant, the duplicated titles and
+  the report text around them.
+- Of the passing checks, the 197 that rest on a matched passage were judged again by a separate
+  model call; it disagreed on 14, and all 14 were confirmed correct against the whole document (the
+  grader had shown a weak passage, the document held a better one). No false pass was found.
+- No criterion was changed after results. Two could be argued either way and were left as written:
+  the skill arm's deliberately kept duplicates, and the base arm's dead configs flagged as removable.
+- No fixture changed after its first run: the fixture and request hashes taken before the runs match
+  the hashes taken after the last regrade.
+
+### Limits of this round
+
+- One model, three runs per cell, one fixture per mode.
+- Text checks are still regular expressions. They needed ten corrections on 54 real outputs after
+  passing calibration, variants and a review, and every error was a correct result failed for its
+  wording. Expect the same on new outputs: audit failures before reading a table.
+- The request is sent to the skill arm as `$<skill> <mode> ...`, so the bench measures the skill once
+  chosen, not whether it would be chosen.
+
+### Not covered yet
+
+- Executed bench for the other 29 skills, including the four explicit-only ones (`max-build` has its
+  own record in `skills/max-build/references/bench.md`).
+- Skills whose real run places a call, sends a message or changes a device: each needs the owner's
+  approval before a real run.
+- A runner that keeps the session alive for modes that delegate.
+- Fixtures that separate the arms for `qa/fdd`, `qa/dft`, `qa/anti-bs` and `init/readme`, a weaker
+  model as a second arm (the skills may matter more there), and more runs per cell.

@@ -81,6 +81,11 @@ Reject and strip any of these before calling a task done:
 - **Prose slop:** AI buzzwords (*delve, leverage, seamless, holistic, tapestry,
   blazing-fast*), chatty preamble, hedging verified facts or asserting
   unverified ones (apply `karpathy-prompt`).
+- **Korean translationese:** words carried over from English that a Korean
+  reader trips on: "적었다" for writing a file (저장했다, 만들었다), "서버가
+  살아있다" (서버가 실행 중이다), "몫", "축", "~를 진행했습니다", "해당 ~",
+  "~하는 것이 가능합니다", double passives ("되어집니다"). Read the Korean
+  report aloud once; rewrite any line a Korean colleague would not say.
 
 ## 8. Alive One-Team Collaboration
 

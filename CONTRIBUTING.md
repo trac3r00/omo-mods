@@ -48,8 +48,9 @@ reports a second registered copy.
 - Engine types resolve through `tsconfig.json` `paths` to `.host/senpi`; a new engine-side type
   means a `paths` entry, not a dependency.
 - Bundled skills live in `skills/<name>/` and must stay standalone (they are copied into users'
-  skill folders). Adding one means adding its catalog row to `docs/skills.md`; `test/core-skills.test.ts`
-  checks the row, the routing line and the body budget.
+  skill folders). Adding one means adding its catalog row to `docs/skills.md` and, for a skill or mode the
+  host can select, its requests to `bench/skills/routing-cases.json` followed by `bun bench/skills/routing.ts`;
+  `test/core-skills.test.ts` checks the row, the routing line, the body budget and the recorded bench result.
 
 ## Runtime repair recipes
 
