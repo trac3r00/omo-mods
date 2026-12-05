@@ -10,6 +10,39 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- Herdr.app: a **Web** tab in the omo-main right panel, a small browser on its own engine (`herdr-app/mods/omo-web`):
+  a dedicated headless Chromium (Playwright's Chrome for Testing) streamed into the panel and driven by its input,
+  as t3code streams browser tabs. Tabs stay live and come back after a restart, with a persistent cache and
+  sign-ins. An element picker adds the clicked element (selector, text, HTML, screenshot) to the OmO input as
+  context, never sent. Web links Cmd-clicked in terminals open there instead of the system browser. Page dialogs,
+  file pickers, downloads and popups work; the engine reads as ordinary Chrome to fingerprint checks.
+- A `web` tool for OmO sessions in Herdr.app (and `engine/cli.ts` for other agents) drives the Web tab's live pages.
+- The Web tab installs Chrome extensions (Chrome Web Store links or ids, or your own extension folders), with on/off,
+  remove and popup pages; it streams at about 30 fps instead of 12.5 (input to picture 41 ms to 23 ms median), and it
+  keeps a panel width of its own (the panel can now be 1600 px wide).
+- Everything the Web tab keeps (profile, extensions, tab list, frames, picks, screenshots) is in an AES-256 encrypted
+  disk image keyed from the Keychain, unlocked only while the engine runs. Tab addresses no longer sit in Herdr's
+  plain store, a Cmd-clicked link is cleared once taken, and the engine token and its folder are owner-only.
+
+### Memory
+
+- The Web tab's hidden tabs release their Chromium renderer after 15 idle minutes, and the engine quits after 30
+  minutes with nothing shown (it used to keep every tab's renderer for as long as a panel was open).
+- In Herdr.app a subagent's tab is the native agent view instead of a terminal running one more Bun process
+  (about 36-60 MB each); background-job tabs keep their terminal view.
+
+### Changed
+
+- Herdr.app 0.1.20: omo-main moves to the 0.1.19 frame (a rounded sheet, `sheet-pane` headers in the program's
+  color, an unfocused-pane veil, the Pane gaps option, no status row).
+
+- `max-build` 2.5.0: a deploy, commit or install that the task itself orders with its target runs without a
+  second ask; a named ulw-plan, mass ulw, ulw loop or goal is followed; wording-only fixes take 3 turns;
+  user-facing work gets three persona walkthroughs; child briefs carry a GUARDRAILS block; reports avoid
+  Korean translationese. Sources and a planning dry run (36/45 to 43/45) are in `references/sources.md`.
+
 ### Fixed
 
 - OmO 5.1.90: account priority, per-session accounts and included-before-paid work again, with no engine
@@ -54,6 +87,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   `$init readme-overhaul` and `create-skills` -> `$init skill`. The existing bundled-skill sync moves an
   unedited installed copy of each of the ten to the restorable `/skills` trash (retired handling in
   `src/modules/manager/skill-import.ts`); an edited copy is kept as user-owned.
+- `qa` has a seventh mode, `stretch`, that runs only when you name it (`$qa stretch <task>`): it raises one
+  target by an order of magnitude (100x faster, half the code, every fixed bug as a test, invariants proven or
+  refuted), locks the behavior that must survive, and reports the measured ceiling when the target is out of
+  reach.
 - `paid never` on OmO 2026.11.30+: a Codex login left with only paid credits counts as spent, so the session
   moves to the OpenAI API (subscription first still holds) instead of the pool probing that login and drawing
   credits.
