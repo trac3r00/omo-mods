@@ -3,6 +3,36 @@ import { defaultCoreExec, parseAppLs } from "../../shared/herdr-core.js";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
 import { dashboardDir } from "./config.js";
 import { agentLabel } from "./render.js";
+export function nativeAgentTabs(owner, exec = defaultCoreExec) {
+    const appDo = async (name, args) => {
+        const result = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
+        if (!isRecord(result) || typeof result.error === "string")
+            throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
+        return result;
+    };
+    return {
+        async open(taskId, label) {
+            const space = parseAppLs(await exec("app", ["ls"])).find((pane) => pane.terminal === owner)?.spaceId;
+            if (!space)
+                throw new Error("The session's terminal is not in Herdr.app");
+            const created = await appDo("tab.new", { name: label, space, mod: "omo-agent-view", props: { taskId, owner, machine: null }, focus: false });
+            if (typeof created.tab !== "string")
+                throw new Error("Herdr.app did not report the agent tab");
+            return created.tab;
+        },
+        async close(tabId) { await appDo("tab.close", { id: tabId }); },
+        async live() {
+            const raw = JSON.parse(await exec("app", ["ls"]));
+            const ids = new Set();
+            for (const space of isRecord(raw) && Array.isArray(raw.spaces) ? raw.spaces : []) {
+                for (const tab of isRecord(space) && Array.isArray(space.tabs) ? space.tabs : [])
+                    if (isRecord(tab) && typeof tab.id === "string")
+                        ids.add(tab.id);
+            }
+            return ids;
+        },
+    };
+}
 /** Uses the same app transport as the Herdr core adapter; terminal tabs remain the legacy fallback. */
 export async function openAgentMonitor(task, deps) {
     const exec = deps.exec ?? defaultCoreExec;

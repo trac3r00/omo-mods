@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { configPath, readRunnerConfig } from "./config.js";
@@ -7,6 +10,38 @@ const HANDOFF_WINDOW_MS = 48 * 3_600_000;
 const MAX_HANDOFFS = 6;
 const PROBE_EVERY_MS = 30_000;
 export const RUNNER_STALE_MS = 3 * 60_000;
+/** A process's parent: /proc on Linux runners, else ps. 0 when it is gone. */
+export function parentPid(pid) {
+    try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]) || 0;
+    }
+    catch {
+        return Number(spawnSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8" }).stdout?.trim()) || 0;
+    }
+}
+/**
+ * On a runner, the handoff this OmO runs under: the launcher's shell records its pid in
+ * ~/.omo/agent/runner-handoffs/<id>.json (see trackedRemoteCommand), and OmO is a descendant of that shell.
+ */
+export function ownHandoff(dir = join(homedir(), ".omo", "agent", "runner-handoffs"), pid = process.pid, parentOf = parentPid) {
+    if (!existsSync(dir))
+        return undefined;
+    const byPid = new Map();
+    for (const name of readdirSync(dir)) {
+        if (!name.endsWith(".json"))
+            continue;
+        const record = readJson(join(dir, name), {});
+        if (record.state === "running" && typeof record.pid === "number" && typeof record.id === "string")
+            byPid.set(record.pid, record.id);
+    }
+    for (let p = pid, hops = 0; byPid.size && p > 1 && hops < 32; p = parentOf(p), hops++) {
+        const id = byPid.get(p);
+        if (id)
+            return id;
+    }
+    return undefined;
+}
 export function statusCachePath(dataDir) {
     return join(dataDir, "runner", "status.json");
 }

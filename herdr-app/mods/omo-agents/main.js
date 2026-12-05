@@ -10,6 +10,9 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { appHome, exec, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
 
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
+const LOAD_MS = 10_000;
+
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
 
@@ -27,7 +30,7 @@ async function dataDir() {
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, ".omo/agent/omo-mods/");
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
 // A markdown fence longer than any backtick run inside, so a log cannot break out of its block.
 const fence = (text) => "`".repeat(Math.max(3, ...Array.from(String(text).matchAll(/`+/g), (m) => m[0].length + 1)));
 const code = (text) => { const f = fence(text); return `${f}\n${text}\n${f}`; };
@@ -87,7 +90,9 @@ export default class OmoAgents extends View {
   init(_props, cx) {
     this.cache = new Map();
     this.stale = new Set();
-    this.loading = new Set();
+    this.loading = new Map();
+    // The usual folder until paths.json is read, so the panel never waits on that read to show a session.
+    this.dir = `${home()}/.omo/agent/omo-mods`;
     this.folded = new Set();
     // A copy given props {terminal, view} (a tab or split beside one session) sticks to that session and starts on that view.
     const given = props() ?? {};
@@ -113,7 +118,8 @@ export default class OmoAgents extends View {
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
-      this.dir = await dataDir();
+      const dir = await dataDir();
+      if (dir !== this.dir) { this.dir = dir; this.cache.clear(); this.loading.clear(); }
       cx.notify();
       for (;;) {
         const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
@@ -141,13 +147,16 @@ export default class OmoAgents extends View {
   // One async read per "file|machine" key; an expired key is read again while the last value stays shown.
   read(rel, on, cx) {
     const key = `${rel}|${on ?? ""}`;
-    if ((!this.cache.has(key) || this.stale.has(key)) && !this.loading.has(key)) {
+    if ((!this.cache.has(key) || this.stale.has(key)) && !(this.loading.get(key) > Date.now() - LOAD_MS)) {
       this.stale.delete(key);
-      this.loading.add(key);
+      const started = Date.now();
+      this.loading.set(key, started);
       cx.spawn(async (cx) => {
         const raw = on
           ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
           : await readTextFile(`${this.dir}/${rel}`).catch(() => null);
+        // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
+        if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
         this.cache.set(key, parseJson(raw));
         cx.notify();

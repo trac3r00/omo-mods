@@ -33,7 +33,9 @@ import { addAutomation, cancelAutomation, publishAutomations } from "./automatio
 import { applyRunnerRequest, canPullRunner } from "./runner-requests.ts";
 import { applyBotRequest } from "../bots/index.ts";
 import { AgentFeeds } from "./feeds.ts";
-import { openAgentMonitor } from "./monitor-tab.ts";
+import { nativeAgentTabs, openAgentMonitor } from "./monitor-tab.ts";
+import { hasApp, inHerdrCore } from "../../shared/herdr-core.ts";
+import { ownHandoff } from "../runner/handoffs.ts";
 import { DashboardNotifications } from "./notifications.ts";
 import { HerdrFileLinks } from "../herdr/file-links-runtime.ts";
 
@@ -72,7 +74,11 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	};
 	let follower: SessionLogFollower | undefined;
 
-	const selfPane = (): string | undefined => ownPaneId();
+	// On an omo-runner (no Herdr there) the panels' files are published under the runner handoff instead; the
+	// launching machine's panels find them through its runner/spaces.json.
+	let runnerOwner: string | undefined;
+	const selfPane = (): string | undefined => ownPaneId() ?? runnerOwner;
+	const publishing = (): boolean => inHerdr() || runnerOwner !== undefined;
 	// Aborted at session_shutdown: Herdr calls and start waits still in flight then (panes opening as the
 	// session closes) end instead of outliving it. Closing the panes at quit uses its own client.
 	let session = new AbortController();
@@ -123,7 +129,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	function snapshotPlugins(ctx: ExtensionContext, force = false, model = ctx.model): void {
 		const owner = selfPane();
-		if (!dataDir || !owner || ctx.mode !== "tui" || !inHerdr()) return;
+		if (!dataDir || !owner || ctx.mode !== "tui" || !publishing()) return;
 		const snapshot = pluginsSnapshot(pi, ctx, model, mcpInventory);
 		const key = JSON.stringify({ ...snapshot, updatedAt: 0 });
 		if (!force && key === lastPlugins) return;
@@ -209,7 +215,8 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
 	jobFeed.start();
 
-	const tiler = (dir: string, owner: string): TilerDeps => ({ herdr: herdr(), dataDir: dir, ownerPane: owner });
+	// In Herdr.app a subagent's tab is the native agent view, not a terminal running one more bun process per tab.
+	const tiler = (dir: string, owner: string): TilerDeps => ({ herdr: herdr(), dataDir: dir, ownerPane: owner, ...(inHerdrCore() && hasApp() ? { native: nativeAgentTabs(owner) } : {}) });
 
 	let lastHud = "";
 	let lastHudNow: string | undefined;
@@ -240,7 +247,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	/** Publishes OmO's HUD figures for native Herdr.app panels; an unchanged snapshot is rewritten once per heartbeat. */
 	function snapshotHud(ctx: ExtensionContext, force = false, model = (ctxRef ?? ctx).model): void {
 		const owner = selfPane();
-		if (!dataDir || !owner || ctx.mode !== "tui" || !inHerdr()) return;
+		if (!dataDir || !owner || ctx.mode !== "tui" || !publishing()) return;
 		const path = ctx.sessionManager.getSessionFile();
 		if (path && follower?.path !== path) follower = new SessionLogFollower(path);
 		const view = path && follower ? follower.refresh() : undefined;
@@ -295,7 +302,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 
 	function publish(ctx: ExtensionContext): void {
 		const owner = selfPane();
-		if (!dataDir || !owner || ctx.mode !== "tui" || !inHerdr()) return;
+		if (!dataDir || !owner || ctx.mode !== "tui" || !publishing()) return;
 		const sessionFile = ctx.sessionManager.getSessionFile();
 		const contextWindow = ctx.model?.contextWindow;
 		writeOwner(dataDir, owner, {
@@ -348,7 +355,9 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		jobBook.setScope(ctx.sessionManager.getSessionId(), goalScope(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId())?.id);
 		jobFeed.start();
 		void refreshOmoVersionInfo().catch(() => undefined);
-		if (ctx.mode !== "tui" || !inHerdr()) return;
+		const handoff = inHerdr() ? undefined : ownHandoff();
+		runnerOwner = handoff ? `handoff-${handoff}` : undefined;
+		if (ctx.mode !== "tui" || !publishing()) return;
 		restoreStatuses?.();
 		statuses.clear();
 		restoreStatuses = captureStatuses(ctx.ui, statuses);
@@ -356,7 +365,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		subagents = new Subagents({ dataDir, ownerPane: selfPane() ?? "", sessionsDir: ctx.sessionManager.getSessionDir() });
 		handoffs = new HandoffWatch(dataDir, undefined, true);
 		feeds = new AgentFeeds();
-		notifications = new DashboardNotifications(dataDir, selfPane() ?? "", ctx.sessionManager.getSessionId());
+		notifications = inHerdr() ? new DashboardNotifications(dataDir, selfPane() ?? "", ctx.sessionManager.getSessionId()) : undefined;
 		stopGoal?.();
 		stopGoalEvent?.();
 		const goalChanged = guarded("dashboard goal", () => snapshotHud(ctxRef ?? ctx, true));
@@ -440,7 +449,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 			publish(ctxRef ?? ctx);
 			snapshotHud(ctxRef ?? ctx);
 			refreshExtras(ctxRef ?? ctx);
-			if (!health.enabled("herdr")) return;
+			if (!inHerdr() || !health.enabled("herdr")) return;
 			if (!readDashboardConfig(dataDir).subagentPane) return;
 			const agentTabs = (await syncAgents(ctx)).assigned.filter((key) => !isJobKey(key)).length;
 			if (agentTabs > 0 && footerMode(readDashboardConfig(dataDir)) !== "hidden") ctx.ui.notify(`${agentTabs > 1 ? `${agentTabs} subagents are` : "A subagent is"} working in ${agentTabs > 1 ? "their own tabs" : "its own tab"} · OmO Agents lists them`, "info");

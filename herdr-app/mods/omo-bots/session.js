@@ -8,6 +8,9 @@
 // the omo-mods installer), else ~/.omo/agent/omo-mods.
 import { appHome, exec, focused, home, panes, readTextFile, watchFolder } from "herdr";
 
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
+const LOAD_MS = 10_000;
+
 const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
 export const LIVE = new Set(["sending", "queued", "running"]);
@@ -20,7 +23,7 @@ async function dataDir() {
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, ".omo/agent/omo-mods/");
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
 // A file under the data folder: here, or on that machine (relative to its home) through herdr-core.
 const readData = (dir, on, rel) => (on
   ? exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
@@ -45,16 +48,18 @@ const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.ter
 
 export class Session {
   constructor(cx) {
-    this.dir = null;
     this.cache = new Map(); // "<rel>|<machine>" -> the parsed snapshot (null when absent)
     this.stale = new Set();
-    this.loading = new Set();
+    this.loading = new Map();
+    // The usual folder until paths.json is read, so the panel never waits on that read to show a session.
+    this.dir = `${home()}/.omo/agent/omo-mods`;
     this.invalid = new Set(); // keys whose file was there but not (yet) parsable, as in the middle of a write
     this.pending = new Map();
     this.outcomes = new Map();
     this.settling = false;
     cx.spawn(async (cx) => {
-      this.dir = await dataDir();
+      const dir = await dataDir();
+      if (dir !== this.dir) { this.dir = dir; this.cache.clear(); this.loading.clear(); }
       cx.notify();
       for (;;) {
         const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
@@ -78,12 +83,15 @@ export class Session {
 
   read(rel, on, cx) {
     const key = `${rel}|${on ?? ""}`;
-    if ((!this.cache.has(key) || this.stale.has(key)) && !this.loading.has(key)) {
+    if ((!this.cache.has(key) || this.stale.has(key)) && !(this.loading.get(key) > Date.now() - LOAD_MS)) {
       this.stale.delete(key);
-      this.loading.add(key);
+      const started = Date.now();
+      this.loading.set(key, started);
       cx.spawn(async (cx) => {
         const raw = await readData(this.dir, on, rel);
         const parsed = parseJson(raw);
+        // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
+        if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
         this.cache.set(key, parsed);
         if (raw !== null && parsed === null) this.invalid.add(key);

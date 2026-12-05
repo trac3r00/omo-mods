@@ -35,7 +35,7 @@ async function dataDir() {
 
 const safe = (id) => String(id).replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, `${REL}/`);
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, REL);
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
 
 // Drops a request file for the OmO session; written whole (temp file + rename) so the session never reads half.

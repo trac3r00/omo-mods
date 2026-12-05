@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, writeRunnerConfig } from "../src/modules/runner/config.ts";
-import { HandoffWatch, handoffRows, writeStatusCache } from "../src/modules/runner/handoffs.ts";
+import { HandoffWatch, handoffRows, ownHandoff, writeStatusCache } from "../src/modules/runner/handoffs.ts";
 import type { SpaceRecord } from "../src/modules/runner/launch.ts";
 import type { RemoteSession, RunnerStatus } from "../src/modules/runner/remote.ts";
 import { rosterRunners } from "../src/modules/dashboard/roster.ts";
@@ -16,6 +16,33 @@ import * as fs from "node:fs";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+test("OmO on a runner finds the handoff its launcher shell recorded, up its process tree", async () => {
+	const home = mkdtempSync(join(tmpdir(), "runner-home-"));
+	roots.push(home);
+	const dir = join(home, ".omo", "agent", "runner-handoffs");
+	const probe = `${JSON.stringify(process.execPath)} -e ${JSON.stringify(`import { ownHandoff } from ${JSON.stringify(join(import.meta.dir, "..", "src", "modules", "runner", "handoffs.ts"))}; console.log(ownHandoff(${JSON.stringify(dir)}) ?? "none")`)}`;
+	const child = Bun.spawn(["sh", "-c", trackedRemoteCommand(probe, "h-1", "/work")], { env: { ...process.env, HOME: home }, stdout: "pipe", stderr: "pipe" });
+	const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+	expect({ out: out.trim(), code }).toEqual({ out: "h-1", code: 0 });
+	// Outside a handoff (and for one that ended) there is none.
+	expect(ownHandoff(dir)).toBeUndefined();
+	expect(JSON.parse(readFileSync(join(dir, "h-1.json"), "utf8")).state).toBe("ended");
+	expect(ownHandoff(join(home, "missing"))).toBeUndefined();
+});
+
+test("a handoff is matched only through the running record of an ancestor", () => {
+	const dir = mkdtempSync(join(tmpdir(), "runner-handoffs-"));
+	roots.push(dir);
+	writeFileSync(join(dir, "a.json"), JSON.stringify({ id: "a", state: "running", pid: 40 }));
+	writeFileSync(join(dir, "b.json"), JSON.stringify({ id: "b", state: "ended", pid: 30 }));
+	writeFileSync(join(dir, "c.json"), JSON.stringify({ id: "c", state: "running", pid: 99 }));
+	const parents = new Map([[10, 20], [20, 30], [30, 40], [40, 1]]);
+	const parentOf = (pid: number): number => parents.get(pid) ?? 0;
+	expect(ownHandoff(dir, 10, parentOf)).toBe("a");
+	expect(ownHandoff(dir, 30, parentOf)).toBe("a");
+	expect(ownHandoff(dir, 50, parentOf)).toBeUndefined();
+});
+
 function fixture() {
 	const dataDir = mkdtempSync(join(tmpdir(), "dashboard-runners-"));
 	roots.push(dataDir);

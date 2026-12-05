@@ -159,6 +159,38 @@ test("subagents open one background tab without navigator splits and close when 
 	expect(commands.at(-1)).toEqual(["tab", "close", "tab"]);
 });
 
+test("in Herdr.app a subagent gets a native agent tab (no process), closed when it ends; a failed native open falls back to a terminal tab", async () => {
+	const dataDir = box();
+	const open = new Set<string>();
+	const calls: string[] = [];
+	let failNative = false;
+	const native = {
+		open: async (taskId: string, label: string) => { calls.push(`open ${taskId} ${label}`); if (failNative) throw new Error("no app"); open.add(`tab-${taskId}`); return `tab-${taskId}`; },
+		close: async (tabId: string) => { calls.push(`close ${tabId}`); open.delete(tabId); },
+		live: async () => new Set(open),
+	};
+	const herdr = new Herdr(async args => {
+		if (args[0] === "tab" && args[1] === "create") return JSON.stringify({ result: { tab: { tab_id: "term-tab" }, root_pane: { pane_id: "term" } } });
+		if (args[0] === "pane" && args[1] === "get") return JSON.stringify({ result: { pane: { pane_id: args[2], workspace_id: "workspace" } } });
+		if (args[1] === "process-info") return JSON.stringify({ result: { process_info: { foreground_processes: [{ argv: agentPaneCommand("owner") }] } } });
+		if ((args[0] === "pane" && args[1] === "run") || (args[0] === "tab" && args[1] === "close")) return "{}";
+		throw new Error("Unexpected Herdr command: " + args.join(" "));
+	}, "owner", { wait: async () => { throw new Error("Readiness must not poll"); } });
+	const running = (id: string) => {
+		const task = taskFromRecord({ task_id: id, status: "running", parent_session_id: "main", updated_at: new Date(NOW).toISOString() }, NOW, NOW);
+		if (!task) throw new Error("Invalid task fixture");
+		return task;
+	};
+	const deps = { herdr, dataDir, ownerPane: "owner", now: () => NOW, native };
+	expect(await syncAgentPanes(deps, [running("st_native")], 4)).toEqual({ opened: ["native:tab-st_native"], assigned: ["st_native"], closed: [] });
+	expect(readSlots(dataDir, "owner")).toEqual([{ paneId: "native:tab-st_native", tabId: "tab-st_native", taskId: "st_native", assignedAt: NOW, native: true }]);
+	failNative = true;
+	expect((await syncAgentPanes(deps, [running("st_native"), running("st_term")], 4)).opened).toEqual(["term"]);
+	expect(await syncAgentPanes(deps, [running("st_term")], 4)).toEqual({ opened: [], assigned: [], closed: ["native:tab-st_native"] });
+	expect(calls).toContain("close tab-st_native");
+	expect(open.size).toBe(0);
+});
+
 test.each(["agent", "todo", "stats", "quota", "clock", "session", "roster", "actions", "activity"])("reload selects only dashboard agent processes, not %s", view => {
 	expect(isSessionPaneView(["bun", "/repo/bin/omo-mods.ts", "dashboard", view, "--owner", "owner"], "owner")).toBe(view === "agent");
 	expect(isSessionPaneView(["bun", "/repo/bin/omo-mods.ts", "dashboard", view, "--owner", "other"], "owner")).toBe(false);

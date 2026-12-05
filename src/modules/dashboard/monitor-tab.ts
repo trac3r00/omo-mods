@@ -4,6 +4,39 @@ import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { dashboardDir } from "./config.ts";
 import { agentLabel, type SubagentView } from "./render.ts";
 
+/** Native agent tabs for syncAgentPanes: an omo-agent-view tab per subagent in the owner's space, no process of its own. */
+export interface NativeAgentTabs {
+	open(taskId: string, label: string): Promise<string>;
+	close(tabId: string): Promise<void>;
+	live(): Promise<Set<string>>;
+}
+
+export function nativeAgentTabs(owner: string, exec: CoreExec = defaultCoreExec): NativeAgentTabs {
+	const appDo = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+		const result: unknown = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
+		if (!isRecord(result) || typeof result.error === "string") throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
+		return result;
+	};
+	return {
+		async open(taskId, label) {
+			const space = parseAppLs(await exec("app", ["ls"])).find((pane) => pane.terminal === owner)?.spaceId;
+			if (!space) throw new Error("The session's terminal is not in Herdr.app");
+			const created = await appDo("tab.new", { name: label, space, mod: "omo-agent-view", props: { taskId, owner, machine: null }, focus: false });
+			if (typeof created.tab !== "string") throw new Error("Herdr.app did not report the agent tab");
+			return created.tab;
+		},
+		async close(tabId) { await appDo("tab.close", { id: tabId }); },
+		async live() {
+			const raw: unknown = JSON.parse(await exec("app", ["ls"]));
+			const ids = new Set<string>();
+			for (const space of isRecord(raw) && Array.isArray(raw.spaces) ? raw.spaces : []) {
+				for (const tab of isRecord(space) && Array.isArray(space.tabs) ? space.tabs : []) if (isRecord(tab) && typeof tab.id === "string") ids.add(tab.id);
+			}
+			return ids;
+		},
+	};
+}
+
 /** Uses the same app transport as the Herdr core adapter; terminal tabs remain the legacy fallback. */
 export async function openAgentMonitor(task: SubagentView, deps: {
 	dataDir: string;

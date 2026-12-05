@@ -2,12 +2,15 @@ import type { TaskActivity } from "../activity/collect.ts";
 import type { Herdr } from "../../shared/herdr.ts";
 import { type AgentSlot, agentPaneCommand, readSlots, withSlotsLock, writeSlots } from "./config.ts";
 import { type BackgroundJob, isJobKey, jobGlyph, jobKey, opensOwnTab } from "./jobs.ts";
+import type { NativeAgentTabs } from "./monitor-tab.ts";
 
 export interface TilerDeps {
 	herdr: Herdr;
 	dataDir: string;
 	ownerPane: string;
 	now?: () => number;
+	/** Herdr.app: subagents get native omo-agent-view tabs (no process per tab); jobs keep terminal tabs. */
+	native?: NativeAgentTabs;
 }
 
 const LABEL_MAX = 28;
@@ -37,13 +40,26 @@ async function openTab(deps: TilerDeps, label: string): Promise<{ paneId: string
 
 /** Closes the slot's tab, or its pane for a slot opened by a version that tiled agents in the column. */
 async function closeSlot(deps: TilerDeps, slot: AgentSlot): Promise<void> {
-	if (slot.tabId) await deps.herdr.closeTab(slot.tabId);
+	if (slot.native && slot.tabId) await deps.native?.close(slot.tabId);
+	else if (slot.tabId) await deps.herdr.closeTab(slot.tabId);
 	else await deps.herdr.close(slot.paneId);
 }
 
 async function living(deps: TilerDeps, slots: readonly AgentSlot[]): Promise<AgentSlot[]> {
-	const alive = await Promise.all(slots.map((slot) => deps.herdr.alive(slot.paneId)));
+	const tabs = slots.some((slot) => slot.native) ? await deps.native?.live().catch(() => undefined) : undefined;
+	const alive = await Promise.all(slots.map((slot) => slot.native ? Boolean(slot.tabId && tabs?.has(slot.tabId)) : deps.herdr.alive(slot.paneId)));
 	return slots.filter((_, index) => alive[index]);
+}
+
+/** A subagent's native tab where Herdr.app can open one, else a terminal tab running the agent view. */
+async function openSlot(deps: TilerDeps, key: string, label: string): Promise<Pick<AgentSlot, "paneId" | "tabId" | "native">> {
+	if (deps.native && !isJobKey(key)) {
+		try {
+			const tabId = await deps.native.open(key, label);
+			return { paneId: `native:${tabId}`, tabId, native: true };
+		} catch { /* falls back to a terminal tab below */ }
+	}
+	return openTab(deps, label);
 }
 
 /** Reopen finished work pinned, or focus the already live tab without duplicating it. */
@@ -94,8 +110,8 @@ export async function syncAgentPanes(deps: TilerDeps, tasks: readonly TaskActivi
 		const pending = [...running].filter(([key]) => !slots.some((slot) => slot.taskId === key));
 		for (const [key, label] of pending) {
 			if (slots.length >= max) break;
-			const { paneId, tabId } = await openTab(deps, label);
-			slots.push({ paneId, tabId, taskId: key, assignedAt: now });
+			const { paneId, tabId, native } = await openSlot(deps, key, label);
+			slots.push({ paneId, tabId, taskId: key, assignedAt: now, ...(native ? { native } : {}) });
 			opened.push(paneId);
 			assigned.push(key);
 			writeSlots(deps.dataDir, deps.ownerPane, slots);

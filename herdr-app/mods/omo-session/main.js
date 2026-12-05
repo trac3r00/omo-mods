@@ -8,6 +8,9 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
 import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder, window } from "herdr";
 
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
+const LOAD_MS = 10_000;
+
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
 
@@ -86,14 +89,21 @@ const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const hash = (text) => { let h = 0; for (const c of String(text)) h = (h * 31 + c.codePointAt(0)) | 0; return (h >>> 0).toString(36); };
 const selectable = (id, text) => TextView.html(`${id}-${hash(text)}`, `<span>${esc(text)}</span>`).selectable(true);
 
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods\//, ".omo/agent/omo-mods/");
+const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
+
+// A command on machine `on` (null: this one), or, for an omo-runner session, on the runner reached from there over
+// ssh as `via` (relative paths start in the runner user's home).
+const quoteSh = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
+const run = (command, args, on, via) => via
+  ? exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", via, [command, ...args].map(quoteSh).join(" ")], { on })
+  : exec(command, args, { on });
 
 // Drops a request file for the OmO session (handled inside OmO); written whole so the session never reads half.
-async function request(dir, on, id, body) {
+async function request(dir, on, id, body, via) {
   const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
+  const folder = `${on || via ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
   const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
-  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
+  const r = await run("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], on, via);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
   return rid;
 }
@@ -102,10 +112,10 @@ function parseJson(raw) {
   try { return raw ? JSON.parse(raw) : null; } catch { return null; }
 }
 
-async function readResult(dir, on, id) {
+async function readResult(dir, on, id, via) {
   const rel = `dashboard/requests/${safe(id)}.result.json`;
-  const raw = on
-    ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+  const raw = on || via
+    ? await run("cat", [`.omo/agent/omo-mods/${rel}`], on, via).then((r) => (r.code === 0 ? r.stdout : null), () => null)
     : await readTextFile(`${dir}/${rel}`).catch(() => null);
   return parseJson(raw);
 }
@@ -113,11 +123,11 @@ async function readResult(dir, on, id) {
 // OmO's own goal store for a session: <sessionDir>/extensions/goal/<encoded session id>.json, whose objective may end
 // in a marker pointing at <encoded id>.objective-full.txt with the untruncated text (read as src/modules/dashboard/hud.ts
 // does). Native times are Unix seconds. `on`: the files live on that machine.
-async function readGoalStore(sessionDir, sessionId, on) {
+async function readGoalStore(sessionDir, sessionId, on, via) {
   const dir = `${sessionDir}/extensions/goal`;
   const name = encodeURIComponent(sessionId);
-  const text = (path) => (on
-    ? exec("cat", [path], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+  const text = (path) => (on || via
+    ? run("cat", [path], on, via).then((r) => (r.code === 0 ? r.stdout : null), () => null)
     : readTextFile(path).catch(() => null));
   const goal = parseJson(await text(`${dir}/${name}.json`))?.goal;
   if (!goal || typeof goal.objective !== "string" || typeof goal.status !== "string") return null;
@@ -157,8 +167,9 @@ export default class OmoSession extends View {
     this.settling = false;
     this.cache = new Map();
     this.stale = new Set();
-    this.loading = new Set();
-    this.dir = null;
+    this.loading = new Map();
+    // The usual folder until paths.json is read, so the panel never waits on that read to show a session.
+    this.dir = `${home()}/.omo/agent/omo-mods`;
     // Phase cards the person folded open or shut, per session (the default: phases with work left or a task in progress open).
     this.phaseChoice = parseJson(localStorage.getItem("todos.phases")) ?? {};
     // Sessions whose whole goal text the person opened (the default: its summary).
@@ -170,7 +181,8 @@ export default class OmoSession extends View {
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
-      this.dir = await dataDir();
+      const dir = await dataDir();
+      if (dir !== this.dir) { this.dir = dir; this.cache.clear(); this.loading.clear(); }
       cx.notify();
       for (;;) {
         const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
@@ -201,11 +213,14 @@ export default class OmoSession extends View {
   // One async read per key ("kind|file|machine"). An expired key is read again while the last value stays shown.
   cached(kind, file, on, load, cx) {
     const key = `${kind}|${file}|${on ?? ""}`;
-    if ((!this.cache.has(key) || this.stale.has(key)) && !this.loading.has(key)) {
+    if ((!this.cache.has(key) || this.stale.has(key)) && !(this.loading.get(key) > Date.now() - LOAD_MS)) {
       this.stale.delete(key);
-      this.loading.add(key);
+      const started = Date.now();
+      this.loading.set(key, started);
       cx.spawn(async (cx) => {
         const value = await load().catch(() => null);
+        // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
+        if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
         this.cache.set(key, value ?? null);
         cx.notify();
@@ -256,8 +271,8 @@ export default class OmoSession extends View {
 
   // Sends one request and resolves with the session's answer ({ok, error?}); an unanswered request gives up after ANSWER_MS.
   ask(found, body) {
-    return request(this.dir, found.on, found.id, body)
-      .then((rid) => new Promise((resolve) => this.pending.set(rid, { on: found.on, id: found.id, resolve, at: Date.now() })))
+    return request(this.dir, found.on, found.id, body, found.via)
+      .then((rid) => new Promise((resolve) => this.pending.set(rid, { on: found.on, via: found.via, id: found.id, resolve, at: Date.now() })))
       .catch((e) => ({ ok: false, error: e?.message ?? String(e) }));
   }
 
@@ -268,7 +283,7 @@ export default class OmoSession extends View {
       try {
         const now = Date.now();
         for (const [rid, p] of [...this.pending]) {
-          const res = await readResult(this.dir, p.on, p.id);
+          const res = await readResult(this.dir, p.on, p.id, p.via);
           if (res?.id === rid) { this.pending.delete(rid); p.resolve(res); }
           else if (now - p.at > ANSWER_MS) { this.pending.delete(rid); p.resolve({ ok: false, error: "no answer from the session in 20 s (is it running on the current omo-mods?)" }); }
         }
@@ -297,10 +312,21 @@ export default class OmoSession extends View {
     });
   }
 
-  readFile(rel, on, cx) {
-    return this.cached("file", rel, on, async () => parseJson(on
-      ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null))
+  readFile(rel, on, cx, via) {
+    return this.cached("file", rel, via ? `${on ?? ""}>${via}` : on, async () => parseJson(on || via
+      ? await run("cat", [`.omo/agent/omo-mods/${rel}`], on, via).then((r) => (r.code === 0 ? r.stdout : null))
       : await readTextFile(`${this.dir}/${rel}`)), cx);
+  }
+
+  // A terminal that `omo-mods runner` opened runs OmO on a runner over ssh: the launching machine's runner/spaces.json
+  // names its handoff and runner, and that session publishes its files there as handoff-<id>.
+  runnerOf(on, id, cx) {
+    const spaces = this.readFile("runner/spaces.json", on, cx);
+    const space = Array.isArray(spaces) ? [...spaces].reverse().find((s) => s?.paneId === id && typeof s.handoffId === "string") : null;
+    const entry = space ? this.readFile("config-omo-runner.json", on, cx)?.runners?.find((r) => r?.name === space.runner) : null;
+    if (!entry) return null;
+    const host = entry.host ?? entry.ip ?? entry.name;
+    return { via: entry.user && !entry.host ? `${entry.user}@${host}` : host, id: `handoff-${space.handoffId}` };
   }
 
   pick(cx) {
@@ -311,10 +337,13 @@ export default class OmoSession extends View {
     const own = [f?.terminal, ...inTab].filter(Boolean);
     const owners = () => (f ? monitorOwners(f.tab, panes(), (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
-      const [on, id] = address.includes("/") ? address.split("/") : [null, address];
-      const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx);
-      if (hud && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
-        return { address, on, id, hud, owner: this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx), plugins: this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx) };
+      const [on, terminal] = address.includes("/") ? address.split("/") : [null, address];
+      const runner = this.runnerOf(on, terminal, cx);
+      for (const [id, via] of [[terminal, null], ...(runner ? [[runner.id, runner.via]] : [])]) {
+        const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx, via);
+        if (hud && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
+          return { address, on, via, id, hud, owner: this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via), plugins: this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via) };
+        }
       }
     }
     return null;
@@ -336,7 +365,7 @@ export default class OmoSession extends View {
           .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
           .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO and its session shows here.")));
     }
-    const { address, on, id, hud, owner, plugins } = found;
+    const { address, on, via, id, hud, owner, plugins } = found;
     const now = Date.now();
     const pane = panes().find((p) => p.terminal === address);
     const cwd = hud.cwd ?? owner?.cwd ?? pane?.cwd ?? null;
@@ -354,11 +383,11 @@ export default class OmoSession extends View {
       const r = await exec("hostname", ["-s"]);
       return r.code === 0 ? r.stdout.trim() : null;
     }, cx);
-    const watchdog = sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx) : null;
+    const watchdog = sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
     const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
     const memoryRepo = /mem:([\w.-]+)/.exec(memoryStatus ?? "")?.[1];
-    const saves = hud.memory?.saves ?? (memoryRepo && !on ? this.cached("memlog", memoryRepo, null, async () => {
+    const saves = hud.memory?.saves ?? (memoryRepo && !on && !via ? this.cached("memlog", memoryRepo, null, async () => {
       const r = await exec("git", ["-C", `${home()}/.omo/memory/agents/${memoryRepo}/repo`, "log", "-5", "--format=%ct%x1f%s"]);
       return r.code === 0 ? r.stdout.split("\n").filter(Boolean).map((l) => { const [at, subject] = l.split("\u001f"); return { at: Number(at) * 1000, subject }; }) : null;
     }, cx) : null);
@@ -561,7 +590,7 @@ export default class OmoSession extends View {
     const hudGoal = hud.goal && typeof hud.goal === "object" && hud.goal.objective ? hud.goal : null;
     const sessionDir = owner?.sessionDir ?? null;
     const storeGoal = !hudGoal && sessionDir && sessionId
-      ? this.cached("goal", `${sessionDir}/extensions/goal/${encodeURIComponent(sessionId)}.json`, on, () => readGoalStore(sessionDir, sessionId, on), cx)
+      ? this.cached("goal", `${sessionDir}/extensions/goal/${encodeURIComponent(sessionId)}.json`, via ? `${on ?? ""}>${via}` : on, () => readGoalStore(sessionDir, sessionId, on, via), cx)
       : null;
     const goalDoc = hudGoal ?? (storeGoal?.objective ? storeGoal : null);
     const goal = goalDoc
