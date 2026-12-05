@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.js";
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
-const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view"];
+const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-web"];
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
-const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js")];
+const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web", "host"), join("mods", "omo-web", ".bin")];
 export function herdrAppHome(env = process.env) {
     return env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
 }
@@ -32,7 +32,7 @@ export function installAppMods(dataDir, options = {}) {
                 cliPath: existsSync(join(dirname(source), "bin", "omo-mods.ts"))
                     ? join(dirname(source), "bin", "omo-mods.ts") : join(dirname(source), "dist", "bin", "omo-mods.js"),
                 bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun"),
-            } : {}),
+            } : mod === "omo-web" ? { bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun") } : {}),
         })}\n`));
     const written = [];
     for (const path of RETIRED) {

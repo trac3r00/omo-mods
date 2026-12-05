@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Web", "link_handlers": [{ "kind": "url", "pattern": "^https?://" }] }
