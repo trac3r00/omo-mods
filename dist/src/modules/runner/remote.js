@@ -43,7 +43,18 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const home = os.homedir();
 const sessionsRoot = path.join(home, ".omo", "agent", "sessions");
 const sh = (c) => { try { return cp.execSync(c, { encoding: "utf8", timeout: 5000 }); } catch { return ""; } };
-const load1 = Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+// Inside an LXC runner /proc/loadavg is the whole PVE host's, so busy neighbours (CI, other guests) made
+// idle runners look overloaded. The runner's own cgroup CPU time over a short sample is its real load,
+// in busy cores; hosts without cgroup v2 keep the load average.
+const cpuUsec = () => { try { return Number(/usage_usec (\d+)/.exec(fs.readFileSync("/sys/fs/cgroup/cpu.stat", "utf8"))[1]); } catch { return NaN; } };
+const busyCores = () => {
+  const before = cpuUsec(), start = process.hrtime.bigint();
+  if (!Number.isFinite(before)) return NaN;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  return (cpuUsec() - before) / (Number(process.hrtime.bigint() - start) / 1000);
+};
+const busy = busyCores();
+const load1 = Number.isFinite(busy) ? Math.round(busy * 10) / 10 : os.loadavg()[0];
 const mem = fs.readFileSync("/proc/meminfo", "utf8");
 const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
 const omoVersion = sh(home + "/.bun/bin/omo --version").trim().split("\n")[0];

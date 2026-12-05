@@ -41,10 +41,11 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
 
 need git "to fetch omo-mods"
 need omo "install OmO first: https://github.com/code-yeongyu/oh-my-openagent"
-if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
-	RUNTIME="$(command -v node)"
-elif command -v bun >/dev/null 2>&1; then
+# Bun first: OmO itself runs on it, and the CLI starts several times faster than under Node.
+if command -v bun >/dev/null 2>&1; then
 	RUNTIME="$(command -v bun)"
+elif command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
+	RUNTIME="$(command -v node)"
 else
 	die "Node.js 24+ or Bun is required to run the omo-mods CLI"
 fi
