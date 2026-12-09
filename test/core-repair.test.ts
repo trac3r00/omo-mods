@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
-import { accountRoutingRepairState, recipesCanApply, repair, repairStatus, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { accountRoutingRepairState, recipesCanApply, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
 import { REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
 import { applyHotfix, classify, HOTFIXES, revertHotfix } from "../src/modules/repair/hotfix.ts";
+import { trimAutoRepairLog } from "../src/modules/repair/auto.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 import { tree } from "./repair-fixture.ts";
 
@@ -261,4 +262,28 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect((await applyHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("applied");
 	expect((await revertHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("pending");
 	expect(readFileSync(path, "utf8")).toBe(stock);
+});
+
+test("syntaxCheck validates staged ESM with unresolved relative imports and rejects syntax errors", async () => {
+	const root = mkdtempSync(join(tmpdir(), "omo-repair-syntax-"));
+	roots.push(root);
+	const valid = join(root, "staged.mjs");
+	const broken = join(root, "broken.mjs");
+	writeFileSync(valid, 'import { missing } from "./chunk-missing.js";\nexport const ok = () => missing;\n');
+	writeFileSync(broken, "export const broken = (\n");
+	await expect(syntaxCheck(valid)).resolves.toBeUndefined();
+	await expect(syntaxCheck(broken)).rejects.toThrow();
+});
+
+test("trimAutoRepairLog bounds oversized auto.log on a clean newline boundary", () => {
+	const root = mkdtempSync(join(tmpdir(), "omo-repair-log-"));
+	roots.push(root);
+	const log = join(root, "auto.log");
+	writeFileSync(log, Array.from({ length: 200 }, (_, i) => `line-${String(i).padStart(4, "0")}\n`).join(""));
+	expect(trimAutoRepairLog(log, 100, 40)).toBe(true);
+	const trimmed = readFileSync(log, "utf8");
+	expect(trimmed.length).toBeLessThanOrEqual(40);
+	expect(trimmed.startsWith("line-")).toBe(true);
+	expect(trimmed.endsWith("line-0199\n")).toBe(true);
+	expect(trimAutoRepairLog(log, 100, 40)).toBe(false);
 });

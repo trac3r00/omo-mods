@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 /** Only states a reviewed recipe can move to `patched` are armed; `unsupported` needs a new recipe, `mixed`/recovery need a person. */
 const REPAIRABLE = new Set(["pristine", "outdated"]);
@@ -16,6 +16,26 @@ export function autoRepairAction(repair, record, alive, enabled) {
 }
 export function autoRepairPaths(dataDir) {
     return { record: join(dataDir, "repair", "auto.json"), log: join(dataDir, "repair", "auto.log") };
+}
+/** Cap repair/auto.log so long-running auto-repair retries cannot accumulate megabytes on disk. */
+export const MAX_AUTO_LOG_BYTES = 256 * 1024;
+const KEEP_AUTO_LOG_BYTES = 64 * 1024;
+export function trimAutoRepairLog(logPath, maxBytes = MAX_AUTO_LOG_BYTES, keepBytes = KEEP_AUTO_LOG_BYTES) {
+    try {
+        const size = statSync(logPath).size;
+        if (size <= maxBytes)
+            return false;
+        const buf = readFileSync(logPath);
+        let slice = buf.subarray(Math.max(0, buf.length - keepBytes));
+        const nl = slice.indexOf(10);
+        if (nl !== -1 && nl + 1 < slice.length)
+            slice = slice.subarray(nl + 1);
+        writeFileSync(logPath, slice, { mode: 0o600 });
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 /**
  * Starts the detached job and records it. The record is created exclusively first, holding the arming
@@ -45,6 +65,7 @@ export function armAutoRepair(options) {
             return undefined;
         throw error;
     }
+    trimAutoRepairLog(paths.log);
     const out = openSync(paths.log, "a", 0o600);
     try {
         const child = spawn(options.command, [...options.args], {

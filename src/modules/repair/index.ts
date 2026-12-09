@@ -1,7 +1,7 @@
 import { locateRepairEngine, MAINTENANCE_NOTICE, recipesCanApply, repair, repairStatus, type RepairStatus } from "./engine.ts";
 
 /** Engine builds with a reviewed recipe in catalog.ts. A session on any other build never loads the recipes (about 715 KB of source). */
-export const REVIEWED_ENGINES: readonly string[] = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1", "2026.11.30-3"];
+export const REVIEWED_ENGINES: readonly string[] = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1", "2026.11.30-3", "2026.12.6"];
 
 const startupStatuses = new Map<string, Promise<RepairStatus>>();
 

@@ -1,5 +1,32 @@
 # Portable repair qualification
 
+## Scoped subset for the bundle-only engine (2026-12-09): OmO 5.1.101 / Senpi 2026.12.6
+
+This is an `account-management` mod, not qualification of the Codex/Claude
+account-routing repair. Senpi, pi-ai and pi-tui are `2026.12.6`; the owner
+is exactly `omo-ai@5.1.101`. The eight preimages came from the existing,
+unpatched installed reference, read-only. Qualification used a copy-on-write
+copy of the installed `omo-ai` package under a uniquely named directory in
+`/tmp` (with sibling hoisted packages symlinked read-only), with HOME and
+the repair state quarantined inside it and synthetic credentials.
+
+| Qualification | Result |
+| --- | --- |
+| Copy of the installed OmO package | Exact recipe match: omo-ai 5.1.101; Senpi, pi-ai and pi-tui 2026.12.6. |
+| Apply and status | Eight files change; every after-hash matches; status reports `patched` with `account-management` coverage. |
+| Idempotence | A second apply changes zero files. |
+| Revert | All eight original hashes are restored. |
+| `scripts/repair-qa-verify.ts` | Eight exact before-hashes on the installed reference; eight exact after-hashes and `node --check` on the copy. |
+| `account-management-20261206.case.mjs` on the copy | 6 passed, 0 failed after apply; 0 passed, 6 failed on the stock copy. |
+
+Run the case with Node, not the Bun `node` shim of OmO agent shells:
+
+```sh
+SENPI_TEST_PACKAGE_ROOT="$COPY" node --test test/repair-recipes/account-management-20261206.case.mjs
+```
+
+No installed runtime files were changed during qualification.
+
 ## Scoped subset for the bundle-only engine (2026-11-30): OmO 5.1.90 / Senpi 2026.11.30-3
 
 This is an `account-management` mod, not qualification of the Codex/Claude

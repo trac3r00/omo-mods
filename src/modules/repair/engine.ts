@@ -401,18 +401,17 @@ export async function detectLiveConsumers(root: string): Promise<readonly string
 type BunParser = { Transpiler: new (options: { loader: "js" }) => { transformSync(code: string): string } };
 
 /**
- * `node --check` when Node is on PATH. OmO installs with bun and runs on it, so a machine may have no Node:
- * there Bun's own parser rejects the same syntax errors, in process.
+ * Validates staged JS syntax without resolving relative imports. Under Bun, parse in process so a Bun `node`
+ * shim on PATH cannot try to execute the staged chunk and fail on unresolved relative imports; under Node,
+ * run `process.execPath --check` directly.
  */
 export async function syntaxCheck(path: string): Promise<void> {
-	try {
-		await run("node", ["--check", path]);
-		return;
-	} catch (error) {
-		const bun = (globalThis as { Bun?: BunParser }).Bun;
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT" || !bun) throw error;
+	const bun = (globalThis as { Bun?: BunParser }).Bun;
+	if (bun) {
 		new bun.Transpiler({ loader: "js" }).transformSync(readFileSync(path, "utf8"));
+		return;
 	}
+	await run(process.execPath, ["--check", path]);
 }
 
 async function requireOffline(options: RepairOptions, root: string): Promise<void> {
