@@ -106,7 +106,9 @@ export function trackedRemoteCommand(command: string, id: string, cwd: string, s
 	const base = { id, cwd, ...(sessionId ? { sessionId } : {}) };
 	const start = JSON.stringify({ ...base, state: "running" }).slice(0, -1);
 	const end = JSON.stringify({ ...base, state: "ended" }).slice(0, -1);
-	return `d="$HOME/.omo/agent/runner-handoffs"; mkdir -p "$d" || exit 1; f="$d/${id}.json"; ` +
+	// A closed pane or dropped SSH hangs the shell up; `:` (unlike '') is not inherited, so the command still gets
+	// the signal while this shell lives on to record its exit instead of leaving a dead "running" record behind.
+	return `trap : HUP INT TERM; d="$HOME/.omo/agent/runner-handoffs"; mkdir -p "$d" || exit 1; f="$d/${id}.json"; ` +
 		`printf '%s,"pid":%s,"updatedAt":%s}\\n' ${quote(start)} "$$" "$(($(date +%s)*1000))" > "$f.tmp" && mv "$f.tmp" "$f"; ` +
 		`( ${command} ); c=$?; printf '%s,"exitCode":%s,"updatedAt":%s}\\n' ${quote(end)} "$c" "$(($(date +%s)*1000))" > "$f.tmp" && mv "$f.tmp" "$f"; exit "$c"`;
 }
