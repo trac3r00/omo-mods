@@ -12,6 +12,24 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `gemini` module: a short system prompt note for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's
+  reported habits and worded to agree with OmO's own prompt. A switch to one of them is announced the way OmO
+  announces its own presets (`optimized system prompt applied: gemini-4-neon`). It matches any provider's spelling
+  of the model id and leaves thinking levels to OmO's native per-model settings ([docs/gemini.md](docs/gemini.md)).
+- Three skills that each finish only when their own check script passes: `max-qa` (define the ideal state as a
+  strict checklist, list every gap, fix them all; `scripts/checklist.mjs` fails on an unchecked item, missing
+  evidence or an open gap), `max-fast` (an order-of-magnitude speed or deletion target; `scripts/measure.mjs`
+  fails unless the gain beats the noise and the invariant command passes) and `max-test` (fixed bugs as property
+  tests, implicit invariants proven or refuted, fuzzing, test/CI rebuilds; `scripts/mutate.mjs` fails on a
+  surviving mutant). Each has an executed-bench unit.
+- `max-build` 2.6.0 locks its scope with `scripts/scope.mjs`: `init` records your orders and the paths it may
+  edit before the first edit, and `check --report` fails on an edit outside them or an order missing, repeated or
+  reordered in the report. Improvements outside the scope go to the report, never into edits.
+- `bench/skills/ablation`: a blinded text ablation that runs one real repository task with full, domain-only and
+  minimal agent-facing text and records which files each run opened.
+- Herdr.app: a **Runners** tab in the omo-main right panel (`herdr-app/mods/omo-runners`) shows every omo-runner host
+  configured on this computer or a connected machine, with reachability, load, memory, OmO version and live sessions,
+  without focusing a session; it re-checks hosts every two minutes while shown and on **Refresh**.
 - Herdr.app: a **Web** tab in the omo-main right panel, a small browser on its own engine (`herdr-app/mods/omo-web`):
   a dedicated headless Chromium (Playwright's Chrome for Testing) streamed into the panel and driven by its input,
   as t3code streams browser tabs. Tabs stay live and come back after a restart, with a persistent cache and
@@ -35,6 +53,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- `qa` keeps `dft`, `loe`, `preflight` and `anti-bs`: `$qa fdd` and `$qa ci-test-rebuild` are now
+  `$max-test fdd` and `$max-test ci-test-rebuild`, and `$qa stretch` is `$max-fast stretch`, which now runs
+  without being named.
 - Herdr.app 0.1.20: omo-main moves to the 0.1.19 frame (a rounded sheet, `sheet-pane` headers in the program's
   color, an unfocused-pane veil, the Pane gaps option, no status row).
 

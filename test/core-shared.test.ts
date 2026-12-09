@@ -172,7 +172,7 @@ test("module loader forwards handler options such as previewSafe to the host", a
 	const agentDir = mkdtempSync(join(tmpdir(), "omo-core-loader-"));
 	roots.push(agentDir);
 	mkdirSync(join(agentDir, "omo-mods"));
-	const disabled = MODULES.map(({ id }) => id).filter((id) => !["artifacts", "handoff", "gpt-context"].includes(id));
+	const disabled = MODULES.map(({ id }) => id).filter((id) => !["artifacts", "handoff", "gpt-context", "gemini"].includes(id));
 	writeFileSync(join(agentDir, "omo-mods/modules.json"), JSON.stringify({ profile: "full", enabled: [], disabled }));
 	const saved = process.env.OMO_CODING_AGENT_DIR;
 	process.env.OMO_CODING_AGENT_DIR = agentDir;
@@ -186,7 +186,7 @@ test("module loader forwards handler options such as previewSafe to the host", a
 		if (saved === undefined) delete process.env.OMO_CODING_AGENT_DIR;
 		else process.env.OMO_CODING_AGENT_DIR = saved;
 	}
-	expect(registrations.filter(({ name }) => name === "before_agent_start")).toEqual(Array(3).fill({ name: "before_agent_start", options: { previewSafe: true } }));
+	expect(registrations.filter(({ name }) => name === "before_agent_start")).toEqual(Array(4).fill({ name: "before_agent_start", options: { previewSafe: true } }));
 });
 
 test("a module that fails to register leaves the other modules and /mods working", async () => {

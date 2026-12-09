@@ -86,6 +86,7 @@ const node = realNode();
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
+	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	{
 		name: "build + dist parity",
 		argv: ["npm", "run", "--silent", "build"],

@@ -23,7 +23,7 @@ browser-profiles/
 notify/config.json
 web-remote.json
 handoff.json
-DESIGN.md
+/DESIGN.md
 docs/computer-use-plan.md
 .DS_Store
 .vscode/
