@@ -9,6 +9,7 @@ import { companionStatePath, readCompanion, suggest, writeCompanion, type Compan
 import { formatRemaining, parseDuration } from "../src/modules/control/duration.ts";
 import { PauseGate, RESUME_NUDGE } from "../src/modules/control/pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer } from "../src/modules/control/timer.ts";
+import { geminiPrompt, geminiSwitch, geminiVariant } from "../src/modules/gemini/index.ts";
 import { emitAlert } from "../src/shared/alerts.ts";
 
 const dirs: string[] = [];
@@ -182,4 +183,39 @@ test("artifact policy appends its sentinel once without losing existing context"
 	expect(prompt.startsWith(original)).toBe(true);
 	expect(prompt.match(/<omo-mods-temporary-artifacts>/g)).toHaveLength(1);
 	expect(temporaryArtifactPrompt(prompt)).toBe(prompt);
+});
+
+test("gemini notes attach once to Gemini 4 Carbon, Neon and Hydrogen under any provider spelling", () => {
+	const original = "SYSTEM_SENTINEL";
+	const spellings = { "gemini-4-neon": "neon", "agy/gemini-4-carbon": "carbon", "google/gemini-4-hydrogen": "hydrogen", "Gemini-4-Neon-fast": "neon" } as const;
+	for (const [id, variant] of Object.entries(spellings)) {
+		expect(geminiVariant({ id })).toBe(variant);
+		const prompt = geminiPrompt(original, { id });
+		expect(prompt.startsWith(original)).toBe(true);
+		expect(prompt.match(/<omo-mods-gemini>/g)).toHaveLength(1);
+		expect(geminiPrompt(prompt, { id })).toBe(prompt);
+	}
+	expect(geminiVariant({ id: "proxy-alias", upstreamModelId: "gemini-4-neon" })).toBe("neon");
+	expect(new Set(["carbon", "neon", "hydrogen"].map((name) => geminiPrompt(original, { id: `gemini-4-${name}` }))).size).toBe(3);
+	for (const id of ["gemini-4-argon", "gemini-pro-orchestrator-neon", "gemini-4-neonatal", "gemini-3-pro", "claude-opus-5-5"]) expect(geminiPrompt(original, { id })).toBe(original);
+	expect(geminiPrompt(original, undefined)).toBe(original);
+});
+
+test("a switch to a Gemini 4 model returns a named prompt rendered by the engine's own builder", async () => {
+	const neon = { id: "gemini-4-neon" };
+	const rendered: unknown[] = [];
+	const load = async () => (options: Record<string, unknown>) => {
+		rendered.push(options);
+		return "NATIVE_CORE";
+	};
+	const options = { cwd: "/session", selectedTools: ["read"], toolSnippets: { read: "snippet" }, promptGuidelines: ["guideline"], contextFiles: [], skills: [], surface: "terminal" };
+	expect(await geminiSwitch({ model: neon, systemPromptOptions: options }, "/fallback", load)).toEqual({ systemPrompt: geminiPrompt("NATIVE_CORE", neon), systemPromptName: "gemini-4-neon" });
+	expect(rendered).toEqual([options]);
+	const carbon = { id: "agy/gemini-4-carbon" };
+	expect(await geminiSwitch({ model: carbon, systemPromptOptions: { appendSystemPrompt: "USER_APPEND" } }, "/fallback", load)).toEqual({ systemPrompt: geminiPrompt("NATIVE_CORE\n\nUSER_APPEND", carbon), systemPromptName: "gemini-4-carbon" });
+	expect(rendered[1]).toMatchObject({ cwd: "/fallback" });
+	expect(await geminiSwitch({ model: neon }, "/fallback", async () => undefined)).toEqual({ systemPromptName: "gemini-4-neon" });
+	expect(await geminiSwitch({ model: { id: "claude-opus-5-5" } }, "/fallback", load)).toBeUndefined();
+	expect(await geminiSwitch({ model: neon, systemPromptOptions: { customPrompt: "USER_PROMPT" } }, "/fallback", load)).toBeUndefined();
+	expect(rendered).toHaveLength(2);
 });
