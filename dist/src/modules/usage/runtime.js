@@ -34,6 +34,7 @@ export class UsageRuntime {
         if (this.parts)
             return { parts: this.parts, created: false };
         const store = new UsageStore(ctx.agentDir);
+        store.pruneSessionIdentities();
         const found = PoolAdapter.from(ctx.modelRegistry);
         const pool = found instanceof PoolAdapter && health.enabled("steering") ? found : undefined;
         this.steeringAvailable = pool !== undefined;

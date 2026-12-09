@@ -246,3 +246,25 @@ test("status cache uses an injected clock, retains provider failures and reloads
 	expect(calls).toBe(3);
 	expect(new StatusCache(path).get("claude")?.fetchedAt).toBe(NOW + 60000);
 });
+
+test("UsageStore prunes stale dead-pid session identities and stops history scans at sinceMs", () => {
+	const store = new UsageStore(dir);
+	const deadFile = join(store.dir, "session-dead.json");
+	const liveFile = join(store.dir, "session-live.json");
+	writeFileSync(deadFile, JSON.stringify({ pid: 999999, providers: {} }));
+	writeFileSync(liveFile, JSON.stringify({ pid: process.pid, providers: {} }));
+	expect(store.pruneSessionIdentities({ now: Date.now() + 2 * 3_600_000, alive: (pid) => pid === process.pid })).toBe(1);
+	expect(() => readFileSync(deadFile)).toThrow();
+	expect(JSON.parse(readFileSync(liveFile, "utf8")).pid).toBe(process.pid);
+
+	// Multi-chunk history: early-stop backward scan returns exact recent rows.
+	const lines: string[] = [];
+	for (let i = 0; i < 1200; i++) {
+		lines.push(JSON.stringify({ t: NOW - (1200 - i) * 60_000, p: "codex", a: "a", tier: "ok", w: [["5h", "primary", i % 100]] }));
+	}
+	writeFileSync(store.path("history.jsonl"), `${lines.join("\n")}\n`);
+	const recent = store.history(NOW - 10 * 60_000);
+	expect(recent).toHaveLength(10);
+	expect(recent[0]?.t).toBe(NOW - 10 * 60_000);
+	expect(recent.at(-1)?.t).toBe(NOW - 60_000);
+});

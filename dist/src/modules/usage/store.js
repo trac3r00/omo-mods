@@ -1,7 +1,8 @@
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { processAlive } from "../herdr/runtime.js";
 import { EMPTY_BURN } from "./burn.js";
 import { DEFAULT_CONFIG } from "./types.js";
 import { readJson, writeJsonAtomic } from "./util.js";
@@ -87,7 +88,42 @@ export class UsageStore {
         this.trim("history.jsonl", 8 * 1024 * 1024, 40_000);
     }
     history(sinceMs) {
-        return this.tail("history.jsonl", 40_000).filter((row) => row.t >= sinceMs);
+        return this.tail("history.jsonl", 40_000, sinceMs).filter((row) => row.t >= sinceMs);
+    }
+    /** Removes stale `session-*.json` identity files belonging to exited processes so usage/ does not grow without bound. */
+    pruneSessionIdentities(options = {}) {
+        const now = options.now ?? Date.now();
+        const maxAgeMs = options.maxAgeMs ?? 3_600_000;
+        const maxRetentionMs = options.maxRetentionMs ?? 7 * 86_400_000;
+        const alive = options.alive ?? processAlive;
+        let removed = 0;
+        let entries;
+        try {
+            entries = readdirSync(this.dir);
+        }
+        catch {
+            return 0;
+        }
+        for (const name of entries) {
+            if (!name.startsWith("session-") || !name.endsWith(".json"))
+                continue;
+            const file = join(this.dir, name);
+            try {
+                const age = now - statSync(file).mtimeMs;
+                if (age < maxAgeMs)
+                    continue;
+                const parsed = readJson(file, undefined);
+                const pid = typeof parsed?.pid === "number" ? parsed.pid : undefined;
+                if (age >= maxRetentionMs || pid === undefined || !alive(pid)) {
+                    unlinkSync(file);
+                    removed++;
+                }
+            }
+            catch {
+                // Ignore races with concurrent writers or removals.
+            }
+        }
+        return removed;
     }
     models() {
         return readJson(this.path("models.json"), {});
@@ -95,7 +131,7 @@ export class UsageStore {
     saveModels(models) {
         writeJsonAtomic(this.path("models.json"), models);
     }
-    tail(name, limit) {
+    tail(name, limit, sinceMs) {
         const file = this.path(name);
         if (limit <= 0 || !existsSync(file))
             return [];
@@ -114,6 +150,24 @@ export class UsageStore {
                 for (const byte of chunk)
                     if (byte === 10)
                         newlineCount++;
+                if (sinceMs !== undefined && position > 0) {
+                    const chunkText = chunk.toString("utf8");
+                    const firstNl = chunkText.indexOf("\n");
+                    if (firstNl !== -1) {
+                        const secondNl = chunkText.indexOf("\n", firstNl + 1);
+                        const firstComplete = secondNl === -1 ? chunkText.slice(firstNl + 1) : chunkText.slice(firstNl + 1, secondNl);
+                        if (firstComplete) {
+                            try {
+                                const parsed = JSON.parse(firstComplete);
+                                if (typeof parsed.t === "number" && parsed.t < sinceMs)
+                                    break;
+                            }
+                            catch {
+                                // Keep scanning if this line is malformed.
+                            }
+                        }
+                    }
+                }
             }
             if (position > 0) {
                 const previousByte = Buffer.alloc(1);

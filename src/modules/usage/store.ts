@@ -1,7 +1,8 @@
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
+import { processAlive } from "../herdr/runtime.ts";
 import { EMPTY_BURN, type BurnState } from "./burn.ts";
 import { DEFAULT_CONFIG, type AccountUsage, type ModelInfo, type OwnedBlock, type Snapshot, type UsageConfig } from "./types.ts";
 import { readJson, writeJsonAtomic } from "./util.ts";
@@ -133,7 +134,40 @@ export class UsageStore {
 		return this.tail<{ t: number; p: string; a: string; tier: string; w: Array<[string, string, number]>; bal?: number }>(
 			"history.jsonl",
 			40_000,
+			sinceMs,
 		).filter((row) => row.t >= sinceMs);
+	}
+
+	/** Removes stale `session-*.json` identity files belonging to exited processes so usage/ does not grow without bound. */
+	pruneSessionIdentities(options: { now?: number; maxAgeMs?: number; maxRetentionMs?: number; alive?: (pid: number) => boolean } = {}): number {
+		const now = options.now ?? Date.now();
+		const maxAgeMs = options.maxAgeMs ?? 3_600_000;
+		const maxRetentionMs = options.maxRetentionMs ?? 7 * 86_400_000;
+		const alive = options.alive ?? processAlive;
+		let removed = 0;
+		let entries: string[];
+		try {
+			entries = readdirSync(this.dir);
+		} catch {
+			return 0;
+		}
+		for (const name of entries) {
+			if (!name.startsWith("session-") || !name.endsWith(".json")) continue;
+			const file = join(this.dir, name);
+			try {
+				const age = now - statSync(file).mtimeMs;
+				if (age < maxAgeMs) continue;
+				const parsed = readJson<Partial<SessionIdentity> | undefined>(file, undefined);
+				const pid = typeof parsed?.pid === "number" ? parsed.pid : undefined;
+				if (age >= maxRetentionMs || pid === undefined || !alive(pid)) {
+					unlinkSync(file);
+					removed++;
+				}
+			} catch {
+				// Ignore races with concurrent writers or removals.
+			}
+		}
+		return removed;
 	}
 
 	models(): Record<string, ModelInfo> {
@@ -144,7 +178,7 @@ export class UsageStore {
 		writeJsonAtomic(this.path("models.json"), models);
 	}
 
-	private tail<T>(name: string, limit: number): T[] {
+	private tail<T>(name: string, limit: number, sinceMs?: number): T[] {
 		const file = this.path(name);
 		if (limit <= 0 || !existsSync(file)) return [];
 		const fd = openSync(file, "r");
@@ -160,6 +194,22 @@ export class UsageStore {
 				chunks.unshift(chunk);
 				position -= length;
 				for (const byte of chunk) if (byte === 10) newlineCount++;
+				if (sinceMs !== undefined && position > 0) {
+					const chunkText = chunk.toString("utf8");
+					const firstNl = chunkText.indexOf("\n");
+					if (firstNl !== -1) {
+						const secondNl = chunkText.indexOf("\n", firstNl + 1);
+						const firstComplete = secondNl === -1 ? chunkText.slice(firstNl + 1) : chunkText.slice(firstNl + 1, secondNl);
+						if (firstComplete) {
+							try {
+								const parsed = JSON.parse(firstComplete) as { t?: unknown };
+								if (typeof parsed.t === "number" && parsed.t < sinceMs) break;
+							} catch {
+								// Keep scanning if this line is malformed.
+							}
+						}
+					}
+				}
 			}
 			if (position > 0) {
 				const previousByte = Buffer.alloc(1);
