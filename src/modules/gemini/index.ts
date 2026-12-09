@@ -69,6 +69,6 @@ export default function geminiModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("before_agent_start", (event, ctx) => {
 		if (event.systemPromptOptions?.customPrompt) return undefined;
 		const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);
-		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt };
+		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
 	}, { previewSafe: true });
 }

@@ -66,6 +66,6 @@ export default function geminiModule(pi, _hub) {
         if (event.systemPromptOptions?.customPrompt)
             return undefined;
         const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);
-        return systemPrompt === event.systemPrompt ? undefined : { systemPrompt };
+        return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
     }, { previewSafe: true });
 }

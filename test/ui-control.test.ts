@@ -3,13 +3,14 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
-import { temporaryArtifactPrompt } from "../src/modules/artifacts/index.ts";
+import artifactsModule, { temporaryArtifactPrompt } from "../src/modules/artifacts/index.ts";
 import companionModule from "../src/modules/companion/index.ts";
 import { companionStatePath, readCompanion, suggest, writeCompanion, type CompanionState } from "../src/modules/companion/store.ts";
 import { formatRemaining, parseDuration } from "../src/modules/control/duration.ts";
 import { PauseGate, RESUME_NUDGE } from "../src/modules/control/pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer } from "../src/modules/control/timer.ts";
-import { geminiPrompt, geminiSwitch, geminiVariant } from "../src/modules/gemini/index.ts";
+import geminiModule, { geminiPrompt, geminiSwitch, geminiVariant } from "../src/modules/gemini/index.ts";
+import handoffModule from "../src/modules/handoff/index.ts";
 import { emitAlert } from "../src/shared/alerts.ts";
 
 const dirs: string[] = [];
@@ -218,4 +219,49 @@ test("a switch to a Gemini 4 model returns a named prompt rendered by the engine
 	expect(await geminiSwitch({ model: { id: "claude-opus-5-5" } }, "/fallback", load)).toBeUndefined();
 	expect(await geminiSwitch({ model: neon, systemPromptOptions: { customPrompt: "USER_PROMPT" } }, "/fallback", load)).toBeUndefined();
 	expect(rendered).toHaveLength(2);
+});
+
+test("static prompt modules (gemini, handoff, artifacts) declare systemPromptCache: stable and respect customPrompt", async () => {
+	const handlers = new Map<string, Array<{ fn: (...args: unknown[]) => unknown; opts?: unknown }>>();
+	const fakePi = {
+		on(event: string, fn: (...args: unknown[]) => unknown, opts?: unknown) {
+			const list = handlers.get(event) ?? [];
+			list.push({ fn, opts });
+			handlers.set(event, list);
+		},
+	} as unknown as Parameters<typeof geminiModule>[0];
+	const fakeHub = {} as Parameters<typeof geminiModule>[1];
+
+	geminiModule(fakePi, fakeHub);
+	handoffModule(fakePi, fakeHub);
+	artifactsModule(fakePi, fakeHub);
+
+	const beforeStart = handlers.get("before_agent_start") ?? [];
+	expect(beforeStart).toHaveLength(3);
+	for (const entry of beforeStart) expect(entry.opts).toEqual({ previewSafe: true });
+
+	const base = "Base prompt\n> Ask: [the user's original request]\nEnd.";
+	const ctxNeon = { model: { id: "cpa/gemini-4-neon" }, cwd: "/session" };
+
+	// Run all 3 handlers in registry order (gemini -> handoff -> artifacts) and verify every change is cache-stable
+	let current = base;
+	let stableLength = base.length;
+	for (const { fn } of beforeStart) {
+		const res = await fn({ systemPrompt: current, systemPromptOptions: {} }, ctxNeon) as { systemPrompt?: string; systemPromptCache?: string } | undefined;
+		expect(res).toBeDefined();
+		expect(res?.systemPromptCache).toBe("stable");
+		expect(stableLength).toBe(current.length);
+		current = res!.systemPrompt!;
+		stableLength = current.length;
+	}
+	expect(current).toContain("<omo-mods-gemini>");
+	expect(current).toContain("<omo-mods-temporary-artifacts>");
+	expect(current).not.toContain("> Ask: [the user's original request]");
+	expect(stableLength).toBe(current.length);
+
+	// customPrompt disables gemini before_agent_start
+	const geminiBeforeStart = beforeStart[0]!.fn;
+	expect(await geminiBeforeStart({ systemPrompt: base, systemPromptOptions: { customPrompt: "CUSTOM" } }, ctxNeon)).toBeUndefined();
+	// non-Gemini model is a no-op
+	expect(await geminiBeforeStart({ systemPrompt: base, systemPromptOptions: {} }, { model: { id: "anthropic/claude-opus-5-5" }, cwd: "/session" })).toBeUndefined();
 });

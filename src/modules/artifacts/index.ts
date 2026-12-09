@@ -16,6 +16,6 @@ export function temporaryArtifactPrompt(systemPrompt: string): string {
 export default function artifactsModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("before_agent_start", (event) => {
 		const systemPrompt = temporaryArtifactPrompt(event.systemPrompt);
-		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt };
+		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
 	}, { previewSafe: true });
 }
