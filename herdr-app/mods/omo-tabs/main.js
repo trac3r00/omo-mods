@@ -118,7 +118,7 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "plugins", "web"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "runners", "plugins", "web"];
     this.syncPanel(space, panel, body, enabled);
     this.syncWidth(panel, body);
     this.revealOmo(space, shown, panel, body);
@@ -143,6 +143,7 @@ export default class Tabs extends View {
       .child(panelButton("omo", "OmO", "mods/omo-tabs/list-checks.svg"))
       .child(panelButton("quota", "Quota", "mods/omo-tabs/gauge.svg"))
       .child(panelButton("omo-agents", "Agents", "mods/omo-tabs/bot.svg"))
+      .child(panelButton("runners", "Runners", "mods/omo-tabs/server.svg"))
       .child(panelButton("plugins", "Plugins", "mods/omo-tabs/puzzle.svg"))
       .child(panelButton("web", "Web", "mods/omo-tabs/web.svg"))
       .when(window()?.buttons, el => el.child(button("minimize", "−", () => run("window.minimize")))

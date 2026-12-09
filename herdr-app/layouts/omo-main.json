@@ -359,6 +359,13 @@
                           }
                         },
                         {
+                          "id": "runners",
+                          "type": "block",
+                          "content": {
+                            "mod": "omo-runners"
+                          }
+                        },
+                        {
                           "id": "plugins",
                           "type": "block",
                           "content": {

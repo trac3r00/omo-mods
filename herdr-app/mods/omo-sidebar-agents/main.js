@@ -158,11 +158,13 @@ export default class Agents extends View {
     this.hudStale = new Set();
     this.hudLoading = new Set();
 
-    cx.spawn(async (cx) => {
-      const r = await exec("hostname", ["-s"]).catch(() => null);
-      this.host = r?.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
-      cx.notify();
-    });
+    if (!checking()) {
+      cx.spawn(async (cx) => {
+        const r = await exec("hostname", ["-s"]).catch(() => null);
+        this.host = r?.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+        cx.notify();
+      });
+    }
 
     cx.spawn(async (cx) => {
       this.dir = await dataDir();

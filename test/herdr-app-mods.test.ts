@@ -31,6 +31,7 @@ test("installs the shipped files and data paths, then writes nothing while they 
 		join("mods", "omo-plugins", "paths.json"),
 		join("mods", "omo-quota", "main.js"),
 		join("mods", "omo-quota", "paths.json"),
+		join("mods", "omo-runners", "paths.json"),
 		join("mods", "omo-session", "paths.json"),
 		join("mods", "omo-web", "paths.json"),
 	]);
