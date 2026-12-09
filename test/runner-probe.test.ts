@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { probeAll, probeRunner, type Exec } from "../src/modules/runner/remote.ts";
+import { parseProbe, PROBE_SCRIPT, probeAll, probeRunner, type Exec } from "../src/modules/runner/remote.ts";
 import { leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { writeOwner } from "../src/modules/dashboard/config.ts";
@@ -37,6 +37,29 @@ test("overlapping refreshes and duplicate runners share a bounded remote scan", 
 	await probeRunner({ name: "r1" }, exec);
 	expect(calls).toHaveLength(2);
 });
+
+test("a crashed probe reports its error, not bun's source frame", async () => {
+	const stderr = "1 | \n2 | const fs = require(\"node:fs\");\n6 | const load1 = Number(fs.readFileSync(\"/proc/loadavg\"));\n                            ^\nENOENT: no such file or directory, open '/proc/loadavg'\n";
+	const [status] = await probeAll([{ name: "r-crash" }], async () => ({ code: 1, stdout: "", stderr }));
+	expect(status?.up).toBe(false);
+	expect(status?.error).toBe("ENOENT: no such file or directory, open '/proc/loadavg'");
+});
+
+test("the probe script reports host facts on the platform it runs on", async () => {
+	// An empty home keeps the scan off this machine's own transcripts.
+	const child = spawn(process.execPath, ["-e", PROBE_SCRIPT], { env: { ...process.env, HOME: temporary() }, stdio: ["ignore", "pipe", "pipe"] });
+	let out = "";
+	let err = "";
+	child.stdout.on("data", (data) => { out += data; });
+	child.stderr.on("data", (data) => { err += data; });
+	expect((await once(child, "close"))[0], err).toBe(0);
+	const facts = parseProbe(out);
+	expect(facts.cores).toBeGreaterThan(0);
+	expect(facts.load1).toBeGreaterThanOrEqual(0);
+	expect(facts.totalMb).toBeGreaterThan(0);
+	expect(facts.availMb).toBeGreaterThan(0);
+	expect(facts.sessions).toEqual([]);
+}, 30_000);
 
 test("independent processes use one lease and reuse its result until the TTL expires", async () => {
 	const dir = temporary();

@@ -1,26 +1,24 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { remoteHome, sshTarget } from "./config.js";
-const execFileAsync = promisify(execFile);
-export const defaultExec = async (argv, options = {}) => {
+// Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
+export const defaultExec = (argv, options = {}) => {
     const [file, ...args] = argv;
     if (!file)
-        return { code: 1, stdout: "", stderr: "empty command" };
-    try {
-        const pending = execFileAsync(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 });
-        pending.child.stdin?.end(options.input);
-        const result = await pending;
-        return { code: 0, stdout: result.stdout, stderr: result.stderr };
-    }
-    catch (error) {
-        const e = error;
-        return { code: typeof e.code === "number" ? e.code : 1, stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? String(error) };
-    }
+        return Promise.resolve({ code: 1, stdout: "", stderr: "empty command" });
+    return new Promise((resolve) => {
+        const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+            if (!error)
+                return resolve({ code: 0, stdout, stderr });
+            const code = error.code;
+            resolve({ code: typeof code === "number" ? code : 1, stdout, stderr: stderr || error.message });
+        });
+        child.stdin?.end(options.input);
+    });
 };
 export function sshArgv(runner, remote, extra = []) {
     return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ...extra, sshTarget(runner), remote];
@@ -36,22 +34,35 @@ export function expandSessionPath(path, session) {
 /**
  * Runs on the runner under bun (which every runner has for omo) and prints one JSON document: host facts
  * plus every omo process with its cwd, and the newest session transcript per cwd with its title, workflow and last reply.
- * Kept as plain JS so the same text runs on Node-less hosts.
+ * Kept as plain JS so the same text runs on Node-less hosts. Load, memory and process cwds come from
+ * /proc on Linux; macOS has none, so there they come from os, sysctl and lsof.
  */
 export const PROBE_SCRIPT = String.raw `
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), cp = require("node:child_process");
 const home = os.homedir();
 const sessionsRoot = path.join(home, ".omo", "agent", "sessions");
 const sh = (c) => { try { return cp.execSync(c, { encoding: "utf8", timeout: 5000 }); } catch { return ""; } };
-const load1 = Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
-const mem = fs.readFileSync("/proc/meminfo", "utf8");
+const mac = process.platform === "darwin";
+const load1 = mac ? os.loadavg()[0] : Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+const mem = mac ? "" : fs.readFileSync("/proc/meminfo", "utf8");
 const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
 const omoVersion = sh(home + "/.bun/bin/omo --version").trim().split("\n")[0];
-const procs = sh("ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => /senpi\/dist\/bundle\/cli\.js/.test(l) && !/\s(--print|--mode\s+rpc)\b/.test(l));
+const totalMb = mac ? Math.round(os.totalmem() / 1048576) : Math.round(memKb("MemTotal") / 1024);
+// macOS keeps almost no page free; kern.memorystatus_level is the percentage of memory it can still hand out.
+const availMb = mac ? Math.round((totalMb * Number(sh("sysctl -n kern.memorystatus_level"))) / 100) : Math.round(memKb("MemAvailable") / 1024);
+const procs = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => /senpi\/dist\/bundle\/cli\.js/.test(l) && !/\s(--print|--mode\s+rpc)\b/.test(l));
+const cwds = {};
+if (mac && procs.length) {
+  let owner = "";
+  for (const l of sh("/usr/sbin/lsof -a -d cwd -Fpn -p " + procs.map((p) => p.split(" ")[0]).join(",") + " 2>/dev/null || true").split("\n")) {
+    if (l[0] === "p") owner = l.slice(1);
+    else if (l[0] === "n") cwds[owner] = l.slice(1);
+  }
+}
 const live = [];
 for (const line of procs) {
   const [pid, etimes] = line.split(/\s+/);
-  let cwd = ""; try { cwd = fs.readlinkSync("/proc/" + pid + "/cwd"); } catch {}
+  let cwd = ""; try { cwd = mac ? cwds[pid] || "" : fs.readlinkSync("/proc/" + pid + "/cwd"); } catch {}
   live.push({ pid: Number(pid), etimes: Number(etimes), cwd });
 }
 const key = (cwd) => "--" + cwd.replace(/^\//, "").replace(/\//g, "-") + "--";
@@ -117,7 +128,7 @@ try {
     } catch {}
   }
 } catch {}
-process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb: Math.round(memKb("MemAvailable") / 1024), totalMb: Math.round(memKb("MemTotal") / 1024), omoVersion, sessions, handoffs }));
+process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb, totalMb, omoVersion, sessions, handoffs }));
 `;
 const inFlight = new WeakMap();
 export const PROBE_INTERVAL_MS = 30_000;
@@ -242,8 +253,9 @@ export function rankRunners(statuses) {
 export function shellQuote(text) {
     return `'${text.replace(/'/g, `'\\''`)}'`;
 }
+/** First meaningful line; skips the source frame (`1 | code`, `   ^`) bun prints before a script's error. */
 function firstLine(text) {
-    return text.trim().split("\n")[0] ?? "";
+    return text.split("\n").map((line) => line.trim()).find((line) => line && !/^\d+ \|/.test(line) && !/^\^+$/.test(line)) ?? "";
 }
 function todoCount(value) {
     if (typeof value !== "object" || value === null)
