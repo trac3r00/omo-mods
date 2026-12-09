@@ -1,0 +1,226 @@
+diff --git a/README.md b/README.md
+index b67f183..465ba45 100644
+--- a/README.md
++++ b/README.md
+@@ -198,6 +198,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
+ | `omo-mods upgrade [version\|latest\|beta\|installed\|reviewed] [--no-wait\|--force\|--when-idle] [--allow-unreviewed]` | Update OmO and apply reviewed repairs; explicit manual opt-in permits a stock unreviewed release |
+ | `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
+ | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
++| `omo-mods model-blacklist [status\|set <JSON array>\|block\|allow <provider/model>\|clear]` | Edit the `/model-blacklist` rules from a shell; a fresh OmO process applies them |
+ | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
+ | `omo-mods proxy start\|stop\|status [--provider opencode-go] [--port N]` | OpenGateway proxy: forwards scheduled ultrafast models at any discount, returns `429` + `Retry-After` at list price or above; `--provider opencode-go` selects the independent Go recovery gateway |
+ | `omo-mods activity [--watch]` | Background tasks and Herdr agents |
+diff --git a/bin/omo-mods.ts b/bin/omo-mods.ts
+index 00d7e63..8d4477e 100644
+--- a/bin/omo-mods.ts
++++ b/bin/omo-mods.ts
+@@ -21,6 +21,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
+ } else if (process.argv[2] === "repair") {
+ 	const { repairCommand } = await import("../src/modules/repair/index.ts");
+ 	process.exitCode = await repairCommand(process.argv.slice(3));
++} else if (process.argv[2] === "model-blacklist") {
++	const { modelBlacklistCommand } = await import("../src/modules/model-blacklist/cli.ts");
++	process.exitCode = modelBlacklistCommand(process.argv.slice(3));
+ } else if (process.argv[2] === "hotfix") {
+ 	const [{ hotfixCommand }, { locateRepairEngine }, { resolveAgentDir }] = await Promise.all([import("../src/modules/repair/hotfix.ts"), import("../src/modules/repair/engine.ts"), import("../src/shared/paths.ts")]);
+ 	process.exitCode = await hotfixCommand(process.argv.slice(3), () => locateRepairEngine(), resolveAgentDir());
+@@ -121,6 +124,7 @@ const HELP = `omo-mods - add-ons for OmO
+   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
+   omo-mods usage pin <provider> <name> | auto <provider>  Select a subscription account or resume automatic routing
+   omo-mods usage pins --json                            Live subscription pins and account names (no secrets)
++  omo-mods model-blacklist [status|set <JSON array>|block|allow <provider/model>|clear]  Models kept out of OmO's routing (same rules as /model-blacklist); a fresh OmO process applies changes
+   omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
+   omo-mods activity [--watch]                           Background tasks and Herdr agents
+   omo-mods dashboard agent --owner PANE               A subagent or background job's live tab view
+diff --git a/dist/bin/omo-mods.js b/dist/bin/omo-mods.js
+index f2a456c..94fe9c0 100644
+--- a/dist/bin/omo-mods.js
++++ b/dist/bin/omo-mods.js
+@@ -18,6 +18,10 @@ else if (process.argv[2] === "repair") {
+     const { repairCommand } = await import("../src/modules/repair/index.js");
+     process.exitCode = await repairCommand(process.argv.slice(3));
+ }
++else if (process.argv[2] === "model-blacklist") {
++    const { modelBlacklistCommand } = await import("../src/modules/model-blacklist/cli.js");
++    process.exitCode = modelBlacklistCommand(process.argv.slice(3));
++}
+ else if (process.argv[2] === "hotfix") {
+     const [{ hotfixCommand }, { locateRepairEngine }, { resolveAgentDir }] = await Promise.all([import("../src/modules/repair/hotfix.js"), import("../src/modules/repair/engine.js"), import("../src/shared/paths.js")]);
+     process.exitCode = await hotfixCommand(process.argv.slice(3), () => locateRepairEngine(), resolveAgentDir());
+@@ -120,6 +124,7 @@ async function dashboardMain() {
+   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
+   omo-mods usage pin <provider> <name> | auto <provider>  Select a subscription account or resume automatic routing
+   omo-mods usage pins --json                            Live subscription pins and account names (no secrets)
++  omo-mods model-blacklist [status|set <JSON array>|block|allow <provider/model>|clear]  Models kept out of OmO's routing (same rules as /model-blacklist); a fresh OmO process applies changes
+   omo-mods usage snapshot [--write path]                Versioned machine-readable snapshot; exit 0 ok, 3 stale, 4 all exhausted, 5 spend cap reached
+   omo-mods activity [--watch]                           Background tasks and Herdr agents
+   omo-mods dashboard agent --owner PANE               A subagent or background job's live tab view
+diff --git a/dist/src/modules/model-blacklist/cli.js b/dist/src/modules/model-blacklist/cli.js
+new file mode 100644
+index 0000000..f3e2c5c
+--- /dev/null
++++ b/dist/src/modules/model-blacklist/cli.js
+@@ -0,0 +1,35 @@
++import { mkdirSync, writeFileSync } from "node:fs";
++import { dirname } from "node:path";
++import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
++import { blacklistConfigPath, readBlacklistConfig, setModelBlocked } from "./config.js";
++export function modelBlacklistCommand(argv, dataDir = extensionDataDir(resolveAgentDir())) {
++    const path = blacklistConfigPath(dataDir);
++    const [action = "status", arg] = argv;
++    try {
++        let models;
++        if (action === "status") {
++            process.stdout.write(`Settings: ${path}\n${readBlacklistConfig(dataDir).models.join("\n")}\n`);
++            return 0;
++        }
++        else if (action === "clear")
++            models = [];
++        else if (action === "set") {
++            const parsed = JSON.parse(arg ?? "");
++            if (!Array.isArray(parsed))
++                throw new Error("set needs a JSON array");
++            models = parsed.map(String);
++        }
++        else if ((action === "block" || action === "allow") && arg)
++            models = setModelBlocked(readBlacklistConfig(dataDir).models, arg, action === "block");
++        else
++            throw new Error("usage: omo-mods model-blacklist [status|set|block|allow|clear]");
++        mkdirSync(dirname(path), { recursive: true });
++        writeFileSync(path, `${JSON.stringify({ models }, null, 2)}\n`);
++        process.stdout.write(`Saved. Restart OmO to apply.\n`);
++        return 0;
++    }
++    catch (error) {
++        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
++        return 1;
++    }
++}
+diff --git a/dist/src/modules/model-blacklist/config.js b/dist/src/modules/model-blacklist/config.js
+index 6491fe5..946b72e 100644
+--- a/dist/src/modules/model-blacklist/config.js
++++ b/dist/src/modules/model-blacklist/config.js
+@@ -78,3 +78,15 @@ export function blockedBy(model, patterns) {
+     }
+     return blocking;
+ }
++/**
++ * The rules with one model blocked or allowed, as the picker toggles it: its exact rules are dropped and an
++ * exact rule is appended only when the remaining rules decide otherwise. Allowing a model a wildcard blocks
++ * adds a `!` exception; the wildcard and its other models stay blocked.
++ */
++export function setModelBlocked(patterns, model, block) {
++    const exact = model.replace(/[\\*?[\]{}()!+@]/g, "\\$&");
++    const rules = patterns.filter((rule) => rule !== exact && rule !== `!${exact}`);
++    if ((blockedBy(model, rules) !== undefined) !== block)
++        rules.push(block ? exact : `!${exact}`);
++    return rules;
++}
+diff --git a/dist/src/modules/model-blacklist/index.js b/dist/src/modules/model-blacklist/index.js
+index efe5eb0..84cdd5a 100644
+--- a/dist/src/modules/model-blacklist/index.js
++++ b/dist/src/modules/model-blacklist/index.js
+@@ -1,5 +1,5 @@
+ import { extensionDataDir } from "../../shared/paths.js";
+-import { blacklistConfigPath, blockedBy, parseBlacklistConfig, readBlacklistConfig, writeBlacklistConfig } from "./config.js";
++import { blacklistConfigPath, blockedBy, parseBlacklistConfig, readBlacklistConfig, setModelBlocked, writeBlacklistConfig } from "./config.js";
+ import { applyModelBlacklist } from "./runtime.js";
+ const policyKey = Symbol.for("omo-mods.model-blacklist.runtime-policies");
+ const existingPolicies = Reflect.get(globalThis, policyKey);
+@@ -35,13 +35,8 @@ export default function modelBlacklistModule(pi, _hub) {
+                     },
+                     toggle: (model) => {
+                         const id = `${model.provider}/${model.id}`;
+-                        const exact = id.replace(/[\\*?[\]{}()!+@]/g, "\\$&");
+                         const saved = readBlacklistConfig(dataDir).models;
+-                        const allow = blockedBy(id, saved) !== undefined;
+-                        const rules = saved.filter((rule) => rule !== exact && rule !== `!${exact}`);
+-                        if ((blockedBy(id, rules) !== undefined) === allow)
+-                            rules.push(allow ? `!${exact}` : exact);
+-                        writeBlacklistConfig(dataDir, { models: rules });
++                        writeBlacklistConfig(dataDir, { models: setModelBlocked(saved, id, blockedBy(id, saved) === undefined) });
+                     },
+                 });
+             }
+diff --git a/src/modules/model-blacklist/cli.ts b/src/modules/model-blacklist/cli.ts
+new file mode 100644
+index 0000000..c9aed57
+--- /dev/null
++++ b/src/modules/model-blacklist/cli.ts
+@@ -0,0 +1,29 @@
++import { mkdirSync, writeFileSync } from "node:fs";
++import { dirname } from "node:path";
++import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
++import { blacklistConfigPath, readBlacklistConfig, setModelBlocked } from "./config.ts";
++
++export function modelBlacklistCommand(argv: readonly string[], dataDir = extensionDataDir(resolveAgentDir())): number {
++	const path = blacklistConfigPath(dataDir);
++	const [action = "status", arg] = argv;
++	try {
++		let models: string[];
++		if (action === "status") {
++			process.stdout.write(`Settings: ${path}\n${readBlacklistConfig(dataDir).models.join("\n")}\n`);
++			return 0;
++		} else if (action === "clear") models = [];
++		else if (action === "set") {
++			const parsed: unknown = JSON.parse(arg ?? "");
++			if (!Array.isArray(parsed)) throw new Error("set needs a JSON array");
++			models = parsed.map(String);
++		} else if ((action === "block" || action === "allow") && arg) models = setModelBlocked(readBlacklistConfig(dataDir).models, arg, action === "block");
++		else throw new Error("usage: omo-mods model-blacklist [status|set|block|allow|clear]");
++		mkdirSync(dirname(path), { recursive: true });
++		writeFileSync(path, `${JSON.stringify({ models }, null, 2)}\n`);
++		process.stdout.write(`Saved. Restart OmO to apply.\n`);
++		return 0;
++	} catch (error) {
++		process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
++		return 1;
++	}
++}
+diff --git a/src/modules/model-blacklist/config.ts b/src/modules/model-blacklist/config.ts
+index b77e5c2..f5c27b9 100644
+--- a/src/modules/model-blacklist/config.ts
++++ b/src/modules/model-blacklist/config.ts
+@@ -84,3 +84,15 @@ export function blockedBy(model: string, patterns: readonly string[]): string |
+ 	}
+ 	return blocking;
+ }
++
++/**
++ * The rules with one model blocked or allowed, as the picker toggles it: its exact rules are dropped and an
++ * exact rule is appended only when the remaining rules decide otherwise. Allowing a model a wildcard blocks
++ * adds a `!` exception; the wildcard and its other models stay blocked.
++ */
++export function setModelBlocked(patterns: readonly string[], model: string, block: boolean): string[] {
++	const exact = model.replace(/[\\*?[\]{}()!+@]/g, "\\$&");
++	const rules = patterns.filter((rule) => rule !== exact && rule !== `!${exact}`);
++	if ((blockedBy(model, rules) !== undefined) !== block) rules.push(block ? exact : `!${exact}`);
++	return rules;
++}
+diff --git a/src/modules/model-blacklist/index.ts b/src/modules/model-blacklist/index.ts
+index bf5c10a..6b7032b 100644
+--- a/src/modules/model-blacklist/index.ts
++++ b/src/modules/model-blacklist/index.ts
+@@ -1,7 +1,7 @@
+ import type { ExtensionAPI, ModelRegistry } from "@code-yeongyu/senpi";
+ import type { Hub } from "../../hub/hub.ts";
+ import { extensionDataDir } from "../../shared/paths.ts";
+-import { blacklistConfigPath, blockedBy, parseBlacklistConfig, readBlacklistConfig, writeBlacklistConfig } from "./config.ts";
++import { blacklistConfigPath, blockedBy, parseBlacklistConfig, readBlacklistConfig, setModelBlocked, writeBlacklistConfig } from "./config.ts";
+ import { applyModelBlacklist, type BlockedModel } from "./runtime.ts";
+ 
+ type RuntimePolicy = {
+@@ -46,12 +46,8 @@ export default function modelBlacklistModule(pi: ExtensionAPI, _hub: Hub): void
+ 					},
+ 					toggle: (model: typeof models[number]) => {
+ 						const id = `${model.provider}/${model.id}`;
+-						const exact = id.replace(/[\\*?[\]{}()!+@]/g, "\\$&");
+ 						const saved = readBlacklistConfig(dataDir).models;
+-						const allow = blockedBy(id, saved) !== undefined;
+-						const rules = saved.filter((rule) => rule !== exact && rule !== `!${exact}`);
+-						if ((blockedBy(id, rules) !== undefined) === allow) rules.push(allow ? `!${exact}` : exact);
+-						writeBlacklistConfig(dataDir, { models: rules });
++						writeBlacklistConfig(dataDir, { models: setModelBlocked(saved, id, blockedBy(id, saved) === undefined) });
+ 					},
+ 				});
+ 			}

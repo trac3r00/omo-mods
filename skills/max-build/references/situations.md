@@ -5,7 +5,7 @@ long runs). Pick every row TASK matches; rows stack.
 Core workflows live inside `max-build`'s own references so you do not need to
 switch skills for routine coding, research, browsing, UI, data, git, or QA.
 Load an external custom skill only when a specialized domain adapter (e.g.
-`opencua`, `vaultwarden`, `moffice`, `pptx`, `$qa ci-test-rebuild`) is needed,
+`opencua`, `vaultwarden`, `moffice`, `pptx`, `$max-test ci-test-rebuild`) is needed,
 and always honor standing choices in memory or agreements.
 
 ## By intent
@@ -19,7 +19,7 @@ and always honor standing choices in memory or agreements.
 | Refactor or cleanup | M | [embedded-playbooks.md](embedded-playbooks.md) #1 & #5 (LSP + ast-grep + anti-slop) | behavior unchanged: tests green before and after | imports, docs naming moved symbols |
 | UI, page, or TUI | S-M | [ui-probe.md](ui-probe.md) (TUI: [embedded-playbooks.md](embedded-playbooks.md) #3); [finished-product.md](finished-product.md) for a multi-screen product | committed layout test + desktop/mobile screenshots inspected once per judgment | component docs, README |
 | Parser, codec, protocol, state machine | M | [embedded-playbooks.md](embedded-playbooks.md) #1, [oracles.md](oracles.md) | calibrated property campaign with counts & shrunk repros | regression corpus, contract docs |
-| Tests or CI slow, flaky or bloated | M | [qa-testing-ci.md](qa-testing-ci.md), [karpathy.md](karpathy.md), `$qa ci-test-rebuild` | before/after timings on same machine, V0-V3 budgets, failure digests | CI config, test scripts, docs |
+| Tests or CI slow, flaky or bloated | M | [qa-testing-ci.md](qa-testing-ci.md), [karpathy.md](karpathy.md), `$max-test ci-test-rebuild` | before/after timings on same machine, V0-V3 budgets, failure digests | CI config, test scripts, docs |
 | Optimization, perf, or eval hill-climbing | M-L | [karpathy.md](karpathy.md) autoresearch loop, [embedded-playbooks.md](embedded-playbooks.md) #4 | fixed-budget baseline, immutable oracle, keep/discard TSV ratchet | benchmark scripts, perf docs |
 | Deep research or contested investigation | M-L | [research-browsing.md](research-browsing.md) #1 (embedded `ulw-research`) | team saturation, claim graph, code-verified claims, debate log, inline visual report | synthesis + cited report |
 | Blocked URL, Cloudflare/WAF, signed-in web | S-M | [research-browsing.md](research-browsing.md) #2 (embedded `ultimate-browsing` + `browser`) | observed snapshot/screenshot/JSON proof, snapshot timestamps | none |

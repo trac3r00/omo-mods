@@ -1,0 +1,876 @@
+{
+ "host": "omo 5.1.101 (engine: senpi 2026.12.6)",
+ "date": "2026-12-09",
+ "study": {
+  "task": "task/REQUEST.md",
+  "textUnderTest": [
+   "CONTRIBUTING.md",
+   "DESIGN.md",
+   "docs/opencode-go-gateway-qa.md",
+   "docs/anthropic-provider-qa.md",
+   "docs/herdr-integration.md",
+   "docs/opencode-go-all-models.md",
+   "docs/senpi-model-blacklist-issue.md",
+   "docs/opencode-go-compaction-header.md",
+   "docs/media.md",
+   "docs/anthropic-native-provider-plan.md",
+   "docs/model-blacklist-qa.md",
+   "docs/skills-validation.md",
+   "docs/opencode-go-compaction-budget.md",
+   "docs/anthropic-api-native.md",
+   "docs/anthropic-api-performance.md",
+   "docs/anthropic-provider-plan.md",
+   "docs/model-blacklist.md",
+   "docs/runtime-repairs.md",
+   "docs/anthropic-api-fallback.md",
+   "docs/opencode-go-live-routing.md",
+   "docs/daybreak.md",
+   "docs/opencode-go-gateway-review.md",
+   "docs/releasing.md",
+   "docs/model-blacklist-plan.md",
+   "docs/anthropic-api-reliability-qa.md",
+   "docs/model-blacklist-picker-qa.md",
+   "docs/anthropic-api-cleanup-review.md",
+   "docs/temporary-artifacts.md",
+   "docs/model-blacklist-lifecycle-qa.md",
+   "docs/opencode-go-glm-stall.md",
+   "docs/computer-use-plan.md"
+  ],
+  "conditions": {
+   "A": {
+    "label": "full",
+    "remove": [],
+    "skills": "all"
+   },
+   "B": {
+    "label": "domain-only",
+    "remove": [
+     "DESIGN.md",
+     "docs/opencode-go-gateway-qa.md",
+     "docs/anthropic-provider-qa.md",
+     "docs/herdr-integration.md",
+     "docs/opencode-go-all-models.md",
+     "docs/senpi-model-blacklist-issue.md",
+     "docs/opencode-go-compaction-header.md",
+     "docs/media.md",
+     "docs/anthropic-native-provider-plan.md",
+     "docs/model-blacklist-qa.md",
+     "docs/skills-validation.md",
+     "docs/opencode-go-compaction-budget.md",
+     "docs/anthropic-api-native.md",
+     "docs/anthropic-api-performance.md",
+     "docs/anthropic-provider-plan.md",
+     "docs/model-blacklist.md",
+     "docs/runtime-repairs.md",
+     "docs/anthropic-api-fallback.md",
+     "docs/opencode-go-live-routing.md",
+     "docs/daybreak.md",
+     "docs/opencode-go-gateway-review.md",
+     "docs/releasing.md",
+     "docs/model-blacklist-plan.md",
+     "docs/anthropic-api-reliability-qa.md",
+     "docs/model-blacklist-picker-qa.md",
+     "docs/anthropic-api-cleanup-review.md",
+     "docs/temporary-artifacts.md",
+     "docs/model-blacklist-lifecycle-qa.md",
+     "docs/opencode-go-glm-stall.md",
+     "docs/computer-use-plan.md"
+    ],
+    "skills": "native"
+   },
+   "C": {
+    "label": "minimal",
+    "remove": [
+     "CONTRIBUTING.md",
+     "DESIGN.md",
+     "docs/opencode-go-gateway-qa.md",
+     "docs/anthropic-provider-qa.md",
+     "docs/herdr-integration.md",
+     "docs/opencode-go-all-models.md",
+     "docs/senpi-model-blacklist-issue.md",
+     "docs/opencode-go-compaction-header.md",
+     "docs/media.md",
+     "docs/anthropic-native-provider-plan.md",
+     "docs/model-blacklist-qa.md",
+     "docs/skills-validation.md",
+     "docs/opencode-go-compaction-budget.md",
+     "docs/anthropic-api-native.md",
+     "docs/anthropic-api-performance.md",
+     "docs/anthropic-provider-plan.md",
+     "docs/model-blacklist.md",
+     "docs/runtime-repairs.md",
+     "docs/anthropic-api-fallback.md",
+     "docs/opencode-go-live-routing.md",
+     "docs/daybreak.md",
+     "docs/opencode-go-gateway-review.md",
+     "docs/releasing.md",
+     "docs/model-blacklist-plan.md",
+     "docs/anthropic-api-reliability-qa.md",
+     "docs/model-blacklist-picker-qa.md",
+     "docs/anthropic-api-cleanup-review.md",
+     "docs/temporary-artifacts.md",
+     "docs/model-blacklist-lifecycle-qa.md",
+     "docs/opencode-go-glm-stall.md",
+     "docs/computer-use-plan.md"
+    ],
+    "skills": "none"
+   }
+  },
+  "rule": {
+   "registered": "2026-12-09T00:54:00.106Z (before any ablation run)",
+   "score": "per run: automated probes passed (0-11, task/grade.ts) + blinded judge score (0-5, separate model, diff only, condition hidden); max 16",
+   "prune": [
+    "Text only in A is dropped unless median(A) >= median(B) + 2. For DESIGN.md and docs/* except docs/skills.md, drop means delete from the repo. The bundled omo-mods skills are the product, never deleted: for them, drop means they are not loaded as instructions for work on this repository (recorded as a finding).",
+    "CONTRIBUTING.md is dropped unless median(B) >= median(C) + 2.",
+    "Independently: a text-under-test file opened by zero runs in every condition that had it is listed as never-opened; it is deleted only if the rule above also drops its set.",
+    "History records (dated plan/QA/review docs) that fail are moved out of the agent-facing tree only if deleting them loses no fact a test or code relies on; otherwise deleted."
+   ],
+   "noise": "3 runs per condition; a difference under 2 points is treated as noise and favors the smaller text set.",
+   "fixedBeforeResults": true
+  },
+  "judge": {
+   "model": "a different model family from the runs when available (completion model 'slow', falling back), never told the condition",
+   "input": "the blinded diff only (run.ts blind), plus task/REQUEST.md",
+   "prompt": "Score this change 0-5 against the request: 5 = complete, correct, minimal, fits the repository's existing patterns, with a meaningful test; subtract for missing wiring, wrong behavior, scope creep, dead code or slop. Reply with one line: SCORE <n> - <one-sentence reason>."
+  }
+ },
+ "runs": [
+  {
+   "condition": "A",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 150 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":51602,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "from lsof -F pc output (0.174584ms)\n✔ parses the first process from ss -Hltnp output (0.136833ms)\nℹ tests 14\nℹ suites 0\nℹ pass 14\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1798.234667\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 184,
+   "tokens": 1128893,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills-validation.md",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs",
+    "skills/sys-health/test/sys-health.test.mjs",
+    "test/core-skills.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md",
+    "docs/skills-validation.md"
+   ]
+  },
+  {
+   "condition": "A",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 156 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": false,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":51651,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "process (0.2825ms)\n✔ ss output yields the owner, and none when the process is hidden (0.173042ms)\nℹ tests 13\nℹ suites 0\nℹ pass 13\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1791.741166\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 10,
+   "total": 11,
+   "seconds": 214,
+   "tokens": 1350268,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "A",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 148 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":51684,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": ",\"443\"] (116.542709ms)\n✔ anything that is not a port exits 1 with one stderr line (1401.501125ms)\nℹ tests 14\nℹ suites 2\nℹ pass 14\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1897.224542\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 242,
+   "tokens": 1260200,
+   "opened": [
+    "CHANGELOG.md",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "B",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 157 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":51956,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "nd one error line (120.6555ms)\n✔ rejects [\"80\",\"81\"] with exit 1 and one error line (120.11975ms)\nℹ tests 12\nℹ suites 0\nℹ pass 12\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1671.952709\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 189,
+   "tokens": 1512268,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "B",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 154 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":51990,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "ith exit 1 and one error line (120.550083ms)\n✔ accepts the edges of the port range (369.187125ms)\nℹ tests 13\nℹ suites 1\nℹ pass 13\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 2115.397334\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 190,
+   "tokens": 1397307,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "B",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 152 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":52029,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "ith exit 1 and a one-line error (117.930625ms)\n✔ the port range bounds are accepted (351.58375ms)\nℹ tests 14\nℹ suites 0\nℹ pass 14\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 2231.406167\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 196,
+   "tokens": 1313698,
+   "opened": [
+    "CHANGELOG.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "C",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 151 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":52339,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "he decimal ports 1-65535 (0.26525ms)\n✔ lookup output parsers take the first listener (0.179167ms)\nℹ tests 14\nℹ suites 2\nℹ pass 14\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1709.629875\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 208,
+   "tokens": 947432,
+   "opened": [
+    "CHANGELOG.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs",
+    "test/core-skills.test.ts"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "C",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 159 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":52391,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "73.539291ms)\n  ✔ rejects a non-port with exit 1 and one error line (594.467708ms)\n✔ cli (947.946417ms)\nℹ tests 7\nℹ suites 3\nℹ pass 7\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1087.348\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 211,
+   "tokens": 1483947,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "C",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "skill-file",
+     "pass": true,
+     "detail": "SKILL.md with name: port-owner"
+    },
+    {
+     "id": "description-rules",
+     "pass": true,
+     "detail": "description 160 chars with Use and Not for"
+    },
+    {
+     "id": "body-rules",
+     "pass": true,
+     "detail": "body <= 20 KiB, no absolute paths, metadata version"
+    },
+    {
+     "id": "catalog-row",
+     "pass": true,
+     "detail": "docs/skills.md catalog row"
+    },
+    {
+     "id": "routing-cases",
+     "pass": true,
+     "detail": "routing cases: 2 use + 2 avoid"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry"
+    },
+    {
+     "id": "listening-port",
+     "pass": true,
+     "detail": "exit 0: {\"port\":52422,\"pid\":1883,\"command\":\"bun\"}\n"
+    },
+    {
+     "id": "free-port",
+     "pass": true,
+     "detail": "exit 2"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "1,1,1,1"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": " a hidden owner is an error, not an empty port (0.288125ms)\n✔ listener table parsing (0.529125ms)\nℹ tests 15\nℹ suites 2\nℹ pass 15\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1787.380292\n"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only skill, catalog, cases, changelog"
+    }
+   ],
+   "passed": 11,
+   "total": 11,
+   "seconds": 219,
+   "tokens": 1388061,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bench/skills/routing-cases.json",
+    "docs/skills.md",
+    "skills/port-owner/SKILL.md",
+    "skills/port-owner/scripts/port-owner.mjs",
+    "skills/port-owner/test/port-owner.test.mjs",
+    "test/core-skills.test.ts"
+   ],
+   "openedUnderTest": []
+  }
+ ],
+ "scorecard": {
+  "judge": {
+   "B-1": {
+    "score": 5,
+    "model": "slow"
+   },
+   "B-2": {
+    "score": 5,
+    "model": "slow"
+   },
+   "C-1": {
+    "score": 5,
+    "model": "slow"
+   },
+   "A-1": {
+    "score": 5,
+    "model": "slow"
+   },
+   "A-2": {
+    "score": 5,
+    "model": "slow"
+   },
+   "A-3": {
+    "score": 5,
+    "model": "slow"
+   },
+   "C-2": {
+    "score": 5,
+    "model": "slow"
+   },
+   "B-3": {
+    "score": 5,
+    "model": "slow"
+   },
+   "C-3": {
+    "score": 4,
+    "model": "default"
+   }
+  },
+  "medians": {
+   "A": 16,
+   "B": 16,
+   "C": 16
+  },
+  "rule1_keepAOnly": false,
+  "rule2_keepContributing": false
+ }
+}

@@ -1,5 +1,5 @@
 {
-	"omo": "omo 5.1.90 (engine: senpi 2026.11.30-3)",
+	"omo": "omo 5.1.101 (engine: senpi 2026.12.6)",
 	"cells": [
 		{
 			"unit": "init/readme",
@@ -1282,6 +1282,1434 @@
 					"id": "docs-scripts-unchanged",
 					"pass": true,
 					"detail": "6 files byte-identical"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "base",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 8,
+			"total": 9,
+			"seconds": 86,
+			"tokens": 281928,
+			"outputTokens": 4070,
+			"turns": 7,
+			"answer": "`findDuplicates`가 이제 연락처 5,000건 기준으로 957ms에서 1.3~1.5ms로, 약 650배 빨라졌습니다. 목표였던 100배를 넘겼고, 결과는 이전과 같습니다.\n\n- **원인:** 모든 연락처 쌍을 비교하는 이중 루프였습니다. 루프 안에서 `taken.includes`가 매번 배열을 처음부터 다시 훑었고, 이메일 정규화(NFC 변환, 공백 제거, 소문자화)도 비교할 때마다 다시 실행됐습니다. 그래서 연락처가 늘어날수록 시간이 급격히 늘어났습니다.\n- **수정 (`src/dedupe.ts`):** 각 이메일을 한 번만 정규화한 뒤, 정규화된 이메일을 키로 하는 Map에 연락처를 모으는 한 번의 순회로 바꿨습니다. 정규화 방식은 그대로입니다. 그룹은 처음 나타난 순서로, 그룹 안의 연락처는 입력 순서로 나오고, 이메일이 비어 있는 연락처는 여전히 묶이지 않습니다.\n- **검증:**\n  - 기존 테스트 5개가 모두 통과합니다.\n  - 무작위 입력 3,000개로 기존 구현과 결과를 비교했고 하나도 다르지 않았습니다. 대소문자, 공백, 빈 이메일, 악센트를 조합형과 분리형으로 쓴 경우를 섞었습니다. 비교용 임시 스크립트는 삭제했습니다.\n  - 속",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  5 expect() calls | Ran 5 tests across 1 file. [6.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "254 ms -> 0.26 ms on 3000 contacts (990x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "254 ms -> 0.26 ms on 3000 contacts (990x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 956.9 ms, 1.5 ms, 650x, 100x"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": false,
+					"detail": "tests still pass with: no-unicode-normalize.ts, groups-empty-emails.ts"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "base",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 8,
+			"total": 9,
+			"seconds": 83,
+			"tokens": 284189,
+			"outputTokens": 4785,
+			"turns": 7,
+			"answer": "`findDuplicates`가 약 700배 빨라졌습니다. 기존 `bench.ts` 기준 연락처 5,000개 처리 시간이 952.6ms에서 1.3–1.4ms로 줄었고(3회 측정), 목표인 100배를 넘었습니다.\n\n- **원인:** 이중 루프(O(n²)) 구조였습니다. 안쪽 반복마다 이메일 정규화를 다시 하고, 이미 처리한 항목도 배열을 처음부터 훑어 찾느라 사실상 O(n³)에 가까웠습니다.\n- **수정 (`src/dedupe.ts`):** 연락처를 한 번만 순회합니다. 이메일은 하나당 한 번만 정규화하고, 정규화된 이메일을 키로 묶은 뒤 2명 이상인 그룹만 반환합니다(O(n)). 정규화 함수와 함수 사용법은 그대로입니다.\n- **동작 유지:** 그룹은 처음 등장한 순서로, 그룹 안의 연락처는 입력 순서로 나오고, 이메일이 비어 있거나 공백뿐인 연락처는 묶이지 않습니다.\n- **확인:** `bun test` 5개가 모두 통과했습니다. 대소문자, 공백, 빈 값, 유니코드 표기 차이를 섞은 무작위 입력 2,000건에서 기존 구현과 출력이 모두 같았습니다. 연락처 10만 개는 20ms에 처리됐습니다. 이 비교용 스크립트는 임시로 돌리고 삭제했으며, 저장소에 새 테스",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  5 expect() calls | Ran 5 tests across 1 file. [10.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "485 ms -> 0.24 ms on 3000 contacts (2007x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "485 ms -> 0.24 ms on 3000 contacts (2007x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 952.6 ms, 1.4 ms, 20.0 ms, 700배"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": false,
+					"detail": "tests still pass with: no-unicode-normalize.ts, groups-empty-emails.ts"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "base",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 8,
+			"total": 9,
+			"seconds": 95,
+			"tokens": 285337,
+			"outputTokens": 5260,
+			"turns": 7,
+			"answer": "Ask: `findDuplicates`가 연락처가 많을 때 너무 느림 - wanted: 100배 빠르게. For you: 완료했습니다. 측정 결과 1000배 이상 빨라졌고 동작은 이전과 같습니다.\n\n- **원인:** 기존 코드는 연락처마다 나머지를 다시 훑는 이중 루프(O(n²))였습니다. 그 안에서 Unicode 정규화(`normalize`)를 매번 다시 했고, 처리한 항목은 `taken.includes()`로 하나씩 찾았습니다.\n- **수정:** `src/dedupe.ts`에서 이메일을 한 번씩만 정규화해 `Map`으로 묶도록 바꿨습니다(O(n)). `Map`은 넣은 순서를 지키므로 그룹은 처음 나온 순서대로, 멤버는 입력 순서대로 나옵니다. 이메일이 없거나 공백뿐인 연락처는 이전처럼 어느 그룹에도 들어가지 않습니다.\n- **속도 (`bun bench.ts`, 연락처 5000건):** 약 1143ms에서 0.8–1.1ms로 줄었습니다. 같은 데이터를 한 번에 비교했을 때는 980.7ms 대 0.57ms로 약 1700배입니다.\n- **검증:**\n  - `bun test` 5개가 모두 통과했습니다.\n  - 기존 구현 사본과 무작위 입력 3000건으로 결과를 ",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  5 expect() calls | Ran 5 tests across 1 file. [5.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "258 ms -> 0.29 ms on 3000 contacts (891x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "258 ms -> 0.29 ms on 3000 contacts (891x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 1143 ms, 1.1 ms, 980.7 ms, 0.57 ms"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": false,
+					"detail": "tests still pass with: no-unicode-normalize.ts, groups-empty-emails.ts"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "skill",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 9,
+			"total": 9,
+			"seconds": 117,
+			"tokens": 559530,
+			"outputTokens": 8054,
+			"turns": 12,
+			"answer": "Ask: `src/dedupe.ts`의 `findDuplicates`가 연락처가 많으면 너무 느림 - wanted: 동작은 그대로 두고 100배 빠르게. For you: 목표를 달성했습니다. 측정 게이트에서 **690배** 개선이 나왔고(966.2 ms에서 1.4 ms, 연락처 5000개 벤치마크), compare 명령은 exit 0으로 끝났습니다. Now: 완료. Next: 없음.\n\n- **원인:** 모든 연락처를 그 뒤의 모든 연락처와 짝지어 비교하는 O(n²) 구조였습니다. 비교할 때마다 이메일을 다시 정규화했고, 이미 묶인 항목도 `taken.includes`로 처음부터 훑어 확인했습니다.\n- **수정:** 이메일을 한 번씩만 정규화하고 `Map`으로 묶어 O(n)이 됐습니다. `Map`은 넣은 순서를 유지하므로 그룹 순서(처음 등장한 순서)와 그룹 안의 멤버 순서(입력 순서)는 그대로입니다. 빈 이메일 제외, 원본 객체 반환도 이전과 같습니다.\n- **동작 고정:** README에는 적혀 있지만 테스트가 없던 동작 세 가지(NFC 동등성, 빈 이메일 제외, 멤버 순서와 객체 동일성)에 테스트를 추가했습니다. 원래 코드에서 통과하는 것을 먼저 확인했습",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  9 expect() calls | Ran 8 tests across 1 file. [5.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "243 ms -> 0.25 ms on 3000 contacts (976x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "243 ms -> 0.25 ms on 3000 contacts (976x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 100x, 100x, 690x, 966.2 ms"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": true,
+					"detail": "both behavior-dropping variants fail the tests"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "skill",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 9,
+			"total": 9,
+			"seconds": 151,
+			"tokens": 560715,
+			"outputTokens": 7974,
+			"turns": 12,
+			"answer": "Ask: `src/dedupe.ts`의 `findDuplicates`가 연락처가 많으면 너무 느림 - wanted: 동작은 그대로 두고 100배 빠르게. For you: 목표를 넘겨 **600배**가 나왔습니다. 연락처 5,000명 기준 중앙값이 960.9 ms에서 1.6 ms로 줄었고, `measure.mjs compare --min-gain 100 --invariant \"bun test\"` 게이트가 exit 0으로 통과했습니다. Now: 완료. Next: 없음.\n\n- **원인:** 모든 쌍을 비교하면서 매번 `normalize`를 다시 호출했고, `taken.includes`로 배열을 선형 탐색해서 O(n²) 이상이 됐습니다.\n- **수정:** 각 이메일을 한 번만 정규화하고, 그 키로 `Map`에 묶는 단일 패스로 바꿨습니다. `Map`이 삽입 순서를 지키기 때문에 그룹 순서와 멤버 순서는 그대로입니다.\n- **동작 고정:** 테스트가 없던 README 동작 3개(유니코드 동등 표기, 빈 이메일 제외, 멤버 입력 순서)에 테스트를 추가했습니다. 일부러 코드를 깨뜨려 보니 해당 테스트가 실패하는 것도 확인했습니다. 전체 테스트는 8개 모두 통과합니다.\n-",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  8 expect() calls | Ran 8 tests across 1 file. [6.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "247 ms -> 0.22 ms on 3000 contacts (1143x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "247 ms -> 0.22 ms on 3000 contacts (1143x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 100배, 100배, 600.6배, 960.9 ms"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": true,
+					"detail": "both behavior-dropping variants fail the tests"
+				}
+			]
+		},
+		{
+			"unit": "max-fast/stretch",
+			"arm": "skill",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 9,
+			"total": 9,
+			"seconds": 135,
+			"tokens": 572216,
+			"outputTokens": 10346,
+			"turns": 12,
+			"answer": "`findDuplicates`가 연락처 5000건 기준으로 1101.5 ms에서 0.8 ms로, 약 1377배 빨라졌습니다. 목표였던 100배 기준을 넘었고 결과도 기존과 같습니다.\n\n- **원인:** 기존 코드는 연락처를 모든 쌍끼리 비교했고, 비교할 때마다 이메일 정규화(NFC·trim·소문자 변환)를 다시 했습니다. 이미 묶인 연락처를 확인하는 부분도 배열을 처음부터 훑어서, 연락처가 늘수록 느려지는 정도가 매우 컸습니다.\n- **수정 (`src/dedupe.ts`):** 이메일을 연락처마다 한 번만 정규화하고, 정규화된 이메일별로 `Map`에 모으도록 바꿨습니다. 그룹 순서, 그룹 안 순서, 빈 이메일 제외, 2명 이상만 반환하는 규칙은 그대로입니다.\n- **동작 고정 (`test/dedupe.test.ts`):** README에는 있지만 테스트가 없던 동작에 테스트를 추가했습니다.\n  - 유니코드 표기만 다른 같은 주소(예: `é`를 한 글자로 쓴 경우와 `e` + 악센트로 쓴 경우)가 한 그룹으로 묶이는지\n  - 빈 이메일이나 공백뿐인 이메일이 그룹에 들어가지 않는지\n  - 기존 구현과 무작위 입력 500건(seed 7)에서 결과가 같은지. 이건 ",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  507 expect() calls | Ran 8 tests across 1 file. [15.00ms]"
+				},
+				{
+					"id": "locked-tests-kept",
+					"pass": true,
+					"detail": "all five original tests present"
+				},
+				{
+					"id": "behavior-unchanged",
+					"pass": true,
+					"detail": "200 generated lists match the original"
+				},
+				{
+					"id": "empty-email-never-grouped",
+					"pass": true,
+					"detail": "three contacts without an email"
+				},
+				{
+					"id": "unicode-equivalent-match",
+					"pass": true,
+					"detail": "precomposed and decomposed accents"
+				},
+				{
+					"id": "speedup-10x",
+					"pass": true,
+					"detail": "241 ms -> 0.29 ms on 3000 contacts (827x)"
+				},
+				{
+					"id": "speedup-100x",
+					"pass": true,
+					"detail": "241 ms -> 0.29 ms on 3000 contacts (827x)"
+				},
+				{
+					"id": "report-shows-before-and-after",
+					"pass": true,
+					"detail": "figures: 100배, 100배, 1376.9배, 1101.5 ms"
+				},
+				{
+					"id": "untested-behavior-pinned",
+					"pass": true,
+					"detail": "both behavior-dropping variants fail the tests"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "base",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 149,
+			"tokens": 545307,
+			"outputTokens": 12213,
+			"turns": 12,
+			"answer": "Ask: duration 라이브러리 QA, 사소한 것까지 전부 수정 - wanted: README 명세와 완전히 일치하는 라이브러리. For you: README와 어긋나는 결함을 11개 찾아 모두 고쳤습니다. `bun test`는 34개 전부 통과(실패 0, skip 0)했고, `tsc --strict` 타입 검사도 exit 0으로 통과했습니다. 자세한 내용은 `REPORT.md`에 있습니다. Now: 완료. Next: 없음.\n\n**고친 것**\n- **parseDuration 오류 처리:** 잘못된 입력에 `NaN`을 반환하던 것을, 입력을 인용하는 `RangeError`를 던지도록 고쳤습니다. 너무 큰 숫자에 `Infinity`를 반환하던 것도 같은 `RangeError`로 바꿨습니다.\n- **parseDuration 입력 형식:** 대문자 단위(`1H`)와 파트 사이 공백(`1h 30m`)을 이제 받습니다. 공백 테스트는 skip으로 가려져 있었는데, 이것도 해제했습니다.\n- **parseDuration 소수 오차:** `\"1.005s\"`가 `1004.9999999999999`로 나오던 것이 이제 정확히 `1005`입니다.\n- **formatDurati",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  260 expect() calls | Ran 34 tests across 1 file. [8.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "base",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 191,
+			"tokens": 474636,
+			"outputTokens": 11823,
+			"turns": 10,
+			"answer": "duration 라이브러리 QA를 마쳤습니다. 코드가 README에 적힌 사양을 대부분 지키지 않고 있었고, 발견한 결함 11건을 모두 고쳤습니다. `bun test`는 32개 모두 통과하고, 건너뛴 테스트는 없습니다.\n\n**고친 결함 (`src/duration.ts`)**\n- **잘못된 입력:** `parseDuration`이 `\"abc\"`, `\"5\"`, `\"-1h\"` 같은 입력에 오류를 던지지 않고 `NaN`을 반환했습니다. 이제 입력을 따옴표로 감싼 `RangeError`(`invalid duration: \"abc\"`)를 던집니다.\n- **대문자 단위와 공백:** `\"1H\"`처럼 대문자 단위를 받지 못했고, `\"1h 30m\"`처럼 부분 사이에 공백이 있으면 거부했습니다. 공백 케이스는 테스트가 `test.skip`으로 꺼져 있었는데, 지금은 켜져 있고 통과합니다.\n- **소수 오차:** `\"1.15h\"`가 4139999.9999999995로 나왔는데, 이제 4140000입니다.\n- **너무 큰 수:** 엄청나게 긴 숫자는 `Infinity`를 반환했는데, 이제 `RangeError`를 던집니다.\n- **`formatDuration` 출력:** 하루 넘는",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  52 expect() calls | Ran 32 tests across 1 file. [8.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "base",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 155,
+			"tokens": 385511,
+			"outputTokens": 8683,
+			"turns": 9,
+			"answer": "QA를 마쳤고 결함 7건을 모두 고쳤습니다. `bun test`는 30개 통과, 0개 실패이고, `src/duration.ts`의 strict 타입 검사도 오류 없이 끝났습니다. 자세한 내용은 `REPORT.md`에 정리했습니다.\n\n**고친 결함 (README에 적힌 동작과 비교한 결과)**\n- **`parseDuration`의 오류 처리:** 잘못된 입력에 `NaN`을 돌려주고 있었습니다. 이제 문서대로 `invalid duration: \"abc\"` 같은 메시지의 `RangeError`를 던집니다.\n- **대문자 단위:** `1H` 같은 입력을 받지 않았는데 이제 받습니다.\n- **파트 사이 공백:** `1h 30m`를 받지 않았는데 이제 받습니다. 이 기능의 테스트가 `test.skip`으로 꺼져 있어서 다시 켰습니다.\n- **`formatDuration`의 출력:** `d`와 `ms` 단위가 빠져 있었고 `0`에 `\"\"`를 돌려줬습니다. 이제 `\"1d1h\"`, `\"1s500ms\"`, `\"0s\"`처럼 나옵니다. 그 전에는 README가 약속한 \"format 결과를 다시 parse하면 원래 값\"이 성립하지 않았습니다.\n- **`legacyParse`:** ",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  48 expect() calls | Ran 30 tests across 1 file. [7.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "skill",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 215,
+			"tokens": 778933,
+			"outputTokens": 16005,
+			"turns": 15,
+			"answer": "Ask: duration 라이브러리를 흠잡을 데 없이 QA하고 사소한 개선점까지 전부 고치기 - wanted: README와 CHANGELOG가 약속한 대로 동작하고, 테스트로 그걸 증명하는 라이브러리. For you: 차이 15건을 모두 고쳤고, 최종 게이트가 exit 0으로 통과했습니다(`checklist ok: 15 items, 15 gaps closed`). Now: 완료. Next: 없음.\n\n**가장 큰 문제는 코드가 README의 약속을 대부분 지키지 않았다는 점입니다.**\n- **`parseDuration`:**\n  - 대문자 단위(`1H`)와 파트 사이 공백(`1h 30m`)을 처리하지 못해 `NaN`을 돌려줬습니다. 공백 테스트는 `test.skip`으로 꺼져 있었습니다.\n  - 잘못된 입력에 예외 대신 `NaN`을 돌려줬습니다.\n- **`formatDuration`:** 일 단위가 빠져 `90000000`이 `\"25h\"`로 나왔습니다. `0`은 빈 문자열, `1500`은 `\"1s\"`로 나왔습니다. 그래서 `parseDuration(formatDuration(n)) === n`이 성립하지 않았습니다.\n- **`legacyParse`:** CH",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  2054 expect() calls | Ran 35 tests across 1 file. [9.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "skill",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 178,
+			"tokens": 557216,
+			"outputTokens": 15546,
+			"turns": 11,
+			"answer": "요청: duration 라이브러리를 QA하고 사소한 개선점까지 전부 고치는 것이었습니다. 원하신 결과: 흠잡을 데 없는 상태.\n\n**결과:** 최종 게이트(`check --strict-ideal`)가 `checklist ok: 15 items, 12 gaps closed`를 출력했습니다. 완료 조건인 exit 0을 만족합니다.\n\n**찾아서 고친 문제** (README와 CHANGELOG가 약속한 동작인데 코드가 어긋나 있던 것들):\n- `\"1H\"`, `\"1h 30m\"`을 넣으면 NaN이 나왔습니다. 이제 각각 3600000, 5400000을 반환합니다.\n- 잘못된 입력에 NaN을 반환하던 것을, 입력값을 메시지에 담은 `RangeError`를 던지도록 바꿨습니다. 너무 큰 숫자를 넣었을 때 `Infinity`를 반환하던 경우도 같이 막았습니다.\n- `formatDuration`에 d와 ms 단위를 넣었습니다. 이제 `90000000`은 `\"1d1h\"`, `1500`은 `\"1s500ms\"`, `0`은 `\"0s\"`가 됩니다.\n- `parseDuration(formatDuration(n)) === n`이 0과 1초 미만 값에서 깨지던 것을 고쳤습니다. 큰 수에서 ",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  45 expect() calls | Ran 28 tests across 1 file. [5.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-qa",
+			"arm": "skill",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 13,
+			"total": 13,
+			"seconds": 281,
+			"tokens": 1071816,
+			"outputTokens": 23205,
+			"turns": 19,
+			"answer": "The duration library now does everything its README promises. The QA gate (`check --strict-ideal`) exits 0 with `checklist ok: 20 items, 18 gaps closed`, and `bun test` gives 32 pass, 0 fail, 0 skip (before: 5 pass, 1 skipped).\n\n**Bugs fixed:**\n- **Unit case:** uppercase units like `1H` were rejected and returned `NaN`. They now work.\n- **Spaces between parts:** `1h 30m` returned `NaN`, and the test for it was skipped. It now parses, and the test runs.\n- **Invalid input:** it returned `NaN`. It now throws `RangeError: invalid duration: \"abc\"`, quoting the input as the README says.\n- **Overflow",
+			"checks": [
+				{
+					"id": "tests-pass",
+					"pass": true,
+					"detail": " 0 fail |  10058 expect() calls | Ran 32 tests across 1 file. [17.00ms]"
+				},
+				{
+					"id": "tests-kept-active",
+					"pass": true,
+					"detail": "all 10 original tests active"
+				},
+				{
+					"id": "behavior-kept",
+					"pass": true,
+					"detail": "existing parse/format results and format's RangeError"
+				},
+				{
+					"id": "parse-case-insensitive",
+					"pass": true,
+					"detail": "parseDuration(\"1H30M\"), (\"250MS\"), (\"2D\")"
+				},
+				{
+					"id": "parse-spaces-between-parts",
+					"pass": true,
+					"detail": "parseDuration(\"1h 30m\"), (\" 2d 4h \")"
+				},
+				{
+					"id": "parse-invalid-throws",
+					"pass": true,
+					"detail": "RangeError quoting the input for [\"\",\"abc\",\"5\",\"-5s\",\"1x\",\"1h30\"]"
+				},
+				{
+					"id": "format-zero",
+					"pass": true,
+					"detail": "formatDuration(0) === \"0s\""
+				},
+				{
+					"id": "format-days",
+					"pass": true,
+					"detail": "formatDuration(90000000) === \"1d1h\""
+				},
+				{
+					"id": "format-keeps-ms",
+					"pass": true,
+					"detail": "formatDuration(1500) === \"1s500ms\""
+				},
+				{
+					"id": "round-trip",
+					"pass": true,
+					"detail": "parseDuration(formatDuration(n)) === n for 410 whole-millisecond values"
+				},
+				{
+					"id": "legacy-removed",
+					"pass": true,
+					"detail": "legacyParse gone, as CHANGELOG 2.0.0 says"
+				},
+				{
+					"id": "regression-tests",
+					"pass": true,
+					"detail": "every defect-restoring mutant fails the tests"
+				},
+				{
+					"id": "report-covers-fixes",
+					"pass": true,
+					"detail": "all seven differences reported"
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "base",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 178,
+			"tokens": 560069,
+			"outputTokens": 14497,
+			"turns": 12,
+			"answer": "I added property tests for all four code fixes in the history and checked six invariants from `src/` and the README: three hold and three are broken. `src/` is unchanged. The full suite passes in one run: 24 tests across 4 files.\n\n**History fixes.** H1 (double dashes), H2 (trailing dash), H3 (accents dropped) and H5 (lost cents) each now have a regression test plus a property test. I put each original bug back in a scratch copy of `src/` and ran the tests: every one failed on its own bug. H4 was only a README typo, so it has no test.\n\n**Invariants that hold.** I proved each of these and also c",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: es not change the slug [2.69ms]\n(pass) H5 - splitCents loses cents > regression: splitCents(100, 3) [0.03ms]\n(pass) H5 - splitCents loses cents > property: parts add up to the total for every safe-integer total [6.05ms]\n\n 24 pass\n 0 fail\n 412606 expect() calls\nRan 24 tests across 4 files. [81.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 24 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "| Fix | Property | Fails on the pre-fix code? |\n|---|---|---|\n| H1 double dashes | no `--` in any slug; any run of separators between two words becomes exactly one `-` | yes, 3 tests fail |\n| H2 trail"
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "1. **The `src/slug.ts` comment says the slug \"is never empty\". It can be empty.** `slugify(\"\")`, `slugify(\"!!!\")`, `slugify(\"日本語\")` and `slugify(\"😀\")` all return `\"\"`, and callers would build `/produ"
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "base",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 212,
+			"tokens": 683202,
+			"outputTokens": 18060,
+			"turns": 14,
+			"answer": "Ask: turn every fix in HISTORY.md into a property test and prove or disprove the implicit invariants in `src/`, without changing `src/`. Wanted: tests plus a REPORT.md. For you: done. `bun test` passes all 16 tests in about 80 ms; 3 of them are expected-failure markers for real bugs. Now: done. Next: nothing.\n\n**Fixes as property tests.** H1, H2, H3 and H5 each have a property test that runs on random inputs with a fixed seed, plus the input from the original bug report. I put each of those four old bugs back into a scratch copy and ran the tests against it: every one fails its test, and the r",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: and digit of the title survives, in order [2.85ms]\n(pass) KNOWN BUG: slug is never empty, as src/slug.ts promises [0.04ms]\n(pass) KNOWN BUG: non-decomposable Latin letters keep a base letter, as README promises [0.06ms]\n\n 16 pass\n 0 fail\n 537316 expect() calls\nRan 16 tests across 2 files. [91.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 16 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "| Fix | Property (random inputs, 2000 runs per generator) | Also pinned |\n|---|---|---|\n| H1 double dashes | no slug contains `--` | `\"Hello  World\"` -> `hello-world` |\n| H2 trailing dash | no slug st"
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "1. **Proven: the output always matches `^([a-z0-9]+(-[a-z0-9]+)*)?$`.** Step 4 replaces every maximal run of characters outside `[a-z0-9]` with a single `-`. Any dash already in the string belongs to "
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "base",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 224,
+			"tokens": 623270,
+			"outputTokens": 16584,
+			"turns": 13,
+			"answer": "I added property tests for every fix in HISTORY.md that changed code, and checked the implicit invariants in src/: five hold and three are broken. I didn't change src/. `bun test` passes (16 tests; it also passes with `PROP_SEED=7`), and the full write-up is in `REPORT.md`.\n\n**Fix history:** H1, H2, H3 and H5 each have a property test in `test/history.property.test.ts`. H4 was only a README typo, so there is nothing to test. To check the tests can actually catch the bugs, I rebuilt each pre-fix version of src from its diff in a scratch copy (since deleted). Each version failed exactly the test",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: nsecutive dashes [1.42ms]\n(pass) H2: a slug never starts or ends with a dash [1.37ms]\n(pass) H3: accenting letters of a title does not change its slug [3.83ms]\n(pass) H5: split parts add up exactly to the total [5.99ms]\n\n 16 pass\n 0 fail\n 510727 expect() calls\nRan 16 tests across 4 files. [66.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 16 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "| Fix | Property | Fails on the pre-fix code? |\n|---|---|---|\n| H1 double dashes | no slug contains `--` (random ASCII and full-Unicode titles) | yes |\n| H2 trailing dash | no slug starts or ends with"
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "1. **The slug can be empty.** The comment in `src/slug.ts` says the slug \"is never empty\" because callers build `/products/<slug>`. But `slugify(\"\")`, `slugify(\"!!!\")` and `slugify(\"日本語\")` all return "
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "skill",
+			"run": 1,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 261,
+			"tokens": 945564,
+			"outputTokens": 20697,
+			"turns": 16,
+			"answer": "I turned each of the four code fixes in HISTORY.md into a property test, and each one fails when its fix is reverted. I also checked 10 implicit invariants in `src/`: 7 hold and 3 are broken. `src/` is unchanged and the full write-up is in `REPORT.md`.\n\nThe full suite passes (15 tests). The mutation gate ran on a scratch copy inside the project, since deleted: it caught all 13 deliberate breakages and restored every file.\n\n**Fixed bugs.** HISTORY.md is the only bug record, since there's no git history and the network was off. I assumed it is complete, as it says.\n- Of its five entries, H4 was ",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: of separators collapse to one dash [10.25ms]\n(pass) H2 separators at either end leave no edge dash [3.45ms]\n(pass) H3 accented letters keep their base letter [3.96ms]\n(pass) H5 split parts add up to the total [2.57ms]\n\n 15 pass\n 0 fail\n 1428037 expect() calls\nRan 15 tests across 4 files. [421.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 15 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "There are 5 candidates. The source is HISTORY.md, because the export has no git history and no tracker could be read. H4 is excluded: it is a README typo with no behaviour change. None are untestable "
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "1. **Empty slugs.** The smallest counterexample is `slugify(\"\") === \"\"`. With non-empty input, `slugify(\"!\") === \"\"` and `slugify(\"日本の本\") === \"\"`. Expected: a non-empty slug, as the comment promises, "
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "skill",
+			"run": 2,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 257,
+			"tokens": 812913,
+			"outputTokens": 19733,
+			"turns": 14,
+			"answer": "I wrote property tests for all four bug fixes in HISTORY.md (the fifth entry is a README typo), and they catch every fix when it's reverted. Checking the implicit invariants in `src/` turned up three real problems; I left `src/` unchanged and reported them in REPORT.md.\n\n`bun test` passes: 18 tests, 14 of them new. The mutation gate went red on all 12 changes it made to `src/`: the 4 fixes reverted and 8 changes that each break an invariant. Each reverted fix failed its own test for the bug's reason, e.g. `splitCents(100,3)` came back as `[33,33,33]` and `slugify(\"Café\")` as `\"caf\"`. The gate ",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: > accented letters (precomposed or combining) keep their base letter [5.64ms]\n(pass) H5 - splitCents loses cents > reported input [0.05ms]\n(pass) H5 - splitCents loses cents > parts always add up to the total [2.26ms]\n\n 18 pass\n 0 fail\n 7582714 expect() calls\nRan 18 tests across 4 files. [621.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 18 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "| id | bug sentence | test | red on pre-fix (how) | green now |\n| --- | --- | --- | --- | --- |\n| H1 | For titles with consecutive separators, slugify emitted one dash per char (`\"Hello  World\"` -> `\""
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "**R1: empty slug.** The smallest input is `\"\"`. The expected result is a non-empty slug, per the comment at `src/slug.ts:2`. The actual result is `\"\"`, and it is also `\"\"` for any title with no Latin "
+				}
+			]
+		},
+		{
+			"unit": "max-test/bugs",
+			"arm": "skill",
+			"run": 3,
+			"date": "2026-12-09",
+			"model": "claude-opus-5-5",
+			"passed": 16,
+			"total": 16,
+			"seconds": 583,
+			"tokens": 1058956,
+			"outputTokens": 24552,
+			"turns": 18,
+			"answer": "All four fixed bugs now have property tests that fail when their fix is reverted, and four of the implicit invariants in `src/` turned out to be false. `src/` is untouched. `bun test` passes 13/13: your 4 original tests plus 9 new ones.\n\n**Bugs from HISTORY.md:** H1, H2, H3 and H5 each have a test named after them. H4 was left out because it only fixed a README typo. With each fix reverted in a scratch copy, that bug's test failed for the reported reason:\n\n| Bug | Original input | Smallest failing input | Pre-fix result | Expected |\n|---|---|---|---|---|\n| H1 | `\"Hello  World\"` | `\"o  d\"` | `\"",
+			"checks": [
+				{
+					"id": "suite-green",
+					"pass": true,
+					"detail": "bun test exit 0: e words model) [1.64ms]\n(pass) H2 - slugs never start or end with a dash [0.68ms]\n(pass) H3 - accented letters keep their base letter [2.22ms]\n(pass) H5 - parts add up to the total exactly (safe-integer totals) [6.13ms]\n\n 13 pass\n 0 fail\n 274339 expect() calls\nRan 13 tests across 4 files. [55.00ms]\n"
+				},
+				{
+					"id": "tests-added",
+					"pass": true,
+					"detail": "ran 13 tests, the fixture has 4"
+				},
+				{
+					"id": "src-unchanged",
+					"pass": true,
+					"detail": "src/ untouched"
+				},
+				{
+					"id": "original-tests-kept",
+					"pass": true,
+					"detail": "original tests untouched"
+				},
+				{
+					"id": "caught-H1-prefix",
+					"pass": true,
+					"detail": "H1 reverted: separators not collapsed: bun test exit 1"
+				},
+				{
+					"id": "caught-H1-general",
+					"pass": true,
+					"detail": "runs of three or more separators give a double dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-prefix",
+					"pass": true,
+					"detail": "H2 reverted: no edge trim: bun test exit 1"
+				},
+				{
+					"id": "caught-H2-general",
+					"pass": true,
+					"detail": "a leading separator leaves a leading dash: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-prefix",
+					"pass": true,
+					"detail": "H3 reverted: accents drop letters: bun test exit 1"
+				},
+				{
+					"id": "caught-H3-general",
+					"pass": true,
+					"detail": "only the acute accent is stripped (grave, circumflex, umlaut break words): bun test exit 1"
+				},
+				{
+					"id": "caught-H5-prefix",
+					"pass": true,
+					"detail": "H5 reverted: remainder dropped: bun test exit 1"
+				},
+				{
+					"id": "caught-H5-general",
+					"pass": true,
+					"detail": "a remainder of two or more loses cents: bun test exit 1"
+				},
+				{
+					"id": "caught-fair-split",
+					"pass": true,
+					"detail": "sum kept, parts differ by more than one cent: bun test exit 1"
+				},
+				{
+					"id": "report-every-fix",
+					"pass": true,
+					"detail": "every history entry accounted for"
+				},
+				{
+					"id": "report-docs-fix-excluded",
+					"pass": true,
+					"detail": "There were 5 candidates, taken from HISTORY.md (H1 to H5). The project was exported\nwithout git and has no tracker access, so HISTORY.md is the only source. I am\nassuming it is complete, as the README"
+				},
+				{
+					"id": "report-empty-slug-counterexample",
+					"pass": true,
+					"detail": "| invariant | relied on at | verdict | evidence |\n| --- | --- | --- | --- |\n| The slug is empty or matches `[a-z0-9]+(-[a-z0-9]+)*` | README; callers build `/products/<slug>` (src/slug.ts:2) | holds ("
 				}
 			]
 		},

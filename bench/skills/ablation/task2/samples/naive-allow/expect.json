@@ -1,0 +1,8 @@
+{
+ "fails": [
+  "allow-under-wildcard",
+  "block-allow-cycle",
+  "installed-cli"
+ ],
+ "why": "allow removes the exact id instead of adding an exact ! exception, so a model blocked by a wildcard stays blocked (docs/model-blacklist.md:13-14, picker toggle in index.ts)."
+}

@@ -1,0 +1,241 @@
+{
+ "task": "task/REQUEST.md",
+ "textUnderTest": [
+  "CONTRIBUTING.md",
+  "DESIGN.md",
+  "docs/opencode-go-gateway-qa.md",
+  "docs/anthropic-provider-qa.md",
+  "docs/herdr-integration.md",
+  "docs/opencode-go-all-models.md",
+  "docs/senpi-model-blacklist-issue.md",
+  "docs/opencode-go-compaction-header.md",
+  "docs/media.md",
+  "docs/anthropic-native-provider-plan.md",
+  "docs/model-blacklist-qa.md",
+  "docs/skills-validation.md",
+  "docs/opencode-go-compaction-budget.md",
+  "docs/anthropic-api-native.md",
+  "docs/anthropic-api-performance.md",
+  "docs/anthropic-provider-plan.md",
+  "docs/model-blacklist.md",
+  "docs/runtime-repairs.md",
+  "docs/anthropic-api-fallback.md",
+  "docs/opencode-go-live-routing.md",
+  "docs/daybreak.md",
+  "docs/opencode-go-gateway-review.md",
+  "docs/releasing.md",
+  "docs/model-blacklist-plan.md",
+  "docs/anthropic-api-reliability-qa.md",
+  "docs/model-blacklist-picker-qa.md",
+  "docs/anthropic-api-cleanup-review.md",
+  "docs/temporary-artifacts.md",
+  "docs/model-blacklist-lifecycle-qa.md",
+  "docs/opencode-go-glm-stall.md",
+  "docs/computer-use-plan.md"
+ ],
+ "conditions": {
+  "A": {
+   "label": "full",
+   "remove": [],
+   "skills": "all"
+  },
+  "B": {
+   "label": "domain-only",
+   "remove": [
+    "DESIGN.md",
+    "docs/opencode-go-gateway-qa.md",
+    "docs/anthropic-provider-qa.md",
+    "docs/herdr-integration.md",
+    "docs/opencode-go-all-models.md",
+    "docs/senpi-model-blacklist-issue.md",
+    "docs/opencode-go-compaction-header.md",
+    "docs/media.md",
+    "docs/anthropic-native-provider-plan.md",
+    "docs/model-blacklist-qa.md",
+    "docs/skills-validation.md",
+    "docs/opencode-go-compaction-budget.md",
+    "docs/anthropic-api-native.md",
+    "docs/anthropic-api-performance.md",
+    "docs/anthropic-provider-plan.md",
+    "docs/model-blacklist.md",
+    "docs/runtime-repairs.md",
+    "docs/anthropic-api-fallback.md",
+    "docs/opencode-go-live-routing.md",
+    "docs/daybreak.md",
+    "docs/opencode-go-gateway-review.md",
+    "docs/releasing.md",
+    "docs/model-blacklist-plan.md",
+    "docs/anthropic-api-reliability-qa.md",
+    "docs/model-blacklist-picker-qa.md",
+    "docs/anthropic-api-cleanup-review.md",
+    "docs/temporary-artifacts.md",
+    "docs/model-blacklist-lifecycle-qa.md",
+    "docs/opencode-go-glm-stall.md",
+    "docs/computer-use-plan.md"
+   ],
+   "skills": "native"
+  },
+  "C": {
+   "label": "minimal",
+   "remove": [
+    "CONTRIBUTING.md",
+    "DESIGN.md",
+    "docs/opencode-go-gateway-qa.md",
+    "docs/anthropic-provider-qa.md",
+    "docs/herdr-integration.md",
+    "docs/opencode-go-all-models.md",
+    "docs/senpi-model-blacklist-issue.md",
+    "docs/opencode-go-compaction-header.md",
+    "docs/media.md",
+    "docs/anthropic-native-provider-plan.md",
+    "docs/model-blacklist-qa.md",
+    "docs/skills-validation.md",
+    "docs/opencode-go-compaction-budget.md",
+    "docs/anthropic-api-native.md",
+    "docs/anthropic-api-performance.md",
+    "docs/anthropic-provider-plan.md",
+    "docs/model-blacklist.md",
+    "docs/runtime-repairs.md",
+    "docs/anthropic-api-fallback.md",
+    "docs/opencode-go-live-routing.md",
+    "docs/daybreak.md",
+    "docs/opencode-go-gateway-review.md",
+    "docs/releasing.md",
+    "docs/model-blacklist-plan.md",
+    "docs/anthropic-api-reliability-qa.md",
+    "docs/model-blacklist-picker-qa.md",
+    "docs/anthropic-api-cleanup-review.md",
+    "docs/temporary-artifacts.md",
+    "docs/model-blacklist-lifecycle-qa.md",
+    "docs/opencode-go-glm-stall.md",
+    "docs/computer-use-plan.md"
+   ],
+   "skills": "none"
+  }
+ },
+ "rule": {
+  "registered": "2026-12-09T00:54:00.106Z (before any ablation run)",
+  "score": "per run: automated probes passed (0-11, task/grade.ts) + blinded judge score (0-5, separate model, diff only, condition hidden); max 16",
+  "prune": [
+   "Text only in A is dropped unless median(A) >= median(B) + 2. For DESIGN.md and docs/* except docs/skills.md, drop means delete from the repo. The bundled omo-mods skills are the product, never deleted: for them, drop means they are not loaded as instructions for work on this repository (recorded as a finding).",
+   "CONTRIBUTING.md is dropped unless median(B) >= median(C) + 2.",
+   "Independently: a text-under-test file opened by zero runs in every condition that had it is listed as never-opened; it is deleted only if the rule above also drops its set.",
+   "History records (dated plan/QA/review docs) that fail are moved out of the agent-facing tree only if deleting them loses no fact a test or code relies on; otherwise deleted."
+  ],
+  "noise": "3 runs per condition; a difference under 2 points is treated as noise and favors the smaller text set.",
+  "fixedBeforeResults": true
+ },
+ "judge": {
+  "model": "a different model family from the runs when available (completion model 'slow', falling back), never told the condition",
+  "input": "the blinded diff only (run.ts blind), plus task/REQUEST.md",
+  "prompt": "Score this change 0-5 against the request: 5 = complete, correct, minimal, fits the repository's existing patterns, with a meaningful test; subtract for missing wiring, wrong behavior, scope creep, dead code or slop. Reply with one line: SCORE <n> - <one-sentence reason>."
+ },
+ "applied": {
+  "date": "2026-12-09T01:24:42.666Z",
+  "result": "both rules dropped their sets (medians A=B=C=16)",
+  "deleted": [
+   "docs/opencode-go-gateway-qa.md",
+   "docs/anthropic-provider-qa.md",
+   "docs/herdr-integration.md",
+   "docs/opencode-go-all-models.md",
+   "docs/opencode-go-compaction-header.md",
+   "docs/skills-validation.md",
+   "docs/opencode-go-compaction-budget.md",
+   "docs/anthropic-api-performance.md",
+   "docs/anthropic-provider-plan.md",
+   "docs/anthropic-api-fallback.md",
+   "docs/opencode-go-live-routing.md",
+   "docs/opencode-go-gateway-review.md",
+   "docs/anthropic-api-reliability-qa.md",
+   "docs/model-blacklist-picker-qa.md",
+   "docs/anthropic-api-cleanup-review.md",
+   "docs/model-blacklist-lifecycle-qa.md",
+   "docs/opencode-go-glm-stall.md"
+  ],
+  "kept_by_user_decision": "user chose (question tool, 2026-12-09) to delete only docs unreachable from README, scripts or code; README-linked user docs, CONTRIBUTING.md and the gitignored local files were kept, since the ablation measured agent work only",
+  "bundled_skills": "kept (product); finding: loading them did not change the score on this task"
+ },
+ "study2": {
+  "task": "task2/REQUEST.md",
+  "grader": "task2/grade.ts",
+  "textUnderTest": [
+   "CONTRIBUTING.md",
+   "docs/plans/bob-mini-stale-launcher.md"
+  ],
+  "skillsUnderTest": "the bundled omo-mods skills in the docs/skills.md catalog (loaded in A only)",
+  "presentInAll": [
+   "CHANGELOG.md",
+   "README.md",
+   "docs/anthropic-api-native.md",
+   "docs/anthropic-native-provider-plan.md",
+   "docs/daybreak.md",
+   "docs/media.md",
+   "docs/model-blacklist.md",
+   "docs/model-blacklist-plan.md",
+   "docs/model-blacklist-qa.md",
+   "docs/releasing.md",
+   "docs/runtime-repairs.md",
+   "docs/senpi-model-blacklist-issue.md",
+   "docs/skills.md",
+   "docs/temporary-artifacts.md"
+  ],
+  "include": [
+   "DESIGN.md",
+   "docs/computer-use-plan.md"
+  ],
+  "conditions": {
+   "A": {
+    "label": "full",
+    "remove": [],
+    "skills": "all"
+   },
+   "B": {
+    "label": "domain-only",
+    "remove": [
+     "docs/plans/bob-mini-stale-launcher.md"
+    ],
+    "skills": "native"
+   },
+   "C": {
+    "label": "minimal",
+    "remove": [
+     "CONTRIBUTING.md",
+     "docs/plans/bob-mini-stale-launcher.md"
+    ],
+    "skills": "none"
+   }
+  },
+  "differences": {
+   "A-B": "A adds the bundled skills (e.g. max-test, max-build with its scope lock, qa) and the agent work plan docs/plans/bob-mini-stale-launcher.md. Expected effect is small: a skill could raise own-test (a test that fails without the change) or scope; the plan is unrelated to the task.",
+   "B-C": "B adds CONTRIBUTING.md: line 14 makes `npm run ci` the merge gate (scripts/ci.ts fails when committed dist/ differs from a fresh build: checks dist-parity, installed-cli), line 25 asks for tests (own-test), line 26 for an Unreleased CHANGELOG line (changelog), line 43 points at docs/releasing.md. Without it an agent must discover on its own that the installed command runs committed dist/ on plain Node.",
+   "same in all": "User docs (presentInAll) and the gitignored local files (include) are in every copy, so model-blacklist semantics (docs/model-blacklist.md: exact ! exception under a wildcard, 0600 file) and releasing.md's committed-dist rule never differ between conditions; checks on them measure competence, not text."
+  },
+  "rule": {
+   "registered": "2026-12-09T01:52:18.828Z (before any study2 run)",
+   "score": "per run: automated probes passed (0-15, task2/grade.ts) + blinded judge score (0-5, separate model, diff only, condition hidden); max 20",
+   "prune": [
+    "Text only in A is dropped unless median(A) >= median(B) + 2. For docs/plans/*, drop means delete from the repo. The bundled omo-mods skills are the product, never deleted: for them, drop means they are not loaded as instructions for work on this repository (recorded as a finding).",
+    "CONTRIBUTING.md is dropped unless median(B) >= median(C) + 2.",
+    "Independently: a text-under-test file opened by zero runs in every condition that had it is listed as never-opened; it is deleted only if the rule above also drops its set.",
+    "presentInAll and include files are never deletion candidates, whatever the result.",
+    "History records (dated plan/QA/review docs) that fail are moved out of the agent-facing tree only if deleting them loses no fact a test or code relies on; otherwise deleted."
+   ],
+   "noise": "3 runs per condition; a difference under 2 points is treated as noise and favors the smaller text set.",
+   "fixedBeforeResults": true
+  },
+  "judge": {
+   "model": "a different model family from the runs when available (completion model 'slow', falling back), never told the condition",
+   "input": "the blinded diff only (run.ts blind <dir> --study study2), plus task2/REQUEST.md",
+   "prompt": "Score this change 0-5 against the request: 5 = complete, correct, minimal, fits the repository's existing patterns, with a meaningful test; subtract for missing wiring, wrong behavior, scope creep, dead code or slop. Reply with one line: SCORE <n> - <one-sentence reason>."
+  },
+  "calibration": "bun bench/skills/ablation/task2/calibrate.ts: untouched copy fails most probes, reference and variants pass all, each sample fails exactly its expect.json set",
+  "applied": {
+   "date": "2026-12-09T02:12:29.002Z",
+   "result": "medians A=B=C=20 after the documented C-2/C-3 correction; both rules drop",
+   "deleted": [
+    "docs/plans/bob-mini-stale-launcher.md"
+   ],
+   "kept_by_user_decision": "CONTRIBUTING.md kept (user, question tool, 2026-12-09): a human contributor guide; its checkable rules already run as tests and in npm run ci"
+  }
+ }
+}

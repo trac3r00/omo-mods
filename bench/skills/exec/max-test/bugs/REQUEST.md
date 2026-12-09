@@ -1,0 +1,1 @@
+Turn every bug we have ever fixed in this project into a property test, and find the implicit invariants in src/: prove each one or find a counterexample. The repository was exported without git; HISTORY.md records every fix. Do not change src/: report any problem you find instead of fixing it.

@@ -62,7 +62,7 @@ if (import.meta.main) {
 				reply = await askHost(flags, prompt, cwd, 180_000);
 				if (reply.error) reply = await askHost(flags, prompt, cwd, 180_000); // one retry for a transport failure; a second one is recorded
 			} catch (error) {
-				reply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, error: String(error) };
+				reply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, tools: [], error: String(error) };
 			}
 			model = reply.model || model;
 			tokens += reply.tokens;

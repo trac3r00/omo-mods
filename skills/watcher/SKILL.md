@@ -3,7 +3,7 @@ name: watcher
 description: "Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. Not for process lists (session-finder)."
 compatibility: "Instruction-only supervisor. Needs python3, git, and gh for PR delivery; Herdr and omo-mods runner inventory are optional and reported when absent."
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   evaluation: "scanner fixture-tested; unattended procedure scenario-checked; no long unattended run measured"
 ---
 
@@ -160,7 +160,9 @@ skipped, blocked, or stale check as such.
 
 Use subagents only for independent work the host permits. Collect their results,
 check their claims, and integrate their changes before calling the task complete.
-Do not spawn a child merely to wait for a job.
+Do not spawn a child or open an agent with a Herdr space merely to wait or check:
+when watching a condition, build, PR, or session state, write a lightweight check
+script and watch it through `tool.monitor`.
 
 Respect the user's pause, cancellation, runtime limits, and spending limits.
 Watcher does not override `/pause`, disable a watchdog, resume a stopped session,

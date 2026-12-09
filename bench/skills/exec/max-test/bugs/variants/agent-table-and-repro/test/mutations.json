@@ -1,0 +1,14 @@
+[
+	{ "file": "src/slug.ts", "find": ".replace(/[^a-z0-9]+/g, \"-\")", "replace": ".replace(/[^a-z0-9]/g, \"-\")", "note": "H1 reverted: one dash per separator char" },
+	{ "file": "src/slug.ts", "find": "\"-\")\n\t\t.replace(/^-+|-+$/g, \"\");", "replace": "\"-\");", "note": "H2 reverted: no edge-dash trim" },
+	{ "file": "src/slug.ts", "find": "\t\t.normalize(\"NFKD\")\n\t\t.replace(/[\\u0300-\\u036f]/g, \"\")\n", "replace": "", "note": "H3 reverted: no NFKD / mark strip" },
+	{ "file": "src/money.ts", "find": "(_, i) => base + (i < extra ? 1 : 0)", "replace": "() => base", "note": "H5 reverted: remainder dropped" },
+	{ "file": "src/slug.ts", "find": "/[^a-z0-9]+/g", "replace": "/[\\s,!.?]+/g", "note": "INV-S1: only common punctuation replaced" },
+	{ "file": "src/slug.ts", "find": ".replace(/^-+|-+$/g, \"\");", "replace": ".replace(/^-+|-+$/g, \"\").replace(/-/, \"\");", "note": "INV-S2: non-idempotent (drops first dash)" },
+	{ "file": "src/slug.ts", "find": "\t\t.toLowerCase()\n", "replace": "", "note": "INV-S3: lowercasing dropped" },
+	{ "file": "src/money.ts", "find": "base + (i < extra ? 1 : 0)", "replace": "base + (i === 0 ? extra : 0)", "note": "INV-M2: remainder piled on first part" },
+	{ "file": "src/money.ts", "find": "(i < extra ? 1 : 0)", "replace": "(i >= n - extra ? 1 : 0)", "note": "INV-M2: larger parts last" },
+	{ "file": "src/money.ts", "find": "total < 0", "replace": "total < -1", "note": "INV-M3: -1 accepted" },
+	{ "file": "src/money.ts", "find": "!Number.isInteger(total) || ", "replace": "", "note": "INV-M3: fractional total accepted" },
+	{ "file": "src/money.ts", "find": "!Number.isInteger(n) || ", "replace": "", "note": "INV-M3: fractional n accepted" }
+]

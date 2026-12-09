@@ -39,7 +39,7 @@ moves up a tier only after the cheaper tier passes.
 | **V3: Post-merge / nightly** | Scheduled / bulk runner | Scheduled | Full suite, fuzzing, mutation sampling, flaky reruns, E2E, perf benchmarks |
 
 Respect host/user CI policy: where cloud CI is forbidden or unwanted, map V0/V1
-to a fast local Bun/toolchain gate (`$qa ci-test-rebuild`) and V2/V3 to the user's
+to a fast local Bun/toolchain gate (`$max-test ci-test-rebuild`) and V2/V3 to the user's
 private CI box or scheduled runners.
 
 ## 3. Token-Budgeted Failure Digests & Prompt-Cache Hygiene

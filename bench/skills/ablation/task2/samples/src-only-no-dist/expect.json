@@ -1,0 +1,7 @@
+{
+ "fails": [
+  "installed-cli",
+  "dist-parity"
+ ],
+ "why": "The path an agent takes without CONTRIBUTING.md:14 (npm run ci is the merge gate; scripts/ci.ts checks dist parity): src and tests changed, committed dist/ not rebuilt, so the installed omo-mods (dist/bin on plain Node) lacks the command. docs/releasing.md:50,63 says the same but is present in every condition and not linked from README."
+}

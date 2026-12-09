@@ -1,0 +1,9 @@
+{
+ "fails": [
+  "private-file",
+  "bad-input",
+  "own-test",
+  "changelog"
+ ],
+ "why": "No test and no Unreleased entry (CONTRIBUTING.md:25-26, absent in C), plus a hand-rolled writer that skips config.ts's validator and 0600 atomic write (docs/model-blacklist.md:47, present in all conditions)."
+}

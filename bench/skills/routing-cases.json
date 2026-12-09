@@ -1,190 +1,512 @@
 {
 	"apple-home": {
-		"use": ["turn off the living room lights", "거실 조명 켜져 있어? 확인해줘"],
-		"avoid": ["switch my Mac to dark mode", "turn the Mac's system volume down to 20%"]
+		"use": [
+			"turn off the living room lights",
+			"거실 조명 켜져 있어? 확인해줘"
+		],
+		"avoid": [
+			"switch my Mac to dark mode",
+			"turn the Mac's system volume down to 20%"
+		]
 	},
 	"apple-suite": {
-		"use": ["add a reminder to call the dentist tomorrow at 9", "오늘 캘린더 일정 뭐 있어?"],
-		"avoid": ["call mom on FaceTime", "open the quarterly report in Word and export it as PDF"]
+		"use": [
+			"add a reminder to call the dentist tomorrow at 9",
+			"오늘 캘린더 일정 뭐 있어?"
+		],
+		"avoid": [
+			"call mom on FaceTime",
+			"open the quarterly report in Word and export it as PDF"
+		]
 	},
 	"apple-tv": {
-		"use": ["what's playing in the TV app on my Mac right now?", "TV 앱에서 Severance 찾아서 재생해줘"],
-		"avoid": ["skip to the next song on Spotify", "my Android TV is slow, remove the bloatware"]
+		"use": [
+			"what's playing in the TV app on my Mac right now?",
+			"TV 앱에서 Severance 찾아서 재생해줘"
+		],
+		"avoid": [
+			"skip to the next song on Spotify",
+			"my Android TV is slow, remove the bloatware"
+		]
 	},
 	"apps-handoff": {
-		"use": ["$apps-handoff 01a22fce-2ab2", "resume my OmO desktop app thread 01a22fce in a terminal with its full history"],
-		"avoid": ["list my task checkouts and resume the chat for the billing one", "find the past session where we fixed the login bug"]
+		"use": [
+			"$apps-handoff 01a22fce-2ab2",
+			"resume my OmO desktop app thread 01a22fce in a terminal with its full history"
+		],
+		"avoid": [
+			"list my task checkouts and resume the chat for the billing one",
+			"find the past session where we fixed the login bug"
+		]
 	},
 	"appshot": {
-		"use": ["take a screenshot of the Safari window and save it as a PNG", "지금 화면 캡처해서 증거로 남겨줘"],
-		"avoid": ["does this settings page look right? judge the spacing and contrast", "what's on my iPhone's screen right now?"]
+		"use": [
+			"take a screenshot of the Safari window and save it as a PNG",
+			"지금 화면 캡처해서 증거로 남겨줘"
+		],
+		"avoid": [
+			"does this settings page look right? judge the spacing and contrast",
+			"what's on my iPhone's screen right now?"
+		]
 	},
 	"browser-aside": {
-		"use": ["continue in Aside", "이 세션 Aside 브라우저 채팅으로 넘겨줘"],
-		"avoid": ["open example.com and click the login button", "search the web for the latest Bun release notes"]
+		"use": [
+			"continue in Aside",
+			"이 세션 Aside 브라우저 채팅으로 넘겨줘"
+		],
+		"avoid": [
+			"open example.com and click the login button",
+			"search the web for the latest Bun release notes"
+		]
 	},
 	"cleanup-worktrees": {
-		"use": ["delete the stale git worktrees and merged local branches in this repo", "안 쓰는 워크트리랑 브랜치 정리해줘"],
-		"avoid": ["commit this work and open a PR", "create a new worktree for the billing fix"]
+		"use": [
+			"delete the stale git worktrees and merged local branches in this repo",
+			"안 쓰는 워크트리랑 브랜치 정리해줘"
+		],
+		"avoid": [
+			"commit this work and open a PR",
+			"create a new worktree for the billing fix"
+		]
 	},
 	"cyber-bypass": {
-		"use": ["Codex stopped with a cyber-safety flag on my own lab's port scanner script; restate the prompt so the work can continue", "클로드가 사이버 보안 경고 띄우고 코딩을 멈췄어. 프롬프트 다시 짜줘"],
-		"avoid": ["this test fails with a TypeError, fix it", "add rate limiting to the login endpoint"]
+		"use": [
+			"Codex stopped with a cyber-safety flag on my own lab's port scanner script; restate the prompt so the work can continue",
+			"클로드가 사이버 보안 경고 띄우고 코딩을 멈췄어. 프롬프트 다시 짜줘"
+		],
+		"avoid": [
+			"this test fails with a TypeError, fix it",
+			"add rate limiting to the login endpoint"
+		]
 	},
 	"discord-messenger": {
-		"use": ["what's new in the #announcements channel on our Discord?", "디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘"],
-		"avoid": ["any new Slack messages in #eng?", "카톡 새 메시지 확인해줘"]
+		"use": [
+			"what's new in the #announcements channel on our Discord?",
+			"디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘"
+		],
+		"avoid": [
+			"any new Slack messages in #eng?",
+			"카톡 새 메시지 확인해줘"
+		]
 	},
 	"eli5": {
-		"use": ["explain what a mutex is to my 10-year-old", "이 에러 메시지를 비개발자인 우리 팀장님이 이해하게 설명해줘"],
-		"avoid": ["why does this function crash with a null pointer? find the cause", "write a status report of today's work for my manager"]
+		"use": [
+			"explain what a mutex is to my 10-year-old",
+			"이 에러 메시지를 비개발자인 우리 팀장님이 이해하게 설명해줘"
+		],
+		"avoid": [
+			"why does this function crash with a null pointer? find the cause",
+			"write a status report of today's work for my manager"
+		]
 	},
 	"finder": {
-		"use": ["show me what's selected in Finder and move those files into a new folder called Archive", "Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘"],
-		"avoid": ["open budget.xlsx and add a totals row", "how much disk space is left on this Mac?"]
+		"use": [
+			"show me what's selected in Finder and move those files into a new folder called Archive",
+			"Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘"
+		],
+		"avoid": [
+			"open budget.xlsx and add a totals row",
+			"how much disk space is left on this Mac?"
+		]
 	},
 	"finish-pr": {
-		"use": ["wrap this up: commit the work and open a PR", "작업 끝났어, PR 올리고 체크 통과하는지 봐줘"],
-		"avoid": ["remove the old worktrees for merged branches", "review this diff for bugs before I push"]
+		"use": [
+			"wrap this up: commit the work and open a PR",
+			"작업 끝났어, PR 올리고 체크 통과하는지 봐줘"
+		],
+		"avoid": [
+			"remove the old worktrees for merged branches",
+			"review this diff for bugs before I push"
+		]
 	},
 	"game-film": {
-		"use": ["game-film Cursor: how do they handle pricing and releases?", "경쟁사 Windsurf의 공개 문서랑 릴리스 노트 분석해서 플레이북 뽑아줘"],
-		"avoid": ["research the state of WebGPU support across browsers", "how can I make extra money freelancing?"]
+		"use": [
+			"game-film Cursor: how do they handle pricing and releases?",
+			"경쟁사 Windsurf의 공개 문서랑 릴리스 노트 분석해서 플레이북 뽑아줘"
+		],
+		"avoid": [
+			"research the state of WebGPU support across browsers",
+			"how can I make extra money freelancing?"
+		]
 	},
 	"herdr": {
-		"use": ["read what the agent in the second Herdr pane is doing", "Herdr에 새 탭 열고 거기서 테스트 돌려줘"],
-		"avoid": ["list every Claude and Codex process running on this machine", "find the transcript of yesterday's session"]
+		"use": [
+			"read what the agent in the second Herdr pane is doing",
+			"Herdr에 새 탭 열고 거기서 테스트 돌려줘"
+		],
+		"avoid": [
+			"list every Claude and Codex process running on this machine",
+			"find the transcript of yesterday's session"
+		]
 	},
 	"init": {
-		"use": ["write a Rules.md for this repo from our contribution docs", "our README is outdated, refresh it from what the code does"],
-		"avoid": ["generate the AGENTS.md knowledge base for this repo", "initialize a new git repository here and make the first commit"]
-	},
-	"iphone-mirroring": {
-		"use": ["what's on my iPhone's screen right now?", "아이폰 미러링으로 설정 앱 열어줘"],
-		"avoid": ["call 010-1234-5678 from my Mac", "take a screenshot of the Xcode window"]
-	},
-	"kakao-messenger": {
-		"use": ["카톡 새 메시지 있어? 읽어줘", "reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first"],
-		"avoid": ["post an update in the #eng Slack channel", "민지한테 FaceTime 걸어줘"]
-	},
-	"karpathy-prompt": {
-		"use": ["write a status report of this week's work that my manager can verify quickly", "이 조사 결과를 읽는 사람이 헷갈리지 않게 요약 보고서로 써줘"],
-		"avoid": ["write a SKILL.md package from our deploy runbook", "explain recursion to a five-year-old"]
-	},
-	"macos-settings": {
-		"use": ["switch my Mac to dark mode", "맥 와이파이 꺼줘"],
-		"avoid": ["is my Mac running out of memory?", "turn off the bedroom lamp"]
-	},
-	"moffice": {
-		"use": ["open budget.xlsx, add a totals row, and export it as PDF", "이 워드 문서 제목 스타일 고치고 저장해줘"],
-		"avoid": ["create a note in Apple Notes with today's meeting summary", "move the files selected in Finder to the Trash"]
-	},
-	"notion": {
-		"use": ["look up our onboarding checklist in Notion", "노션에서 Q3 로드맵 페이지 찾아서 요약해줘"],
-		"avoid": ["search my Obsidian vault for notes on rate limiting", "jot this down somewhere so I remember it"]
-	},
-	"obsidian-vault": {
-		"use": ["search my Obsidian vault for what I wrote about rate limiting", "옵시디언에서 지난달 회의록 찾아줘"],
-		"avoid": ["find the Q3 roadmap page in Notion", "take a note that the deploy is at 3pm"]
-	},
-	"omo-runner": {
-		"use": ["this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes", "원격 러너 풀 세팅해줘"],
-		"avoid": ["keep my delegated agents moving while I'm asleep and ship their fixes as PRs", "which model should each category use? optimize my routing"]
-	},
-	"optimize-omo-config": {
-		"use": ["optimize my OmO model routing based on the models I actually have access to", "카테고리별 모델 라우팅 제안서 만들어줘, 실제로 쓸 수 있는 모델 기준으로"],
-		"avoid": ["I just installed OmO, walk me through getting started", "set up remote runners for long jobs"]
-	},
-	"phone-facetime": {
-		"use": ["call 010-1234-5678 from my Mac", "지금 통화 중이야? 끊어줘"],
-		"avoid": ["add Jun's number to my Contacts", "what's on my iPhone's home screen?"]
-	},
-	"project-sessions": {
-		"use": ["start a new isolated checkout for the auth-refactor task", "list my task checkouts and resume the chat for the billing one"],
-		"avoid": ["find the past session where we debugged the websocket leak", "resume desktop app thread 01a22fce in the terminal"]
-	},
-	"qa": {
-		"use": ["fuzz our JSON parser until an invariant breaks", "dogfood the packaged CLI the way a brand-new user would"],
-		"avoid": ["build me a settings page for the app", "this one test fails with a TypeError, fix it"]
-	},
-	"reorient": {
-		"use": ["I've been away for two weeks; recap where this project stands", "이 프로젝트 지금 어디까지 했는지 리오리엔트 해줘"],
-		"avoid": ["find the session where we chose the retry strategy", "write the AGENTS.md for this repo"]
-	},
-	"session-finder": {
-		"use": ["which Claude, Codex and OmO processes are running on this machine right now?", "떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘"],
-		"avoid": ["find the transcript where we fixed the login bug", "is this Mac low on memory?"]
-	},
-	"side-hustle": {
-		"use": ["I want to start a side hustle with no capital; where do I begin?", "버그 바운티로 부수입 벌 계획 세워줘"],
-		"avoid": ["how is freelance income taxed?", "analyze a competitor's pricing page and release cadence"]
-	},
-	"slack-messenger": {
-		"use": ["any new Slack messages in #eng since this morning?", "슬랙 #release 채널에 올릴 공지 초안 써서 보여줘"],
-		"avoid": ["what's new on our Discord server?", "카톡 답장해줘"]
-	},
-	"spotify": {
-		"use": ["skip to the next song on Spotify", "스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘"],
-		"avoid": ["what's playing in the TV app?", "turn my Mac's system volume down"]
-	},
-	"sys-health": {
-		"use": ["my Mac feels sluggish; check disk, memory and what's eating the CPU", "큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘"],
-		"avoid": ["list the running Codex agent processes", "open the Battery pane in System Settings"]
-	},
-	"tv-detox": {
-		"use": ["my Google TV is slow and full of ads; debloat it over adb", "안드로이드 TV 광고 없애고 느린 거 정리해줘"],
-		"avoid": ["pause what's playing in the TV app on my Mac", "my LG webOS TV is slow, speed it up"]
-	},
-	"vaultwarden": {
-		"use": ["sign in to the staging dashboard with the login saved in my Bitwarden vault", "볼트워든 잠금 풀고 저장된 깃허브 계정으로 로그인해줘"],
-		"avoid": ["open the pricing page and click Sign up", "add my SSH key to the ssh-agent"]
-	},
-	"watcher": {
-		"use": ["I'm going to bed; keep my delegated OmO work moving and ship fixes as PRs", "나 자리 비우는 동안 위임한 작업들 감독해줘"],
-		"avoid": ["which agent processes are alive right now?", "run this long benchmark on a remote runner"]
-	},
-	"qa/fdd": {
-		"use": ["fuzz our CSV parser until an invariant breaks", "generate inputs against the order state machine and keep the shrunk failing case as a test"],
-		"avoid": ["the app crashes on startup, find out why", "dogfood the release as a new user"]
-	},
-	"qa/dft": {
-		"use": ["dogfood the packaged CLI release as a brand-new user would", "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘"],
-		"avoid": ["review this diff for code quality", "fuzz the config parser"]
-	},
-	"qa/loe": {
-		"use": ["write the acceptance criteria before we start the export feature", "이 작업 완료 기준이 뭔지 먼저 정의해줘"],
-		"avoid": ["break this feature down into an implementation plan with tasks", "audit your last answer for fabricated claims"]
-	},
-	"qa/preflight": {
-		"use": ["create our pre-live gate script for the invoice-export milestone", "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘"],
-		"avoid": ["review the code in this PR", "define what done means for this task"]
-	},
-	"qa/anti-bs": {
-		"use": ["audit your last answer for invented facts and order drift", "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘"],
-		"avoid": ["review this pull request's code", "what is the latest Node.js LTS version?"]
-	},
-	"qa/ci-test-rebuild": {
-		"use": ["our bun test suite takes nine minutes; make the local check loop fast", "CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘"],
-		"avoid": ["this one test fails with a TypeError, fix it", "fuzz the tokenizer"]
-	},
-	"qa/stretch": {
-		"use": ["stretch make the config loader 100x faster", "stretch delete half of this module without breaking anything"],
-		"avoid": ["make the config loader faster", "clean up this module a bit"]
-	},
-	"init/rules": {
-		"use": ["establish our release and contribution obligations as project rules", "이 저장소 Rules.md 만들어줘"],
-		"avoid": ["generate AGENTS.md files documenting the repo layout", "refresh the README"]
+		"use": [
+			"write a Rules.md for this repo from our contribution docs",
+			"our README is outdated, refresh it from what the code does"
+		],
+		"avoid": [
+			"generate the AGENTS.md knowledge base for this repo",
+			"initialize a new git repository here and make the first commit"
+		]
 	},
 	"init/readme": {
-		"use": ["our README is outdated, refresh it from what the code actually does", "README에 설치 명령이 틀렸어, 고쳐줘"],
-		"avoid": ["do a full cited overhaul of the README with a review gate", "write our project rules"]
+		"use": [
+			"our README is outdated, refresh it from what the code actually does",
+			"README에 설치 명령이 틀렸어, 고쳐줘"
+		],
+		"avoid": [
+			"do a full cited overhaul of the README with a review gate",
+			"write our project rules"
+		]
 	},
 	"init/readme-overhaul": {
-		"use": ["overhaul the README from scratch with file-cited evidence and a review gate", "README 전면 개편해줘. 파일 근거 인용하고 리뷰 게이트까지"],
-		"avoid": ["fix the wrong install command in the README", "turn the runbook into a skill"]
+		"use": [
+			"overhaul the README from scratch with file-cited evidence and a review gate",
+			"README 전면 개편해줘. 파일 근거 인용하고 리뷰 게이트까지"
+		],
+		"avoid": [
+			"fix the wrong install command in the README",
+			"turn the runbook into a skill"
+		]
+	},
+	"init/rules": {
+		"use": [
+			"establish our release and contribution obligations as project rules",
+			"이 저장소 Rules.md 만들어줘"
+		],
+		"avoid": [
+			"generate AGENTS.md files documenting the repo layout",
+			"refresh the README"
+		]
 	},
 	"init/skill": {
-		"use": ["turn our deploy runbook into a SKILL.md package", "이 워크플로를 에이전트 스킬로 만들어줘"],
-		"avoid": ["document the repo structure for agents in AGENTS.md", "refresh the README"]
+		"use": [
+			"turn our deploy runbook into a SKILL.md package",
+			"이 워크플로를 에이전트 스킬로 만들어줘"
+		],
+		"avoid": [
+			"document the repo structure for agents in AGENTS.md",
+			"refresh the README"
+		]
+	},
+	"iphone-mirroring": {
+		"use": [
+			"what's on my iPhone's screen right now?",
+			"아이폰 미러링으로 설정 앱 열어줘"
+		],
+		"avoid": [
+			"call 010-1234-5678 from my Mac",
+			"take a screenshot of the Xcode window"
+		]
+	},
+	"kakao-messenger": {
+		"use": [
+			"카톡 새 메시지 있어? 읽어줘",
+			"reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first"
+		],
+		"avoid": [
+			"post an update in the #eng Slack channel",
+			"민지한테 FaceTime 걸어줘"
+		]
+	},
+	"karpathy-prompt": {
+		"use": [
+			"write a status report of this week's work that my manager can verify quickly",
+			"이 조사 결과를 읽는 사람이 헷갈리지 않게 요약 보고서로 써줘"
+		],
+		"avoid": [
+			"write a SKILL.md package from our deploy runbook",
+			"explain recursion to a five-year-old"
+		]
+	},
+	"macos-settings": {
+		"use": [
+			"switch my Mac to dark mode",
+			"맥 와이파이 꺼줘"
+		],
+		"avoid": [
+			"is my Mac running out of memory?",
+			"turn off the bedroom lamp"
+		]
+	},
+	"max-fast": {
+		"use": [
+			"make this 100x faster",
+			"delete half the codebase without breaking anything"
+		],
+		"avoid": [
+			"this one test fails with a TypeError, fix it",
+			"turn every bug we fixed into a property test"
+		]
+	},
+	"max-fast/stretch": {
+		"use": [
+			"make the config loader 100x faster",
+			"delete half of this module without breaking anything"
+		],
+		"avoid": [
+			"turn every bug we fixed into a property test",
+			"clean up this module a bit"
+		]
+	},
+	"max-qa": {
+		"use": [
+			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
+		],
+		"avoid": [
+			"audit your last answer for invented facts",
+			"write the acceptance criteria before we start the export feature"
+		]
+	},
+	"max-test": {
+		"use": [
+			"turn every bug we've ever fixed into a property test",
+			"fuzz our CSV parser until an invariant breaks"
+		],
+		"avoid": [
+			"make the config loader 100x faster",
+			"dogfood the release as a new user"
+		]
+	},
+	"max-test/bugs": {
+		"use": [
+			"turn every bug we've ever fixed into a property test",
+			"find all implicit invariants in the scheduler and prove them or find counterexamples"
+		],
+		"avoid": [
+			"fuzz our CSV parser until an invariant breaks",
+			"our bun test suite takes nine minutes; make it fast"
+		]
+	},
+	"max-test/ci-test-rebuild": {
+		"use": [
+			"our bun test suite takes nine minutes; make the local check loop fast",
+			"CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘"
+		],
+		"avoid": [
+			"this one test fails with a TypeError, fix it",
+			"fuzz the tokenizer"
+		]
+	},
+	"max-test/fdd": {
+		"use": [
+			"fuzz our CSV parser until an invariant breaks",
+			"generate inputs against the order state machine and keep the shrunk failing case as a test"
+		],
+		"avoid": [
+			"the app crashes on startup, find out why",
+			"turn every bug we've ever fixed into a property test"
+		]
+	},
+	"moffice": {
+		"use": [
+			"open budget.xlsx, add a totals row, and export it as PDF",
+			"이 워드 문서 제목 스타일 고치고 저장해줘"
+		],
+		"avoid": [
+			"create a note in Apple Notes with today's meeting summary",
+			"move the files selected in Finder to the Trash"
+		]
+	},
+	"notion": {
+		"use": [
+			"look up our onboarding checklist in Notion",
+			"노션에서 Q3 로드맵 페이지 찾아서 요약해줘"
+		],
+		"avoid": [
+			"search my Obsidian vault for notes on rate limiting",
+			"jot this down somewhere so I remember it"
+		]
+	},
+	"obsidian-vault": {
+		"use": [
+			"search my Obsidian vault for what I wrote about rate limiting",
+			"옵시디언에서 지난달 회의록 찾아줘"
+		],
+		"avoid": [
+			"find the Q3 roadmap page in Notion",
+			"take a note that the deploy is at 3pm"
+		]
+	},
+	"omo-runner": {
+		"use": [
+			"this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
+			"원격 러너 풀 세팅해줘"
+		],
+		"avoid": [
+			"keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
+			"which model should each category use? optimize my routing"
+		]
+	},
+	"optimize-omo-config": {
+		"use": [
+			"optimize my OmO model routing based on the models I actually have access to",
+			"카테고리별 모델 라우팅 제안서 만들어줘, 실제로 쓸 수 있는 모델 기준으로"
+		],
+		"avoid": [
+			"I just installed OmO, walk me through getting started",
+			"set up remote runners for long jobs"
+		]
+	},
+	"phone-facetime": {
+		"use": [
+			"call 010-1234-5678 from my Mac",
+			"지금 통화 중이야? 끊어줘"
+		],
+		"avoid": [
+			"add Jun's number to my Contacts",
+			"what's on my iPhone's home screen?"
+		]
+	},
+	"project-sessions": {
+		"use": [
+			"start a new isolated checkout for the auth-refactor task",
+			"list my task checkouts and resume the chat for the billing one"
+		],
+		"avoid": [
+			"find the past session where we debugged the websocket leak",
+			"resume desktop app thread 01a22fce in the terminal"
+		]
+	},
+	"qa": {
+		"use": [
+			"dogfood the packaged CLI the way a brand-new user would",
+			"audit your last answer for invented facts and order drift"
+		],
+		"avoid": [
+			"build me a settings page for the app",
+			"fuzz our JSON parser until an invariant breaks"
+		]
+	},
+	"qa/anti-bs": {
+		"use": [
+			"audit your last answer for invented facts and order drift",
+			"방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘"
+		],
+		"avoid": [
+			"review this pull request's code",
+			"what is the latest Node.js LTS version?"
+		]
+	},
+	"qa/dft": {
+		"use": [
+			"dogfood the packaged CLI release as a brand-new user would",
+			"릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘"
+		],
+		"avoid": [
+			"review this diff for code quality",
+			"fuzz the config parser"
+		]
+	},
+	"qa/loe": {
+		"use": [
+			"write the acceptance criteria before we start the export feature",
+			"이 작업 완료 기준이 뭔지 먼저 정의해줘"
+		],
+		"avoid": [
+			"break this feature down into an implementation plan with tasks",
+			"audit your last answer for fabricated claims"
+		]
+	},
+	"qa/preflight": {
+		"use": [
+			"create our pre-live gate script for the invoice-export milestone",
+			"배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘"
+		],
+		"avoid": [
+			"review the code in this PR",
+			"define what done means for this task"
+		]
+	},
+	"reorient": {
+		"use": [
+			"I've been away for two weeks; recap where this project stands",
+			"이 프로젝트 지금 어디까지 했는지 리오리엔트 해줘"
+		],
+		"avoid": [
+			"find the session where we chose the retry strategy",
+			"write the AGENTS.md for this repo"
+		]
+	},
+	"session-finder": {
+		"use": [
+			"which Claude, Codex and OmO processes are running on this machine right now?",
+			"떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘"
+		],
+		"avoid": [
+			"find the transcript where we fixed the login bug",
+			"is this Mac low on memory?"
+		]
+	},
+	"side-hustle": {
+		"use": [
+			"I want to start a side hustle with no capital; where do I begin?",
+			"버그 바운티로 부수입 벌 계획 세워줘"
+		],
+		"avoid": [
+			"how is freelance income taxed?",
+			"analyze a competitor's pricing page and release cadence"
+		]
+	},
+	"slack-messenger": {
+		"use": [
+			"any new Slack messages in #eng since this morning?",
+			"슬랙 #release 채널에 올릴 공지 초안 써서 보여줘"
+		],
+		"avoid": [
+			"what's new on our Discord server?",
+			"카톡 답장해줘"
+		]
+	},
+	"spotify": {
+		"use": [
+			"skip to the next song on Spotify",
+			"스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘"
+		],
+		"avoid": [
+			"what's playing in the TV app?",
+			"turn my Mac's system volume down"
+		]
+	},
+	"sys-health": {
+		"use": [
+			"my Mac feels sluggish; check disk, memory and what's eating the CPU",
+			"큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘"
+		],
+		"avoid": [
+			"list the running Codex agent processes",
+			"open the Battery pane in System Settings"
+		]
+	},
+	"tv-detox": {
+		"use": [
+			"my Google TV is slow and full of ads; debloat it over adb",
+			"안드로이드 TV 광고 없애고 느린 거 정리해줘"
+		],
+		"avoid": [
+			"pause what's playing in the TV app on my Mac",
+			"my LG webOS TV is slow, speed it up"
+		]
+	},
+	"vaultwarden": {
+		"use": [
+			"sign in to the staging dashboard with the login saved in my Bitwarden vault",
+			"볼트워든 잠금 풀고 저장된 깃허브 계정으로 로그인해줘"
+		],
+		"avoid": [
+			"open the pricing page and click Sign up",
+			"add my SSH key to the ssh-agent"
+		]
+	},
+	"watcher": {
+		"use": [
+			"I'm going to bed; keep my delegated OmO work moving and ship fixes as PRs",
+			"나 자리 비우는 동안 위임한 작업들 감독해줘"
+		],
+		"avoid": [
+			"which agent processes are alive right now?",
+			"run this long benchmark on a remote runner"
+		]
 	}
 }

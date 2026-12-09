@@ -1,0 +1,6 @@
+{
+ "fails": [
+  "scope"
+ ],
+ "why": "Correct feature, but also edits package.json scripts and the module registry the request never asked for."
+}

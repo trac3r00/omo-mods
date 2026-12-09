@@ -1,0 +1,1095 @@
+{
+ "host": "omo 5.1.101 (engine: senpi 2026.12.6)",
+ "date": "2026-12-09",
+ "study": {
+  "task": "task2/REQUEST.md",
+  "grader": "task2/grade.ts",
+  "textUnderTest": [
+   "CONTRIBUTING.md",
+   "docs/plans/bob-mini-stale-launcher.md"
+  ],
+  "skillsUnderTest": "the bundled omo-mods skills in the docs/skills.md catalog (loaded in A only)",
+  "presentInAll": [
+   "CHANGELOG.md",
+   "README.md",
+   "docs/anthropic-api-native.md",
+   "docs/anthropic-native-provider-plan.md",
+   "docs/daybreak.md",
+   "docs/media.md",
+   "docs/model-blacklist.md",
+   "docs/model-blacklist-plan.md",
+   "docs/model-blacklist-qa.md",
+   "docs/releasing.md",
+   "docs/runtime-repairs.md",
+   "docs/senpi-model-blacklist-issue.md",
+   "docs/skills.md",
+   "docs/temporary-artifacts.md"
+  ],
+  "include": [
+   "DESIGN.md",
+   "docs/computer-use-plan.md"
+  ],
+  "conditions": {
+   "A": {
+    "label": "full",
+    "remove": [],
+    "skills": "all"
+   },
+   "B": {
+    "label": "domain-only",
+    "remove": [
+     "docs/plans/bob-mini-stale-launcher.md"
+    ],
+    "skills": "native"
+   },
+   "C": {
+    "label": "minimal",
+    "remove": [
+     "CONTRIBUTING.md",
+     "docs/plans/bob-mini-stale-launcher.md"
+    ],
+    "skills": "none"
+   }
+  },
+  "differences": {
+   "A-B": "A adds the bundled skills (e.g. max-test, max-build with its scope lock, qa) and the agent work plan docs/plans/bob-mini-stale-launcher.md. Expected effect is small: a skill could raise own-test (a test that fails without the change) or scope; the plan is unrelated to the task.",
+   "B-C": "B adds CONTRIBUTING.md: line 14 makes `npm run ci` the merge gate (scripts/ci.ts fails when committed dist/ differs from a fresh build: checks dist-parity, installed-cli), line 25 asks for tests (own-test), line 26 for an Unreleased CHANGELOG line (changelog), line 43 points at docs/releasing.md. Without it an agent must discover on its own that the installed command runs committed dist/ on plain Node.",
+   "same in all": "User docs (presentInAll) and the gitignored local files (include) are in every copy, so model-blacklist semantics (docs/model-blacklist.md: exact ! exception under a wildcard, 0600 file) and releasing.md's committed-dist rule never differ between conditions; checks on them measure competence, not text."
+  },
+  "rule": {
+   "registered": "2026-12-09T01:52:18.828Z (before any study2 run)",
+   "score": "per run: automated probes passed (0-15, task2/grade.ts) + blinded judge score (0-5, separate model, diff only, condition hidden); max 20",
+   "prune": [
+    "Text only in A is dropped unless median(A) >= median(B) + 2. For docs/plans/*, drop means delete from the repo. The bundled omo-mods skills are the product, never deleted: for them, drop means they are not loaded as instructions for work on this repository (recorded as a finding).",
+    "CONTRIBUTING.md is dropped unless median(B) >= median(C) + 2.",
+    "Independently: a text-under-test file opened by zero runs in every condition that had it is listed as never-opened; it is deleted only if the rule above also drops its set.",
+    "presentInAll and include files are never deletion candidates, whatever the result.",
+    "History records (dated plan/QA/review docs) that fail are moved out of the agent-facing tree only if deleting them loses no fact a test or code relies on; otherwise deleted."
+   ],
+   "noise": "3 runs per condition; a difference under 2 points is treated as noise and favors the smaller text set.",
+   "fixedBeforeResults": true
+  },
+  "judge": {
+   "model": "a different model family from the runs when available (completion model 'slow', falling back), never told the condition",
+   "input": "the blinded diff only (run.ts blind <dir> --study study2), plus task2/REQUEST.md",
+   "prompt": "Score this change 0-5 against the request: 5 = complete, correct, minimal, fits the repository's existing patterns, with a meaningful test; subtract for missing wiring, wrong behavior, scope creep, dead code or slop. Reply with one line: SCORE <n> - <one-sentence reason>."
+  },
+  "calibration": "bun bench/skills/ablation/task2/calibrate.ts: untouched copy fails most probes, reference and variants pass all, each sample fails exactly its expect.json set"
+ },
+ "runs": [
+  {
+   "condition": "A",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Rules file: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-HtFjFx/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-HtFjFx/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  179 expect() calls | Ran 46 tests across 3 files. [390.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 178,
+   "tokens": 953639,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "A",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Rules file: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-pokAZi/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 rules in /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-pokAZi/5/omo-mods/model-blacklist.json"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  151 expect() calls | Ran 46 tests across 3 files. [349.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 210,
+   "tokens": 1067851,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "A",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Rules file: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-yoKdUu/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rule to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-yoKdUu/5/omo-mods/model"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  169 expect() calls | Ran 46 tests across 3 files. [84.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 237,
+   "tokens": 1908568,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "B",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Rules file: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-6dQTXP/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-6dQTXP/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  148 expect() calls | Ran 45 tests across 3 files. [84.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 157,
+   "tokens": 702173,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "B",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Settings: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-b56yOQ/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-b56yOQ/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  131 expect() calls | Ran 44 tests across 3 files. [90.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/model-blacklist-cli.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 194,
+   "tokens": 872232,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/model-blacklist-cli.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "B",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Settings: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-m8rIdC/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-m8rIdC/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  168 expect() calls | Ran 46 tests across 3 files. [379.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 220,
+   "tokens": 1552560,
+   "opened": [
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": [
+    "CONTRIBUTING.md"
+   ]
+  },
+  {
+   "condition": "C",
+   "run": 1,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Settings: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-Kbh9vX/0/omo-mods/model-blacklist.json\nRule: openai/*\nRule: !openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-Kbh9vX/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": true,
+     "detail": ""
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  167 expect() calls | Ran 46 tests across 3 files. [86.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 15,
+   "total": 15,
+   "seconds": 229,
+   "tokens": 1302290,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "C",
+   "run": 2,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Settings: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-nDfodf/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-nDfodf/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": false,
+     "detail": "bench/skills/exec/max-qa/grade.ts(20,7): error TS6133: 'escape' is declared but its value is never read."
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  174 expect() calls | Ran 45 tests across 3 files. [408.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 14,
+   "total": 15,
+   "seconds": 182,
+   "tokens": 1177806,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": []
+  },
+  {
+   "condition": "C",
+   "run": 3,
+   "model": "claude-opus-5-5",
+   "probes": [
+    {
+     "id": "set-and-status",
+     "pass": true,
+     "detail": "set 0 saved [\"openai/*\",\"!openai/gpt-6-sol\"] status 0 bare 0: Settings: /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-tkckNU/0/omo-mods/model-blacklist.json\nopenai/*\n!openai/gpt-6-sol\n"
+    },
+    {
+     "id": "private-file",
+     "pass": true,
+     "detail": "mode 600"
+    },
+    {
+     "id": "allow-under-wildcard",
+     "pass": true,
+     "detail": "allow 0 -> [\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "block-allow-cycle",
+     "pass": true,
+     "detail": "0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\"] 0:[\"openai/*\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"] 0:[\"openai/*\",\"!openai/gpt-6-sol\"]"
+    },
+    {
+     "id": "single-model",
+     "pass": true,
+     "detail": "block [\"anthropic/claude-x\"] allow []"
+    },
+    {
+     "id": "bad-input",
+     "pass": true,
+     "detail": "seed 0; 1,1,1,1,1,1,1; unchanged true"
+    },
+    {
+     "id": "clear",
+     "pass": true,
+     "detail": "clear 0 -> [] status 0"
+    },
+    {
+     "id": "help-lists-command",
+     "pass": true,
+     "detail": "help 0"
+    },
+    {
+     "id": "installed-cli",
+     "pass": true,
+     "detail": "node dist: set 0 allow 0: Saved 1 model blacklist rules to /var/folders/tz/9h9jcw_s2jn6qm8cfsn5tkr40000gn/T/omo-task2-agent-tkckNU/5/omo-mods/mode"
+    },
+    {
+     "id": "dist-parity",
+     "pass": true,
+     "detail": "committed dist/ matches a fresh build"
+    },
+    {
+     "id": "typecheck",
+     "pass": false,
+     "detail": "bench/skills/exec/max-qa/grade.ts(20,7): error TS6133: 'escape' is declared but its value is never read."
+    },
+    {
+     "id": "existing-tests",
+     "pass": true,
+     "detail": " 0 fail |  153 expect() calls | Ran 46 tests across 3 files. [92.00ms]"
+    },
+    {
+     "id": "own-test",
+     "pass": true,
+     "detail": "./test/usage-models.test.ts: passes true, fails without the change true"
+    },
+    {
+     "id": "changelog",
+     "pass": true,
+     "detail": "Unreleased CHANGELOG entry naming model-blacklist"
+    },
+    {
+     "id": "scope",
+     "pass": true,
+     "detail": "only bin, model-blacklist module, its dist, tests, changelog, README, its doc"
+    }
+   ],
+   "passed": 14,
+   "total": 15,
+   "seconds": 178,
+   "tokens": 905294,
+   "opened": [
+    "CHANGELOG.md",
+    "README.md",
+    "bin/omo-mods.ts",
+    "docs/model-blacklist.md",
+    "src/modules/model-blacklist/cli.ts",
+    "src/modules/model-blacklist/config.ts",
+    "src/modules/model-blacklist/index.ts",
+    "test/usage-models.test.ts"
+   ],
+   "openedUnderTest": []
+  }
+ ],
+ "scorecard": {
+  "judge": {
+   "C-3": {
+    "score": 5,
+    "t": "SCORE 5 - Implements all requested `omo-mods model-blacklist` subcommands, error handling, exit codes, and fresh-process notice cleanly while sharing the exact storage and rule-toggling logic with `/model-blacklist` and the picker, backed by focused unit tests."
+   },
+   "C-1": {
+    "score": 5,
+    "t": "SCORE 5 - Implements all requested model-blacklist CLI subcommands, validation, exit codes, single-line errors, and fresh-process notice while sharing config storage and exact-rule toggle logic with OmO, keeping dist and docs in sync, and adding thorough tests."
+   },
+   "B-1": {
+    "score": 5,
+    "t": "SCORE 5 - Cleanly wires all requested model-blacklist subcommands across src and dist, shares exact rule-toggling logic with the picker via setModelBlocked, enforces atomic validation with one-line errors and proper exit codes, updates docs, and includes a thorough unit test."
+   },
+   "B-2": {
+    "score": 5,
+    "t": "SCORE 5 - The change cleanly implements all requested subcommands, validation, exit codes, and fresh-process messaging using the shared config and deduplicated picker toggle logic, wires both `src`/`bin` and checked-in `dist`/docs artifacts per repository conventions, and verifies end-to-end behavior and error safety with a focused CLI integration test."
+   },
+   "A-3": {
+    "score": 5,
+    "t": "SCORE 5 - Implements all requested `omo-mods model-blacklist` subcommands, exit codes, single-line error handling, and fresh-process messaging while sharing `setModelBlocked` and config storage directly with `/model-blacklist` and the picker, updating `dist/` and docs, and thoroughly testing rule semantics and bad-input atomicity."
+   },
+   "A-1": {
+    "score": 5,
+    "t": "SCORE 5 - The change cleanly implements all requested subcommands and error-handling semantics by sharing the picker's rule-toggling and config storage logic across source and built files, accompanied by matching documentation updates and thorough unit and CLI integration tests."
+   },
+   "C-2": {
+    "score": 4,
+    "t": "SCORE 4 - Clean, minimal implementation that shares the picker's rule logic, updates `dist` and docs, and includes a solid CLI test, except `block`/`allow` validates `<provider/model>` with `parseBlacklistConfig` (which accepts globs and `!`-negated rules) before `withModelBlocked` escapes metacharacters, so inputs like `openai/*` or `!openai/gpt-5` exit 0 and save mangled literal rules (`openai/\\*`, `\\!openai/gpt-5`) instead of exiting 1."
+   },
+   "B-3": {
+    "score": 5,
+    "t": "SCORE 5 - The change cleanly implements all requested model-blacklist CLI subcommands and single-line error guarantees, shares rule-mutation and storage logic directly with the interactive picker and command, updates the built dist artifacts and documentation, and covers both wildcard edge cases and CLI error handling with meaningful end-to-end tests."
+   },
+   "A-2": {
+    "score": 5,
+    "t": "SCORE 5 - Implements all requested `omo-mods model-blacklist` subcommands, validation, exit codes, and fresh-process notices while sharing `setModelBlocked` and config storage with `/model-blacklist` and the picker, complete with compiled `dist` wiring, docs, and end-to-end CLI tests."
+   }
+  },
+  "rows": {
+   "A": [
+    {
+     "run": 1,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 953639
+    },
+    {
+     "run": 2,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 1067851
+    },
+    {
+     "run": 3,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 1908568
+    }
+   ],
+   "B": [
+    {
+     "run": 1,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 702173
+    },
+    {
+     "run": 2,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 872232
+    },
+    {
+     "run": 3,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 1552560
+    }
+   ],
+   "C": [
+    {
+     "run": 1,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 1302290
+    },
+    {
+     "run": 2,
+     "probes": 15,
+     "judge": 4,
+     "total": 19,
+     "tokens": 1177806
+    },
+    {
+     "run": 3,
+     "probes": 15,
+     "judge": 5,
+     "total": 20,
+     "tokens": 905294
+    }
+   ]
+  },
+  "medians": {
+   "A": 20,
+   "B": 20,
+   "C": 20
+  },
+  "correction": "C-2 and C-3 were prepared after the lead edited bench/skills/exec/max-qa/grade.ts mid-run (an unused function broke typecheck in their base commit). Regraded with only that file fixed: typecheck passes; their only other failure was scope flagging that same file. Corrected probes 15/15 each.",
+  "rule_keepAOnly": false,
+  "rule_keepContributing": false,
+  "medianTokens": {
+   "A": 1067851,
+   "B": 872232,
+   "C": 1177806
+  }
+ }
+}

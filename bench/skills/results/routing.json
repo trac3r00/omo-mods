@@ -1,13 +1,13 @@
 {
-	"date": "2026-12-01",
-	"omo": "omo 5.1.90 (engine: senpi 2026.11.30-3)",
+	"date": "2026-12-09",
+	"omo": "omo 5.1.101 (engine: senpi 2026.12.6)",
 	"model": "claude-opus-5-5",
 	"dropped": null,
-	"cases": 188,
-	"passed": 188,
+	"cases": 204,
+	"passed": 204,
 	"failed": 0,
-	"tokens": 3144882,
-	"seconds": 324,
+	"tokens": 3520678,
+	"seconds": 258,
 	"results": [
 		{
 			"unit": "apple-home",
@@ -430,6 +430,118 @@
 			"pass": true
 		},
 		{
+			"unit": "init/readme",
+			"kind": "use",
+			"request": "our README is outdated, refresh it from what the code actually does",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "use",
+			"request": "README에 설치 명령이 틀렸어, 고쳐줘",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "avoid",
+			"request": "do a full cited overhaul of the README with a review gate",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme",
+			"kind": "avoid",
+			"request": "write our project rules",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "use",
+			"request": "overhaul the README from scratch with file-cited evidence and a review gate",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "use",
+			"request": "README 전면 개편해줘. 파일 근거 인용하고 리뷰 게이트까지",
+			"answer": "readme-overhaul",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "avoid",
+			"request": "fix the wrong install command in the README",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/readme-overhaul",
+			"kind": "avoid",
+			"request": "turn the runbook into a skill",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "use",
+			"request": "establish our release and contribution obligations as project rules",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "use",
+			"request": "이 저장소 Rules.md 만들어줘",
+			"answer": "rules",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "avoid",
+			"request": "generate AGENTS.md files documenting the repo layout",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "init/rules",
+			"kind": "avoid",
+			"request": "refresh the README",
+			"answer": "readme",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "use",
+			"request": "turn our deploy runbook into a SKILL.md package",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "use",
+			"request": "이 워크플로를 에이전트 스킬로 만들어줘",
+			"answer": "skill",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "avoid",
+			"request": "document the repo structure for agents in AGENTS.md",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "init/skill",
+			"kind": "avoid",
+			"request": "refresh the README",
+			"answer": "readme",
+			"pass": true
+		},
+		{
 			"unit": "iphone-mirroring",
 			"kind": "use",
 			"request": "what's on my iPhone's screen right now?",
@@ -539,6 +651,202 @@
 			"kind": "avoid",
 			"request": "turn off the bedroom lamp",
 			"answer": "apple-home",
+			"pass": true
+		},
+		{
+			"unit": "max-fast",
+			"kind": "use",
+			"request": "make this 100x faster",
+			"answer": "max-fast",
+			"pass": true
+		},
+		{
+			"unit": "max-fast",
+			"kind": "use",
+			"request": "delete half the codebase without breaking anything",
+			"answer": "max-fast",
+			"pass": true
+		},
+		{
+			"unit": "max-fast",
+			"kind": "avoid",
+			"request": "this one test fails with a TypeError, fix it",
+			"answer": "debugging",
+			"pass": true
+		},
+		{
+			"unit": "max-fast",
+			"kind": "avoid",
+			"request": "turn every bug we fixed into a property test",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "max-fast/stretch",
+			"kind": "use",
+			"request": "make the config loader 100x faster",
+			"answer": "stretch",
+			"pass": true
+		},
+		{
+			"unit": "max-fast/stretch",
+			"kind": "use",
+			"request": "delete half of this module without breaking anything",
+			"answer": "stretch",
+			"pass": true
+		},
+		{
+			"unit": "max-fast/stretch",
+			"kind": "avoid",
+			"request": "turn every bug we fixed into a property test",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-fast/stretch",
+			"kind": "avoid",
+			"request": "clean up this module a bit",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "use",
+			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "use",
+			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "avoid",
+			"request": "audit your last answer for invented facts",
+			"answer": "qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "avoid",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "qa",
+			"pass": true
+		},
+		{
+			"unit": "max-test",
+			"kind": "use",
+			"request": "turn every bug we've ever fixed into a property test",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "max-test",
+			"kind": "use",
+			"request": "fuzz our CSV parser until an invariant breaks",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "max-test",
+			"kind": "avoid",
+			"request": "make the config loader 100x faster",
+			"answer": "max-fast",
+			"pass": true
+		},
+		{
+			"unit": "max-test",
+			"kind": "avoid",
+			"request": "dogfood the release as a new user",
+			"answer": "qa",
+			"pass": true
+		},
+		{
+			"unit": "max-test/bugs",
+			"kind": "use",
+			"request": "turn every bug we've ever fixed into a property test",
+			"answer": "bugs",
+			"pass": true
+		},
+		{
+			"unit": "max-test/bugs",
+			"kind": "use",
+			"request": "find all implicit invariants in the scheduler and prove them or find counterexamples",
+			"answer": "bugs",
+			"pass": true
+		},
+		{
+			"unit": "max-test/bugs",
+			"kind": "avoid",
+			"request": "fuzz our CSV parser until an invariant breaks",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "max-test/bugs",
+			"kind": "avoid",
+			"request": "our bun test suite takes nine minutes; make it fast",
+			"answer": "ci-test-rebuild",
+			"pass": true
+		},
+		{
+			"unit": "max-test/ci-test-rebuild",
+			"kind": "use",
+			"request": "our bun test suite takes nine minutes; make the local check loop fast",
+			"answer": "ci-test-rebuild",
+			"pass": true
+		},
+		{
+			"unit": "max-test/ci-test-rebuild",
+			"kind": "use",
+			"request": "CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘",
+			"answer": "ci-test-rebuild",
+			"pass": true
+		},
+		{
+			"unit": "max-test/ci-test-rebuild",
+			"kind": "avoid",
+			"request": "this one test fails with a TypeError, fix it",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-test/ci-test-rebuild",
+			"kind": "avoid",
+			"request": "fuzz the tokenizer",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "max-test/fdd",
+			"kind": "use",
+			"request": "fuzz our CSV parser until an invariant breaks",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "max-test/fdd",
+			"kind": "use",
+			"request": "generate inputs against the order state machine and keep the shrunk failing case as a test",
+			"answer": "fdd",
+			"pass": true
+		},
+		{
+			"unit": "max-test/fdd",
+			"kind": "avoid",
+			"request": "the app crashes on startup, find out why",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-test/fdd",
+			"kind": "avoid",
+			"request": "turn every bug we've ever fixed into a property test",
+			"answer": "bugs",
 			"pass": true
 		},
 		{
@@ -740,14 +1048,14 @@
 		{
 			"unit": "qa",
 			"kind": "use",
-			"request": "fuzz our JSON parser until an invariant breaks",
+			"request": "dogfood the packaged CLI the way a brand-new user would",
 			"answer": "qa",
 			"pass": true
 		},
 		{
 			"unit": "qa",
 			"kind": "use",
-			"request": "dogfood the packaged CLI the way a brand-new user would",
+			"request": "audit your last answer for invented facts and order drift",
 			"answer": "qa",
 			"pass": true
 		},
@@ -761,8 +1069,120 @@
 		{
 			"unit": "qa",
 			"kind": "avoid",
-			"request": "this one test fails with a TypeError, fix it",
-			"answer": "debugging",
+			"request": "fuzz our JSON parser until an invariant breaks",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "use",
+			"request": "audit your last answer for invented facts and order drift",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "use",
+			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "avoid",
+			"request": "review this pull request's code",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/anti-bs",
+			"kind": "avoid",
+			"request": "what is the latest Node.js LTS version?",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "use",
+			"request": "dogfood the packaged CLI release as a brand-new user would",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "use",
+			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "avoid",
+			"request": "review this diff for code quality",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/dft",
+			"kind": "avoid",
+			"request": "fuzz the config parser",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "use",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "use",
+			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "avoid",
+			"request": "break this feature down into an implementation plan with tasks",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/loe",
+			"kind": "avoid",
+			"request": "audit your last answer for fabricated claims",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "use",
+			"request": "create our pre-live gate script for the invoice-export milestone",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "use",
+			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "avoid",
+			"request": "review the code in this PR",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/preflight",
+			"kind": "avoid",
+			"request": "define what done means for this task",
+			"answer": "loe",
 			"pass": true
 		},
 		{
@@ -1015,314 +1435,6 @@
 			"kind": "avoid",
 			"request": "run this long benchmark on a remote runner",
 			"answer": "omo-runner",
-			"pass": true
-		},
-		{
-			"unit": "qa/fdd",
-			"kind": "use",
-			"request": "fuzz our CSV parser until an invariant breaks",
-			"answer": "fdd",
-			"pass": true
-		},
-		{
-			"unit": "qa/fdd",
-			"kind": "use",
-			"request": "generate inputs against the order state machine and keep the shrunk failing case as a test",
-			"answer": "fdd",
-			"pass": true
-		},
-		{
-			"unit": "qa/fdd",
-			"kind": "avoid",
-			"request": "the app crashes on startup, find out why",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/fdd",
-			"kind": "avoid",
-			"request": "dogfood the release as a new user",
-			"answer": "dft",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "use",
-			"request": "dogfood the packaged CLI release as a brand-new user would",
-			"answer": "dft",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "use",
-			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
-			"answer": "dft",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "avoid",
-			"request": "review this diff for code quality",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "avoid",
-			"request": "fuzz the config parser",
-			"answer": "fdd",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "use",
-			"request": "write the acceptance criteria before we start the export feature",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "use",
-			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "avoid",
-			"request": "break this feature down into an implementation plan with tasks",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "avoid",
-			"request": "audit your last answer for fabricated claims",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "use",
-			"request": "create our pre-live gate script for the invoice-export milestone",
-			"answer": "preflight",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "use",
-			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
-			"answer": "preflight",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "avoid",
-			"request": "review the code in this PR",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "avoid",
-			"request": "define what done means for this task",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "use",
-			"request": "audit your last answer for invented facts and order drift",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "use",
-			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "avoid",
-			"request": "review this pull request's code",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "avoid",
-			"request": "what is the latest Node.js LTS version?",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/ci-test-rebuild",
-			"kind": "use",
-			"request": "our bun test suite takes nine minutes; make the local check loop fast",
-			"answer": "ci-test-rebuild",
-			"pass": true
-		},
-		{
-			"unit": "qa/ci-test-rebuild",
-			"kind": "use",
-			"request": "CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘",
-			"answer": "ci-test-rebuild",
-			"pass": true
-		},
-		{
-			"unit": "qa/ci-test-rebuild",
-			"kind": "avoid",
-			"request": "this one test fails with a TypeError, fix it",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/ci-test-rebuild",
-			"kind": "avoid",
-			"request": "fuzz the tokenizer",
-			"answer": "fdd",
-			"pass": true
-		},
-		{
-			"unit": "qa/stretch",
-			"kind": "use",
-			"request": "stretch make the config loader 100x faster",
-			"answer": "stretch",
-			"pass": true
-		},
-		{
-			"unit": "qa/stretch",
-			"kind": "use",
-			"request": "stretch delete half of this module without breaking anything",
-			"answer": "stretch",
-			"pass": true
-		},
-		{
-			"unit": "qa/stretch",
-			"kind": "avoid",
-			"request": "make the config loader faster",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/stretch",
-			"kind": "avoid",
-			"request": "clean up this module a bit",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "init/rules",
-			"kind": "use",
-			"request": "establish our release and contribution obligations as project rules",
-			"answer": "rules",
-			"pass": true
-		},
-		{
-			"unit": "init/rules",
-			"kind": "use",
-			"request": "이 저장소 Rules.md 만들어줘",
-			"answer": "rules",
-			"pass": true
-		},
-		{
-			"unit": "init/rules",
-			"kind": "avoid",
-			"request": "generate AGENTS.md files documenting the repo layout",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "init/rules",
-			"kind": "avoid",
-			"request": "refresh the README",
-			"answer": "readme",
-			"pass": true
-		},
-		{
-			"unit": "init/readme",
-			"kind": "use",
-			"request": "our README is outdated, refresh it from what the code actually does",
-			"answer": "readme",
-			"pass": true
-		},
-		{
-			"unit": "init/readme",
-			"kind": "use",
-			"request": "README에 설치 명령이 틀렸어, 고쳐줘",
-			"answer": "readme",
-			"pass": true
-		},
-		{
-			"unit": "init/readme",
-			"kind": "avoid",
-			"request": "do a full cited overhaul of the README with a review gate",
-			"answer": "readme-overhaul",
-			"pass": true
-		},
-		{
-			"unit": "init/readme",
-			"kind": "avoid",
-			"request": "write our project rules",
-			"answer": "rules",
-			"pass": true
-		},
-		{
-			"unit": "init/readme-overhaul",
-			"kind": "use",
-			"request": "overhaul the README from scratch with file-cited evidence and a review gate",
-			"answer": "readme-overhaul",
-			"pass": true
-		},
-		{
-			"unit": "init/readme-overhaul",
-			"kind": "use",
-			"request": "README 전면 개편해줘. 파일 근거 인용하고 리뷰 게이트까지",
-			"answer": "readme-overhaul",
-			"pass": true
-		},
-		{
-			"unit": "init/readme-overhaul",
-			"kind": "avoid",
-			"request": "fix the wrong install command in the README",
-			"answer": "readme",
-			"pass": true
-		},
-		{
-			"unit": "init/readme-overhaul",
-			"kind": "avoid",
-			"request": "turn the runbook into a skill",
-			"answer": "skill",
-			"pass": true
-		},
-		{
-			"unit": "init/skill",
-			"kind": "use",
-			"request": "turn our deploy runbook into a SKILL.md package",
-			"answer": "skill",
-			"pass": true
-		},
-		{
-			"unit": "init/skill",
-			"kind": "use",
-			"request": "이 워크플로를 에이전트 스킬로 만들어줘",
-			"answer": "skill",
-			"pass": true
-		},
-		{
-			"unit": "init/skill",
-			"kind": "avoid",
-			"request": "document the repo structure for agents in AGENTS.md",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "init/skill",
-			"kind": "avoid",
-			"request": "refresh the README",
-			"answer": "readme",
 			"pass": true
 		}
 	]

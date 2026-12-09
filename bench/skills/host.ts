@@ -2,8 +2,9 @@
 import { join } from "node:path";
 import { omoAiRoot } from "../../src/shared/paths.ts";
 
-export interface HostReply { text: string; model: string; tokens: number; outputTokens: number; turns: number; seconds: number; error?: string }
-interface HostLine { message?: { role?: string; model?: string; content?: { type: string; text?: string }[]; usage?: { totalTokens?: number; output?: number } } }
+export interface ToolCall { name: string; args: Record<string, unknown> }
+export interface HostReply { text: string; model: string; tokens: number; outputTokens: number; turns: number; seconds: number; tools: ToolCall[]; error?: string }
+interface HostLine { type?: string; toolName?: string; args?: Record<string, unknown>; message?: { role?: string; model?: string; content?: { type: string; text?: string }[]; usage?: { totalTokens?: number; output?: number } } }
 
 /** OmO's own skills, so a bench session lists what a real session would also list. */
 export function nativeSkillsDir(): string {
@@ -16,9 +17,15 @@ export function nativeSkillsDir(): string {
 export async function askHost(flags: string[], prompt: string, cwd: string, timeoutMs: number): Promise<HostReply> {
 	const started = Date.now();
 	const proc = Bun.spawn(["omo", "-p", "--no-session", "--no-skills", "--mode", "json", ...flags, prompt], { cwd, stdout: "pipe", stderr: "ignore", timeout: timeoutMs });
-	const reply: HostReply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0 };
+	const reply: HostReply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, tools: [] };
 	const take = (line: string): void => {
-		if (!line.startsWith("{") || !line.includes('"message_end"')) return;
+		if (!line.startsWith("{")) return;
+		if (line.startsWith('{"type":"tool_execution_start"')) {
+			const event = JSON.parse(line) as HostLine;
+			reply.tools.push({ name: event.toolName ?? "", args: event.args ?? {} });
+			return;
+		}
+		if (!line.includes('"message_end"')) return;
 		const message = (JSON.parse(line) as HostLine).message;
 		if (message?.role !== "assistant") return;
 		const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");

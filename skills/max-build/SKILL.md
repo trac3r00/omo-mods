@@ -3,16 +3,15 @@ name: max-build
 description: "Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK."
 disable-model-invocation: true
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
   status: "unbenchmarked"
 ---
 
 # Max Build
 
 One self-contained skill for any deliverable (code, UI/TUI, research,
-blocked/live web, video, images, docs, slides, data, automation). It embeds
-Q's work prompt verbatim plus the working core of OmO's native skills and
-Karpathy's engineering methods. Provenance: [references/sources.md](references/sources.md).
+blocked/live web, video, images, docs, slides, data, automation). Provenance:
+[references/sources.md](references/sources.md).
 
 Six habits run through every phase:
 
@@ -27,12 +26,13 @@ Six habits run through every phase:
 - **Intent and history first.** Surface ask -> intent -> end goal; past
   mistakes become guardrails.
 - **Proof, not prose.** Tiered checks, sealed oracles, receipts.
-- **Hunt improvements.** Fix in-scope waste now; rank the rest as feedback.
+- **Hunt improvements.** Fix waste inside the scope paths; the rest goes to
+  Core issues, never edits.
 
 ## Read the request
 
 - Text after `$max-build` is TASK. TASK's deliverable, exclusions and
-  authorization bound edits; "report only" means read and report, no edits.
+  authorization set the scope paths; "report only" means none.
 - Empty TASK: ask for it in one line and stop.
 - `preview` (or `--preview`) first: print the composed prompt in one ```text
   block and stop.
@@ -68,16 +68,14 @@ set goal and go mass ulw loop, create multiple workflows and workflows, take wor
 
 ## How it runs here
 
-The rest maps Q's prompt onto OmO. When a host tool is absent, say so once
+When a host tool is absent, say so once
 under Open and use the plain equivalent; never claim it ran. Files named
-`x.md` are in `references/`; a name in parentheses is a pointer, and a file is
-opened only when its Phase 0 read-map trigger fires. This file alone covers a
+`x.md` are in `references/`; a file is opened only when its Phase 0 read-map trigger fires. This file alone covers a
 size S code change.
 
 ### Code Mode request model
 
-Every turn re-sends the whole context, so turns cost the most, then what piles
-up in it: references, tool output, your own output. More in code-mode.md.
+Turns cost the most, then context growth (code-mode.md).
 
 - **One step, one turn.** Independent reads and checks go in one `eval` cell
   via `parallel(...)`. This host runs the tool calls of one response in the
@@ -163,13 +161,19 @@ and auditing never scale down.
 
 ### Phase 1: Pre-registered contract
 
-**Pre-Registered Acceptance:** frozen before the first edit; a later change
-is an explicit amendment. Orders O# are the user's words (never merge, drop
-or reorder); each maps to >=1 check C# (a literal command or action with a
-binary PASS/FAIL); scenarios S# include one unhappy path and one thing that
-must not change; Ideal is the end state Q's prompt asks for.
+**Pre-Registered Acceptance:** orders O# are the user's words, each mapped
+to >=1 check C# (a literal command or action with a binary PASS/FAIL);
+scenarios S# include one unhappy path and one thing that must not change;
+Ideal is the end state Q's prompt asks for.
 
-- **S:** no ledger file: the contract sits in the framing block, each C# is
+- **Scope lock, every size:** the first call before any edit is
+  `node scripts/scope.mjs init --slug <slug> --order "<O1 verbatim>" ...
+  --path <glob> ...` (this skill's folder; add `--git-dir .git --work-tree .`
+  if plain git fails; no git: say so under Open). Paths: TASK's targets and
+  adjacent artifacts. Widen only via `amend --slug <slug> --path <glob>
+  --reason "<order or reference>"`; another session's file: amend with that
+  reason and name it under Open.
+- **S:** no plan file: the contract sits in the framing block, each C# is
   one `todo` item, receipts go in the report.
 - **M/L or multi-turn:** the ledger `.omo/max-build/<slug>/plan.md` (template
   in native.md; `.omo/plans/<slug>.md` via that workflow when TASK names
@@ -199,9 +203,9 @@ hits and bounded git history.
 ### Adjacent artifacts
 
 Search in one cell for every reference to touched names, commands, flags,
-behavior, and numbers, and update stale tests, fixtures, CI/scripts,
-`docs/*.md`, README, changelog, catalogs, examples, types, and mirrors in the
-same run. Zero bloat.
+behavior, and numbers, and update stale tests, fixtures, CI, `docs/*.md`,
+README, changelog, catalogs, examples, types and mirrors in the same run.
+Zero bloat.
 
 ### Phase 4: Build
 
@@ -239,8 +243,8 @@ trip over everything the producer accepts.
 Cheapest tier first (V0 -> V1 -> V2 -> V3, budgets in qa-testing-ci.md); for
 an S code change the build turn is this phase.
 
-- **Red first & Sealed Oracles:** a test that never failed proves nothing.
-  Never weaken, skip or silently alter an existing test to go green.
+- **Sealed Oracles:** never weaken, skip or silently alter an existing test
+  to go green.
 - **Real surface:** run the real CLI/API/app cold with messy inputs and every
   S#, unhappy paths included; grep shipped paths for `TODO`/stub/mock leaks.
   UI/TUI: machine layout checks plus real desktop & mobile screenshots, never
@@ -272,9 +276,8 @@ an S code change the build turn is this phase.
    of the same data); one Outside-the-box finding (the simpler design).
 
    **Panel turn:** one response writes the report draft with `write`, then
-   an `eval` cell reads it and runs the panel on it. The calls are stateless (they work inside a child
-   session) and fall back in the cell, strongest model first, so a quota
-   error costs no turn:
+   an `eval` cell reads it and runs the panel on it. Calls fall back strongest
+   model first:
 
    ```js
    const ask = async (p) => { let err; for (const model of ["slow", "default", "smol"]) try { return await completion(p, { model }); } catch (e) { err = e; } return "PANEL CALL FAILED: " + err; };
@@ -286,7 +289,7 @@ an S code change the build turn is this phase.
      plus "You have no context. Using only this, do <the user's job in their
      words>. In under 100 words, list up to three places where you hesitated,
      guessed, or met an unsupported claim." A product gets three fresh-context
-    personas (good fit, poor fit, target) walking it step by step (adversarial-qa.md).
+    personas (good fit, poor fit, target) walking it step by step.
    - `hostilePrompt`: the request and the changed files, tests included
      (the diff when large) plus "Assume this change is wrong somewhere. In under 100 words:
      the two inputs or situations most likely to give a wrong result, a
@@ -304,15 +307,13 @@ an S code change the build turn is this phase.
    call closes the phase; refute a finding only with a receipt. The panel runs once
    at S; M/L code then gets ONE `omo-native-gate-reviewer`. Where
    `show_html_page` exists and a visual report beats prose, show it inline.
-4. **Optimize & feed back core issues:** ship surgical in-scope improvements
-   now, and emit a ranked **Core issues & next leverage** section covering
-   architecture, testing/CI, token/turn cost and UX; never widen edit scope
-   silently.
+4. **Optimize & feed back core issues:** in-scope fixes now; the rest only
+   in a ranked **Core issues & next leverage** section (architecture,
+   testing/CI, token/turn cost, UX).
 5. **Compound memory (Learn):** record mistakes, catching checks, tool quirks
    and recurring bottlenecks in OmO `memory` immediately, consolidating into
-   existing topic notes (history-memory.md). Inside isolated eval/bench
-   sandboxes, or when told not to write memory, put the lessons at the end of the final
-   message instead.
+   existing topic notes (history-memory.md). In sandboxes or when told not
+   to write memory, end the final message with the lessons instead.
 6. Complete the goal only when every C# and S# is VERIFIED and all owned
    processes, teams, browsers, monitors and scratch dirs are torn down.
 
@@ -321,13 +322,14 @@ an S code change the build turn is this phase.
 For a busy reader, in the user's language and words, free of translationese
 (judgment.md): what they must know or
 decide first, each fact once, at S at most 25 lines. Labels are
-plain words in that language; never print lens names, O#/C# ids, tool or
+plain words in that language; never print lens names, C# ids, tool or
 skill names, or tool-call counts. Order:
 
 ```text
 <one sentence: what now works and what does not, or the answer>
 Decide or know first: <assumptions made for the user, changed behaviour, limits, any pushback with its evidence>
-Asked -> result: <each thing asked, in order -> what was done and where; a gap says why>
+Asked -> result:
+- O1: <order in the user's words> -> <what was done and where; gap: why> <VERIFIED|INFERRED|UNKNOWN|BLOCKED>
 Checked: <commands -> results with the final run's literal summary line; red -> green; the real-surface output; property counts, seed; anything not run, marked UNKNOWN>
 Panel: <one line in the user's words, two at most, with all four: what was broken on purpose and which test caught it; where a cold reader tripped; the wider effect; the alternative weighed>
 Core issues & next leverage: <ranked: issue -> evidence -> next move>
@@ -336,9 +338,12 @@ Open: <UNKNOWN checks, anything still running; the ledger path at M/L>
 
 Drop an empty field (never Panel); repeat nothing from a field above. Metrics (before
 -> after, noise, limiter) appear only when measured, with source and scope.
-When a report file is asked for, the panel turn writes it and the apply turn
-corrects it in place; the final chat message is then at most five lines
-in the user's language (outcome, what to decide, the path), never a second copy. Otherwise the
-report is the final message.
+The panel turn writes the draft to the asked report file, else
+`.omo/max-build/<slug>/report.md`; the apply turn corrects it in place. The
+last cell before the final message runs `node scripts/scope.mjs check --slug
+<slug> --report <draft>`; exit 1 = not done: revert the stray edit or fix
+the report. For an asked file the final chat message is at
+most five lines (outcome, what to decide, the path); otherwise the report is
+the final message.
 
 Bench history and limits: [references/bench.md](references/bench.md).

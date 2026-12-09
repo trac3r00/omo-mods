@@ -1,0 +1,9 @@
+{
+  "name": "duration",
+  "version": "2.0.1",
+  "type": "module",
+  "description": "Parse and format human durations",
+  "scripts": {
+    "test": "bun test"
+  }
+}

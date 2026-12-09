@@ -28,7 +28,7 @@ disclosure keeps context lean while keeping every capability inside one skill.
 - **Specialized non-core custom skills:** for narrow domain adapters the host
   installs separately (such as `opencua`, `vaultwarden`, `moffice`,
   `apple-suite`, `pptx`, `xlsx`, `pdf`, `docx`, `gpt-image-gen`,
-  `$qa ci-test-rebuild`, `pro-review`), check the session's skill list and load
+  `$max-test ci-test-rebuild`, `pro-review`), check the session's skill list and load
   them only when the task genuinely needs that specialized adapter.
 - **Children:** when spawning a delegated child under M/L orchestration, pass
   only the exact `load_skills` that child needs (e.g. `["programming"]`,
@@ -59,7 +59,7 @@ same contract in the framing block and todo items, with no file.
 
 ```text
 Goal: <Phase 0 immediate intent> | End goal: <North Star>
-Orders: O1 <user's words> ... (never merge, drop or reorder)
+Orders: O1 <user's words> ... (as passed to scripts/scope.mjs init)
 Past mistakes / guardrails: <memory/commit/session hazards -> rules>
 User & Finished-Product Bar: <who uses it + concrete non-toy production bar>
 Ideal: <state where nothing catches, feels sample-grade, regresses or degrades>
@@ -75,7 +75,7 @@ Out of scope / Risks: ...
 ```
 
 Freeze C# and S# before editing; a mid-run change is an explicit amendment in
-Decisions. Evidence the reader must trust is a test or a file kept in the repo
+Decisions, and a wider edit scope is a `scope.mjs amend` with its reason. Evidence the reader must trust is a test or a file kept in the repo
 (no `git commit` unless asked); the ledger alone is not evidence for the reader.
 
 ## Inside a child session

@@ -1,6 +1,6 @@
 # Oracles and generated inputs
 
-Condensed from the `fdd` skill (0.1.3). Use `$qa fdd` itself for a full fuzz
+Condensed from the `fdd` skill (0.1.3). Use `$max-test fdd` itself for a full fuzz
 campaign whose deliverable is the harness.
 
 ## Choose the boundary and the claim

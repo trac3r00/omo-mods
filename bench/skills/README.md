@@ -6,8 +6,8 @@ skill folder, because skill folders are copied to users.
 
 | Bench | Question | Covers | Command |
 | --- | --- | --- | --- |
-| Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | 36 auto skills, 11 modes of `qa` and `init` | `bun bench/skills/routing.ts` |
-| Executed | Does an agent do the job better with the skill than without it? | the 11 modes | `bun bench/skills/exec/run.ts run` |
+| Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | every auto skill and every mode of `qa`, `init`, `max-fast` and `max-test` | `bun bench/skills/routing.ts` |
+| Executed | Does an agent do the job better with the skill than without it? | every mode, plus `max-qa` | `bun bench/skills/exec/run.ts run` |
 
 ## Routing bench
 
@@ -42,7 +42,7 @@ A unit is a folder `exec/<skill>/<mode>/`:
 
 ```sh
 bun bench/skills/exec/run.ts calibrate            # fixture fails, reference and variants pass, samples fail
-bun bench/skills/exec/run.ts run qa/stretch --runs 3 --keep .omo/skill-bench/runs/<date>
+bun bench/skills/exec/run.ts run max-fast/stretch --runs 3 --keep .omo/skill-bench/runs/<date>
 bun bench/skills/exec/run.ts regrade .omo/skill-bench/runs/<date>
 ```
 
@@ -54,6 +54,14 @@ grader without paying for the run again.
 
 Calibration only proves that a grader can fail. After a run, read every failing check against the
 kept workspace before blaming the agent; the 2026-12-01 record shows why.
+
+## Text ablation
+
+`ablation/` asks whether agent-facing text earns its context. `study.json` names the text under test, three
+conditions (A full, B domain-only, C minimal) and the prune rule, registered before any run. `run.ts run --runs 3
+--keep <dir>` builds a fresh one-commit copy of this checkout per run that differs only in that text, runs
+`ablation/task/REQUEST.md`, grades it with `task/grade.ts` and records the files each run opened from the host's
+tool calls. `run.ts blind <dir>` writes each run's diff under a shuffled id for a separate judge.
 
 ## Limits
 
@@ -236,3 +244,51 @@ in every mode but two. Three runs per cell show consistency, not significance.
 - A runner that keeps the session alive for modes that delegate.
 - Fixtures that separate the arms for `qa/fdd`, `qa/dft`, `qa/anti-bs` and `init/readme`, a weaker
   model as a second arm (the skills may matter more there), and more runs per cell.
+
+## Record: 2026-12-09, the max skills
+
+OmO 5.1.101 (senpi 2026.12.6), model claude-opus-5-5, three runs per cell, kept workspaces regraded with the
+final graders.
+
+| Unit | base checks | skill checks | base time | skill time | base tokens | skill tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| `max-fast/stretch` | 8, 8, 8 of 9 | 9, 9, 9 of 9 | 88 s | 134 s | 284k | 564k |
+| `max-qa` | 13, 13, 13 of 13 | 13, 13, 13 of 13 | 165 s | 225 s | 468k | 803k |
+| `max-test/bugs` | 16, 16, 16 of 16 | 16, 16, 16 of 16 | 205 s | 367 s | 622k | 939k |
+
+- `max-fast/stretch`: every base run sped the code up without pinning the two untested behaviours
+  (Unicode normalisation, grouping of empty e-mails); every skill run pinned them.
+- `max-qa` and `max-test/bugs`: both arms reach the full score in every run, so these fixtures show no gain
+  from the skill, only its cost. Harder fixtures are the next step.
+- Grader fixes, all found by reading failing checks against kept workspaces before blaming the agent. As
+  first graded, the run showed max-test/bugs base 15/16 three times and max-qa skill 12/13 once; all four
+  were correct results:
+  | Unit, run | Check | What the grader missed | Fix |
+  | --- | --- | --- | --- |
+  | `max-test/bugs` base 1 | empty-slug counterexample | "It can be empty" with `slugify("!!!")` | accept plain wording |
+  | `max-test/bugs` base 2 | original tests kept | new tests appended to the original files | original lines kept in order |
+  | `max-test/bugs` skill 2 | empty-slug counterexample | "refuted" in a table row, the input in a paragraph | accept "the actual result is" |
+  | `max-qa` skill 3 | original tests kept | a test renamed and strengthened, its assertion intact | compare assertions, not titles |
+
+  Each of those runs is now a variant that must pass; every must-fail sample still fails
+  (`calibrate`: CALIBRATED for all three units).
+
+## Record: 2026-12-09, text ablation
+
+OmO 5.1.101, model claude-opus-5-5, three runs per condition, automated probes plus a blinded judge (0-5) on the
+diff only. Rules were registered in `ablation/study.json` before each study ran.
+
+| Study | Task | A full | B domain-only | C minimal | Files under test opened |
+| --- | --- | --- | --- | --- | --- |
+| 1 | add a bundled skill (11 probes) | 16, 15, 16 | 16, 16, 16 | 16, 16, 15 | CONTRIBUTING.md (2 runs), docs/skills-validation.md (1) |
+| 2 | `omo-mods model-blacklist` command (15 probes) | 20, 20, 20 | 20, 20, 20 | 20, 19, 20 | CONTRIBUTING.md (all 6 A and B runs) |
+
+- Both studies: every median is equal, so both rules dropped their text. Deleted: 17 docs nothing linked to
+  (study 1) and `docs/plans/bob-mini-stale-launcher.md` (study 2). CONTRIBUTING.md was kept by the owner's
+  decision: it is the human contributor guide, and its checkable rules now run as tests and in `npm run ci`.
+- Study 2 median tokens: A 1.07M, B 0.87M, C 1.18M. Reading CONTRIBUTING.md did not cost tokens overall.
+- Study 2, C runs 2 and 3 were prepared after a mid-run edit broke typecheck in an unrelated bench file; they
+  were regraded with only that file fixed and scored 15/15 (`results/ablation-study2.json`, `correction`).
+  Lesson: never edit the checkout while a study is copying it.
+- Limits: one model, three runs, tasks an Opus-class model finishes alone. Text may matter more for weaker
+  models or longer tasks.
