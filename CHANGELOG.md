@@ -12,6 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `gemini` module: a short system prompt note for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's
+  reported habits and worded to agree with OmO's own prompt. A switch to one of them is announced the way OmO
+  announces its own presets (`optimized system prompt applied: gemini-4-neon`). It matches any provider's spelling
+  of the model id and leaves thinking levels to OmO's native per-model settings ([docs/gemini.md](docs/gemini.md)).
 - `max-build` skill (explicit, `$max-build TASK`): one entry point that runs a task in any
   domain at the highest rigor. It combines `prompt-builder`, `fdd` and `anti-bs` with Code
   Mode-style batching, situation routing over native, custom and computer-use skills,
