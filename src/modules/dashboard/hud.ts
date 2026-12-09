@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, unwatchFile, watch, watchFile } from "node:fs";
+import { existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { safeInterval } from "../../shared/timers.ts";
 import { dashboardDir } from "./config.ts";
 import { sessionIdentityPath } from "../usage/store.ts";
 
@@ -85,20 +86,46 @@ export function readGoalHud(sessionDir: string | undefined, sessionId: string): 
 	};
 }
 
-/** Stat watching survives atomic replacements and a goal created after session_start. */
-export function followGoalHud(sessionDir: string, sessionId: string, changed: () => void): () => void {
+/** Watches for atomic replacements and creations after session_start without dropping OS watch events under load. */
+export function followGoalHud(sessionDir: string, sessionId: string, changed: () => void, pollMs = 250): () => void {
 	const path = goalHudPath(sessionDir, sessionId);
-	// The native store writes through a rename; a folder watch sees it at once, where stat polling can miss a creation under load.
+	const stamp = (): string => {
+		try {
+			const stat = statSync(path);
+			return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+		} catch {
+			return "";
+		}
+	};
+	let last = stamp();
+	let closed = false;
+	const check = (): void => {
+		if (closed) return;
+		const next = stamp();
+		if (next === last) return;
+		last = next;
+		changed();
+	};
+	let watcher: FSWatcher | undefined;
+	// The native store writes through a rename; a folder watch sees it at once when the OS delivers it,
+	// while the unref'd stat fallback catches startup races, missing directories, and dropped events under load.
 	if (existsSync(dirname(path))) {
 		const name = basename(path);
-		const watcher = watch(dirname(path), { persistent: false }, (_event, file) => {
-			if (file === null || file === name) changed();
-		});
-		watcher.on("error", () => watcher.close());
-		return () => watcher.close();
+		try {
+			watcher = watch(dirname(path), { persistent: false }, (_event, file) => {
+				if (file === null || file === name) check();
+			});
+			watcher.on("error", () => watcher?.close());
+		} catch {
+			// Fall back to stat polling alone when the OS cannot open a directory watch.
+		}
 	}
-	watchFile(path, { persistent: false, interval: 1_000 }, changed);
-	return () => unwatchFile(path, changed);
+	const timer = safeInterval("dashboard goal watch", check, pollMs);
+	return () => {
+		closed = true;
+		clearInterval(timer);
+		watcher?.close();
+	};
 }
 
 function hudPath(dataDir: string, ownerPane: string): string {

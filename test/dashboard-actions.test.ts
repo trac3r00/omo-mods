@@ -1,14 +1,16 @@
 import type { ExtensionUIContext } from "@code-yeongyu/senpi";
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { applyMcpRequest, McpQueue, parseMcpRequest } from "../src/modules/dashboard/mcp.ts";
 import { applyAgentRequest, parseAgentRequest, type AgentRequestDeps } from "../src/modules/dashboard/agent-requests.ts";
 import { routeTaskWidget } from "../src/modules/dashboard/task-widget.ts";
 import { footerMode } from "../src/modules/dashboard/footer.ts";
 import { PanelRequests } from "../src/modules/dashboard/requests.ts";
 import { showAgentPane } from "../src/modules/dashboard/agents.ts";
+import { nativeAgentTabs } from "../src/modules/dashboard/monitor-tab.ts";
+import { pruneStaleDashboardData } from "../src/modules/dashboard/teardown.ts";
 import { taskFromRecord } from "../src/modules/activity/collect.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { agentPaneCommand, readSlots } from "../src/modules/dashboard/config.ts";
@@ -262,4 +264,64 @@ test("open agent creates one pinned live-view tab and later requests focus that 
 	expect(readSlots(root, "owner")).toEqual([{ paneId: "agent", tabId: "tab", taskId: "st_open", assignedAt: 1000, pinned: true }]);
 	expect(commands.filter((args) => args[0] === "tab" && args[1] === "create")).toHaveLength(1);
 	expect(commands.filter((args) => args[0] === "tab" && args[1] === "focus")).toEqual([["tab", "focus", "tab"], ["tab", "focus", "tab"]]);
+});
+
+test("pruneStaleDashboardData removes dead-owner snapshots while preserving live owners", () => {
+	const root = box();
+	const put = (rel: string, body: unknown) => {
+		const full = join(root, "dashboard", rel);
+		mkdirSync(dirname(full), { recursive: true });
+		writeFileSync(full, JSON.stringify(body));
+		return full;
+	};
+	const deadOwner = put("owners/dead1.json", { sessionId: "s-dead", pid: 999991, updatedAt: 1000 });
+	const deadHud = put("hud/dead1.json", { statuses: {}, updatedAt: 1000 });
+	const liveOwner = put("owners/live1.json", { sessionId: "s-live", pid: process.pid, updatedAt: 1000 });
+	const liveHud = put("hud/live1.json", { statuses: {}, updatedAt: 1000 });
+	const removed = pruneStaleDashboardData(root, { now: Date.now() + 2 * 3_600_000, alive: (pid) => pid === process.pid });
+	expect(removed).toBeGreaterThanOrEqual(2);
+	expect(existsSync(deadOwner)).toBe(false);
+	expect(existsSync(deadHud)).toBe(false);
+	expect(existsSync(liveOwner)).toBe(true);
+	expect(existsSync(liveHud)).toBe(true);
+});
+
+test("nativeAgentTabs deduplicates open tabs by taskId and removes closed entries", async () => {
+	const root = box();
+	const opened: string[] = [];
+	const liveTabs = new Set<string>();
+	const exec = async (_bin: string, args: readonly string[]) => {
+		if (args[0] === "ls") {
+			return JSON.stringify({
+				spaces: [{
+					id: "sp1",
+					tabs: [
+						{ id: "tb-main", terminals: [{ terminal: "t1", pane: "p1" }] },
+						...[...liveTabs].map((id) => ({ id, terminals: [] })),
+					],
+				}],
+			});
+		}
+		if (args[0] === "do" && args[1] === "tab.new") {
+			const id = `tb-${opened.length + 1}`;
+			opened.push(id);
+			liveTabs.add(id);
+			return JSON.stringify({ tab: id });
+		}
+		if (args[0] === "do" && args[1] === "tab.close") {
+			const { id } = JSON.parse(args[2] ?? "{}") as { id: string };
+			liveTabs.delete(id);
+			return JSON.stringify({ ok: true });
+		}
+		throw new Error(`unexpected ${args.join(" ")}`);
+	};
+	const tabs = nativeAgentTabs("t1", exec, root);
+	const first = await tabs.open("st_1", "▶ task");
+	const second = await tabs.open("st_1", "▶ task");
+	expect(first).toBe("tb-1");
+	expect(second).toBe("tb-1");
+	expect(opened).toEqual(["tb-1"]);
+	await tabs.close("tb-1");
+	const third = await tabs.open("st_1", "▶ task");
+	expect(third).toBe("tb-2");
 });

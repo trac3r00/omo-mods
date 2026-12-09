@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, unwatchFile, watch, watchFile } from "node:fs";
+import { existsSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { safeInterval } from "../../shared/timers.js";
 import { dashboardDir } from "./config.js";
 import { sessionIdentityPath } from "../usage/store.js";
 /** A routing pin is not proof that this session has used that account. */
@@ -48,21 +49,51 @@ export function readGoalHud(sessionDir, sessionId) {
         ...(typeof goal.tokensUsed === "number" && Number.isFinite(goal.tokensUsed) && goal.tokensUsed >= 0 ? { tokensUsed: goal.tokensUsed } : {}),
     };
 }
-/** Stat watching survives atomic replacements and a goal created after session_start. */
-export function followGoalHud(sessionDir, sessionId, changed) {
+/** Watches for atomic replacements and creations after session_start without dropping OS watch events under load. */
+export function followGoalHud(sessionDir, sessionId, changed, pollMs = 250) {
     const path = goalHudPath(sessionDir, sessionId);
-    // The native store writes through a rename; a folder watch sees it at once, where stat polling can miss a creation under load.
+    const stamp = () => {
+        try {
+            const stat = statSync(path);
+            return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+        }
+        catch {
+            return "";
+        }
+    };
+    let last = stamp();
+    let closed = false;
+    const check = () => {
+        if (closed)
+            return;
+        const next = stamp();
+        if (next === last)
+            return;
+        last = next;
+        changed();
+    };
+    let watcher;
+    // The native store writes through a rename; a folder watch sees it at once when the OS delivers it,
+    // while the unref'd stat fallback catches startup races, missing directories, and dropped events under load.
     if (existsSync(dirname(path))) {
         const name = basename(path);
-        const watcher = watch(dirname(path), { persistent: false }, (_event, file) => {
-            if (file === null || file === name)
-                changed();
-        });
-        watcher.on("error", () => watcher.close());
-        return () => watcher.close();
+        try {
+            watcher = watch(dirname(path), { persistent: false }, (_event, file) => {
+                if (file === null || file === name)
+                    check();
+            });
+            watcher.on("error", () => watcher?.close());
+        }
+        catch {
+            // Fall back to stat polling alone when the OS cannot open a directory watch.
+        }
     }
-    watchFile(path, { persistent: false, interval: 1_000 }, changed);
-    return () => unwatchFile(path, changed);
+    const timer = safeInterval("dashboard goal watch", check, pollMs);
+    return () => {
+        closed = true;
+        clearInterval(timer);
+        watcher?.close();
+    };
 }
 function hudPath(dataDir, ownerPane) {
     return join(dashboardDir(dataDir), "hud", `${ownerPane.replace(/[^\w.-]/g, "_")}.json`);

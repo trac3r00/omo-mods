@@ -55,3 +55,30 @@ test("goal subscription observes atomic creation after registration and can be d
 		expect(readGoalHud(root, "s")?.status).toBe("active");
 	} finally { stop(); }
 }, 5_000);
+
+test("goal subscription delivers reliably under concurrent atomic creations and stops firing after disposal", async () => {
+	const root = box();
+	await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+		const sessionId = `concurrent-${index}`;
+		const path = goalHudPath(root, sessionId);
+		mkdirSync(dirname(path), { recursive: true });
+		const seen = Promise.withResolvers<void>();
+		let calls = 0;
+		const stop = followGoalHud(root, sessionId, () => {
+			calls++;
+			if (readGoalHud(root, sessionId)?.objective === `Goal ${index}`) seen.resolve();
+		}, 50);
+		try {
+			writeFileSync(`${path}.new`, JSON.stringify({ goal: { objective: `Goal ${index}`, status: "active" } }));
+			renameSync(`${path}.new`, path);
+			await seen.promise;
+			expect(readGoalHud(root, sessionId)?.objective).toBe(`Goal ${index}`);
+		} finally {
+			stop();
+		}
+		const afterStop = calls;
+		writeFileSync(`${path}.next`, JSON.stringify({ goal: { objective: `After stop ${index}`, status: "complete" } }));
+		renameSync(`${path}.next`, path);
+		expect(calls).toBe(afterStop);
+	}));
+}, 5_000);

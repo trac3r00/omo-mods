@@ -11,7 +11,8 @@ export interface NativeAgentTabs {
 	live(): Promise<Set<string>>;
 }
 
-export function nativeAgentTabs(owner: string, exec: CoreExec = defaultCoreExec): NativeAgentTabs {
+export function nativeAgentTabs(owner: string, exec: CoreExec = defaultCoreExec, dataDir?: string): NativeAgentTabs {
+	const statePath = dataDir ? join(dashboardDir(dataDir), "native-agents", `${owner.replace(/[^\w.-]/g, "_")}.json`) : undefined;
 	const appDo = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
 		const result: unknown = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
 		if (!isRecord(result) || typeof result.error === "string") throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
@@ -19,13 +20,42 @@ export function nativeAgentTabs(owner: string, exec: CoreExec = defaultCoreExec)
 	};
 	return {
 		async open(taskId, label) {
-			const space = parseAppLs(await exec("app", ["ls"])).find((pane) => pane.terminal === owner)?.spaceId;
+			const listing = await exec("app", ["ls"]);
+			const space = parseAppLs(listing).find((pane) => pane.terminal === owner)?.spaceId;
 			if (!space) throw new Error("The session's terminal is not in Herdr.app");
+			const raw: unknown = JSON.parse(listing);
+			const liveTabIds = new Set<string>();
+			for (const entry of isRecord(raw) && Array.isArray(raw.spaces) ? raw.spaces : []) {
+				if (isRecord(entry) && entry.id === space && Array.isArray(entry.tabs)) {
+					for (const tab of entry.tabs) if (isRecord(tab) && typeof tab.id === "string") liveTabIds.add(tab.id);
+				}
+			}
+			const state = statePath ? readJson<Record<string, unknown>>(statePath, {}) : {};
+			const tracked = typeof state[taskId] === "string" ? state[taskId] : undefined;
+			if (tracked && liveTabIds.has(tracked)) return tracked;
 			const created = await appDo("tab.new", { name: label, space, mod: "omo-agent-view", props: { taskId, owner, machine: null }, focus: false });
 			if (typeof created.tab !== "string") throw new Error("Herdr.app did not report the agent tab");
+			if (statePath) {
+				const next: Record<string, string> = {};
+				for (const [k, v] of Object.entries(state)) if (typeof v === "string" && liveTabIds.has(v)) next[k] = v;
+				next[taskId] = created.tab;
+				writeJsonAtomic(statePath, next);
+			}
 			return created.tab;
 		},
-		async close(tabId) { await appDo("tab.close", { id: tabId }); },
+		async close(tabId) {
+			await appDo("tab.close", { id: tabId });
+			if (statePath) {
+				const state = readJson<Record<string, unknown>>(statePath, {});
+				let changed = false;
+				const next: Record<string, string> = {};
+				for (const [k, v] of Object.entries(state)) {
+					if (v === tabId) { changed = true; continue; }
+					if (typeof v === "string") next[k] = v;
+				}
+				if (changed) writeJsonAtomic(statePath, next);
+			}
+		},
 		async live() {
 			const raw: unknown = JSON.parse(await exec("app", ["ls"]));
 			const ids = new Set<string>();

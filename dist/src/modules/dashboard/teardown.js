@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Herdr as HerdrClient } from "../../shared/herdr.js";
 import { processAlive } from "../herdr/runtime.js";
 import { closeAgentPanes } from "./agents.js";
-import { readOwner } from "./config.js";
+import { dashboardDir, readOwner } from "./config.js";
 /**
  * Closes every agent tab the dashboard opened for the OmO session in `herdr.selfPane`, for
  * `/dashboard close` and for a quit. A refused close is returned, and that pane's own owner watch
@@ -165,4 +165,115 @@ export function leaveWhenOwnerGone(watch) {
         }
         return true;
     };
+}
+const PER_OWNER_DIRS = ["hud", "jobs", "agents", "plugins", "roster", "bots", "automations", "feed-owners", "native-agents"];
+const TRANSIENT_DIRS = ["feeds", "actions", "notifications"];
+/**
+ * Removes dashboard snapshots belonging to exited OmO terminals so panels and CLI tools stay accurate
+ * and ~/.omo/agent/omo-mods/dashboard does not accumulate thousands of dead-terminal files.
+ */
+export function pruneStaleDashboardData(dataDir, options = {}) {
+    const now = options.now ?? Date.now();
+    const alive = options.alive ?? processAlive;
+    const maxAgeMs = options.maxAgeMs ?? 3_600_000;
+    const orphanAgeMs = options.orphanAgeMs ?? 24 * 3_600_000;
+    const transientAgeMs = options.transientAgeMs ?? 7 * 86_400_000;
+    const base = dashboardDir(dataDir);
+    if (!existsSync(base))
+        return 0;
+    const liveOwners = new Set();
+    const deadOwners = new Set();
+    const ownersDir = join(base, "owners");
+    if (existsSync(ownersDir)) {
+        for (const file of readdirSync(ownersDir)) {
+            if (!file.endsWith(".json"))
+                continue;
+            const safePane = file.slice(0, -5);
+            const full = join(ownersDir, file);
+            try {
+                const owner = readOwner(dataDir, safePane);
+                const age = now - Math.max(owner?.updatedAt ?? 0, statSync(full).mtimeMs);
+                if (owner && alive(owner.pid))
+                    liveOwners.add(safePane);
+                else if (age >= maxAgeMs)
+                    deadOwners.add(safePane);
+                else
+                    liveOwners.add(safePane);
+            }
+            catch {
+                // Ignore concurrent writes.
+            }
+        }
+    }
+    let removed = 0;
+    const drop = (target) => {
+        if (!existsSync(target))
+            return;
+        try {
+            rmSync(target, { recursive: true, force: true });
+            removed++;
+        }
+        catch {
+            // Best-effort cleanup.
+        }
+    };
+    for (const safePane of deadOwners) {
+        drop(join(ownersDir, `${safePane}.json`));
+        for (const dir of PER_OWNER_DIRS)
+            drop(join(base, dir, `${safePane}.json`));
+        drop(join(base, "requests", safePane));
+        drop(join(base, "requests", `${safePane}.result.json`));
+    }
+    for (const dir of PER_OWNER_DIRS) {
+        const folder = join(base, dir);
+        if (!existsSync(folder))
+            continue;
+        for (const entry of readdirSync(folder)) {
+            if (!entry.endsWith(".json"))
+                continue;
+            const safePane = entry.slice(0, -5);
+            if (liveOwners.has(safePane))
+                continue;
+            const full = join(folder, entry);
+            try {
+                if (now - statSync(full).mtimeMs >= orphanAgeMs)
+                    drop(full);
+            }
+            catch {
+                // Ignore races.
+            }
+        }
+    }
+    const reqDir = join(base, "requests");
+    if (existsSync(reqDir)) {
+        for (const entry of readdirSync(reqDir)) {
+            const safePane = entry.endsWith(".result.json") ? entry.slice(0, -12) : entry;
+            if (liveOwners.has(safePane))
+                continue;
+            const full = join(reqDir, entry);
+            try {
+                if (now - statSync(full).mtimeMs >= orphanAgeMs)
+                    drop(full);
+            }
+            catch {
+                // Ignore races.
+            }
+        }
+    }
+    for (const dir of TRANSIENT_DIRS) {
+        const folder = join(base, dir);
+        if (!existsSync(folder))
+            continue;
+        for (const entry of readdirSync(folder)) {
+            const full = join(folder, entry);
+            try {
+                if (now - statSync(full).mtimeMs >= transientAgeMs)
+                    drop(full);
+            }
+            catch {
+                // Ignore races.
+            }
+        }
+    }
+    return removed;
 }

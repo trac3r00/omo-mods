@@ -10,7 +10,7 @@ import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.ts";
 import { showAgentPane, syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.ts";
-import { closeSessionPanes, restartSessionPanes } from "./teardown.ts";
+import { closeSessionPanes, pruneStaleDashboardData, restartSessionPanes } from "./teardown.ts";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
 import { type DashboardConfig, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
 import { followGoalHud, type HudSnapshot, readGoalHud, readSessionAccount, writeHud } from "./hud.ts";
@@ -216,7 +216,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	jobFeed.start();
 
 	// In Herdr.app a subagent's tab is the native agent view, not a terminal running one more bun process per tab.
-	const tiler = (dir: string, owner: string): TilerDeps => ({ herdr: herdr(), dataDir: dir, ownerPane: owner, ...(inHerdrCore() && hasApp() ? { native: nativeAgentTabs(owner) } : {}) });
+	const tiler = (dir: string, owner: string): TilerDeps => ({ herdr: herdr(), dataDir: dir, ownerPane: owner, ...(inHerdrCore() && hasApp() ? { native: nativeAgentTabs(owner, undefined, dir) } : {}) });
 
 	let lastHud = "";
 	let lastHudNow: string | undefined;
@@ -344,6 +344,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	pi.on("session_start", async (_event, ctx) => {
 		if (session.signal.aborted) session = new AbortController();
 		dataDir = extensionDataDir(ctx.agentDir);
+		try { pruneStaleDashboardData(dataDir); } catch { /* best-effort startup hygiene */ }
 		ctxRef = ctx;
 		await fileLinks.start(ctx, readDashboardConfig(dataDir).links !== false);
 		mcpInventory = undefined;
