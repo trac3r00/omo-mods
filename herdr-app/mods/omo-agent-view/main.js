@@ -12,6 +12,8 @@ import { appHome, exec, focused, home, notify, panes, props, readTextFile, setti
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => appWindow()?.visible === false;
 
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long it is given up.
+const LOAD_MS = 10_000;
 const ANSWER_MS = 20_000;
 const POLL_MS = 1500;
 const STALE_MS = 24 * 3600_000;
@@ -24,9 +26,39 @@ const TEXT = 13.5;
 const MONO = 12.5;
 const KINDS = ["user", "text", "thinking", "tool", "error", "status"];
 
-async function dataDir() {
+// Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
+// watch can be reclaimed and go quiet, and a batch holding the folder itself means "refresh everything". keepWatching
+// holds one watch on `folder` for good and calls onChange(paths, cx) for a batch, or onChange(null, cx) to read
+// everything again (a failed, root or quiet watch). Call the returned check(cx) from a timer: a watch that heard
+// nothing for QUIET_MS is cancelled and armed again.
+const QUIET_MS = 15_000;
+const RETRY_MS = 5_000;
+function keepWatching(cx, folder, onChange) {
+  let watch = null;
+  let heard = Date.now();
+  cx.spawn(async (cx) => {
+    for (;;) {
+      let changed;
+      try { watch = watchFolder(folder); changed = await watch; } catch { changed = null; }
+      if (changed === null) { await onChange(null, cx); await cx.sleep(RETRY_MS); continue; }
+      // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
+      if (!changed.length) { await cx.sleep(0); continue; }
+      heard = Date.now();
+      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+    }
+  });
+  return (cx) => {
+    if (Date.now() - heard < QUIET_MS) return;
+    heard = Date.now();
+    watch?.cancel?.();
+    onChange(null, cx);
+  };
+}
+
+// paths.json names the data folder; a read Herdr never answers gives up after LOAD_MS and keeps the usual folder.
+async function dataDir(cx) {
   for (const mod of ["omo-agent-view", "omo-agents"]) {
-    const raw = await readTextFile(`${appHome()}/mods/${mod}/paths.json`).catch(() => null);
+    const raw = await Promise.race([readTextFile(`${appHome()}/mods/${mod}/paths.json`).catch(() => null), cx.sleep(LOAD_MS).then(() => null)]);
     const dir = parseJson(raw)?.dataDir;
     if (typeof dir === "string" && dir) return dir;
   }
@@ -217,20 +249,19 @@ export default class OmoAgentView extends View {
     this.input = InputState.new({ placeholder: "Message this agent…" });
     this.input.on("submit", (_e, cx) => this.send(cx));
     cx.spawn(async (cx) => {
-      this.dir = await dataDir();
+      this.dir = await dataDir(cx);
       await this.findOwner();
       cx.notify();
       this.reload(cx);
       if (this.on) return;
-      for (;;) {
-        const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
-        if (!changed) return;
-        if (changed.some((path) => path.endsWith(`/feeds/${this.file()}`))) this.reload(cx);
-        if (changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
-        if (!this.owner && changed.some((path) => path.includes("/roster/"))) cx.spawn(async (cx) => { await this.findOwner(); cx.notify(); });
-      }
+      // null: everything (the feed, answers, and the owner while it is unknown).
+      this.check = keepWatching(cx, `${this.dir}/dashboard`, (changed, cx) => {
+        if (!changed || changed.some((path) => path.endsWith(`/feeds/${this.file()}`))) this.reload(cx);
+        if (!changed || changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
+        if (!this.owner && (!changed || changed.some((path) => path.includes("/roster/")))) cx.spawn(async (cx) => { await this.findOwner(); cx.notify(); });
+      });
     });
-    cx.timer.every(1000, (cx) => { if (windowHidden()) return; this.settle(cx); if (this.live()) cx.notify(); });
+    cx.timer.every(1000, (cx) => { if (windowHidden()) return; this.settle(cx); this.check?.(cx); if (this.live()) cx.notify(); });
     // Another machine's folder cannot be watched: it is read every 1.5 s while the agent runs, every 4.5 s after.
     cx.timer.every(POLL_MS, (cx) => {
       if (windowHidden()) return;

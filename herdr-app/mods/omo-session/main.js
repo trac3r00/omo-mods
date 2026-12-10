@@ -22,9 +22,40 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // Shown in their own sections or not worth a line: everything else OmO's footer says lands under Status.
 const HIDDEN_STATUS = new Set(["omo-native", "omo-mods.model-blacklist", "session-lifecycle", "omo-mods.usage", "memory", "goal", "omo-mods.control"]);
 
-async function dataDir() {
-  const raw = await readTextFile(`${appHome()}/mods/omo-session/paths.json`).catch(() => null);
-  try { return JSON.parse(raw ?? "{}").dataDir || `${home()}/.omo/agent/omo-mods`; } catch { return `${home()}/.omo/agent/omo-mods`; }
+// Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
+// watch can be reclaimed and go quiet, and a batch holding the folder itself means "refresh everything". keepWatching
+// holds one watch on `folder` for good and calls onChange(paths, cx) for a batch, or onChange(null, cx) to read
+// everything again (a failed, root or quiet watch). Call the returned check(cx) from a timer: a watch that heard
+// nothing for QUIET_MS is cancelled and armed again.
+const QUIET_MS = 15_000;
+const RETRY_MS = 5_000;
+function keepWatching(cx, folder, onChange) {
+  let watch = null;
+  let heard = Date.now();
+  cx.spawn(async (cx) => {
+    for (;;) {
+      let changed;
+      try { watch = watchFolder(folder); changed = await watch; } catch { changed = null; }
+      if (changed === null) { await onChange(null, cx); await cx.sleep(RETRY_MS); continue; }
+      // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
+      if (!changed.length) { await cx.sleep(0); continue; }
+      heard = Date.now();
+      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+    }
+  });
+  return (cx) => {
+    if (Date.now() - heard < QUIET_MS) return;
+    heard = Date.now();
+    watch?.cancel?.();
+    onChange(null, cx);
+  };
+}
+
+// paths.json names the data folder; a read Herdr never answers gives up after LOAD_MS and keeps the usual folder.
+async function dataDir(cx) {
+  const fallback = `${home()}/.omo/agent/omo-mods`;
+  const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-session/paths.json`).catch(() => null), cx.sleep(LOAD_MS).then(() => null)]);
+  try { return JSON.parse(raw ?? "{}").dataDir || fallback; } catch { return fallback; }
 }
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
@@ -181,18 +212,21 @@ export default class OmoSession extends View {
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
-      const dir = await dataDir();
+      const dir = await dataDir(cx);
       if (dir !== this.dir) { this.dir = dir; this.cache.clear(); this.loading.clear(); }
       cx.notify();
-      for (;;) {
-        const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
-        if (!changed) return;
-        if (changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
-        // A session's goal store is read again whenever its HUD moves (the footer's goal line changes with it).
-        expire(cx, (key) => changed.some((path) => path.endsWith(`/${key.split("|")[1]}`)) || (key.startsWith("goal|") && changed.some((path) => path.includes("/dashboard/hud/"))));
-      }
+      this.check = keepWatching(cx, `${this.dir}/dashboard`, (changed, cx) => {
+        if (!changed || changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
+        // Everything: this machine's files and goal stores. A session's goal store is read again whenever its HUD
+        // moves (the footer's goal line changes with it).
+        expire(cx, (key) => {
+          const [kind, file, on] = key.split("|");
+          if (!changed) return !on && (kind === "file" || kind === "goal");
+          return changed.some((path) => path.endsWith(`/${file}`)) || (kind === "goal" && changed.some((path) => path.includes("/dashboard/hud/")));
+        });
+      });
     });
-    cx.timer.every(1000, (cx) => windowHidden() || this.settle(cx));
+    cx.timer.every(1000, (cx) => { if (windowHidden()) return; this.settle(cx); this.check?.(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -218,12 +252,14 @@ export default class OmoSession extends View {
       const started = Date.now();
       this.loading.set(key, started);
       cx.spawn(async (cx) => {
-        const value = await load().catch(() => null);
+        const value = (await load().catch(() => null)) ?? null;
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
-        this.cache.set(key, value ?? null);
-        cx.notify();
+        // A read that found what is already shown redraws nothing (each mod redraw is a whole-window redraw).
+        const same = this.cache.has(key) && JSON.stringify(this.cache.get(key)) === JSON.stringify(value);
+        this.cache.set(key, value);
+        if (!same) cx.notify();
       });
     }
     return this.cache.get(key);
@@ -413,13 +449,14 @@ export default class OmoSession extends View {
       .child(div().text_size(11.5).font_medium().text_color(t.dim).child(label))
       .child(div().text_size(22).font_semibold().text_color(color ?? t.foreground).truncate().child(value))
       .child(div().text_size(12).text_color(t.dim).truncate().child(sub ?? ""));
-    const field = (label, value, opts = {}) => h_flex().id(`field-${label}`).py(4).px(6).mx(-6).gap(12).items_start().rounded(6).cursor_pointer()
+    // The copied mark belongs to the value copied: once the field shows another value (a new session), its label is back.
+    const field = (label, value, opts = {}) => { const copied = this.copied === `${label}\n${value}`; return h_flex().id(`field-${label}`).py(4).px(6).mx(-6).gap(12).items_start().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
-      .tooltip(this.copied === label ? "Copied" : "Click to copy")
-      .on_click((_e, cx) => { cx.write_to_clipboard(String(value)); this.copied = label; cx.notify(); })
-      .child(div().w(92).flex_none().pt(1).text_size(12.5).text_color(this.copied === label ? t.ansi2 : t.dim).child(this.copied === label ? "copied ✓" : label))
+      .tooltip(copied ? "Copied" : "Click to copy")
+      .on_click((_e, cx) => { cx.write_to_clipboard(String(value)); this.copied = `${label}\n${value}`; cx.notify(); })
+      .child(div().w(92).flex_none().pt(1).text_size(12.5).text_color(copied ? t.ansi2 : t.dim).child(copied ? "copied ✓" : label))
       .child(div().flex_1().min_w(0).text_size(13.5).text_color(opts.color ?? t.foreground).when(Boolean(opts.mono), (el) => el.font_family(mono))
-        .child(selectable(`fv-${label}`, value)));
+        .child(selectable(`fv-${label}`, value))); };
 
     const sessionLevel = plugins?.current?.thinking ?? hud.thinking ?? null;
     const heroLevel = sessionLevel && !String(hud.model ?? "").endsWith(`:${sessionLevel}`) ? sessionLevel : null;

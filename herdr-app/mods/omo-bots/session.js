@@ -15,9 +15,39 @@ const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
 export const LIVE = new Set(["sending", "queued", "running"]);
 
-async function dataDir() {
+// Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
+// watch can be reclaimed and go quiet, and a batch holding the folder itself means "refresh everything". keepWatching
+// holds one watch on `folder` for good and calls onChange(paths, cx) for a batch, or onChange(null, cx) to read
+// everything again (a failed, root or quiet watch). Call the returned check(cx) from a timer: a watch that heard
+// nothing for QUIET_MS is cancelled and armed again.
+const QUIET_MS = 15_000;
+const RETRY_MS = 5_000;
+function keepWatching(cx, folder, onChange) {
+  let watch = null;
+  let heard = Date.now();
+  cx.spawn(async (cx) => {
+    for (;;) {
+      let changed;
+      try { watch = watchFolder(folder); changed = await watch; } catch { changed = null; }
+      if (changed === null) { await onChange(null, cx); await cx.sleep(RETRY_MS); continue; }
+      // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
+      if (!changed.length) { await cx.sleep(0); continue; }
+      heard = Date.now();
+      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+    }
+  });
+  return (cx) => {
+    if (Date.now() - heard < QUIET_MS) return;
+    heard = Date.now();
+    watch?.cancel?.();
+    onChange(null, cx);
+  };
+}
+
+// paths.json names the data folder; a read Herdr never answers gives up after LOAD_MS and keeps the usual folder.
+async function dataDir(cx) {
   const fallback = `${home()}/.omo/agent/omo-mods`;
-  const raw = await readTextFile(`${appHome()}/mods/omo-bots/paths.json`).catch(() => null);
+  const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-bots/paths.json`).catch(() => null), cx.sleep(LOAD_MS).then(() => null)]);
   try { return JSON.parse(raw ?? "{}").dataDir || fallback; } catch { return fallback; }
 }
 
@@ -58,18 +88,17 @@ export class Session {
     this.outcomes = new Map();
     this.settling = false;
     cx.spawn(async (cx) => {
-      const dir = await dataDir();
+      const dir = await dataDir(cx);
       if (dir !== this.dir) { this.dir = dir; this.cache.clear(); this.loading.clear(); }
       cx.notify();
-      for (;;) {
-        const changed = await watchFolder(`${this.dir}/dashboard`).catch(() => null);
-        if (!changed) return;
-        if (changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
-        const touched = [...this.cache.keys()].filter((key) => changed.some((path) => path.endsWith(`/${key.split("|")[0]}`)));
-        if (!touched.length) continue;
+      this.check = keepWatching(cx, `${this.dir}/dashboard`, (changed, cx) => {
+        if (!changed || changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
+        // Everything: every file of this machine.
+        const touched = [...this.cache.keys()].filter((key) => { const [file, on] = key.split("|"); return changed ? changed.some((path) => path.endsWith(`/${file}`)) : !on; });
+        if (!touched.length) return;
         for (const key of touched) this.stale.add(key);
         cx.notify();
-      }
+      });
     });
     // Snapshots on other machines can't be watched; one with a delivery in flight, or one caught mid-write, is re-read too.
     cx.timer.every(5000, (cx) => {
@@ -78,7 +107,7 @@ export class Session {
       for (const [key] of due) this.stale.add(key);
       cx.notify();
     });
-    cx.timer.every(1000, (cx) => this.settle(cx));
+    cx.timer.every(1000, (cx) => { this.settle(cx); this.check?.(cx); });
   }
 
   read(rel, on, cx) {
@@ -93,10 +122,12 @@ export class Session {
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
+        // A read that found what is already shown redraws nothing (each mod redraw is a whole-window redraw).
+        const same = this.cache.has(key) && JSON.stringify(this.cache.get(key)) === JSON.stringify(parsed);
         this.cache.set(key, parsed);
         if (raw !== null && parsed === null) this.invalid.add(key);
         else this.invalid.delete(key);
-        cx.notify();
+        if (!same) cx.notify();
       });
     }
     return this.cache.get(key);

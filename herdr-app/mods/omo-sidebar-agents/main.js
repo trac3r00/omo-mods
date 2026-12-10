@@ -36,14 +36,66 @@ const windowHidden = () => window()?.visible === false;
 
 const FILTER_KEY = "omo-sidebar.filter";
 const STALE_MS = 24 * 3600_000;
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
+const LOAD_MS = 10_000;
 
-async function dataDir() {
-  const raw = await readTextFile(`${appHome()}/mods/omo-sidebar-agents/paths.json`).catch(() => null);
+// Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
+// watch can be reclaimed and go quiet, and a batch holding the folder itself means "refresh everything". keepWatching
+// holds one watch on `folder` for good and calls onChange(paths, cx) for a batch, or onChange(null, cx) to read
+// everything again (a failed, root or quiet watch). Call the returned check(cx) from a timer: a watch that heard
+// nothing for QUIET_MS is cancelled and armed again.
+const QUIET_MS = 15_000;
+const RETRY_MS = 5_000;
+function keepWatching(cx, folder, onChange) {
+  let watch = null;
+  let heard = Date.now();
+  cx.spawn(async (cx) => {
+    for (;;) {
+      let changed;
+      try { watch = watchFolder(folder); changed = await watch; } catch { changed = null; }
+      if (changed === null) { await onChange(null, cx); await cx.sleep(RETRY_MS); continue; }
+      // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
+      if (!changed.length) { await cx.sleep(0); continue; }
+      heard = Date.now();
+      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+    }
+  });
+  return (cx) => {
+    if (Date.now() - heard < QUIET_MS) return;
+    heard = Date.now();
+    watch?.cancel?.();
+    onChange(null, cx);
+  };
+}
+
+// paths.json names the data folder; a read Herdr never answers gives up after LOAD_MS and keeps the usual folder.
+async function dataDir(cx) {
+  const fallback = `${home()}/.omo/agent/omo-mods`;
+  const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-sidebar-agents/paths.json`).catch(() => null), cx.sleep(LOAD_MS).then(() => null)]);
   try {
-    return JSON.parse(raw ?? "{}").dataDir || `${home()}/.omo/agent/omo-mods`;
+    return JSON.parse(raw ?? "{}").dataDir || fallback;
   } catch {
-    return `${home()}/.omo/agent/omo-mods`;
+    return fallback;
   }
+}
+
+// One read of a "terminal|machine" key into `cache` (newest read wins; `loading` holds its start): a read never answered
+// is tried again after LOAD_MS, and one that found what is already shown redraws nothing.
+function readKey(cache, stale, loading, key, load, cx) {
+  if ((!cache.has(key) || stale.has(key)) && !(loading.get(key) > Date.now() - LOAD_MS)) {
+    stale.delete(key);
+    const started = Date.now();
+    loading.set(key, started);
+    cx.spawn(async (cx) => {
+      const doc = parseJson(await load());
+      if (loading.get(key) !== started) return;
+      loading.delete(key);
+      const same = cache.has(key) && JSON.stringify(cache.get(key)) === JSON.stringify(doc);
+      cache.set(key, doc);
+      if (!same) cx.notify();
+    });
+  }
+  return cache.get(key);
 }
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
@@ -150,13 +202,14 @@ export default class Agents extends View {
     this.host = null;
     this.hovered = null;
     this.lastDesiredPx = null;
-    this.dir = null;
+    // The usual folder until paths.json is read, so the list never waits on that read.
+    this.dir = `${home()}/.omo/agent/omo-mods`;
     this.rosterCache = new Map();
     this.rosterStale = new Set();
-    this.rosterLoading = new Set();
+    this.rosterLoading = new Map();
     this.hudCache = new Map();
     this.hudStale = new Set();
-    this.hudLoading = new Set();
+    this.hudLoading = new Map();
 
     if (!checking()) {
       cx.spawn(async (cx) => {
@@ -167,22 +220,31 @@ export default class Agents extends View {
     }
 
     cx.spawn(async (cx) => {
-      this.dir = await dataDir();
+      const dir = await dataDir(cx);
+      if (dir !== this.dir) {
+        this.dir = dir;
+        for (const store of [this.rosterCache, this.rosterLoading, this.hudCache, this.hudLoading]) store.clear();
+      }
       cx.notify();
-      cx.spawn((cx) => this.watchHud(cx));
-      for (;;) {
-        const changed = await watchFolder(`${this.dir}/dashboard/roster`).catch(() => null);
-        if (!changed) return;
+      // Each session's roster (its subagents) and hud (whether its turn runs or waits for the person); null: all of them.
+      const expire = (cache, stale) => (changed, cx) => {
         let any = false;
-        for (const k of this.rosterCache.keys()) {
+        for (const k of cache.keys()) {
           const [id, on] = k.split("|");
-          if (!on && changed.some((p) => p.endsWith(`/${safe(id)}.json`))) {
-            this.rosterStale.add(k);
+          if (!on && (!changed || changed.some((p) => p.endsWith(`/${safe(id)}.json`)))) {
+            stale.add(k);
             any = true;
           }
         }
         if (any) cx.notify();
-      }
+      };
+      this.checkRoster = keepWatching(cx, `${this.dir}/dashboard/roster`, expire(this.rosterCache, this.rosterStale));
+      this.checkHud = keepWatching(cx, `${this.dir}/dashboard/hud`, expire(this.hudCache, this.hudStale));
+    });
+    cx.timer.every(3000, (cx) => {
+      if (windowHidden()) return;
+      this.checkRoster?.(cx);
+      this.checkHud?.(cx);
     });
 
     // Refresh remote dashboards every 12 seconds and elapsed labels every 30 seconds
@@ -221,21 +283,8 @@ export default class Agents extends View {
   readRoster(address, cx) {
     if (!this.dir) return null;
     const [on, id] = address.includes("/") ? address.split("/") : [null, address];
-    const key = `${id}|${on ?? ""}`;
-    if ((!this.rosterCache.has(key) || this.rosterStale.has(key)) && !this.rosterLoading.has(key)) {
-      this.rosterStale.delete(key);
-      this.rosterLoading.add(key);
-      const rel = `dashboard/roster/${safe(id)}.json`;
-      cx.spawn(async (cx) => {
-        const raw = on
-          ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-          : await readTextFile(`${this.dir}/${rel}`).catch(() => null);
-        this.rosterLoading.delete(key);
-        this.rosterCache.set(key, parseJson(raw));
-        cx.notify();
-      });
-    }
-    const doc = this.rosterCache.get(key);
+    const rel = `dashboard/roster/${safe(id)}.json`;
+    const doc = readKey(this.rosterCache, this.rosterStale, this.rosterLoading, `${id}|${on ?? ""}`, () => this.readData(rel, on), cx);
     if (!doc || (typeof doc.updatedAt === "number" && Date.now() - doc.updatedAt > STALE_MS)) return null;
     const subs = Array.isArray(doc.subagents) ? doc.subagents : [];
     if (!subs.length) return null;
@@ -246,18 +295,11 @@ export default class Agents extends View {
     return { total: subs.length, running, done, progress: Math.min(1, Math.max(0, progress)) };
   }
 
-  // Each session's hud says whether its turn is running or it waits for the person ("idle - your turn · ...").
-  async watchHud(cx) {
-    for (;;) {
-      const changed = await watchFolder(`${this.dir}/dashboard/hud`).catch(() => null);
-      if (!changed) return;
-      let any = false;
-      for (const k of this.hudCache.keys()) {
-        const [id, on] = k.split("|");
-        if (!on && changed.some((p) => p.endsWith(`/${safe(id)}.json`))) { this.hudStale.add(k); any = true; }
-      }
-      if (any) cx.notify();
-    }
+  // A file under the data folder: here, or on that machine (relative to its home) through herdr-core; null when absent.
+  readData(rel, on) {
+    return on
+      ? exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+      : readTextFile(`${this.dir}/${rel}`).catch(() => null);
   }
 
   // Herdr says "working" while background work runs after the turn ended; the hud tells the two apart.
@@ -310,21 +352,8 @@ export default class Agents extends View {
   readHud(address, cx) {
     if (!this.dir) return null;
     const [on, id] = address.includes("/") ? address.split("/") : [null, address];
-    const key = `${id}|${on ?? ""}`;
-    if ((!this.hudCache.has(key) || this.hudStale.has(key)) && !this.hudLoading.has(key)) {
-      this.hudStale.delete(key);
-      this.hudLoading.add(key);
-      const rel = `dashboard/hud/${safe(id)}.json`;
-      cx.spawn(async (cx) => {
-        const raw = on
-          ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-          : await readTextFile(`${this.dir}/${rel}`).catch(() => null);
-        this.hudLoading.delete(key);
-        this.hudCache.set(key, parseJson(raw));
-        cx.notify();
-      });
-    }
-    const doc = this.hudCache.get(key);
+    const rel = `dashboard/hud/${safe(id)}.json`;
+    const doc = readKey(this.hudCache, this.hudStale, this.hudLoading, `${id}|${on ?? ""}`, () => this.readData(rel, on), cx);
     return doc && typeof doc.updatedAt === "number" && Date.now() - doc.updatedAt < 120000 ? doc : null;
   }
 

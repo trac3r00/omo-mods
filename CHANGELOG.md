@@ -66,6 +66,14 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Herdr.app: the OmO panel no longer shows "No OmO session in this tab" or the tab's previous session while
+  OmO runs there. Every omo panel (OmO, Agents, Plugins, Bots, Quota, the agent view and the agents sidebar) now
+  keeps its folder watch alive: a watch Herdr refuses (at most 64 folders wait at once) is retried after 5 s, a
+  batch naming the watched folder itself re-reads everything, and a watch that hears nothing for 15 s is armed
+  again and its files re-read. A `paths.json` read Herdr never answers no longer holds the watch back, the sidebar
+  retries a read that never answered, and in the OmO, Agents, Plugins and Bots panels and the sidebar a re-read
+  that finds nothing new no longer redraws the window. The
+  panel's "copied" mark now belongs to the value copied, so a new session's Session ID shows its label.
 - OmO 5.1.90: account priority, per-session accounts and included-before-paid work again, with no engine
   repair (the 5.1.51 repairs cannot be ported to the bundle-only engine). The engine ranks accounts by the
   credential's own `order`, so omo-mods writes your priority (or autopilot's) there for both ChatGPT and

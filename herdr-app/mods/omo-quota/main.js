@@ -10,8 +10,41 @@ import { appHome, exec, focused, home, notify, panes, readTextFile, theme, watch
 // Redraws stop while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
 
-async function paths() {
-  const raw = await readTextFile(`${appHome()}/mods/omo-quota/paths.json`).catch(() => null);
+// A host read Herdr dropped (a mod reload can strand one) never settles; after this long it is given up.
+const LOAD_MS = 10_000;
+
+// Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
+// watch can be reclaimed and go quiet, and a batch holding the folder itself means "refresh everything". keepWatching
+// holds one watch on `folder` for good and calls onChange(paths, cx) for a batch, or onChange(null, cx) to read
+// everything again (a failed, root or quiet watch). Call the returned check(cx) from a timer: a watch that heard
+// nothing for QUIET_MS is cancelled and armed again.
+const QUIET_MS = 15_000;
+const RETRY_MS = 5_000;
+function keepWatching(cx, folder, onChange) {
+  let watch = null;
+  let heard = Date.now();
+  cx.spawn(async (cx) => {
+    for (;;) {
+      let changed;
+      try { watch = watchFolder(folder); changed = await watch; } catch { changed = null; }
+      if (changed === null) { await onChange(null, cx); await cx.sleep(RETRY_MS); continue; }
+      // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
+      if (!changed.length) { await cx.sleep(0); continue; }
+      heard = Date.now();
+      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+    }
+  });
+  return (cx) => {
+    if (Date.now() - heard < QUIET_MS) return;
+    heard = Date.now();
+    watch?.cancel?.();
+    onChange(null, cx);
+  };
+}
+
+// paths.json names the data folder and the CLI; a read Herdr never answers gives up after LOAD_MS (usual folder, no CLI).
+async function paths(cx) {
+  const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-quota/paths.json`).catch(() => null), cx.sleep(LOAD_MS).then(() => null)]);
   return { dataDir: `${home()}/.omo/agent/omo-mods`, ...parseJsonSafe(raw) };
 }
 
@@ -89,6 +122,7 @@ export default class OmoQuota extends View {
     this.status = null;
     this.error = null;
     this.pins = {};
+    this.pinsAt = 0;
     this.selection = {};
     this.sessionCache = new Map();
     this.sessionReadAt = new Map();
@@ -99,26 +133,20 @@ export default class OmoQuota extends View {
     this.alerted = parseJsonSafe(localStorage.getItem("alerted"));
     this.customizing = false;
     cx.spawn(async (cx) => {
-      this.paths = await paths();
+      this.paths = await paths(cx);
       this.root = this.paths.dataDir;
       this.dir = `${this.root}/usage`;
       await this.load(cx);
-      for (;;) {
-        const changed = await watchFolder(this.dir).catch(() => null);
-        if (!changed) return;
-        if (changed.some((p) => /\/(snapshot|state|routing|status)\.json$/.test(p))) await this.load(cx);
-      }
-    });
-    cx.spawn(async (cx) => {
-      const config = await paths();
-      for (;;) {
-        const changed = await watchFolder(`${config.dataDir}/..`).catch(() => null);
-        if (!changed) return;
-        if (changed.some((p) => /\/auth\.json$/.test(p))) await this.loadPins(cx);
-      }
+      this.checkUsage = keepWatching(cx, this.dir, (changed, cx) => (!changed || changed.some((p) => /\/(snapshot|state|routing|status)\.json$/.test(p)) ? this.load(cx) : null));
+      // The OmO folder holds every session's files, so a busy one can send a root batch often: pins are read again
+      // for one at most every QUIET_MS (each read runs the omo-mods CLI).
+      this.checkAuth = keepWatching(cx, `${this.root}/..`, (changed, cx) => {
+        if (changed ? !changed.some((p) => /\/auth\.json$/.test(p)) : Date.now() - this.pinsAt < QUIET_MS) return null;
+        return this.loadPins(cx);
+      });
     });
     cx.timer.every(30000, (cx) => windowHidden() || cx.notify());
-    cx.timer.every(3000, (cx) => windowHidden() || cx.notify());
+    cx.timer.every(3000, (cx) => { if (windowHidden()) return; this.checkUsage?.(cx); this.checkAuth?.(cx); cx.notify(); });
   }
 
   sessionRead(key, load, cx) {
@@ -193,6 +221,7 @@ export default class OmoQuota extends View {
 
   async loadPins(cx) {
     if (!this.paths?.cliPath || !this.paths?.bunPath) return;
+    this.pinsAt = Date.now();
     try {
       const result = await exec(this.paths.bunPath, [this.paths.cliPath, "usage", "pins", "--json"]);
       if (result.code !== 0) throw new Error("Cannot read subscription pins");

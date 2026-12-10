@@ -50,7 +50,8 @@ test.each([false, true])("quota separates the focused session account from routi
 		appHome: () => "/app", home: () => "/home", notify: () => {},
 		localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
 		readTextFile: async (path: string) => path.endsWith("paths.json") ? JSON.stringify({ dataDir: root, cliPath: "/repo/bin/omo-mods.ts", bunPath: "/bin/bun" }) : files.get(path),
-		watchFolder: async () => null,
+		// As in Herdr: a watch stays pending until something changes (nothing does here).
+		watchFolder: () => Object.assign(new Promise<string[]>(() => {}), { cancel: () => {} }),
 		focused: () => ({ terminal: address, tab: "tab" }),
 		panes: () => [{ terminal: address, tab: "tab" }, { terminal: "other", tab: "tab" }],
 		exec: async (command: string, args: string[]) => {
@@ -67,8 +68,10 @@ test.each([false, true])("quota separates the focused session account from routi
 		theme: () => new Proxy({}, { get: (_target, key) => key === "accent" ? "#aa88ff" : "#111111" }),
 	});
 	const view = new Quota();
-	const cx = { spawn: (run: (context: unknown) => Promise<unknown>) => pending.push(run(cx)), notify: () => {}, timer: { every: () => {} } };
-	const drain = async () => { while (pending.length) await pending.shift(); };
+	// The clock never moves here, so a sleep never ends; the watch loops stay parked on their watch.
+	const cx = { spawn: (run: (context: unknown) => Promise<unknown>) => pending.push(run(cx)), notify: () => {}, sleep: () => new Promise<void>(() => {}), timer: { every: () => {} } };
+	// Every stub answers at once, so one macrotask turn finishes every chain that can finish (microtasks drain first).
+	const drain = async () => { pending.length = 0; await new Promise<void>((resolve) => setImmediate(resolve)); };
 	view.init({}, cx);
 	await drain();
 	view.render(cx);
