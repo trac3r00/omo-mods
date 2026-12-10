@@ -37,7 +37,7 @@ Similar-sounding skills, and the line between them:
 | Request | Skill | Not |
 | --- | --- | --- |
 | Continue one delegated objective while away, including several sessions | `watcher` | process inventories (`session-finder`), interactive work while the user is present |
-| Inspect or control Herdr panes, tabs, or agents | `herdr` | process inventories (`session-finder`), fleet health (`watcher`) |
+| Inspect or control Herdr, `hc`, Herdr.app, or Doriterm terminals, panes, or agents | `herdr` | process inventories (`session-finder`), fleet health (`watcher`) |
 | List running coding-agent processes | `session-finder` | transcripts (`coding-agent-sessions`), fleet supervision (`watcher`) |
 | Create or resume one isolated project task under a Herdr group | `project-sessions` | same-directory reopens (native `/resume`), process lists, worktree cleanup, Git merging |
 | Move heavy work to a remote runner, then bring it back | `omo-runner` | watching sessions across runners (`watcher`) |

@@ -3,8 +3,8 @@
 	"omo": "omo 5.1.101 (engine: senpi 2026.12.6)",
 	"model": "claude-opus-5-5",
 	"dropped": null,
-	"cases": 204,
-	"passed": 204,
+	"cases": 206,
+	"passed": 206,
 	"failed": 0,
 	"tokens": 3520678,
 	"seconds": 258,
@@ -384,6 +384,20 @@
 			"unit": "herdr",
 			"kind": "use",
 			"request": "Herdr에 새 탭 열고 거기서 테스트 돌려줘",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "use hc to check the running agent terminal and send it a follow-up",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "Doriterm 터미널에서 돌아가는 에이전트 출력 읽어줘",
 			"answer": "herdr",
 			"pass": true
 		},

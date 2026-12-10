@@ -1,54 +1,84 @@
 ---
 name: herdr
-description: "Drive Herdr panes, tabs, agents, and worktrees via the herdr CLI. Use when a Herdr pane or agent must be read or driven. Not for process lists (session-finder)."
-version: 1.1.0
+description: "Drive Herdr, hc (herdr-core), Herdr.app, and Doriterm terminals, panes, and agents. Use when reading or driving them. Not for process lists (session-finder)."
+version: 1.2.0
 license: MIT
 metadata:
   agentskills:
-    tags: [herdr, terminal, multiplexer, panes, agents, orchestration, socket-api, cli]
+    tags: [herdr, hc, herdr-core, herdr-app, doriterm, terminal, multiplexer, panes, agents, orchestration, socket-api, cli]
 ---
 
 # Herdr
 
-Herdr is a terminal workspace manager for coding agents: **workspaces -> tabs -> panes**.
-It recognizes the agent in a pane, tracks its state (`idle`, `working`, `blocked`, `done`,
-`unknown`), and exposes everything through the `herdr` CLI and a Unix-socket JSON API.
-With it you can run commands in sibling panes and drive other agents the way a person would.
+Covers both Herdr terminal stacks and every frontend built on them:
+
+- **`herdr-core` (`hc`)** — persistent terminal/agent daemon used directly via `hc`,
+  under **`Herdr.app`** (window/layout driven by `herdr-app`), and under **`Doriterm`**
+  (`Doriterm.app` / `doriface-host` bridge over `hc connect`).
+- **Legacy `herdr`** — terminal multiplexer (**workspaces -> tabs -> panes**) with its
+  own `herdr` CLI and Unix-socket JSON API.
 
 Read a reference only when the task needs it:
 
 | File | Read when |
 |------|-----------|
-| [`references/cli-reference.md`](references/cli-reference.md) | You need a subcommand or flag not shown below |
-| [`references/recipes.md`](references/recipes.md) | Worktrees, `--machine` remotes, named sessions, notifications, diagnosis |
-| [`references/api.md`](references/api.md) | Talking to the socket directly, event subscriptions, error codes |
-| [`references/config.md`](references/config.md) | Editing `config.toml`, keybindings, themes |
-| [`references/integrations.md`](references/integrations.md) | Installing or checking agent-state integrations |
+| [`references/herdr-core.md`](references/herdr-core.md) | Full `hc`, `herdr-app`, and `Doriterm` (`doriface-host`) guide, env vars, gotchas |
+| [`references/cli-reference.md`](references/cli-reference.md) | Legacy `herdr` subcommands or flags not shown below |
+| [`references/recipes.md`](references/recipes.md) | Legacy `herdr` worktrees, `--machine` remotes, named sessions, diagnosis |
+| [`references/api.md`](references/api.md) | Legacy `herdr` socket API directly, event subscriptions, error codes |
+| [`references/config.md`](references/config.md) | Editing legacy `herdr` `config.toml`, keybindings, themes |
+| [`references/integrations.md`](references/integrations.md) | Legacy `herdr` agent-state integrations |
 
 ## 1. Environment gate (always first)
 
+Run the bundled read-only detector (resolve relative to this skill's directory) before
+picking a CLI:
+
 ```bash
-test "${HERDR_ENV:-}" = 1 && echo "pane $HERDR_PANE_ID" || echo "not inside Herdr"
+bash scripts/detect-env.sh
 ```
 
-- **Inside Herdr.** You have caller context: `HERDR_PANE_ID`, `HERDR_WORKSPACE_ID`,
-  `HERDR_TAB_ID`, `HERDR_SOCKET_PATH`, `HERDR_BIN_PATH`. Prefer `--current` and treat
-  your pane as home base.
-- **Outside Herdr.** The CLI still reaches the default socket (`~/.config/herdr/herdr.sock`),
-  so read-only discovery and explicit-ID control work. There's no `--current`, and the
-  UI-focused pane may belong to the user. Always pass explicit `--pane`/`--workspace`/`--tab`
-  IDs and never infer targets from sidebar order.
-- **Herdr.app instead.** `HC_TERMINAL_ID` set and `HERDR_ENV` unset means the macOS app
-  over herdr-core. Terminals are `t7`-style addresses, the window is driven by `herdr-app`
-  (`ls`, `status`, `commands`, `do <cmd>`), terminals by `hc` (`ls`, `get`, `read`, `send`,
-  `keys`, `interrupt`, `wait`, `events`). This skill's `herdr` commands don't apply; read
-  `herdr-app --skill` and `hc --skill`. If both env sets exist, terminal Herdr is the host.
+It classifies where and how you are running without mutating anything, and prints
+`HOST`, `RECOMMENDED_CLI`, `SOCKET`, your own IDs, and which daemons are live:
 
-Never run bare `herdr` (it attaches the interactive TUI) and never probe a mutating
-command by dropping arguments: `herdr workspace create` runs with defaults. Use
-`herdr <group> [<sub>] --help` for discovery.
+| `HOST` | How it is detected | What to use |
+|--------|--------------------|-------------|
+| `herdr-app` | `HC_TERMINAL_ID` on default session and found in `herdr-app ls` | `hc` for terminals/agents; `herdr-app` for window/layout |
+| `doriterm` | `HC_TERMINAL_ID` not in `herdr-app ls` and `doriface-host`/`Doriterm` active (heuristic) | `hc` only (do not assume `herdr-app` owns this terminal) |
+| `hc` | `HC_TERMINAL_ID` set, headless, custom `HC_SESSION`, or other `hc` client | `hc` only |
+| `herdr` | `HERDR_ENV=1` and `HERDR_PANE_ID` set | Legacy `herdr` (`--current` targets your pane) |
+| `herdr-nested` | Both legacy `HERDR_ENV=1`+`HERDR_PANE_ID` and `HC_TERMINAL_ID` set | Legacy `herdr` for inner panes; `hc` reaches outer terminal |
+| `outside` | Neither `HERDR_ENV` nor `HC_TERMINAL_ID` set | Explicit IDs with whichever live daemon (`hc`, `herdr-app`, `herdr`) |
+
+Key detection traps:
+- `herdr-core` injects `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, and `HC_SCOPE` (never
+  `HERDR_ENV` or `HERDR_PANE_ID`).
+- `TERM_PROGRAM=ghostty` inside `hc` comes from `herdr-core`'s bundled Ghostty VT; it
+  does **not** mean Ghostty.app.
+- `$HC_TERMINAL_ID` (`t7`, `t4ww`) is a terminal address, **not** a `Herdr.app` pane ID
+  (`p...`). Look up `HERDR_APP_PANE` from `detect-env.sh` or `herdr-app ls`.
+- Never run bare `herdr`, bare `hc`, or bare `herdr-app` (they attach a TUI, open an
+  attach picker, or open/raise the window). Never probe a mutating command by dropping
+  arguments; use `<cli> <cmd> --help`, `hc --skill`, or `herdr-app --skill`.
 
 ## 2. Mental model
+
+### `herdr-core` stack (`hc` / `Herdr.app` / `Doriterm`)
+
+| Object | Example | CLI | Notes |
+|--------|---------|-----|-------|
+| Terminal | `t7`, `t4ww`, `review`, `vps/t7` | `hc` | Persistent process/agent; survives window close |
+| Space / Tab / Pane | `sp...`, `tb...`, `p...` | `herdr-app` | Visual layout in `Herdr.app` only |
+| Doriterm bridge | `doriface-host` | `hc` | Connects Doriterm to `herdr-core` (`hc >= 0.1.17`) |
+
+- Terminals you start with `hc run` are your children and end when you end unless
+  `--outlive-parent`.
+- `herdr-app` only arranges the macOS window; `hc` runs, reads, messages, and waits on
+  terminals and agents.
+- Doriterm shares `herdr-core` (default session or `--session <name>`), has no
+  `herdr-app`-style window CLI, and works with every `hc` command.
+
+### Legacy `herdr` multiplexer
 
 | Object | Example | Notes |
 |--------|---------|-------|
@@ -56,119 +86,130 @@ command by dropping arguments: `herdr workspace create` runs with defaults. Use
 | Tab | `w1:t1` | Workspace-qualified |
 | Pane | `w1:p1` | Hosts a terminal, maybe an agent |
 
-IDs are opaque; closed IDs are never reused. Read IDs from creation responses, never
-predict them: `workspace create` -> `.result.workspace`, `.result.tab`, `.result.root_pane`;
+IDs are opaque; closed IDs are never reused. Read IDs from creation responses:
+`workspace create` -> `.result.workspace`, `.result.tab`, `.result.root_pane`;
 `tab create` -> `.result.tab`, `.result.root_pane`; `pane split` -> `.result.pane.pane_id`.
 
-**Pane vs agent.** Use pane commands for shells, tests, servers, and log tails. Use agent
-commands when Herdr must check agent identity or state. An agent target is a unique live
-agent name (`[a-z][a-z0-9_-]{0,31}`) or the hosting pane ID, never a kind label like
-`claude`. A name is cleared when that agent exits or is replaced.
-
-**States.** `idle` and `done` both mean ready for input. `blocked` means Herdr saw an
-approval or question dialog. `unknown` is an unclassified agent and is **not** proof of
-completion.
-
-**Defaults.** An omitted `pane split` target means your own pane when `HERDR_PANE_ID`
-exists. Other commands may default to the UI-focused pane, which can be someone else's.
-Be explicit for anything that writes.
+**States (both stacks):** `idle` and `done` mean ready for input. `blocked` means an
+approval or question dialog is open — read the screen and ask the user. `unknown` is not
+proof of completion.
 
 ## 3. Waiting from OmO: subscribe, don't sleep
 
-Herdr's own waits block until the condition holds, so they are the event. From an OmO
-`eval` cell, run them under `tool.monitor` and keep working; the watch wakes the turn:
+Run blocking waits under `tool.monitor` in an `eval` cell and keep working; never write
+`sleep` loops or repeated `read` polls:
 
 ```js
-tool.monitor({ description: "tests in sibling pane",
+// herdr-core (hc / Herdr.app / Doriterm)
+tool.monitor({
+  description: "tests in hc terminal",
+  command: `hc wait tests --timeout 600 && echo HC_READY`,
+  filter: "^HC_READY$",
+});
+
+// legacy herdr
+tool.monitor({
+  description: "tests in sibling pane",
   command: `herdr pane wait-output ${pane} --match "passed" --timeout 600000 && echo HERDR_READY`,
-  filter: "^HERDR_READY$" })
+  filter: "^HERDR_READY$",
+});
 ```
 
-Same shape for `herdr agent wait <target> --timeout <ms>` (default matches `idle`, `done`,
-or `blocked`) and `herdr agent prompt <target> "<text>" --wait --timeout <ms>`. Always pass
-`--timeout`: without it these wait forever. Never write `sleep` loops or repeated
-`pane read` polls. For many agents at once, the socket's `events.subscribe` stream is the
-single subscription (see `references/api.md`).
+- `hc wait` `--timeout` is in **seconds** (default 180s). Supports `<t>`, `--output X`,
+  and `--children all|any`.
+- Legacy `herdr` `--timeout` is in **milliseconds** (`pane wait-output`, `agent wait`,
+  `agent prompt --wait`). Always pass `--timeout`.
 
 ## 4. Recipes
 
-### Run a command in a sibling pane, keep the user's focus
+### `hc` (works in `Herdr.app`, `Doriterm`, and headless `hc`)
+
+Starts headless background terminals (never steals window focus):
 
 ```bash
-herdr pane layout --pane "$HERDR_PANE_ID"          # wide -> right, tall -> down
-herdr pane split --current --direction right --cwd "$PWD" --no-focus   # read .result.pane.pane_id
-herdr pane run "$NEW" "pytest -q"                   # text plus Enter, atomically
+hc ls                                           # inspect all live terminals
+hc run --bg --name tests --cwd "$PWD" "bun test"
+hc wait tests --timeout 180
+hc read --lines 100 tests
+hc kill tests && hc rm tests                    # clean up only what you started
+```
+
+Start an interactive agent with its first task in `run` (check `first_message.sent`):
+
+```bash
+hc run --bg --name review --cwd "$PWD" reviewer "Review src/x.ts; report with hc send $HC_TERMINAL_ID"
+hc get review
+hc read --lines 100 review
+```
+
+Note: inside an `hc` terminal, `hc send` wraps text in `<hc from="$HC_TERMINAL_ID">...`
+so literal `/slash` commands need `env -u HC_TERMINAL_ID hc send ...` (only when
+approved). See [`references/herdr-core.md`](references/herdr-core.md) for `--on`
+remotes, `hc exec`, `hc file`, `hc keep`, and exit codes.
+
+### `herdr-app` (only when `HOST=herdr-app` or `HERDR_APP_LIVE=true` and visible layout changes are asked)
+
+```bash
+herdr-app status
+herdr-app ls                                    # find pane ID (p...) for your terminal
+herdr-app do tab.new --name "tests" --argv '["bun","test"]' --focus false
+herdr-app do pane.split --direction right --pane "$HERDR_APP_PANE"   # prints {"pane":"...","terminal":"..."}
+herdr-app shot /tmp/herdr.png                   # capture window without screen-recording prompt
+```
+
+### Legacy `herdr` (only when `HOST=herdr` or `HOST=herdr-nested`, or targeting `HERDR_LIVE=true`)
+
+```bash
+herdr pane layout --pane "$HERDR_PANE_ID"       # wide -> right, tall -> down
+NEW=$(herdr pane split --current --direction right --cwd "$PWD" --no-focus | jq -r '.result.pane.pane_id')
+herdr pane run "$NEW" "pytest -q"               # text plus Enter, atomically
 herdr pane wait-output "$NEW" --match "passed" --timeout 120000
 herdr pane read "$NEW" --source recent-unwrapped --lines 120
 ```
 
-`wait-output` checks existing output first, then keeps checking; `--match` is a literal
-substring, `--regex` a Rust regex, `--source` is `visible|recent|recent-unwrapped`. Don't
-stack same-direction splits into unusable slivers.
-
-### Start another agent and give it work
+Start another agent in a legacy `herdr` pane:
 
 ```bash
-herdr agent start reviewer --kind codex --pane "$NEW"      # pane must sit at a shell prompt
-herdr agent prompt reviewer "Review the staged diff; report only actionable findings." \
-  --wait --timeout 120000
+herdr agent start reviewer --kind codex --pane "$NEW"
+herdr agent prompt reviewer "Review the staged diff; report only actionable findings." --wait --timeout 120000
 herdr agent read reviewer --source recent-unwrapped --lines 120
 ```
 
-`agent start` creates no layout and returns once the agent is detected and ready
-(default 30 s, max 300 s); pass native agent flags after `--`.
+`--source`: `visible` (viewport), `recent` (default), `recent-unwrapped` (best for
+logs), `detection` (bottom-buffer classifier text; `pane read` only).
 
-`agent prompt` outcomes:
+## 5. Legacy `herdr` socket API in one screen
 
-- `agent_blocked`: the agent was already at a dialog, nothing was sent. Read the screen
-  and ask the user before answering it.
-- `agent_prompt_stalled`: no `working`/`blocked` within 5 s of submission.
-- `timeout`: your `--timeout` expired first.
-- It doesn't track turns. If the agent was already working, that turn's end may match.
-
-A stall or timeout doesn't prove the prompt wasn't delivered: run `agent get` and
-`agent read` before retrying. Keys go through `herdr agent send-keys <target> esc`
-(validated before any byte is written). Catch an agent asking for input with
-`herdr agent wait <target> --until blocked --timeout <ms>`.
-
-### Read output well
-
-`--source visible` (viewport), `recent` (default, soft wraps kept), `recent-unwrapped`
-(best for logs), `detection` (the bottom-buffer text Herdr classifies; `pane read` only).
-`--lines N` pulls more scrollback, `--format ansi` keeps styling, `--raw` keeps escapes.
-If a large read still misses the answer, have the agent write its report to a temp
-Markdown file and reply with the path.
-
-## 5. Socket API in one screen
-
-Every CLI verb wraps one socket method, one JSON object per line:
+Every legacy `herdr` CLI verb wraps one socket method (newline-delimited JSON at
+`~/.config/herdr/herdr.sock`):
 
 ```json
 {"id":"cli:pane:get","method":"pane.get","params":{"pane_id":"w1:p1"}}
 {"id":"cli:pane:get","result":{"type":"pane_info","pane":{"pane_id":"w1:p1","agent_status":"idle"}}}
-{"id":"cli:pane:get","error":{"code":"pane_not_found","message":"pane w99:p9 not found"}}
 ```
 
 `herdr api schema --json` is the authority on methods; `herdr api snapshot` returns live
-`{agents, panes, tabs, workspaces, layouts, focused_*}`. Exit codes: `0` ok, `1` server
-error, `2` syntax.
+`{agents, panes, tabs, workspaces, layouts, focused_*}`. For `herdr-core`'s JSON-RPC
+API, run `hc schema` or `hc connect`.
 
 ## 6. Safety
 
-- `--no-focus` for background work unless the user asked to switch context.
-- Target with `--current`, an explicit ID, or a unique agent name.
-- Don't close workspaces, tabs, panes, or sessions you didn't create. `workspace.close`'s
-  `close_group` also closes linked worktree workspaces; never add it just to get past
-  `workspace_group_close_required`.
-- Never answer another agent's dialog, stop the server, or kill the main Herdr process
-  without the user's explicit say.
-- After an update, client and server versions can differ. Check `herdr status --json`
-  before relying on new features; a missing method isn't permission to restart the server.
+- `--no-focus` (legacy `herdr`) / `--focus false` (`herdr-app`) for background work
+  unless the user asked to switch focus.
+- Target with explicit IDs (`--current` only inside legacy `herdr`). Outside any host,
+  never infer targets from focus or sidebar order.
+- Never type into, send input to, or reload the user's own OmO sessions.
+- Don't close workspaces, tabs, panes, or terminals you didn't create. Never pass
+  `close_group` just to bypass `workspace_group_close_required`.
+- Never answer another agent's `blocked` dialog, stop/restart `herdr`, `herdr-core`,
+  `Herdr.app`, or `doriface-host` without the user's explicit say.
+- Check `herdr status --json`, `hc --version`, and `herdr-app --version` after updates.
 
 ## Verified environment
 
-Checked on 2026-11-08 with read-only `--help` and `status --json`: `herdr 0.9.5`, client
-and server protocol **22**, server capabilities `live_handoff`, `surface_interest`,
-`health_check`, `ssh_agent_registration` (`detached_server_daemon` false), macOS arm64,
-socket `~/.config/herdr/herdr.sock`. `hc` and `herdr-app` help match the Herdr.app notes
-above. Re-run `herdr --version` and `herdr api schema --json` after an update.
+Checked on 2026-12-10 with read-only `--version`, `--help`, `--skill`, `status`, and `ls`
+on macOS arm64:
+- `hc 0.1.23` (`herdr-core`, socket `~/.local/state/herdr-core/default/default.sock`)
+- `herdr-app 0.1.21` (`Herdr.app`, home `~/.config/herdr-app`)
+- `doriface-host 0.1.12` (`Doriterm.app` / `dev.omo.doriface`, requires `hc >= 0.1.17`)
+- `herdr 0.9.5` (protocol 22, socket `~/.config/herdr/herdr.sock`)

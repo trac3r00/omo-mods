@@ -132,7 +132,9 @@
 	"herdr": {
 		"use": [
 			"read what the agent in the second Herdr pane is doing",
-			"Herdr에 새 탭 열고 거기서 테스트 돌려줘"
+			"Herdr에 새 탭 열고 거기서 테스트 돌려줘",
+			"use hc to check the running agent terminal and send it a follow-up",
+			"Doriterm 터미널에서 돌아가는 에이전트 출력 읽어줘"
 		],
 		"avoid": [
 			"list every Claude and Codex process running on this machine",
