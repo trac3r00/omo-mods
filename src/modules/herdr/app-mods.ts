@@ -4,10 +4,10 @@ import { basename, dirname, join, relative } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
-const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-web", "omo-runners"];
+const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs"];
 
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
-const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web", "host"), join("mods", "omo-web", ".bin")];
+const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web"), join("mods", "omo-tabs", "web.svg"), join("mods", "omo-tabs", "layout.svg")];
 
 export function herdrAppHome(env: NodeJS.ProcessEnv = process.env): string {
 	return env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
@@ -35,7 +35,7 @@ export function installAppMods(dataDir: string, options: { source?: string; targ
 			cliPath: existsSync(join(dirname(source), "bin", "omo-mods.ts"))
 				? join(dirname(source), "bin", "omo-mods.ts") : join(dirname(source), "dist", "bin", "omo-mods.js"),
 			bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun"),
-		} : mod === "omo-web" ? { bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun") } : {}),
+		} : {}),
 	})}\n`));
 	const written: string[] = [];
 	for (const path of RETIRED) {

@@ -1,8 +1,79 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, exec, home, readTextFile, watchFolder } from "herdr";
 
-const WEB_WIDTH = 760;
+const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+
+// An OmO session's `render` tool writes <data>/render/<terminal>/current.json. A view newer than the last one handled
+// opens an omo-render pane to the right of that terminal (once; later views reuse it), and focus goes back to
+// wherever it was so typing is never cut off. Views already there when Herdr starts never open panes.
+class RenderPanes {
+  constructor(cx) {
+    this.handled = parseJson(localStorage.getItem("renderHandled")) ?? {};
+    this.owned = parseJson(localStorage.getItem("renderPanes")) ?? {};
+    cx.spawn(async (cx) => {
+      const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-tabs/paths.json`).catch(() => null), cx.sleep(10_000).then(() => null)]);
+      this.dir = `${parseJson(raw)?.dataDir || `${home()}/.omo/agent/omo-mods`}/render`;
+      // A watch on a missing folder fails and retries slowly, which would delay the first pane.
+      await exec("mkdir", ["-p", this.dir]).catch(() => null);
+      await this.scan(true);
+      cx.timer.every(3000, () => { this.reap(); });
+      for (;;) {
+        let changed;
+        try { changed = await watchFolder(this.dir); } catch { changed = null; }
+        if (changed === null) await cx.sleep(5_000);
+        await this.scan(false);
+        await this.reap();
+      }
+    });
+  }
+
+  // Each render pane belongs to one session's terminal, wherever its tab is. It closes once its job is over: the view
+  // was answered or cleared, or that terminal is gone. A pane the person closed is simply forgotten.
+  async reap() {
+    const live = panes();
+    let changed = false;
+    // A split can land after open() looked, so a render pane nobody owns belongs to the session in its tab.
+    const claimed = new Set(Object.values(this.owned));
+    for (const p of live) {
+      if (p.mod !== "omo-render" || claimed.has(p.pane)) continue;
+      const owner = live.find((q) => q.terminal && q.tab === p.tab && !this.owned[q.terminal]);
+      if (owner) { this.owned[owner.terminal] = p.pane; claimed.add(p.pane); changed = true; }
+    }
+    for (const [terminal, pane] of Object.entries(this.owned)) {
+      if (!live.some((p) => p.pane === pane && p.mod === "omo-render")) { delete this.owned[terminal]; changed = true; continue; }
+      const view = parseJson(await readTextFile(`${this.dir}/${terminal}/current.json`).catch(() => null));
+      const answered = parseJson(await readTextFile(`${this.dir}/${terminal}/result.json`).catch(() => null));
+      const over = !live.some((p) => p.terminal === terminal) || !view || answered?.id === view.id;
+      if (!over) continue;
+      run("pane.close", { pane });
+      delete this.owned[terminal];
+      changed = true;
+    }
+    if (changed) localStorage.setItem("renderPanes", JSON.stringify(this.owned));
+  }
+
+  async scan(startup) {
+    const live = panes();
+    for (const p of live) {
+      if (!p.terminal || p.mod) continue;
+      const view = parseJson(await readTextFile(`${this.dir}/${p.terminal}/current.json`).catch(() => null));
+      if (!view?.at || view.at <= (this.handled[p.terminal] ?? 0)) continue;
+      this.handled[p.terminal] = view.at;
+      if (!startup && !live.some((q) => q.pane === this.owned[p.terminal] && q.mod === "omo-render")) this.open(p);
+    }
+    localStorage.setItem("renderHandled", JSON.stringify(this.handled));
+  }
+
+  open(target) {
+    const before = new Set(panes().map((p) => p.pane));
+    const focused = panes().find((p) => p.focused)?.pane;
+    run("pane.split", { direction: "right", pane: target.pane, mod: "omo-render", props: { terminal: target.terminal } });
+    const made = panes().find((p) => !before.has(p.pane) && p.mod === "omo-render");
+    if (made) { this.owned[target.terminal] = made.pane; localStorage.setItem("renderPanes", JSON.stringify(this.owned)); }
+    if (focused) run("pane.focus", { pane: focused });
+  }
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -14,10 +85,10 @@ function find(node, id) {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
+    this.renderPanes = new RenderPanes(cx);
     this.pressed = null;
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    this.widths = JSON.parse(localStorage.getItem("panelWidths") ?? "{}");
     this.omoPanes = new Set();
   }
 
@@ -60,32 +131,6 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  // The Web tab keeps a width of its own (pages want room); the other panel tabs share theirs. Switching between
-  // them restores the width last dragged there.
-  syncWidth(panel, body) {
-    const px = panel?.size?.px;
-    if (!panel || panel.hidden || typeof px !== "number") return;
-    const group = body?.active === "web" ? "web" : "rest";
-    if (group !== this.widthGroup) {
-      const first = this.widthGroup === undefined;
-      this.widthGroup = group;
-      const want = this.widths[group] ?? (group === "web" && !first ? Math.max(px, WEB_WIDTH) : undefined);
-      if (want !== undefined && Math.abs(want - px) > 1) {
-        this.resizing = { px: want, until: Date.now() + 1000 };
-        run("layout.resize", { id: "panel", px: want });
-        return;
-      }
-    }
-    // Until the resize lands, the old width isn't a choice.
-    if (this.resizing) {
-      if (Math.abs(this.resizing.px - px) > 1 && Date.now() < this.resizing.until) return;
-      this.resizing = null;
-    }
-    if (this.widths[group] === px) return;
-    this.widths[group] = px;
-    localStorage.setItem("panelWidths", JSON.stringify(this.widths));
-  }
-
   render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
@@ -118,9 +163,8 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "runners", "plugins", "web"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "runners", "plugins"];
     this.syncPanel(space, panel, body, enabled);
-    this.syncWidth(panel, body);
     this.revealOmo(space, shown, panel, body);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -145,7 +189,6 @@ export default class Tabs extends View {
       .child(panelButton("omo-agents", "Agents", "mods/omo-tabs/bot.svg"))
       .child(panelButton("runners", "Runners", "mods/omo-tabs/server.svg"))
       .child(panelButton("plugins", "Plugins", "mods/omo-tabs/puzzle.svg"))
-      .child(panelButton("web", "Web", "mods/omo-tabs/web.svg"))
       .when(window()?.buttons, el => el.child(button("minimize", "−", () => run("window.minimize")))
         .child(button("maximize", "□", () => run("window.maximize")))
         .child(button("close-window", svg("mods/pane/close.svg").size(13), () => run("window.close"))));

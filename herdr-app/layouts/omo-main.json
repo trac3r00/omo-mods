@@ -5,9 +5,6 @@
     "version": "0.1.20"
   },
   "type": "row",
-  "link_handlers": [
-    "omo-web"
-  ],
   "options": {
     "pane_gaps": {
       "kind": "choice",
@@ -370,13 +367,6 @@
                           "type": "block",
                           "content": {
                             "mod": "omo-plugins"
-                          }
-                        },
-                        {
-                          "id": "web",
-                          "type": "block",
-                          "content": {
-                            "mod": "omo-web"
                           }
                         }
                       ],

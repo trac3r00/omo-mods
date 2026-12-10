@@ -39,7 +39,4 @@ __pycache__/
 # Herdr.app generates these beside every mod it loads.
 herdr-app/mods/*/gpui-kit.d.ts
 herdr-app/mods/*/jsconfig.json
-# The Web tab's engine writes its frames, picks and address here at run time.
-herdr-app/mods/omo-web/.frames/
-herdr-app/mods/omo-web/.run/
 .gstack/

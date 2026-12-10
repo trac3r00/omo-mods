@@ -27,27 +27,15 @@ private npm registry; the public npm package stopped at 0.3.0.
   reordered in the report. Improvements outside the scope go to the report, never into edits.
 - `bench/skills/ablation`: a blinded text ablation that runs one real repository task with full, domain-only and
   minimal agent-facing text and records which files each run opened.
+- Herdr.app: OmO sessions get a `render` tool (show, wait, clear): a json-render spec opens in a native pane to the
+  right of that session (`herdr-app/mods/omo-render`), one per session, and returns what the person chose.
+- Herdr.app: the **Web** tab, its engine and the `web` agent tool are removed; the installed mod is deleted on update.
 - Herdr.app: a **Runners** tab in the omo-main right panel (`herdr-app/mods/omo-runners`) shows every omo-runner host
   configured on this computer or a connected machine, with reachability, load, memory, OmO version and live sessions,
   without focusing a session; it re-checks hosts every two minutes while shown and on **Refresh**.
-- Herdr.app: a **Web** tab in the omo-main right panel, a small browser on its own engine (`herdr-app/mods/omo-web`):
-  a dedicated headless Chromium (Playwright's Chrome for Testing) streamed into the panel and driven by its input,
-  as t3code streams browser tabs. Tabs stay live and come back after a restart, with a persistent cache and
-  sign-ins. An element picker adds the clicked element (selector, text, HTML, screenshot) to the OmO input as
-  context, never sent. Web links Cmd-clicked in terminals open there instead of the system browser. Page dialogs,
-  file pickers, downloads and popups work; the engine reads as ordinary Chrome to fingerprint checks.
-- A `web` tool for OmO sessions in Herdr.app (and `engine/cli.ts` for other agents) drives the Web tab's live pages.
-- The Web tab installs Chrome extensions (Chrome Web Store links or ids, or your own extension folders), with on/off,
-  remove and popup pages; it streams at about 30 fps instead of 12.5 (input to picture 41 ms to 23 ms median), and it
-  keeps a panel width of its own (the panel can now be 1600 px wide).
-- Everything the Web tab keeps (profile, extensions, tab list, frames, picks, screenshots) is in an AES-256 encrypted
-  disk image keyed from the Keychain, unlocked only while the engine runs. Tab addresses no longer sit in Herdr's
-  plain store, a Cmd-clicked link is cleared once taken, and the engine token and its folder are owner-only.
 
 ### Memory
 
-- The Web tab's hidden tabs release their Chromium renderer after 15 idle minutes, and the engine quits after 30
-  minutes with nothing shown (it used to keep every tab's renderer for as long as a panel was open).
 - In Herdr.app a subagent's tab is the native agent view instead of a terminal running one more Bun process
   (about 36-60 MB each); background-job tabs keep their terminal view.
 
