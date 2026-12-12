@@ -18,7 +18,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
 	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
 		try {
-			const module = await MODULE_LOADERS[id]?.();
+			const module = await MODULE_LOADERS[id]?.(enabled);
 			if (module) loaded.set(id, module.default);
 		} catch (error) {
 			health.recordError(`module ${id}`, error);

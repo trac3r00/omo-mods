@@ -5,6 +5,9 @@ model is Gemini 4 Carbon, Neon or Hydrogen, under any provider's spelling of the
 id (`gemini-4-neon`, `agy/gemini-4-carbon`, `google/gemini-4-hydrogen`). Other
 models, including other Gemini models, are left alone.
 
+With [Intelligence](intelligence.md) enabled, its system profile owns Neon.
+The Gemini note and model-switch notification then apply to Carbon and Hydrogen only.
+
 Each note holds two rules aimed at a habit reported for that model:
 
 | Model | Reported habit the note targets |

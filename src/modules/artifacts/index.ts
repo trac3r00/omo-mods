@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
+import { staticPrompt } from "../../shared/prompt.ts";
 
 const MARKER = "<omo-mods-temporary-artifacts>";
 const POLICY = `${MARKER}
@@ -14,8 +15,5 @@ export function temporaryArtifactPrompt(systemPrompt: string): string {
 }
 
 export default function artifactsModule(pi: ExtensionAPI, _hub: Hub): void {
-	pi.on("before_agent_start", (event) => {
-		const systemPrompt = temporaryArtifactPrompt(event.systemPrompt);
-		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
-	}, { previewSafe: true });
+	staticPrompt(pi, temporaryArtifactPrompt);
 }

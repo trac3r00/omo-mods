@@ -4,6 +4,7 @@ export const MODULE_INFO = [
     { id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
     { id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
     { id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
+    { id: "intelligence", description: "Opt-in omo-mods system prompts for Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon" },
     { id: "gemini", description: "Short per-model prompt notes for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's known failure modes" },
     { id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
     { id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
@@ -32,7 +33,14 @@ export const MODULE_LOADERS = {
     "model-blacklist": () => import("./model-blacklist/index.js"),
     "gpt-context": () => import("./gpt-context/index.js"),
     daybreak: () => import("./daybreak/index.js"),
-    gemini: () => import("./gemini/index.js"),
+    intelligence: () => import("./intelligence/index.js"),
+    gemini: async (enabled) => {
+        const gemini = await import("./gemini/index.js");
+        if (!enabled?.has("intelligence"))
+            return gemini;
+        const { profileFor } = await import("./intelligence/profiles.js");
+        return { default: (pi, hub) => gemini.default(pi, hub, profileFor) };
+    },
     manager: () => import("./manager/index.js"),
     activity: () => import("./activity/index.js"),
     control: () => import("./control/index.js"),

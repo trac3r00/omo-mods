@@ -1,24 +1,11 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
+import { nativePresets, type Build, type ModelRef } from "../../shared/prompt.ts";
 
 type Variant = keyof typeof NOTES;
-type ModelRef = { id: string; upstreamModelId?: string } | undefined;
-type Build = (options: Record<string, unknown>) => string;
 type PromptOptions = Partial<Record<"customPrompt" | "appendSystemPrompt" | "cwd", string>> & Partial<Record<"selectedTools" | "toolSnippets" | "promptGuidelines" | "contextFiles" | "skills" | "surface", unknown>>;
 
 const MARKER = "<omo-mods-gemini>";
-const PRESETS = "@code-yeongyu/senpi/prompt-presets";
-
-let native: Promise<Build | undefined> | undefined;
-
-/**
- * The engine's public renderer of its base prompt. Only the engine's extension loader resolves this name, so it is
- * imported through a variable (a `paths` entry for its types would redirect the real import under Bun) and is absent
- * in tests and on engines that predate the export.
- */
-function nativeBuild(): Promise<Build | undefined> {
-	return native ??= import(PRESETS).then((module: { buildDynamicSystemPrompt?: Build }) => module.buildDynamicSystemPrompt, () => undefined);
-}
 
 // Adapted from per-model prompts in a 2026-12-08 research pass over Reddit, X and Google's Gemini 4 guides; none of
 // it is benchmarked. Each note keeps only what the session's own prompt does not already say, worded to agree with
@@ -52,7 +39,7 @@ export function geminiPrompt(systemPrompt: string, model: ModelRef): string {
  * prompt. So this returns that base prompt with the note, rendered from the same options the engine's presets use.
  * Every turn is still composed from the live base prompt by `before_agent_start`.
  */
-export async function geminiSwitch(event: { model: ModelRef; systemPromptOptions?: PromptOptions }, cwd: string, load: () => Promise<Build | undefined> = nativeBuild): Promise<{ systemPrompt?: string; systemPromptName: string } | undefined> {
+export async function geminiSwitch(event: { model: ModelRef; systemPromptOptions?: PromptOptions }, cwd: string, load: () => Promise<Build | undefined> = async () => (await nativePresets())?.buildDynamicSystemPrompt): Promise<{ systemPrompt?: string; systemPromptName: string } | undefined> {
 	const variant = geminiVariant(event.model);
 	const options = event.systemPromptOptions ?? {};
 	if (!variant || options.customPrompt) return undefined;
@@ -64,10 +51,10 @@ export async function geminiSwitch(event: { model: ModelRef; systemPromptOptions
 	return { systemPrompt: geminiPrompt(options.appendSystemPrompt ? `${core}\n\n${options.appendSystemPrompt}` : core, event.model), systemPromptName };
 }
 
-export default function geminiModule(pi: ExtensionAPI, _hub: Hub): void {
-	pi.on("model_select", (event, ctx) => geminiSwitch(event, ctx.cwd));
+export default function geminiModule(pi: ExtensionAPI, _hub: Hub, profileFor?: (model: ModelRef) => string | undefined): void {
+	pi.on("model_select", (event, ctx) => profileFor?.(event.model) ? undefined : geminiSwitch(event, ctx.cwd));
 	pi.on("before_agent_start", (event, ctx) => {
-		if (event.systemPromptOptions?.customPrompt) return undefined;
+		if (event.systemPromptOptions?.customPrompt || profileFor?.(ctx.model)) return undefined;
 		const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);
 		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
 	}, { previewSafe: true });

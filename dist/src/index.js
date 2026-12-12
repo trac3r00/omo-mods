@@ -13,7 +13,7 @@ export default async function omoMods(pi) {
     const loaded = new Map();
     await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
         try {
-            const module = await MODULE_LOADERS[id]?.();
+            const module = await MODULE_LOADERS[id]?.(enabled);
             if (module)
                 loaded.set(id, module.default);
         }

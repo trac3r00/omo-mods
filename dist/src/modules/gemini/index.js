@@ -1,22 +1,5 @@
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
+import { nativePresets } from "../../shared/prompt.js";
 const MARKER = "<omo-mods-gemini>";
-const PRESETS = "@code-yeongyu/senpi/prompt-presets";
-let native;
-/**
- * The engine's public renderer of its base prompt. Only the engine's extension loader resolves this name, so it is
- * imported through a variable (a `paths` entry for its types would redirect the real import under Bun) and is absent
- * in tests and on engines that predate the export.
- */
-function nativeBuild() {
-    return native ??= import(__rewriteRelativeImportExtension(PRESETS)).then((module) => module.buildDynamicSystemPrompt, () => undefined);
-}
 // Adapted from per-model prompts in a 2026-12-08 research pass over Reddit, X and Google's Gemini 4 guides; none of
 // it is benchmarked. Each note keeps only what the session's own prompt does not already say, worded to agree with
 // it: Gemini 4 spends thinking tokens on rules that conflict and tends to follow the older one. A role, an output
@@ -47,7 +30,7 @@ export function geminiPrompt(systemPrompt, model) {
  * prompt. So this returns that base prompt with the note, rendered from the same options the engine's presets use.
  * Every turn is still composed from the live base prompt by `before_agent_start`.
  */
-export async function geminiSwitch(event, cwd, load = nativeBuild) {
+export async function geminiSwitch(event, cwd, load = async () => (await nativePresets())?.buildDynamicSystemPrompt) {
     const variant = geminiVariant(event.model);
     const options = event.systemPromptOptions ?? {};
     if (!variant || options.customPrompt)
@@ -60,10 +43,10 @@ export async function geminiSwitch(event, cwd, load = nativeBuild) {
     const core = build({ cwd: options.cwd ?? cwd, selectedTools, toolSnippets, promptGuidelines, contextFiles, skills, surface });
     return { systemPrompt: geminiPrompt(options.appendSystemPrompt ? `${core}\n\n${options.appendSystemPrompt}` : core, event.model), systemPromptName };
 }
-export default function geminiModule(pi, _hub) {
-    pi.on("model_select", (event, ctx) => geminiSwitch(event, ctx.cwd));
+export default function geminiModule(pi, _hub, profileFor) {
+    pi.on("model_select", (event, ctx) => profileFor?.(event.model) ? undefined : geminiSwitch(event, ctx.cwd));
     pi.on("before_agent_start", (event, ctx) => {
-        if (event.systemPromptOptions?.customPrompt)
+        if (event.systemPromptOptions?.customPrompt || profileFor?.(ctx.model))
             return undefined;
         const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);
         return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };

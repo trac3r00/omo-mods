@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LITE_MODULES, readModulesConfig } from "../../shared/modules-config.js";
+import { enabledModules, readModulesConfig } from "../../shared/modules-config.js";
 import { isRecord } from "../usage/util.js";
 /** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
 export function parseJsonc(text) {
@@ -110,10 +110,8 @@ export function readSetupState(o) {
         .map(([id, p]) => ({ id, ...(str(p.baseUrl) ? { baseUrl: str(p.baseUrl) } : {}), ...(str(p.api) ? { api: str(p.api) } : {}), models: Array.isArray(p.models) ? p.models.length : 0, hasKey: str(p.apiKey) !== undefined }))
         .sort((a, b) => a.id.localeCompare(b.id));
     const config = readModulesConfig(o.dataDir);
-    const available = o.moduleInfo.map((m) => {
-        const base = config.profile === "lite" ? LITE_MODULES.includes(m.id) : true;
-        return { id: m.id, description: m.description, enabled: (base || config.enabled.includes(m.id)) && !config.disabled.includes(m.id) };
-    });
+    const enabled = enabledModules(o.moduleInfo.map((m) => m.id), config);
+    const available = o.moduleInfo.map((m) => ({ ...m, enabled: enabled.has(m.id) }));
     const defaults = {};
     for (const [key, field] of [["provider", "defaultProvider"], ["model", "defaultModel"], ["thinking", "defaultThinkingLevel"]]) {
         const v = str(settings[field]);

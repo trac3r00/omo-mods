@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LITE_MODULES, readModulesConfig } from "../../shared/modules-config.ts";
+import { enabledModules, readModulesConfig } from "../../shared/modules-config.ts";
 import { isRecord } from "../usage/util.ts";
 export interface SetupState {
 	paths: { omoConfig: string; settings: string; auth: string; models: string };
@@ -119,10 +119,8 @@ export function readSetupState(o: { agentDir: string; home: string; dataDir: str
 		.sort((a, b) => a.id.localeCompare(b.id));
 
 	const config = readModulesConfig(o.dataDir);
-	const available = o.moduleInfo.map((m) => {
-		const base = config.profile === "lite" ? LITE_MODULES.includes(m.id) : true;
-		return { id: m.id, description: m.description, enabled: (base || config.enabled.includes(m.id)) && !config.disabled.includes(m.id) };
-	});
+	const enabled = enabledModules(o.moduleInfo.map((m) => m.id), config);
+	const available = o.moduleInfo.map((m) => ({ ...m, enabled: enabled.has(m.id) }));
 
 	const defaults: SetupState["defaults"] = {};
 	for (const [key, field] of [["provider", "defaultProvider"], ["model", "defaultModel"], ["thinking", "defaultThinkingLevel"]] as const) {

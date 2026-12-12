@@ -1,3 +1,4 @@
+import { staticPrompt } from "../../shared/prompt.js";
 const MARKER = "<omo-mods-temporary-artifacts>";
 const POLICY = `${MARKER}
 Track every temporary file and directory you create for testing, probes, screenshots, image processing, generated scripts, or other work. This includes /tmp, /private/tmp, /var/tmp, $TMPDIR, the platform temporary directory, and scratch directories elsewhere.
@@ -9,8 +10,5 @@ export function temporaryArtifactPrompt(systemPrompt) {
     return systemPrompt.includes(MARKER) ? systemPrompt : `${systemPrompt}\n\n${POLICY}`;
 }
 export default function artifactsModule(pi, _hub) {
-    pi.on("before_agent_start", (event) => {
-        const systemPrompt = temporaryArtifactPrompt(event.systemPrompt);
-        return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
-    }, { previewSafe: true });
+    staticPrompt(pi, temporaryArtifactPrompt);
 }

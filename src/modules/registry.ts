@@ -7,6 +7,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
 	{ id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
 	{ id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
+	{ id: "intelligence", description: "Opt-in omo-mods system prompts for Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon" },
 	{ id: "gemini", description: "Short per-model prompt notes for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's known failure modes" },
 	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
 	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
@@ -30,13 +31,19 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "runner", description: "Heavy work on remote omo-runner hosts: status, run/resume in a Herdr space, pull results, session switcher pane (/runner)" },
 ];
 
-export const MODULE_LOADERS: Readonly<Record<string, () => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void | Promise<void> }>>> = {
+export const MODULE_LOADERS: Readonly<Record<string, (enabled?: ReadonlySet<string>) => Promise<{ default: (pi: ExtensionAPI, hub: Hub) => void | Promise<void> }>>> = {
 	guard: () => import("./guard/index.ts"),
 	usage: () => import("./usage/index.ts"),
 	"model-blacklist": () => import("./model-blacklist/index.ts"),
 	"gpt-context": () => import("./gpt-context/index.ts"),
 	daybreak: () => import("./daybreak/index.ts"),
-	gemini: () => import("./gemini/index.ts"),
+	intelligence: () => import("./intelligence/index.ts"),
+	gemini: async (enabled) => {
+		const gemini = await import("./gemini/index.ts");
+		if (!enabled?.has("intelligence")) return gemini;
+		const { profileFor } = await import("./intelligence/profiles.ts");
+		return { default: (pi, hub) => gemini.default(pi, hub, profileFor) };
+	},
 	manager: () => import("./manager/index.ts"),
 	activity: () => import("./activity/index.ts"),
 	control: () => import("./control/index.ts"),
