@@ -86,7 +86,7 @@ function settleQuestion(view: SessionView, id: string): void {
 
 function openQuestion(view: SessionView, question: SessionQuestion): void {
 	if (!question.id || settledQuestions.get(view)?.has(question.id)) return;
-	const questions = (view.questions ??= {});
+	const questions = (view.questions ??= Object.create(null) as Record<string, SessionQuestion>);
 	const known = questions[question.id];
 	if (known) {
 		// The durable entry may land before or after the call; keep whichever carries the fuller text.
@@ -250,7 +250,7 @@ export function todosFromPayload(value: unknown): TodoPhase[] | undefined {
 }
 
 export function emptyView(): SessionView {
-	return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] }, jobEvents: {}, questions: {} };
+	return { todos: [], feed: [], prompts: 0, usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, recentHits: [] }, jobEvents: {}, questions: Object.create(null) };
 }
 
 function pushJobEvent(view: SessionView, key: string, line: string): void {

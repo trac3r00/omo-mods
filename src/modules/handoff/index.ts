@@ -17,4 +17,16 @@ export function plainHandoffTemplate(systemPrompt: string): string {
  */
 export default function handoffModule(pi: ExtensionAPI, _hub: Hub): void {
 	staticPrompt(pi, plainHandoffTemplate);
+	pi.registerCommand("workcheck", {
+		description: "Show open work, pending questions, check receipts and tokens on this session branch",
+		async handler(args, ctx) {
+			if (args.trim()) return ctx.ui.notify("Usage: /workcheck", "info");
+			try {
+				const { workcheck } = await import("./workcheck.ts");
+				ctx.ui.notify(await workcheck(ctx), "info");
+			} catch {
+				ctx.ui.notify("Workcheck unavailable: could not read the current session. Try /workcheck again.", "error");
+			}
+		},
+	});
 }

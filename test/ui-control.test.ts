@@ -238,6 +238,7 @@ test("a switch to a Gemini 4 model returns a named prompt rendered by the engine
 test("static prompt modules (gemini, handoff, artifacts) declare systemPromptCache: stable and respect customPrompt", async () => {
 	const handlers = new Map<string, Array<{ fn: (...args: unknown[]) => unknown; opts?: unknown }>>();
 	const fakePi = {
+		registerCommand() {},
 		on(event: string, fn: (...args: unknown[]) => unknown, opts?: unknown) {
 			const list = handlers.get(event) ?? [];
 			list.push({ fn, opts });

@@ -180,10 +180,24 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/herdr` | Herdr window health; `/herdr doctor` checks the window now (herdr-core health under Herdr.app), `/herdr freeze recover\|notify\|off` sets the freeze watchdog (terminal herdr only) |
 | `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>` |
 | `/activity` | Explicitly opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity web` |
+| `/workcheck` | Read-only resume brief: session goal, pending questions, open todos, last direct check, token split and live context. Included with `handoff` in full and lite. No model call or automatic retry. |
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
 | `/dashboard` | Subagent tabs: `status`, `subagents on\|off`, `subagents max N`, `mouse on\|off`, `close`; Herdr.app's native OmO, Quota and Agents panels replace dashboard panes |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
+
+`/workcheck` reads the current session branch, including pre-compaction records
+when OmO exposes the full path. Older hosts report only visible history. Token
+counts cover complete assistant usage records on that path, not account billing;
+the context line is OmO's current estimate and can be unknown after compaction.
+
+The last check is a **command receipt**, not proof that the tree passes. It
+recognizes direct test, lint, check and typecheck commands (for example `bun test`,
+`npm run lint`, `pytest`, `cargo test`, `go test` and `tsc --noEmit`). A later
+successful `edit`, `write` or `apply_patch` marks the check for rerun. Shell
+chains, nested `eval` runs, external edits and other branches are not tracked.
+`entry #…` is the session log ID of the result, not a test count. Command arguments and output stay out
+of the brief. Goal and task text are visible, so review before sharing.
 
 ### Command line
 

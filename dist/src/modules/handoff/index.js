@@ -12,4 +12,18 @@ export function plainHandoffTemplate(systemPrompt) {
  */
 export default function handoffModule(pi, _hub) {
     staticPrompt(pi, plainHandoffTemplate);
+    pi.registerCommand("workcheck", {
+        description: "Show open work, pending questions, check receipts and tokens on this session branch",
+        async handler(args, ctx) {
+            if (args.trim())
+                return ctx.ui.notify("Usage: /workcheck", "info");
+            try {
+                const { workcheck } = await import("./workcheck.js");
+                ctx.ui.notify(await workcheck(ctx), "info");
+            }
+            catch {
+                ctx.ui.notify("Workcheck unavailable: could not read the current session. Try /workcheck again.", "error");
+            }
+        },
+    });
 }
