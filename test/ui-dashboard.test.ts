@@ -96,6 +96,20 @@ test("live child parsing uses latest context and clears tools only on their resu
 	expect(liveFromLog([...entries, message({ role: "toolResult" })].map(line).join(""))).toEqual({ contextTokens: 50_000 });
 });
 
+test("the activity tail keeps the surviving parallel call until its own result", () => {
+	const start = message({ role: "assistant", usage: { input: 100 }, content: [
+		{ type: "toolCall", id: "a", name: "read" }, { type: "toolCall", id: "b", name: "bash" },
+	] });
+	const ended = (toolCallId: string) => message({ role: "toolResult", toolCallId, details: { exitCode: 9 } });
+	const rows = [start, ended("b"), ended("b"), ended("unrelated")];
+	for (const count of [2, 3, 4]) {
+		expect(liveFromLog(rows.slice(0, count).map(line).join(""), 200)).toEqual({ tool: "read", contextTokens: 100, contextPercent: 50 });
+	}
+	expect(liveFromLog([...rows, ended("a")].map(line).join("")).tool).toBeUndefined();
+	expect(liveFromLog([start, ended("a")].map(line).join("")).tool).toBe("bash");
+	expect(liveFromLog([start, message({ role: "assistant", content: [] }), ended("a")].map(line).join("")).tool).toBeUndefined();
+});
+
 test("job snapshots end missing jobs, preserve failure outcomes, and reset session scope", () => {
 	const book = new JobBook(() => NOW);
 	book.setScope("main", "goal1");

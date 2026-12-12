@@ -17,6 +17,31 @@ export interface TaskLive {
 	contextPercent?: number;
 }
 
+const activeCalls = new WeakMap<TaskLive, Map<string, string>>();
+
+export function trackTool(live: TaskLive, message: Record<string, unknown>): void {
+	if (message.role === "assistant") {
+		// Only the current assistant batch can be running. Never revive interrupted calls from the feed.
+		activeCalls.delete(live);
+		delete live.tool;
+		if (!Array.isArray(message.content)) return;
+		let batch: Map<string, string> | undefined;
+		for (const part of message.content) {
+			if (!isRecord(part) || part.type !== "toolCall" || typeof part.name !== "string") continue;
+			batch ??= new Map();
+			batch.set(typeof part.id === "string" ? part.id : "", part.name);
+			live.tool = part.name;
+		}
+		if (batch) activeCalls.set(live, batch);
+	} else if (message.role === "toolResult") {
+		const batch = activeCalls.get(live);
+		if (!batch?.delete(typeof message.toolCallId === "string" ? message.toolCallId : "")) return;
+		const remaining = batch.values().next().value;
+		if (remaining) live.tool = remaining;
+		else delete live.tool;
+	}
+}
+
 export function statsFromRecord(raw: unknown): TaskStats | undefined {
 	if (!isRecord(raw)) return undefined;
 	const stats: TaskStats = {
@@ -56,7 +81,6 @@ function tail(path: string): string {
  */
 export function liveFromLog(text: string, contextWindow?: number): TaskLive {
 	const live: TaskLive = {};
-	let pendingTool: string | undefined;
 	for (const line of text.split("\n")) {
 		let entry: unknown;
 		try {
@@ -66,18 +90,13 @@ export function liveFromLog(text: string, contextWindow?: number): TaskLive {
 		}
 		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
 		const message = entry.message;
+		trackTool(live, message);
 		if (message.role === "assistant") {
 			const usage = isRecord(message.usage) ? message.usage : undefined;
 			const context = (num(usage?.input) ?? 0) + (num(usage?.cacheRead) ?? 0) + (num(usage?.cacheWrite) ?? 0);
 			if (context > 0) live.contextTokens = context;
-			const calls = Array.isArray(message.content) ? message.content.filter((part) => isRecord(part) && part.type === "toolCall") : [];
-			const last = calls.at(-1);
-			pendingTool = isRecord(last) && typeof last.name === "string" ? last.name : undefined;
-		} else if (message.role === "toolResult") {
-			pendingTool = undefined;
 		}
 	}
-	if (pendingTool) live.tool = pendingTool;
 	if (live.contextTokens !== undefined && contextWindow) live.contextPercent = Math.min(100, (live.contextTokens / contextWindow) * 100);
 	return live;
 }

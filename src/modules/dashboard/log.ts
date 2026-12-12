@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { trackTool } from "../activity/detail.ts";
 import { isRecord, num } from "../usage/util.ts";
 import { jobKey } from "./jobs.ts";
 import type { ToolResultEvent } from "@code-yeongyu/senpi";
@@ -162,7 +163,6 @@ const RECENT_HITS = 24;
 export const LOG_CHUNK_BYTES = 4 * 1024 * 1024;
 const FEED_LIMIT = 400;
 const eventSequences = new WeakMap<SessionView, number>();
-const activeCalls = new WeakMap<SessionView, Map<string, string>>();
 
 export function toolFailed(message: Record<string, unknown>): boolean {
 	const details = isRecord(message.details) ? message.details : undefined;
@@ -314,6 +314,7 @@ export function applyEntry(view: SessionView, entry: unknown): void {
 	}
 	if (entry.type !== "message" || !isRecord(entry.message)) return;
 	const message = entry.message;
+	trackTool(view, message);
 	if (message.role === "toolResult") {
 		const failed = toolFailed(message);
 		const outcome = failed ? "error" : "ok";
@@ -341,12 +342,6 @@ export function applyEntry(view: SessionView, entry: unknown): void {
 			event.durationMs = Math.max(0, eventAt - event.at);
 		} else pushEvent(view, { at: eventAt, kind: "tool", ...(typeof message.toolCallId === "string" ? { id: message.toolCallId } : {}),
 			...(typeof message.toolName === "string" ? { tool: message.toolName } : {}), result, status: outcome });
-		const active = activeCalls.get(view);
-		if (active && typeof message.toolCallId === "string" && active.delete(message.toolCallId)) {
-			const remaining = active.values().next().value;
-			if (remaining) view.tool = remaining;
-			else delete view.tool;
-		}
 		return;
 	}
 	if (message.role === "user") {
@@ -385,9 +380,6 @@ export function applyEntry(view: SessionView, entry: unknown): void {
 	u.costUsd += isRecord(usage?.cost) ? (num(usage.cost.total) ?? 0) : 0;
 	if (typeof message.model === "string") u.model = message.model;
 	const content = Array.isArray(message.content) ? message.content : [];
-	// Only the current assistant batch can be running. Never revive interrupted calls from the feed.
-	activeCalls.delete(view);
-	delete view.tool;
 	for (const part of content) {
 		if (!isRecord(part)) continue;
 		if (part.type === "text" && typeof part.text === "string" && part.text.trim())
@@ -398,15 +390,8 @@ export function applyEntry(view: SessionView, entry: unknown): void {
 			pushEvent(view, { at: eventAt, kind: "tool", ...(typeof part.id === "string" ? { id: part.id } : {}),
 				tool: part.name, args: (JSON.stringify(part.arguments) ?? "").slice(0, 1500), status: "running" });
 		if (part.type === "text" && typeof part.text === "string" && part.text.trim()) pushFeed(view, { kind: "text", text: part.text.trim() });
-		else if (part.type === "toolCall" && typeof part.name === "string") {
+		else if (part.type === "toolCall" && typeof part.name === "string")
 			pushFeed(view, { kind: "tool", id: typeof part.id === "string" ? part.id : "", name: part.name, preview: toolPreview(part.arguments), status: "running" });
-			if (typeof part.id === "string") {
-				const active = activeCalls.get(view) ?? new Map<string, string>();
-				active.set(part.id, part.name);
-				activeCalls.set(view, active);
-				view.tool = part.name;
-			}
-		}
 		if (part.type === "toolCall" && typeof part.name === "string" && ASK_TOOLS.has(part.name) && typeof part.id === "string") {
 			const question = questionFromCall(part.id, part.arguments);
 			if (question) openQuestion(view, question);
