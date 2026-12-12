@@ -27,7 +27,7 @@ const seams = [
     { id: "seam:slot-health-writes", kind: "seam", feature: "steering", name: "slot health writes", file: "core/credential-pool/state-store.js", needle: "mutateSlotState(", alternatives: inWorker("async mutateSlotState(") },
     { id: "seam:auth-read", kind: "seam", feature: "steering", name: "auth storage read", file: "core/auth-storage.js", needle: "async read(provider", alternatives: inWorker("async read(provider,") },
     { id: "seam:auth-modify", kind: "seam", feature: "steering", name: "auth storage modify", file: "core/auth-storage.js", needle: "async modify(provider", alternatives: inWorker("async modify(provider,") },
-    { id: "seam:input-source", kind: "seam", feature: "control", name: "input events carry their source", file: TYPES, needle: 'export type InputSource = "interactive" | "rpc" | "extension"' },
+    { id: "seam:input-source", kind: "seam", feature: "control", name: "input events use supported sources", file: TYPES, needle: /^export type InputSource\s*=\s*"interactive"\s*\|\s*"rpc"\s*\|\s*"extension"(?:\s*\|\s*"session_control")?\s*;/m },
     { id: "seam:deliver-as", kind: "seam", feature: "control", alsoBreaks: ["chat", "review"], name: "steer and follow-up delivery", file: TYPES, needle: 'deliverAs?: "steer" | "followUp"' },
     { id: "seam:registry-stream-simple", kind: "seam", feature: "aside", name: "model registry streams with request-time auth", file: "core/model-registry.d.ts", needle: "streamSimple(model" },
     { id: "seam:fallback-chains", kind: "seam", feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(", alternatives: inWorker("getRawFallbackChains(){") },

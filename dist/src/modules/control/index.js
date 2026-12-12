@@ -12,7 +12,7 @@ import { DEFAULT_STALL, parseStallArgs, StallWatch } from "./stall.js";
 import { writeWatchdogState } from "./watch-state.js";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.js";
 import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork } from "./laptop.js";
-import { PauseGate, RESUME_NUDGE } from "./pause-gate.js";
+import { PauseGate, replayContent, RESUME_NUDGE } from "./pause-gate.js";
 import { isDue, readTimer, timerPath, writeTimer } from "./timer.js";
 import { addAutomation, automationIntent, cancelAutomation, finishAutomation, publishAutomations } from "../dashboard/automations.js";
 const STATUS_KEY = "omo-mods.control";
@@ -134,7 +134,7 @@ export default function controlModule(pi, _hub, clock = runtime) {
     function resume(ctx) {
         laptop?.forgetBatteryPause();
         const replay = gate.resume();
-        replay.forEach((input, index) => pi.sendUserMessage(input.text, index === 0 && ctx.isIdle() ? undefined : { deliverAs: "followUp" }));
+        replay.forEach((input, index) => pi.sendUserMessage(replayContent(input), index === 0 && ctx.isIdle() ? undefined : { deliverAs: "followUp" }));
         status();
         ctx.ui.notify(replay.length ? `Resumed · sending ${replay.length} held message${replay.length === 1 ? "" : "s"}` : "Resumed", "info");
     }
@@ -240,7 +240,7 @@ export default function controlModule(pi, _hub, clock = runtime) {
     pi.on("input", async (event, ctx) => {
         ctxRef = ctx;
         dataDir ??= extensionDataDir(ctx.agentDir);
-        if (event.source !== "extension") {
+        if (event.source === "interactive" || event.source === "rpc") {
             const now = clock.now();
             const intent = automationIntent(event.text, now);
             const scope = automationScope();
@@ -261,7 +261,7 @@ export default function controlModule(pi, _hub, clock = runtime) {
             const replay = gate.resume();
             laptop?.forgetBatteryPause();
             if (replay.length > 0)
-                safeTimeout("replay held input", () => replay.forEach((input) => pi.sendUserMessage(input.text, { deliverAs: "followUp" })), 0);
+                safeTimeout("replay held input", () => replay.forEach((input) => pi.sendUserMessage(replayContent(input), { deliverAs: "followUp" })), 0);
             status();
             ctx.ui.notify("Resumed", "info");
             return { action: "continue" };

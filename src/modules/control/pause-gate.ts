@@ -1,10 +1,13 @@
+import type { InputEvent } from "@code-yeongyu/senpi";
+
 export const RESUME_NUDGE = "Continue exactly where your last reply was cut off. Do not repeat what you already wrote.";
 
 export type GateMode = "running" | "paused" | "stopped";
 
-export interface HeldInput {
-	text: string;
-	images?: unknown[];
+export type HeldInput = Pick<InputEvent, "text" | "images">;
+
+export function replayContent({ text, images }: HeldInput) {
+	return images?.length ? [{ type: "text" as const, text }, ...images] : text;
 }
 
 export type InputDecision = { kind: "pass" } | { kind: "hold" } | { kind: "drop" } | { kind: "resume-then-pass" };
@@ -39,8 +42,9 @@ export class PauseGate {
 		this.interrupted = false;
 	}
 
-	decide(source: "interactive" | "rpc" | "extension", input: HeldInput): InputDecision {
-		if (this.state === "running" || input.text.trimStart().startsWith("/")) return { kind: "pass" };
+	decide(source: "interactive" | "rpc" | "extension" | "session_control", input: HeldInput): InputDecision {
+		// External answers belong to the engine's pending question, not a new turn.
+		if (source === "session_control" || this.state === "running" || input.text.trimStart().startsWith("/")) return { kind: "pass" };
 		if (source !== "extension") return { kind: "resume-then-pass" };
 		if (this.state === "stopped") return { kind: "drop" };
 		this.held.push(input);

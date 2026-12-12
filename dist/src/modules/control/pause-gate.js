@@ -1,4 +1,7 @@
 export const RESUME_NUDGE = "Continue exactly where your last reply was cut off. Do not repeat what you already wrote.";
+export function replayContent({ text, images }) {
+    return images?.length ? [{ type: "text", text }, ...images] : text;
+}
 /**
  * paused  - automated inputs (goal/loop continuations, task wakeups) are held and
  *           replayed on resume; the interrupted run gets a "continue" nudge.
@@ -25,7 +28,8 @@ export class PauseGate {
         this.interrupted = false;
     }
     decide(source, input) {
-        if (this.state === "running" || input.text.trimStart().startsWith("/"))
+        // External answers belong to the engine's pending question, not a new turn.
+        if (source === "session_control" || this.state === "running" || input.text.trimStart().startsWith("/"))
             return { kind: "pass" };
         if (source !== "extension")
             return { kind: "resume-then-pass" };

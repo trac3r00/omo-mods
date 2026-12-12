@@ -490,7 +490,7 @@ OmO publishes owner, HUD and background-job snapshots under `<agentDir>/omo-mods
 
 Built for long unattended runs and laptops:
 
-- **Pause:** `/pause` cuts the current turn and holds anything that would start a new one automatically. Resuming replays what was held, or tells the model to continue.
+- **Pause:** `/pause` interrupts the current turn and holds automatic follow-ups. Type a message, send RPC input or run `/pause` again to resume. Held text and images replay in order. An external answer to a pending question stays with that question and does not resume a paused session.
 - **Timer:** `/timer` checks its deadline every few seconds rather than relying on one long sleep, so it survives the laptop sleeping and works for days or weeks.
 - **Laptop mode (macOS, automatic):** on battery at 10% or less, OmO pauses, and plugging in resumes it. Change the threshold with `pauseBelowBatteryPercent` in `~/.omo/agent/omo-mods/control/config.json`; `0` turns it off. Closing the lid sleeps the machine. If a turn died from the lost connection, OmO continues where it stopped once the network is back after wake.
 

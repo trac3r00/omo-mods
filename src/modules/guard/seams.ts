@@ -8,7 +8,7 @@ export const SENPI_PACKAGE = "@code-yeongyu/senpi";
 export interface Seam extends ContractItem {
 	kind: "seam";
 	file: string;
-	needle: string;
+	needle: string | RegExp;
 }
 
 export type SeamResult = ContractResult;

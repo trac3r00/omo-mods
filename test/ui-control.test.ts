@@ -7,7 +7,7 @@ import artifactsModule, { temporaryArtifactPrompt } from "../src/modules/artifac
 import companionModule from "../src/modules/companion/index.ts";
 import { companionStatePath, readCompanion, suggest, writeCompanion, type CompanionState } from "../src/modules/companion/store.ts";
 import { formatRemaining, parseDuration } from "../src/modules/control/duration.ts";
-import { PauseGate, RESUME_NUDGE } from "../src/modules/control/pause-gate.ts";
+import { PauseGate, replayContent, RESUME_NUDGE } from "../src/modules/control/pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer } from "../src/modules/control/timer.ts";
 import geminiModule, { geminiPrompt, geminiSwitch, geminiVariant } from "../src/modules/gemini/index.ts";
 import handoffModule from "../src/modules/handoff/index.ts";
@@ -40,14 +40,28 @@ test("duration bounds reject unknown, zero, oversized, and trailing input", () =
 test("pause holds automation in order, preserves images, and resumes exactly once", () => {
 	const gate = new PauseGate();
 	gate.pause(true);
-	const input = { text: "first", images: [{ type: "image", data: "fixture" }] };
+	const input = { text: "first", images: [{ type: "image" as const, data: "fixture", mimeType: "image/png" }] };
 	expect(gate.decide("extension", input)).toEqual({ kind: "hold" });
 	expect(gate.decide("extension", { text: "second" })).toEqual({ kind: "hold" });
 	expect(gate.blockAgentStart()).toBe(true);
-	expect(gate.resume()).toEqual([input, { text: "second" }]);
+	const replay = gate.resume();
+	expect(replay).toEqual([input, { text: "second" }]);
+	expect(replay.map(replayContent)).toEqual([[{ type: "text", text: "first" }, ...input.images], "second"]);
 	expect(gate.resume()).toEqual([]);
 	expect(gate.heldCount).toBe(0);
 	expect(gate.mode).toBe("running");
+});
+
+test.each(["paused", "stopped"])("%s: only direct input resumes, external question delivery passes through", (mode) => {
+	const gate = new PauseGate();
+	if (mode === "paused") gate.pause(false);
+	else gate.stop();
+	expect(gate.decide("session_control", { text: "yes" }).kind).toBe("pass");
+	expect(gate.mode).toBe(mode);
+	expect(gate.heldCount).toBe(0);
+	for (const source of ["interactive", "rpc"] as const) {
+		expect(gate.decide(source, { text: "계속" }).kind).toBe("resume-then-pass");
+	}
 });
 
 test("stop drops pending automation while interactive input and slash commands retain their policies", () => {

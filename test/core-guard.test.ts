@@ -17,6 +17,7 @@ afterEach(() => {
 });
 /** Engine text a pattern seam matches; a string needle is its own sample. */
 const PATTERN_SAMPLES: Readonly<Record<string, string>> = {
+	"seam:input-source": 'export type InputSource = "interactive" | "rpc" | "extension";',
 	"seam:session-branch": "    getBranch(fromId?: string, options?: ReadOptions): Promise<SessionEntry[]>;",
 };
 function sample(seam: { id: string; needle?: string | RegExp }): string {
@@ -74,6 +75,20 @@ test("bundled engines are checked in the session worker with definition-level ne
 	// Bare calls elsewhere in the bundle (SDK clients have their own prepareRequest) must not stand in for the runtime's definitions.
 	writeFileSync(worker, "client.getAuth(model); await this.prepareRequest(req, {url}); runner.emitMessageEnd(event); repo.mutateSlotState(a)");
 	expect(evaluateContract(root, bundled).filter((result) => result.ok).map((result) => result.id)).toEqual([]);
+});
+
+test("input source accepts both supported engines but not an unknown channel", () => {
+	const root = engine("seam:input-source");
+	const file = join(root, "dist/core/extensions/types.d.ts");
+	const item = CONTRACT.filter((entry) => entry.id === "seam:input-source");
+	const ok = (suffix: string) => {
+		writeFileSync(file, `export type InputSource = "interactive" | "rpc" | "extension"${suffix};`);
+		return evaluateContract(root, item)[0]?.ok;
+	};
+	expect(ok("")).toBe(true);
+	expect(ok(' | "session_control"')).toBe(true);
+	expect(ok(' | "new_channel"')).toBe(false);
+	expect(ok(' | "session_control" | "unknown"')).toBe(false);
 });
 
 test("session branch reads pass for the shapes the modules await, and fail when the return shape changes", () => {
