@@ -102,6 +102,41 @@ test("control room navigation clamps selection and draft input cannot trigger co
 	expect(room.keyInTasks("r", tasks)).toEqual({ kind: "task-resume", task: failed });
 });
 
+test("a failed todo update cannot erase the dashboard or the reference resolver's list", () => {
+	const phases = [{ name: "Ship", tasks: [{ content: "Run checks", status: "pending" as const }] }];
+	const entries = [
+		{ type: "custom", customType: "senpi.todo-state", data: { phases } },
+		{ type: "message", message: { role: "toolResult", toolName: "todo", isError: true, details: { phases: [] } } },
+	];
+	const view = emptyView();
+	for (const entry of entries) applyEntry(view, entry);
+	expect([view.todos, latestTodos(entries)]).toEqual([phases, phases]);
+	const clear = { type: "message", message: { role: "toolResult", toolName: "todowrite", details: { phases: [] } } };
+	applyEntry(view, clear);
+	expect([view.todos, latestTodos([...entries, clear])]).toEqual([[], []]);
+});
+
+test("the activity feed and events agree on nonzero exits and cancellation", () => {
+	const view = emptyView();
+	for (const [id, details] of [["a", { exitCode: 9 }], ["b", { cancelled: true, exitCode: 0 }], ["c", { exitCode: 0 }]] as const) {
+		applyEntry(view, { type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "bash", id }] } });
+		applyEntry(view, { type: "message", message: { role: "toolResult", toolCallId: id, toolName: "bash", isError: false, details } });
+	}
+	expect(view.feed.map(item => item.kind === "tool" && item.status)).toEqual(["error", "error", "ok"]);
+	expect(view.events?.map(item => item.status)).toEqual(["error", "error", "ok"]);
+});
+
+test("out-of-order and duplicate results preserve the remaining parallel tool", () => {
+	const view = emptyView();
+	applyEntry(view, { type: "message", message: { role: "assistant", content: [
+		{ type: "toolCall", id: "a", name: "read" }, { type: "toolCall", id: "b", name: "bash" },
+	] } });
+	for (const id of ["b", "b", "unrelated", "a"]) {
+		applyEntry(view, { type: "message", message: { role: "toolResult", toolCallId: id } });
+		expect(view.tool).toBe(id === "a" ? undefined : "read");
+	}
+});
+
 test("todo resolution repairs unique near matches but refuses ambiguity and exact references", () => {
 	expect(resolveReference("Run full check.", ["Run full check", "Run full check after layout"])).toBe("Run full check");
 	expect(resolveReference("Run full check", ["Run full check after sizing", "Run full check after layout"])).toBeUndefined();

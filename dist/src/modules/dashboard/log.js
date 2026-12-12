@@ -114,6 +114,12 @@ const RECENT_HITS = 24;
 export const LOG_CHUNK_BYTES = 4 * 1024 * 1024;
 const FEED_LIMIT = 400;
 const eventSequences = new WeakMap();
+const activeCalls = new WeakMap();
+export function toolFailed(message) {
+    const details = isRecord(message.details) ? message.details : undefined;
+    return message.isError === true || details?.cancelled === true ||
+        (typeof details?.exitCode === "number" && details.exitCode !== 0);
+}
 function pushEvent(view, event) {
     const sequence = (eventSequences.get(view) ?? 0) + 1;
     eventSequences.set(view, sequence);
@@ -276,7 +282,9 @@ export function applyEntry(view, entry) {
         return;
     const message = entry.message;
     if (message.role === "toolResult") {
-        if (message.toolName === "todo" || message.toolName === "todowrite") {
+        const failed = toolFailed(message);
+        const outcome = failed ? "error" : "ok";
+        if (!failed && (message.toolName === "todo" || message.toolName === "todowrite")) {
             const todos = todosFromPayload(message.details);
             if (todos)
                 view.todos = todos;
@@ -284,13 +292,13 @@ export function applyEntry(view, entry) {
         if (typeof message.toolName === "string" && ASK_TOOLS.has(message.toolName) && typeof message.toolCallId === "string") {
             const details = isRecord(message.details) ? message.details : undefined;
             // A nonblocking ask is accepted immediately; only its settlement or answer frame ends it.
-            const accepted = message.isError !== true && details?.accepted === true && details.status === "pending";
+            const accepted = !failed && details?.accepted === true && details.status === "pending";
             if (!accepted)
                 settleQuestion(view, message.toolCallId);
         }
         const call = view.feed.findLast((item) => item.kind === "tool" && item.id === message.toolCallId);
         if (call?.kind === "tool") {
-            call.status = message.isError === true ? "error" : "ok";
+            call.status = outcome;
             const result = oneLine(textOf(message.content), 160);
             if (result)
                 call.result = result;
@@ -298,14 +306,21 @@ export function applyEntry(view, entry) {
         const event = view.events?.findLast((item) => item.kind === "tool" && item.id === message.toolCallId);
         const result = textOf(message.content).slice(0, 3000);
         if (event) {
-            event.status = message.isError === true ? "error" : "ok";
+            event.status = outcome;
             event.result = result;
             event.durationMs = Math.max(0, eventAt - event.at);
         }
         else
             pushEvent(view, { at: eventAt, kind: "tool", ...(typeof message.toolCallId === "string" ? { id: message.toolCallId } : {}),
-                ...(typeof message.toolName === "string" ? { tool: message.toolName } : {}), result, status: message.isError === true ? "error" : "ok" });
-        delete view.tool;
+                ...(typeof message.toolName === "string" ? { tool: message.toolName } : {}), result, status: outcome });
+        const active = activeCalls.get(view);
+        if (active && typeof message.toolCallId === "string" && active.delete(message.toolCallId)) {
+            const remaining = active.values().next().value;
+            if (remaining)
+                view.tool = remaining;
+            else
+                delete view.tool;
+        }
         return;
     }
     if (message.role === "user") {
@@ -349,6 +364,9 @@ export function applyEntry(view, entry) {
     if (typeof message.model === "string")
         u.model = message.model;
     const content = Array.isArray(message.content) ? message.content : [];
+    // Only the current assistant batch can be running. Never revive interrupted calls from the feed.
+    activeCalls.delete(view);
+    delete view.tool;
     for (const part of content) {
         if (!isRecord(part))
             continue;
@@ -361,19 +379,21 @@ export function applyEntry(view, entry) {
                 tool: part.name, args: (JSON.stringify(part.arguments) ?? "").slice(0, 1500), status: "running" });
         if (part.type === "text" && typeof part.text === "string" && part.text.trim())
             pushFeed(view, { kind: "text", text: part.text.trim() });
-        else if (part.type === "toolCall" && typeof part.name === "string")
+        else if (part.type === "toolCall" && typeof part.name === "string") {
             pushFeed(view, { kind: "tool", id: typeof part.id === "string" ? part.id : "", name: part.name, preview: toolPreview(part.arguments), status: "running" });
+            if (typeof part.id === "string") {
+                const active = activeCalls.get(view) ?? new Map();
+                active.set(part.id, part.name);
+                activeCalls.set(view, active);
+                view.tool = part.name;
+            }
+        }
         if (part.type === "toolCall" && typeof part.name === "string" && ASK_TOOLS.has(part.name) && typeof part.id === "string") {
             const question = questionFromCall(part.id, part.arguments);
             if (question)
                 openQuestion(view, question);
         }
     }
-    const call = content.filter((part) => isRecord(part) && part.type === "toolCall").at(-1);
-    if (isRecord(call) && typeof call.name === "string")
-        view.tool = call.name;
-    else
-        delete view.tool;
     const text = content.filter((part) => isRecord(part) && part.type === "text" && typeof part.text === "string").at(-1);
     const line = isRecord(text) ? String(text.text).trim().split("\n").find((l) => l.trim()) : undefined;
     if (line)

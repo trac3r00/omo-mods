@@ -1,5 +1,5 @@
 import { isRecord } from "../usage/util.ts";
-import { todosFromPayload, type TodoPhase } from "../dashboard/log.ts";
+import { todosFromPayload, toolFailed, type TodoPhase } from "../dashboard/log.ts";
 
 const TODO_STATE_ENTRY = "senpi.todo-state";
 
@@ -13,7 +13,7 @@ export function latestTodos(entries: readonly unknown[]): TodoPhase[] {
 			continue;
 		}
 		const message = entry.type === "message" && isRecord(entry.message) ? entry.message : undefined;
-		if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite")) phases = todosFromPayload(message.details) ?? phases;
+		if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite") && !toolFailed(message)) phases = todosFromPayload(message.details) ?? phases;
 	}
 	return phases;
 }

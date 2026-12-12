@@ -1,5 +1,5 @@
 import { isRecord } from "../usage/util.js";
-import { todosFromPayload } from "../dashboard/log.js";
+import { todosFromPayload, toolFailed } from "../dashboard/log.js";
 const TODO_STATE_ENTRY = "senpi.todo-state";
 /** The todo list as OmO's todo tool will see it: the latest list written on the branch. */
 export function latestTodos(entries) {
@@ -12,7 +12,7 @@ export function latestTodos(entries) {
             continue;
         }
         const message = entry.type === "message" && isRecord(entry.message) ? entry.message : undefined;
-        if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite"))
+        if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite") && !toolFailed(message))
             phases = todosFromPayload(message.details) ?? phases;
     }
     return phases;
