@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "link_handlers": ["omo-files"],
   "cloned_from": {
     "name": "main",
     "version": "0.1.20"

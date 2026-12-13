@@ -8,27 +8,40 @@ import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, setting
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
-import { kind, dirname, basename, extension, resolveLink, normalize, fitSize, reference, resolvePath } from "./paths.js";
+import { kind, dirname, basename, extension, resolveLink, normalize, fitSize, reference, resolvePath, windowsPath, pathKey } from "./paths.js";
 import { loadMedia, openFile } from "./media.js";
 import { stageMarkdown } from "./markdown.js";
 
 // Opened as a pane with props { file, root?, on? }, the panel shows that file and its folder's tree.
 function location() {
   const p = props();
-  if (typeof p?.file === "string") return { cwd: p.root ?? dirname(p.file), on: p.on ?? null, space: null, file: p.file };
+  if (typeof p?.file === "string") return { cwd: workspacePath(p.root ?? dirname(p.file)), on: p.on ?? null, space: null, file: workspacePath(p.file) };
   const space = spaces().find(s => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
+  return { cwd: workspacePath(pane?.cwd || f?.cwd || space?.folder), on, space: space?.id };
 }
+/** @param {string} path */
+const workspacePath = (path) => windowsPath(path) ? normalize(path) : path;
+/** @param {string} root */
+const prefixOf = (root) => root.replace(/\/$/, "") + "/";
 const key = () => JSON.stringify(location());
 const LANG = { md: "markdown", markdown: "markdown", mdx: "markdown", ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000, TEXT_LIMIT = 400000;
-const samePath = (a, b) => a === b || a.replace(/^\/private\//, "/") === b.replace(/^\/private\//, "/");
+const samePath = (a, b) => pathKey(a) === pathKey(b) || a.replace(/^\/private\//, "/") === b.replace(/^\/private\//, "/");
+
+// PowerShell reparses everything after -Command, even separate argv entries. Only embed
+// URI-encoded data, never a literal path (including PowerShell's smart quotes).
+/** @param {string} path @param {string} script @param {{cwd?: string, on: string | null}} options */
+function powershell(path, script, options) {
+  const encoded = encodeURIComponent(path).replaceAll("'", "%27");
+  const setup = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $p=[Uri]::UnescapeDataString('${encoded}'); `;
+  return exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", setup + script], options);
+}
 
 async function directory(path, on) {
-  if (!on && window()?.platform === "windows") {
-    const r = await exec("powershell", ["-NoProfile", "-Command", "& { param($p) @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) } }) | ConvertTo-Json -Compress } '" + path.replaceAll("'", "''") + "'"]);
+  if (on ? windowsPath(path) : window()?.platform === "windows") {
+    const r = await powershell(path, "Get-ChildItem -LiteralPath $p -Force | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) } } | ConvertTo-Json -Compress", { on });
     if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
     const result = JSON.parse(r.stdout || "[]");
     return Array.isArray(result) ? result : [result];
@@ -42,8 +55,13 @@ async function directory(path, on) {
 }
 
 // The file a reference points at on the target machine (its HOME expands `~/`, `cwd` anchors a relative path), or
-// null when no such file. The path travels as an argument, never as shell text.
+// null when no such file.
 async function locate(path, cwd, on) {
+  if (on ? windowsPath(path) || windowsPath(cwd) : window()?.platform === "windows") {
+    const r = await powershell(path, "if ($p.StartsWith('~/')) { $p = Join-Path $HOME $p.Substring(2) }; if (Test-Path -LiteralPath $p -PathType Leaf) { (Get-Item -LiteralPath $p -Force).FullName }", { cwd, on });
+    if (r.code !== 0) throw new Error(r.stderr || "Cannot check this file");
+    return r.stdout ? normalize(r.stdout.trimEnd()) : null;
+  }
   const script = 'p=$1; case "$p" in "~/"*) p="$HOME/${p#\\~/}";; /*) ;; *) p="$PWD/$p";; esac; if [ -f "$p" ]; then printf "%s" "$p"; fi';
   const r = await exec("sh", ["-c", script, "open", path], { cwd, on });
   if (r.code !== 0) throw new Error(r.stderr || "Cannot check this file");
@@ -84,7 +102,7 @@ export default class Files extends View {
     cx.spawn(async cx => {
       try {
         while (this.context === context) {
-          const changed = (await watchFolder(root)).map(p => normalize(p.replace(/\\/g, "/")));
+          const changed = (await watchFolder(root)).map(normalize);
           if (!this.current(context)) continue;
           this.refresh(cx);
           if (changed.some(p => [...this.watchedFiles].some(f => samePath(f, p)))) this.reloadFile(cx);
@@ -100,7 +118,7 @@ export default class Files extends View {
 
   async loadFolder(path, context) {
     const { on, cwd: root } = context;
-    const entries = await directory(path ? `${root}/${path}` : root, on);
+    const entries = await directory(path ? prefixOf(root) + path : root, on);
     if (!this.current(context) || (path && !this.folders.has(path))) return;
     const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
     this.entries.set(path, entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
@@ -138,7 +156,7 @@ export default class Files extends View {
           const status = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"], { cwd, on }).catch(() => null);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = entry.slice(0, 2);
-            marks[`${top.stdout.trim()}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
+            marks[pathKey(prefixOf(workspacePath(top.stdout.trim())) + entry.slice(3))] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
           }
         }
         if (!this.current(context)) return;
@@ -198,11 +216,11 @@ export default class Files extends View {
         const file = await locate(resolvePath(target.path, cwd || "."), cwd || undefined, on);
         if (sequence !== this.openSequence || origin !== key()) return;
         if (!file) throw new Error("This file is no longer available");
-        if (on !== this.on || !this.root || !file.startsWith(this.root.replace(/\/$/, "") + "/")) {
+        if (on !== this.on || !this.root || !pathKey(file).startsWith(pathKey(prefixOf(this.root)))) {
           this.openRoot = { origin, cwd: dirname(file), on };
         }
         this.refresh(cx);
-        const relative = file.slice(this.root.replace(/\/$/, "").length + 1).split("/");
+        const relative = file.slice(prefixOf(this.root).length).split("/");
         relative.pop();
         for (let i = 1; i <= relative.length; i++) this.folders.add(relative.slice(0, i).join("/"));
         const context = this.context;
@@ -320,10 +338,10 @@ export default class Files extends View {
     if (out.length >= TOTAL || depth > 40) return out;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
-      const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), full = prefixOf(this.root) + path, mark = this.marks[pathKey(full)];
       out.push(h_flex().id(`file-${path}`).h(34).flex_none().pl(8 + depth * 20).pr(8).gap(8).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-        .when(this.file === `${this.root}/${path}`, el => el.bg(t.selected))
-        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(`${this.root}/${path}`, cx))
+        .when(pathKey(this.file) === pathKey(full), el => el.bg(t.selected))
+        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(full, cx))
         .child(entry.dir ? svg(`mods/omo-files/chevron-${open ? "down" : "right"}.svg`).size(14).flex_none().text_color(t.dim) : div().w(14).flex_none())
         .child(svg(`mods/omo-files/${entry.dir ? "folder" : "file"}.svg`).size(16).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
@@ -360,8 +378,8 @@ export default class Files extends View {
     const request = shared("omo.files.open");
     if (request && JSON.stringify(request) !== this.sharedRequest) cx.spawn(cx => this.sharedOpen(cx));
     const t = theme(), file = this.file, type = file ? kind(file) : null, media = type === "image" || type === "pdf";
-    const inside = Boolean(file && this.root && file.startsWith(this.root + "/"));
-    const where = file ? (inside ? dirname(file.slice(this.root.length + 1)).replace(/^\.$/, this.root.split(/[\\/]/).pop()) : dirname(file)) : this.root?.split(/[\\/]/).pop() ?? "";
+    const prefix = this.root && prefixOf(this.root), inside = file && prefix && pathKey(file).startsWith(pathKey(prefix));
+    const where = file ? (inside ? dirname(file.slice(prefix.length)).replace(/^\.$/, basename(this.root)) : dirname(file)) : this.root ? basename(this.root) : "";
     const segment = (id, label, selected, action, enabled = true) => div().id(id).px(10).h_full().flex().items_center().text_size(13.8)
       .bg(selected ? t.raised : t.background).text_color(!enabled ? t.border : selected ? t.foreground : t.dim)
       .when(enabled, el => el.cursor_pointer().hover(s => s.text_color(t.foreground)).on_click((_e, cx) => action(cx))).child(label);

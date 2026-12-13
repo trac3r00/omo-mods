@@ -161,6 +161,8 @@ export async function loadMedia(file, on, page = 1, type = "image") {
 export async function openFile(file, on) {
   if (on) throw new Error("Open is only available for files on this machine.");
   const platform = window()?.platform;
-  const result = await exec(platform === "macos" ? "open" : platform === "windows" ? "explorer.exe" : "xdg-open", [file]);
+  const result = platform === "windows"
+    ? await exec("explorer.exe", [file.replaceAll("/", "\\")])
+    : await exec(platform === "macos" ? "open" : "xdg-open", [file]);
   if (result.code !== 0) throw new Error("The system application could not open this file.");
 }

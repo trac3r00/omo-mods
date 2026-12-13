@@ -12,13 +12,13 @@ import { agents, exec, nextCommand, panes, props, run, settings, spaces, theme, 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
 import { Graph } from "./graph.js";
-import { git, location, resolveRepo } from "./repo.js";
+import { git, gitPath, inside, location, pathKey, resolveRepo } from "./repo.js";
 
 const SEP = "\u001f";
 const VIEWS = [["branch", "Branch"], ["branches", "Branches"], ["worktrees", "Worktrees"], ["graph", "Graph"]];
 const GRAPH_KEYS = ["escape", "down", "up", "enter"];
 
-const lines = (text) => (text ?? "").split("\n").filter(Boolean);
+const lines = (text) => (text ?? "").split(/\r?\n/).filter(Boolean);
 
 function shortstat(text) {
   const n = (re) => Number(re.exec(text ?? "")?.[1] ?? 0);
@@ -91,12 +91,15 @@ export default class OmoGit extends View {
       g(["diff", "--shortstat", "HEAD"]),
     ]);
     const prByBranch = new Map((prs ?? []).map((p) => [p.headRefName, p]));
-    const worktrees = wtList ? wtList.split("\n\n").filter(Boolean).map((block) => ({
-      path: block.match(/^worktree (.+)$/m)?.[1] ?? "",
-      branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? null,
-      detached: block.includes("\ndetached"),
-      bare: block.includes("\nbare"),
-    })).filter((w) => w.path && (!w.bare || w.path === top)).map((w) => (w.path === top && !w.branch && current ? { ...w, branch: current, detached: false } : w)) : [];
+    const worktrees = wtList ? wtList.replaceAll("\r\n", "\n").split("\n\n").filter(Boolean).map((block) => {
+      const path = gitPath(block.match(/^worktree (.+)$/m)?.[1] ?? "");
+      return {
+        path: pathKey(path) === pathKey(top) ? top : path,
+        branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? null,
+        detached: block.includes("\ndetached"),
+        bare: block.includes("\nbare"),
+      };
+    }).filter((w) => w.path && (!w.bare || w.path === top)).map((w) => (w.path === top && !w.branch && current ? { ...w, branch: current, detached: false } : w)) : [];
     const branchList = lines(refs).slice(0, 60).map((line) => {
       const [name, age, subject, up] = line.split(SEP);
       return { name, age, subject, upstream: up || null, pr: prByBranch.get(name) ?? null, worktree: worktrees.find((w) => w.branch === name)?.path ?? null };
@@ -117,7 +120,7 @@ export default class OmoGit extends View {
   sessionsIn(path, on) {
     const states = new Map(agents().map((a) => [a.address, a]));
     const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
-    return panes().filter((p) => p.terminal && p.cwd && (p.cwd === path || p.cwd.startsWith(path + "/")) && machineOf(p.terminal) === (on ?? null))
+    return panes().filter((p) => p.terminal && p.cwd && inside(p.cwd, path) && machineOf(p.terminal) === (on ?? null))
       .map((p) => ({ pane: p, agent: states.get(p.terminal) ?? null, space: spaces().find((s) => s.tabs.some((tab) => tab.id === p.tab)) ?? null }));
   }
 
@@ -212,7 +215,7 @@ export default class OmoGit extends View {
         .child(div().pt(8).text_size(12.6).text_color(t.dim).child(`${list.length} of ${d.branches.length} branches · newest first${d.base ? ` · ↑↓ vs ${d.base}` : ""}`))
         .children(list.map((b, i) => {
           const isCurrent = b.name === d.current;
-          const space = b.worktree ? spaces().find((s) => s.folder === b.worktree || s.tabs?.some((tab) => panes().some((p) => p.tab === tab.id && p.cwd?.startsWith(b.worktree)))) : null;
+          const space = b.worktree ? spaces().find((s) => (s.machine ?? null) === d.on && (pathKey(s.folder) === pathKey(b.worktree) || s.tabs?.some((tab) => panes().some((p) => p.tab === tab.id && p.cwd && inside(p.cwd, b.worktree))))) : null;
           return h_flex().id(`b-${i}`).mt(4).px(10).py(7).gap(10).items_center().rounded(8).border_1()
             .border_color(isCurrent ? t.accent + "66" : t.border).bg(isCurrent ? t.accent + "12" : t.surface)
             .when(Boolean(space), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => run("space.select", { id: space.id })))
@@ -233,7 +236,7 @@ export default class OmoGit extends View {
         const here = d.top === w.path;
         const people = this.sessionsIn(w.path, d.on);
         const b = d.branches.find((x) => x.name === w.branch);
-        const space = spaces().find((s) => s.folder === w.path) ?? people.find((p) => p.space)?.space ?? null;
+        const space = spaces().find((s) => (s.machine ?? null) === d.on && pathKey(s.folder) === pathKey(w.path)) ?? people.find((p) => p.space)?.space ?? null;
         return v_flex().id(`wt-${i}`).mt(10).p(12).gap(8).rounded(10).border_1().border_color(here ? t.accent + "66" : t.border).bg(t.surface)
           .child(h_flex().gap(8).items_center()
             .child(svg("mods/workspace-chrome/folder.svg").size(16).flex_none().text_color(here ? t.accent : t.muted))

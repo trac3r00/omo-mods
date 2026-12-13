@@ -31,22 +31,26 @@ function prMarkdown(p) {
   for (const c of p.comments ?? []) lines.push("", "---", "", `**${c.author?.login ?? "?"}**`, "", c.body?.trim() || "");
   return lines.join("\n");
 }
-function openLink(url) {
-  exec("open", [url]).catch(() => null);
-}
 const key = () => JSON.stringify(location());
+/** @param {string} path */
+const gitPath = (path) => /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(path) ? path.replaceAll("\\", "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, "") : path;
+/** @param {string} path */
+function pathKey(path) {
+  const value = gitPath(path).replace(/\/$/, "");
+  return /^(?:[a-z]:|\/\/)/i.test(value) ? value.toLowerCase() : value;
+}
 
 // The repository holding cwd. A checkout whose config says core.bare=true still has its files beside .git, so git
 // is pointed at that work tree. exec rejects when git cannot start (a folder this machine does not have).
 async function gitRoot(cwd, on) {
   try {
     const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-    if (top.code === 0) return { root: top.stdout.trim(), pre: [] };
+    if (top.code === 0) return { root: gitPath(top.stdout.trim()), pre: [] };
     const dir = await exec("git", ["rev-parse", "--absolute-git-dir"], { cwd, on });
     const bare = await exec("git", ["config", "--get", "core.bare"], { cwd, on });
-    const gitDir = dir.stdout.trim();
+    const gitDir = gitPath(dir.stdout.trim());
     if (dir.code === 0 && bare.stdout.trim() === "true" && gitDir.endsWith("/.git")) {
-      const root = gitDir.slice(0, -"/.git".length);
+      const root = /^(?:[a-z]:)?\/\.git$/i.test(gitDir) ? gitDir.slice(0, -4) : gitDir.slice(0, -5);
       return { root, pre: ["--work-tree", root] };
     }
     return { error: "Not a git repository" };
@@ -164,9 +168,9 @@ export default class Changes extends View {
     if (key() !== context) return;
     const byBranch = {};
     if (prs?.code === 0) for (const p of JSON.parse(prs.stdout)) if (!byBranch[p.headRefName] || p.state === "OPEN") byBranch[p.headRefName] = p;
-    this.worktrees = list.code === 0 ? list.stdout.split("\n\n").filter(Boolean).map((block) => {
-      const path = block.match(/^worktree (.+)$/m)?.[1] ?? "", branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? (block.includes("detached") ? "detached" : "");
-      return { path, branch, pr: byBranch[branch] ?? null };
+    this.worktrees = list.code === 0 ? list.stdout.replaceAll("\r\n", "\n").split("\n\n").filter(Boolean).map((block) => {
+      const path = gitPath(block.match(/^worktree (.+)$/m)?.[1] ?? ""), branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? (block.includes("detached") ? "detached" : "");
+      return { path: pathKey(path) === pathKey(root) ? root : path, branch, pr: byBranch[branch] ?? null };
     }).filter((w) => w.path) : [];
     this.pr = pr?.code === 0 ? JSON.parse(pr.stdout) : null;
     if (!this.pr) {
@@ -178,8 +182,8 @@ export default class Changes extends View {
   }
 
   pickWorktree(path, cx) {
-    const base = focusedLocation();
-    picked = path === base.cwd || path === this.worktrees?.find((w) => base.cwd?.startsWith(w.path + "/") || base.cwd === w.path)?.path && !picked ? null : { cwd: path, on: this.on ?? null, from: JSON.stringify(base) };
+    const base = focusedLocation(), cwd = pathKey(base.cwd ?? ""), target = pathKey(path);
+    picked = target === cwd || (!picked && cwd.startsWith(target + "/")) ? null : { cwd: path, on: this.on ?? null, from: JSON.stringify(base) };
     this.refresh(cx); cx.notify();
   }
 
@@ -192,7 +196,9 @@ export default class Changes extends View {
         .child(div().flex_1().min_w(0).truncate().child(w.branch || w.path.split("/").pop()))
         .child(div().max_w(120).truncate().text_size(12).text_color(t.dim).child(w.path.split("/").pop()))
         .when(Boolean(w.pr), (e) => e.child(badge(w.pr))))) : null;
-    const p = this.pr, link = (id, label, go) => div().id(id).px(6).h(26).flex().items_center().rounded(5).text_size(13.2).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => go(cx)).child(label);
+    const p = this.pr;
+    /** @param {string} id @param {string} label @param {(cx: import("gpui-kit").Context) => void} go */
+    const link = (id, label, go) => div().id(id).px(6).h(26).flex().items_center().rounded(5).text_size(13.2).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => go(cx)).child(label);
     const card = p ? (() => { const c = checks(p.statusCheckRollup); return v_flex().flex_none().px(12).py(8).gap(4).border_b(1).border_color(t.border)
       .child(h_flex().gap(6).items_center().child(badge(p)).child(div().flex_1().min_w(0).truncate().font_semibold().child(p.title)))
       .child(h_flex().gap(8).items_center().text_size(13.2)
@@ -200,9 +206,9 @@ export default class Changes extends View {
         .when(Boolean(p.reviewDecision), (e) => e.child(div().text_color(t.dim).child(p.reviewDecision.toLowerCase().replace(/_/g, " "))))
         .child(div().flex_1())
         .child(link("pr-details", this.showPr ? "Diff" : "Details", (cx) => { this.showPr = !this.showPr; cx.notify(); }))
-        .child(link("pr-open", "Open", () => openLink(p.url)))); })()
+        .child(link("pr-open", "Open", (cx) => cx.open_url(p.url)))); })()
       : this.root ? h_flex().flex_none().px(12).h(38).gap(8).items_center().border_b(1).border_color(t.border).text_size(13.2).text_color(t.dim).child(div().flex_1().child("No pull request for this branch"))
-        .when(Boolean(this.createUrl), (e) => e.child(link("pr-create", "Create", () => openLink(this.createUrl)))) : null;
+        .when(Boolean(this.createUrl), (e) => e.child(link("pr-create", "Create", (cx) => cx.open_url(this.createUrl)))) : null;
     return [trees, card].filter(Boolean);
   }
 
@@ -290,7 +296,7 @@ export default class Changes extends View {
           .when(f.add > 0, (e) => e.child(div().text_size(13.2).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(13.2).text_color(t.ansi1).child(`−${f.del}`)));
       })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(13.2).text_color(t.dim).child("Showing the first 1,000 changed files")))
-      .when(this.showPr && Boolean(this.pr), (e) => e.child(div().id("pr-body").flex_1().min_h(0).p(12).overflow_y_scrollbar().child(TextView.markdown("pr-markdown", prMarkdown(this.pr)).selectable(true).on_link_click((url) => openLink(url)))))
+      .when(this.showPr && Boolean(this.pr), (e) => e.child(div().id("pr-body").flex_1().min_h(0).p(12).overflow_y_scrollbar().child(TextView.markdown("pr-markdown", prMarkdown(this.pr)).selectable(true).on_link_click((url, cx) => cx.open_url(url)))))
       .when(!(this.showPr && this.pr), (e) => e.child(div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(13.2)
         .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
           .child(div().w_full().min_w(this.diffWidth).h_full().child(v_virtual_list("changes-diff", this.rows.length, 24, (i) => String(i),

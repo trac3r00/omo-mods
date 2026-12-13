@@ -5,6 +5,20 @@ import { exec, focused, panes, props, spaces } from "herdr";
 
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
+// Git prints C:/...; panes and spaces may supply C:\... . Keep POSIX backslashes literal.
+/** @param {string} path */
+export const gitPath = (path) => /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(path) ? path.replaceAll("\\", "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, "") : path;
+/** @param {string} path */
+export function pathKey(path) {
+  const value = gitPath(path).replace(/\/$/, "");
+  return /^(?:[a-z]:|\/\/)/i.test(value) ? value.toLowerCase() : value;
+}
+/** @param {string} path @param {string} root */
+export function inside(path, root) {
+  const at = pathKey(path), base = pathKey(root);
+  return at === base || at.startsWith(base + "/");
+}
+
 export function location() {
   const p = props();
   if (typeof p?.folder === "string") return { cwd: p.folder, on: p.on ?? null };
@@ -19,10 +33,10 @@ export const git = (args, cwd, on) => exec("git", args, { cwd, on }).then((r) =>
 /** `{ top, pre }` for the repository at `cwd`, or null outside one. */
 export async function resolveRepo(cwd, on) {
   const top = (await git(["rev-parse", "--show-toplevel"], cwd, on))?.trim();
-  if (top) return { top, pre: [] };
-  const gitDir = (await git(["rev-parse", "--absolute-git-dir"], cwd, on))?.trim();
+  if (top) return { top: gitPath(top), pre: [] };
+  const gitDir = gitPath((await git(["rev-parse", "--absolute-git-dir"], cwd, on))?.trim() ?? "");
   const bare = (await git(["config", "--get", "core.bare"], cwd, on))?.trim() === "true";
   if (!gitDir || !bare || !gitDir.endsWith("/.git")) return null;
-  const root = gitDir.slice(0, -"/.git".length);
+  const root = /^(?:[a-z]:)?\/\.git$/i.test(gitDir) ? gitDir.slice(0, -4) : gitDir.slice(0, -5);
   return { top: root, pre: ["--work-tree", root] };
 }
