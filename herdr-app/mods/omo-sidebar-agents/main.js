@@ -1,6 +1,6 @@
 // Agents in priority, by-space or by-host views; parents take their most urgent sub-agent's place.
 // Richer rows: program icon tile, name, space/host meta, status pill (Needs you / Working / Done / Idle), elapsed;
-// reads <dataDir>/dashboard/roster/<safe(terminal)>.json (remote via exec cat .omo/agent/omo-mods/...) to show
+// reads <dataDir>/dashboard/roster/<safe(terminal)>.json (relative to home on remote machines) to show
 // a thin progress bar + "N subagents" chip; attention strip at top when any agent is blocked/done-unseen;
 // hover actions: focus, peek (terminal.peek), pin.
 
@@ -30,6 +30,7 @@ import {
   setBadge,
   checking,
 } from "herdr";
+import { remoteText } from "./remote.js";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
@@ -57,7 +58,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(path => path.replaceAll("\\", "/").replace(/\/+$/, ""));
+      await onChange(paths.includes(folder.replaceAll("\\", "/")) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -231,7 +233,7 @@ export default class Agents extends View {
         let any = false;
         for (const k of cache.keys()) {
           const [id, on] = k.split("|");
-          if (!on && (!changed || changed.some((p) => p.endsWith(`/${safe(id)}.json`)))) {
+          if (!on && !stale.has(k) && (!changed || changed.some((p) => p.endsWith(`/${safe(id)}.json`)))) {
             stale.add(k);
             any = true;
           }
@@ -298,7 +300,7 @@ export default class Agents extends View {
   // A file under the data folder: here, or on that machine (relative to its home) through herdr-core; null when absent.
   readData(rel, on) {
     return on
-      ? exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+      ? remoteText(`.omo/agent/omo-mods/${rel}`, on).catch(() => null)
       : readTextFile(`${this.dir}/${rel}`).catch(() => null);
   }
 

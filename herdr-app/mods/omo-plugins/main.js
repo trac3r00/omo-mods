@@ -7,7 +7,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder, window } from "herdr";
+import { appHome, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder, window } from "herdr";
+import { remoteText, sendPanelRequest, liveSession } from "./remote.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -42,7 +43,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(path => path.replaceAll("\\", "/").replace(/\/+$/, ""));
+      await onChange(paths.includes(folder.replaceAll("\\", "/")) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -62,26 +64,16 @@ async function dataDir(cx) {
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
+const relData = (path) => path.replaceAll("\\", "/").replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
 
-// Drops a request file for the OmO session; written whole (temp file + rename) so the session never reads half.
-async function request(dir, on, id, body) {
-  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function request(dir, on, id, body) {
   const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
-  const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
-  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
-  return rid;
+  return sendPanelRequest(folder, body, on);
 }
 
-// The session's latest answer for a terminal, or null.
-async function readResult(dir, on, id) {
-  const rel = `dashboard/requests/${safe(id)}.result.json`;
-  const raw = on
-    ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-    : await readTextFile(`${dir}/${rel}`).catch(() => null);
-  return parseJson(raw);
-}
+const readData = (dir, on, rel) => (on
+  ? remoteText(`.omo/agent/omo-mods/${rel}`, on)
+  : readTextFile(`${dir}/${rel}`)).catch(() => null);
 
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
 
@@ -137,7 +129,7 @@ export default class OmoPlugins extends View {
     // Marks matching keys for a fresh read; the panel redraws only when one of its own files moved.
     const expire = (cx, test) => {
       let any = false;
-      for (const key of this.cache.keys()) if (test(key)) { this.stale.add(key); any = true; }
+      for (const key of this.cache.keys()) if (!this.stale.has(key) && test(key)) { this.stale.add(key); any = true; }
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
@@ -147,10 +139,10 @@ export default class OmoPlugins extends View {
       this.check = keepWatching(cx, `${this.dir}/dashboard`, (changed, cx) => {
         if (!changed || changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
         // Everything: every file of this machine.
-        expire(cx, (key) => { const [file, on] = key.split("|"); return changed ? changed.some((path) => path.endsWith(`/${file}`)) : !on; });
+        expire(cx, (key) => { const [file, on] = key.split("|"); return !on && (!changed || changed.some((path) => path.endsWith(`/${file}`))); });
       });
     });
-    cx.timer.every(5000, (cx) => { if (windowHidden()) return; if ([...this.cache.keys()].some((k) => k.split("|")[1])) expire(cx, (k) => Boolean(k.split("|")[1])); });
+    cx.timer.every(5000, (cx) => { if (windowHidden()) return; expire(cx, (key) => key.startsWith("runner/") || Boolean(key.split("|")[1])); });
     cx.timer.every(1000, (cx) => { if (windowHidden()) return; this.settle(cx); this.check?.(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -169,9 +161,7 @@ export default class OmoPlugins extends View {
       const started = Date.now();
       this.loading.set(key, started);
       cx.spawn(async (cx) => {
-        const raw = on
-          ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-          : await readTextFile(`${this.dir}/${rel}`).catch(() => null);
+        const raw = await readData(this.dir, on, rel);
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
@@ -188,16 +178,19 @@ export default class OmoPlugins extends View {
   pick(cx) {
     if (!this.dir) return null;
     const f = focused();
-    const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    const own = [f?.terminal, ...inTab].filter(Boolean);
-    const owners = () => (f ? monitorOwners(f.tab, panes(), (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const all = panes();
+    const inTab = all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
+    const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
-      const hud = on ? this.read(`dashboard/hud/${safe(id)}.json`, on, cx) : null;
-      const freshHud = hud && typeof hud.updatedAt === "number" && Date.now() - hud.updatedAt < STALE_MS;
+      const live = liveSession(address, all.find(p => p.terminal === address), rel => this.read(rel, on, cx));
+      if (live?.report.ssh) return { address, on, ...live };
       const plugins = this.read(`dashboard/plugins/${safe(id)}.json`, on, cx);
       if (plugins && Date.now() - (plugins.updatedAt ?? 0) < STALE_MS) return { address, on, id, plugins };
-      if (on && freshHud && this.cache.has(`dashboard/plugins/${safe(id)}.json|${on}`) && plugins === null) return { address, on, id, unsupported: true };
+      if (live) return { address, on, ...live };
+      const hud = on ? this.read(`dashboard/hud/${safe(id)}.json`, on, cx) : null;
+      if (hud && Date.now() - hud.updatedAt < STALE_MS) return { address, on, report: { message: hud.now } };
     }
     return null;
   }
@@ -208,9 +201,7 @@ export default class OmoPlugins extends View {
     if (!this.previews.has(key)) {
       this.previews.set(key, null);
       cx.spawn(async (cx) => {
-        const text = on
-          ? await exec("cat", [skill.path], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-          : await readTextFile(skill.path).catch(() => null);
+        const text = await (on ? remoteText(skill.path, on) : readTextFile(skill.path)).catch(() => null);
         this.previews.set(key, text ?? "Could not read this SKILL.md.");
         cx.notify();
       });
@@ -220,6 +211,7 @@ export default class OmoPlugins extends View {
 
   // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
   ask(found, key, body, labels, cx, done) {
+    if (!found?.plugins || this.pick(cx)?.plugins !== found.plugins) return;
     this.outcomes.set(key, { state: "pending", text: labels.pending });
     cx.spawn(async (cx) => {
       let result, rid;
@@ -248,7 +240,7 @@ export default class OmoPlugins extends View {
       try {
         const now = Date.now();
         for (const [rid, p] of [...this.pending]) {
-          const res = await readResult(this.dir, p.on, p.id);
+          const res = parseJson(await readData(this.dir, p.on, `dashboard/requests/${safe(p.id)}.result.json`));
           // The latest answers ride along in `recent`, so an answer written just before another is still found.
           const answer = [res, ...(Array.isArray(res?.recent) ? res.recent : [])].find((r) => r?.id === rid && !(p.follow && r.data?.queued));
           if (answer) { this.pending.delete(rid); p.resolve(answer); }
@@ -261,7 +253,7 @@ export default class OmoPlugins extends View {
 
   submitAdd(cx) {
     const found = this.pick(cx);
-    if (!found) return;
+    if (!found?.plugins) return;
     const name = this.form.name.value().trim();
     try {
       if (!name) throw new Error("A server name is required");
@@ -302,16 +294,25 @@ export default class OmoPlugins extends View {
     const listed = { skills: counts.skills + counts.prompts, mcp: counts.mcp };
     const header = h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(16).font_semibold().child("Plugins"))
-      .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(found ? `${counts.skills} skills${counts.prompts ? ` · ${counts.prompts} prompts` : ""} · ${counts.mcp} MCP` : ""));
+      .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(p ? `${counts.skills} skills${counts.prompts ? ` · ${counts.prompts} prompts` : ""} · ${counts.mcp} MCP` : ""));
     if (!found) {
       return card.child(header).child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
         .child(svg("mods/omo-tabs/puzzle.svg").size(32).text_color(t.dim))
         .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
         .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO (restarted on the current omo-mods) to see its skills and MCP servers.")));
     }
-    if (found.unsupported) {
-      return card.child(header).child(div().flex_1().px(16).pt(14).text_size(13).text_color(t.dim)
-        .child(`${found.on} runs an omo-mods build without panel support. Update omo-mods there and restart its OmO session.`));
+    if (!p) {
+      const { address, report, job } = found;
+      const todo = job?.todo;
+      const message = job?.last || report.message;
+      return card.child(header).child(v_flex().id("plugins-summary").flex_1().min_h(0).p(16).gap(10).overflow_y_scrollbar()
+        .child(div().font_semibold().child(`Read-only · ${job?.title || address}`))
+        .child(div().text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
+        .when(Boolean(todo), el => el.child(div().child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
+        .when(Boolean(message), el => el.child(div().child(message)))
+        .child(div().text_size(13).text_color(t.dim).child(report.ssh
+          ? "SSH provides status only. The launcher cannot list remote skills or manage the remote session’s MCP servers."
+          : "No plugin snapshot is available. Skills and MCP controls require an OmO session publishing its plugins through omo-mods.")));
     }
     // In the MCP view the strip ends with + (open the add form) or × (close it).
     const addToggle = div().id("mcp-add-toggle").size(30).flex().flex_none().items_center().justify_center().rounded(8).cursor_pointer()

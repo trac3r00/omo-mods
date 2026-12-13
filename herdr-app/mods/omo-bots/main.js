@@ -2,7 +2,7 @@
 // OpenAI-compatible endpoint). Redesigned as surface cards with status pills and an inline one-click quick-send box.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { agents, closeOverlay, exec, layout, nextCommand, openOverlay, props, run, theme } from "herdr";
+import { agents, closeOverlay, exec, layout, nextCommand, openOverlay, props, run, theme, window } from "herdr";
 import { ADAPTER_LABEL, BOTS_FILE, Bots, canSend } from "./bots.js";
 import { LIVE, Session } from "./session.js";
 
@@ -619,8 +619,8 @@ export default class OmoBots extends View {
             this.button(
               "bots-edit",
               svg("mods/workspace-chrome/square-pen.svg").size(13),
-              () => exec("open", ["-t", BOTS_FILE()]),
-              "Edit ~/.config/herdr-app/omo-bots.json",
+              () => window()?.platform === "windows" ? exec("notepad.exe", [BOTS_FILE()]) : exec("open", ["-t", BOTS_FILE()]),
+              `Edit ${BOTS_FILE()}`,
             ),
           )
           .child(

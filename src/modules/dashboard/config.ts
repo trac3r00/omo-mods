@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
 import { isJob, type BackgroundJob } from "./jobs.ts";
@@ -97,8 +97,29 @@ export function writeSnapshot<T extends { updatedAt: number }>(path: string, doc
 	writeJsonAtomic(path, doc);
 }
 
-export function writeOwner(dataDir: string, ownerPane: string, owner: OwnerPointer): void {
+const resumePath = (dataDir: string, pane: string) => join(dashboardDir(dataDir), "resume", `${safe(pane)}.json`);
+const savedResume = new Map<string, string>();
+
+/** Not a heartbeat: keep the last saved conversation through a loss, outside the dead-owner sweep. */
+export function writeOwner(dataDir: string, ownerPane: string, owner: OwnerPointer, env: NodeJS.ProcessEnv = process.env): void {
 	writeSnapshot(ownerPath(dataDir, ownerPane), owner);
+	if (env.HC_TERMINAL_ID !== ownerPane || env.HERDR_PANE_ID) return;
+	const path = resumePath(dataDir, ownerPane);
+	const { sessionId, sessionFile, cwd, pid } = owner;
+	const saved = sessionFile && isAbsolute(sessionFile) && sessionFile.endsWith(".jsonl") && cwd && isAbsolute(cwd)
+		&& statSync(sessionFile, { throwIfNoEntry: false })?.isFile();
+	const record = saved ? { terminal: ownerPane, space: env.HERDR_APP_SPACE, tab: env.HERDR_APP_TAB, sessionId, sessionFile, cwd, pid } : null;
+	const key = JSON.stringify(record);
+	if (savedResume.get(path) === key) return;
+	if (record) writeJsonAtomic(path, { ...record, updatedAt: owner.updatedAt });
+	else rmSync(path, { force: true });
+	savedResume.set(path, key);
+}
+
+export function clearResume(dataDir: string, pane: string, pid: number): void {
+	const path = resumePath(dataDir, pane);
+	savedResume.delete(path);
+	if (readJson<{ pid?: number } | null>(path, null)?.pid === pid) rmSync(path, { force: true });
 }
 
 export function readOwner(dataDir: string, ownerPane: string): OwnerPointer | undefined {

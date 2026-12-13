@@ -1,9 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { homedir } from "node:os";
-import { installAppMods } from "../src/modules/herdr/app-mods.ts";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, win32 } from "node:path";
+import { herdrAppHome, installAppMods } from "../src/modules/herdr/app-mods.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -21,6 +20,50 @@ function fixture(): { source: string; target: string } {
 	return { source, target };
 }
 
+test("Herdr uses its explicit home, then XDG, then the Windows profile rather than AppData or a shell HOME", () => {
+	const env = { USERPROFILE: "C:\\Users\\A B", HOME: "/home/shell", APPDATA: "D:\\Roaming", HERDR_APP_HOME: "", XDG_CONFIG_HOME: "" };
+	expect(herdrAppHome(env, "win32")).toBe("C:\\Users\\A B\\.config\\herdr-app");
+	env.XDG_CONFIG_HOME = "D:\\My config";
+	expect(herdrAppHome(env, "win32")).toBe("D:\\My config\\herdr-app");
+	env.HERDR_APP_HOME = "E:\\Custom Herdr";
+	expect(herdrAppHome(env, "win32")).toBe("E:\\Custom Herdr");
+});
+
+test("installs only panel assets and gives Windows panels slash-addressable data and native executable paths", () => {
+	const { source, target } = fixture();
+	mkdirSync(join(source, "themes"));
+	writeFileSync(join(source, "themes", "night.json"), "{}\n");
+	mkdirSync(join(source, "tools"));
+	writeFileSync(join(source, "tools", "handler.js"), "private\n");
+	const options = { source, target, platform: "win32", env: { USERPROFILE: "C:\\Users\\A B", BUN_INSTALL: "D:\\Bun Home" } } as const;
+	const data = "C:\\Users\\A B\\.omo\\agent\\omo-mods";
+	installAppMods(data, options);
+	expect(readFileSync(join(target, "mods", "omo-quota", "main.js"), "utf8")).toBe("export default 1;\n");
+	expect(readFileSync(join(target, "layouts", "omo-main.json"), "utf8")).toBe("{}\n");
+	expect(readFileSync(join(target, "themes", "night.json"), "utf8")).toBe("{}\n");
+	expect(existsSync(join(target, "tools"))).toBe(false);
+	const paths = (mod: string) => JSON.parse(readFileSync(join(target, "mods", mod, "paths.json"), "utf8"));
+	const dataDir = "C:/Users/A B/.omo/agent/omo-mods";
+	for (const mod of ["omo-quota", "omo-runners"]) {
+		expect(paths(mod)).toEqual({
+			dataDir,
+			cliPath: win32.join(dirname(source), "dist", "bin", "omo-mods.js"),
+			bunPath: "D:\\Bun Home\\bin\\bun.exe",
+		});
+	}
+	expect(paths("omo-sidebar-agents")).toEqual({ dataDir });
+	expect(installAppMods(data, options)).toEqual([]);
+
+	mkdirSync(join(dirname(source), "bin"));
+	writeFileSync(join(dirname(source), "bin", "omo-mods.ts"), "");
+	installAppMods(data, { ...options, env: { USERPROFILE: options.env.USERPROFILE } });
+	expect(paths("omo-quota")).toEqual({
+		dataDir,
+		cliPath: win32.join(dirname(source), "bin", "omo-mods.ts"),
+		bunPath: "C:\\Users\\A B\\.bun\\bin\\bun.exe",
+	});
+});
+
 test("installs the shipped files and data paths, then writes nothing while they match", () => {
 	const { source, target } = fixture();
 	expect(installAppMods("/data/omo-mods", { source, target }).sort()).toEqual([
@@ -34,6 +77,7 @@ test("installs the shipped files and data paths, then writes nothing while they 
 		join("mods", "omo-render", "paths.json"),
 		join("mods", "omo-runners", "paths.json"),
 		join("mods", "omo-session", "paths.json"),
+		join("mods", "omo-sidebar-agents", "paths.json"),
 		join("mods", "omo-tabs", "paths.json"),
 	]);
 	expect(readFileSync(join(target, "mods", "omo-quota", "main.js"), "utf8")).toBe("export default 1;\n");
@@ -41,13 +85,43 @@ test("installs the shipped files and data paths, then writes nothing while they 
 	expect(JSON.parse(readFileSync(join(target, "mods", "omo-quota", "paths.json"), "utf8"))).toEqual({
 		dataDir: "/data/omo-mods",
 		cliPath: join(dirname(source), "dist", "bin", "omo-mods.js"),
-		bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun"),
+		bunPath: join(process.env.BUN_INSTALL || join(homedir(), ".bun"), "bin", process.platform === "win32" ? "bun.exe" : "bun"),
 	});
 	expect(readdirSync(join(target, "mods", "omo-quota")).filter((name) => name.startsWith("."))).toEqual([]);
 	expect(installAppMods("/data/omo-mods", { source, target })).toEqual([]);
 
 	writeFileSync(join(target, "mods", "omo-quota", "main.js"), "edited\n");
 	expect(installAppMods("/data/omo-mods", { source, target })).toEqual([join("mods", "omo-quota", "main.js")]);
+});
+
+test("a local checkout does not replace Herdr's generated types and editor settings on startup", () => {
+	const { source, target } = fixture();
+	const panel = join("mods", "omo-quota");
+	mkdirSync(join(target, panel), { recursive: true });
+	for (const name of ["gpui-kit.d.ts", "jsconfig.json"]) {
+		writeFileSync(join(source, panel, name), "checkout");
+		writeFileSync(join(target, panel, name), "host");
+	}
+	installAppMods("/data", { source, target });
+	for (const name of ["gpui-kit.d.ts", "jsconfig.json"]) expect(readFileSync(join(target, panel, name), "utf8")).toBe("host");
+});
+
+test("every installed panel can resolve its own transport before its entry point reloads", () => {
+	const { target } = fixture();
+	const written = installAppMods("/data", { target });
+	const helper = join("mods", "omo-session", "remote.js");
+	const transport = readFileSync(join(target, helper), "utf8");
+	const dashboard = written.indexOf(join("mods", "omo-session", "dashboard.js"));
+	expect(dashboard).toBeGreaterThanOrEqual(0);
+	expect(dashboard).toBeLessThan(written.indexOf(join("mods", "omo-session", "main.js")));
+	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes('from "./remote.js"'));
+	expect(users.length).toBeGreaterThan(1);
+	for (const file of users) {
+		const copy = join(dirname(file), "remote.js");
+		expect(readFileSync(join(target, copy), "utf8")).toBe(transport);
+		expect(written.indexOf(copy)).toBeLessThan(written.indexOf(file));
+	}
+	expect(installAppMods("/data", { target })).toEqual([]);
 });
 
 test("removes files earlier versions installed and this one no longer ships", () => {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { panelSource } from "./herdr-panel-source.ts";
 
 // Each omo data panel runs in node:vm against a fake Herdr host: folder watches, sleeps, timers and the clock are the
 // test's to drive. Herdr's watchFolder (herdr.d.ts) rejects while 64 folders already wait, can reclaim an idle watch so
@@ -18,15 +18,19 @@ type Sleep = { ms: number; resolve: () => void };
 /** Every chain of already-answered promises has run once one macrotask turn passes (microtasks drain first). */
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function host(options: { strandPaths?: boolean; props?: Record<string, unknown>; paths?: Record<string, unknown> } = {}) {
+function host(options: { strandPaths?: boolean; props?: Record<string, unknown>; paths?: Record<string, unknown>; shell?: boolean } = {}) {
 	let now = Date.UTC(2026, 11, 9);
 	const files = new Map<string, string>();
 	const reads: string[] = [];
 	const watches: Watch[] = [];
 	const sleeps: Sleep[] = [];
-	const timers: ((cx: unknown) => void)[] = [];
+	const timers: { ms: number; handler: (cx: unknown) => void }[] = [];
 	let notified = 0;
 	const commands: string[] = [];
+	const launches: unknown[][] = [];
+	const pane = { terminal: "t1", tab: "tab", pane: "p1", program: { shell: options.shell === true, key: "" }, app: "", status: "" };
+	const clicks = new Map<string, (event: unknown, cx: unknown) => void>();
+	let lastId = "";
 	const fresh = () => JSON.stringify({ sessionId: "s1", statuses: {}, updatedAt: now, subagents: [{ id: "st_1", state: "running" }], slots: [], state: "running" });
 	for (const kind of ["hud", "owners", "plugins", "bots", "roster", "agents", "jobs", "automations"]) files.set(`${ROOT}/dashboard/${kind}/t1.json`, fresh());
 	// A finished agent: a running one's feed is also polled every 1.5 s (omo-agent-view POLL_MS), which is not the watch.
@@ -50,6 +54,8 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 	const drawn: string[] = [];
 	const node = (): unknown => new Proxy(() => {}, {
 		get: (_t, key) => (key === "then" ? undefined : (...args: unknown[]) => {
+			if (key === "id") lastId = String(args[0]);
+			if (key === "on_click" && typeof args[0] === "function") clicks.set(lastId, args[0] as (event: unknown, cx: unknown) => void);
 			if (key === "when" && args[0] && typeof args[1] === "function") (args[1] as (el: unknown) => unknown)(chain);
 			for (const arg of args) if (typeof arg === "string" && (key === "child" || key === "html")) drawn.push(arg);
 			return chain;
@@ -65,7 +71,8 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 		VirtualListScrollHandle: { new: () => ({ release() {} }) },
 		appHome: () => `${HOME}/.config/herdr-app`, home: () => HOME, readTextFile, watchFolder,
 		exec: async (command: string) => { commands.push(command); return { code: 1, stdout: "", stderr: "" }; }, run: () => null,
-		focused: () => ({ space: "sp", tab: "tab", terminal: "t1", pane: "p1" }), panes: () => [{ terminal: "t1", tab: "tab", pane: "p1" }],
+		appRun: (...args: unknown[]) => { launches.push(args); return null; },
+		focused: () => ({ space: "sp", tab: "tab", terminal: "t1", pane: "p1" }), panes: () => [pane],
 		agents: () => [{ address: "t1", status: "working", tab: "tab", space: "sp" }], terminals: () => [], spaces: () => [], layout: () => ({}),
 		props: () => options.props ?? {}, checking: () => false, window: () => ({ visible: true }), appWindow: () => ({ visible: true }), settings: () => ({}),
 		theme: () => new Proxy({}, { get: () => "#111111" }), nextCommand: () => new Promise(() => {}),
@@ -78,17 +85,16 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 		spawn: (run: (context: unknown) => Promise<unknown>) => { void run(cx).catch(() => {}); },
 		notify: () => { notified++; },
 		sleep: (ms = 0) => new Promise<void>((resolve) => { sleeps.push({ ms, resolve }); }),
-		timer: { every: (_ms: number, handler: (context: unknown) => void) => { timers.push(handler); }, after: () => {} },
+		timer: { every: (ms: number, handler: (context: unknown) => void) => { timers.push({ ms, handler }); }, after: () => {} },
 		write_to_clipboard: () => {},
 	};
 	return {
-		files, reads, watches, sleeps, drawn, cx, commands,
+		files, reads, watches, sleeps, drawn, cx, commands, clicks, launches, pane,
 		get notified() { return notified; },
 		advance(ms: number) { now += ms; },
-		tick() { for (const handler of timers) handler(cx); },
+		tick(period?: number) { for (const { ms, handler } of timers) if (period === undefined || ms === period) handler(cx); },
 		load<T>(file: string, name: string): T {
-			const source = readFileSync(new URL(`../herdr-app/mods/${file}`, import.meta.url), "utf8")
-				.replace(/^import [\s\S]*? from .*;\n/gm, "").replace(/^export (default )?/gm, "");
+			const source = panelSource(file);
 			return runInNewContext(`${source}\n${name}`, { ...stubs }) as T;
 		},
 		open: (folder: string) => watches.filter((w) => w.folder === folder && !w.settled),
@@ -209,6 +215,178 @@ test.each(["omo-session/main.js:OmoSession", "omo-agents/main.js:OmoAgents", "om
 	const changed = h.notified;
 	expect(await rereads(panel, h, view, () => { h.open(panel.folders.find((folder) => panel.watched.startsWith(`${folder}/`)) ?? "")[0]?.resolve([panel.watched]); })).toBe(1);
 	expect(h.notified - changed).toBe(2);
+});
+
+test.each(PANELS.filter(p => /^(omo-(session|agents|plugins|bots|sidebar-agents))\//.test(p.file)).map(p => [p.file, p] as const))("%s accepts backslash watch paths and coalesces changes before a draw", async (_file, panel) => {
+	const { h, view } = await started(panel);
+	const folder = panel.folders.find(f => panel.watched.startsWith(`${f}/`))!;
+	const marked = h.notified;
+	for (let i = 0; i < 10; i++) {
+		h.open(folder)[0]?.resolve([panel.watched.replaceAll("/", "\\")]);
+		await flush();
+	}
+	expect(h.notified - marked).toBe(1);
+	expect(await rereads(panel, h, view, () => {})).toBe(1);
+});
+
+test("a runner space recorded after the first draw appears on the next remote tick, without a dashboard file", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const v = view as any;
+	const jobId = "abcdef12-3456-7890-abcd-ef1234567890";
+	h.files.set(`${ROOT}/runner/spaces.json`, JSON.stringify([{ paneId: "t1", workspaceId: "sp", runner: "runner-2", jobId, handoffId: jobId, remoteDir: "/work/alpha", openedAt: Date.UTC(2026, 11, 9) }]));
+	h.advance(3000);
+	h.tick(3000);
+	v.pick(h.cx);
+	await flush();
+	v.render(h.cx);
+	expect(h.drawn).toContain("runner-2");
+	expect(h.drawn).toContain("Starting");
+	expect(h.drawn).not.toContain("No OmO session in this tab");
+	expect(h.commands).not.toContain("ssh");
+});
+
+test("direct SSH and local sessions use the identical OmO panel, including the picker, goal, folds and copy", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const v = view as any;
+	const hud = { sessionId: "s9", host: "worker-09", cwd: "/work/한 글", provider: "cpa", model: "astra:medium", now: "waiting for your answer",
+		context: { tokens: 100, window: 400, percent: 25 }, totals: { input: 3, output: 10, cacheRead: 2, cacheWrite: 0, requests: 11 },
+		todos: [{ name: "Plan", tasks: [{ content: "Scope", status: "completed" }] },
+			{ name: "Verify", tasks: [{ content: "Check <output> & logs", status: "in_progress" }] }],
+		goal: { objective: "Ship safely", status: "active" } };
+	const base = { address: "launcher/t8", id: "s9", hud, plugins: { models: [{ provider: "cpa", id: "astra" }] } };
+	const ssh = { ...base, via: "worker-09", job: { runner: hud.host, jobId: "s9", cwd: hud.cwd, state: "running" }, report: { ssh: true, status: "blocked" } };
+	const draw = (found: object) => {
+		v.pick = () => found;
+		h.drawn.length = 0;
+		h.clicks.clear();
+		v.render(h.cx);
+		return [...h.drawn];
+	};
+	const local = draw(base);
+	expect(draw(ssh)).toEqual(local);
+	for (const text of ["OmO", "cpa", "astra:medium", "waiting for your answer", "CONTEXT", "25%", "REQUESTS", "11", "CACHE HIT", "TOKENS", "TODOS", "1/2 · 50%", "Plan", "Verify", "GOAL", "Directory", "Session ID"]) {
+		expect(h.drawn).toContain(text);
+	}
+	const text = h.drawn.join("\n");
+	expect(text).toContain("Check &lt;output&gt; &amp; logs");
+	expect(text).not.toMatch(/Read-only|LAST REPLY|Runner/);
+	const copied: string[] = [];
+	h.clicks.get("field-Session ID")?.(null, { ...h.cx, write_to_clipboard: (s: string) => copied.push(s) });
+	expect(copied).toEqual(["s9"]);
+	h.clicks.get("phase-head-0")?.(null, h.cx);
+	h.clicks.get("model-toggle")?.(null, h.cx);
+	expect(draw(ssh).join("\n")).toContain("Scope");
+	expect(v.picker).toBe(true);
+});
+
+test("a collected job shows its exit code, with no fabricated progress or stale live status", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const v = view as any;
+	v.pick = () => ({ address: "t1", id: "handoff-j", job: { runner: "worker", jobId: "j", cwd: "/sandbox/work/repo",
+		state: "failed", exitCode: 7, todo: { done: 0, total: 0 } }, report: { status: "working", message: "still running" } });
+	h.drawn.length = 0;
+	v.render(h.cx);
+	for (const text of ["Failed", "Exit 7", "Job ID", "Directory"]) expect(h.drawn).toContain(text);
+	expect(h.drawn.join("\n")).not.toMatch(/TODOS|LAST REPLY|still running|NaN|undefined|0\/0/);
+});
+
+test("identical local runner metadata does not repaint the window on every remote tick", async () => {
+	const { h } = await started(PANELS[0]!);
+	const before = h.notified;
+	h.advance(3000);
+	h.tick(3000);
+	await flush();
+	expect(h.notified - before).toBe(0);
+});
+
+test("a changed HUD during the first read schedules the new value, not a second concurrent load", async () => {
+	const h = host();
+	const panel = PANELS[0]!;
+	const view = panel.start(h) as any;
+	await flush();
+	const file = "dashboard/hud/t1.json";
+	let release!: (value: unknown) => void;
+	let calls = 0;
+	const load = () => {
+		calls++;
+		return new Promise(resolve => { release = resolve; });
+	};
+	view.cached("file", file, null, load, h.cx);
+	h.open(`${ROOT}/dashboard`)[0]?.resolve([`${ROOT}/${file}`]);
+	await flush();
+	view.cached("file", file, null, load, h.cx);
+	expect(calls).toBe(1);
+	release({ sessionId: "old" });
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	expect(view.pick(h.cx).hud.sessionId).toBe("s1");
+});
+
+test("after restart a shell can reopen its saved session once, without sending input to the shell", async () => {
+	const h = host({ shell: true });
+	const file = "C:\\Users\\한 글\\a & b.jsonl";
+	h.files.set(`${ROOT}/dashboard/resume/t1.json`, JSON.stringify({ terminal: "t1", tab: "tab", space: "sp", sessionId: "s1", sessionFile: file, cwd: "C:\\Work tree" }));
+	const view = PANELS[0]!.start(h) as any;
+	await flush();
+	for (let i = 0; i < 3; i++) { view.render(h.cx); await flush(); }
+	expect(h.launches).toEqual([]);
+	const click = h.clicks.get("resume-session");
+	expect(click).toBeDefined();
+	click!(null, h.cx);
+	click!(null, h.cx);
+	expect(h.launches).toEqual([["tab.new", { space: "sp", folder: "C:\\Work tree", argv: ["omo", "--session", file] }]]);
+});
+
+test.each([{ tab: "other" }, { sessionFile: "bad.jsonl" }, { sessionFile: "/tmp/wrong\n.jsonl" }, { terminal: "t2" }])("a shell ignores a mismatched or malformed recovery pointer %j", async patch => {
+	const h = host({ shell: true });
+	h.files.set(`${ROOT}/dashboard/resume/t1.json`, JSON.stringify({ terminal: "t1", tab: "tab", space: "sp", sessionId: "s1", sessionFile: "/s/a.jsonl", cwd: "/work", ...patch }));
+	const view = PANELS[0]!.start(h) as any;
+	await flush();
+	for (let i = 0; i < 3; i++) { view.render(h.cx); await flush(); }
+	expect(h.clicks.has("resume-session")).toBe(false);
+});
+
+test("a collected runner yields to the next local OmO and its restored shell on the same terminal", async () => {
+	const h = host({ shell: true });
+	const now = Date.UTC(2026, 11, 9);
+	const space = { paneId: "t1", workspaceId: "sp", runner: "worker", jobId: "j7", handoffId: "j7", remoteDir: "/work/repo", openedAt: now - 60_000 };
+	h.files.set(`${ROOT}/runner/spaces.json`, JSON.stringify([space]));
+	h.files.set(`${ROOT}/runner/jobs/j7/result/handoff.json`, JSON.stringify({ id: "j7", cwd: space.remoteDir, state: "ended", exitCode: 0, updatedAt: now - 50_000 }));
+	const resume = `${ROOT}/dashboard/resume/t1.json`;
+	const saved = { terminal: "t1", tab: "tab", space: "sp", sessionFile: "/s/work.jsonl", cwd: "/work", sessionId: "s1" };
+	h.files.set(resume, JSON.stringify({ ...saved, updatedAt: now - 120_000 }));
+	const view = PANELS[0]!.start(h) as any;
+	const draw = async () => { view.pick(h.cx); await flush(); return view.pick(h.cx); };
+	await flush();
+	await draw();
+	expect((await draw()).job.state).toBe("completed");
+	h.pane.program = { key: "omo", shell: false };
+	h.pane.app = "omo";
+	h.pane.status = "working";
+	expect((await draw()).hud.sessionId).toBe("s1");
+	h.files.set(resume, JSON.stringify({ ...saved, updatedAt: now }));
+	h.open(`${ROOT}/dashboard`)[0]?.resolve([resume]);
+	await flush();
+	h.pane.program = { key: "shell", shell: true };
+	h.pane.app = h.pane.status = "";
+	expect((await draw()).resume.sessionFile).toBe(saved.sessionFile);
+});
+
+test("the session builds model rows only when the picker is expanded", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const v = view as any;
+	const found = v.pick(h.cx);
+	found.plugins.models = Array.from({ length: 200 }, (_, i) => ({ provider: "test", id: `model-${i}` }));
+	found.plugins.current = { provider: "test" };
+	const draw = () => {
+		h.drawn.length = 0;
+		v.render(h.cx);
+		return h.drawn.filter(s => s.startsWith("model-")).length;
+	};
+	expect(draw()).toBe(0);
+	v.togglePicker();
+	expect(draw()).toBe(150);
 });
 
 // A stranded host read leaves the sidebar's key loading; it is read again once LOAD_MS has passed.

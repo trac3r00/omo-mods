@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { panelSource } from "./herdr-panel-source.ts";
 import { runInNewContext } from "node:vm";
 
 interface Node {
@@ -42,8 +42,7 @@ test.each([false, true])("quota separates the focused session account from routi
 	let pin: string | undefined = "a";
 	let fail = false;
 	const selectionCommands: string[][] = [];
-	const source = readFileSync(new URL("../herdr-app/mods/omo-quota/main.js", import.meta.url), "utf8")
-		.replace(/^import .* from .*;\n/gm, "").replace("export default class OmoQuota", "class OmoQuota");
+	const source = panelSource("omo-quota/main.js");
 	const Quota = runInNewContext(`${source}\nOmoQuota`, {
 		Date: class extends Date { static now() { return now; } },
 		View: class {}, div: element, image: element, h_flex: element, v_flex: element,

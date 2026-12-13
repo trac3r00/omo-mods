@@ -2,11 +2,13 @@
 // model and effort (click to pick another: a scrolling list of providers that fold open to their models, each
 // opening its effort levels), context and spend, its todo list, goal, stuck-turn watchdog and memory. Reads what omo-mods publishes for each OmO terminal under
 // <data>/dashboard (hud/, owners/, plugins/) and <data>/control/watchdog/<session>.json; the session answers each
-// request in dashboard/requests/<terminal>.result.json {id, ok, error?, at} (only its latest answer is kept).
+// request in dashboard/requests/<terminal>.result.json (latest answer plus recent receipts).
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, readTextFile, settings, theme, watchFolder, window } from "herdr";
+import { appHome, exec, focused, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, watchFolder, window, writeTextFile } from "herdr";
+import { liveSession, remoteText, sendPanelRequest } from "./remote.js";
+import { runnerProbe } from "./dashboard.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -40,7 +42,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(path => path.replaceAll("\\", "/").replace(/\/+$/, ""));
+      await onChange(paths.includes(folder.replaceAll("\\", "/")) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -59,6 +62,7 @@ async function dataDir(cx) {
 }
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
+const absolute = path => typeof path === "string" && /^(?:\/|[a-z]:[\\/]|\\\\[^\\]+\\)/i.test(path) && !/[\x00-\x1f\x7f-\x9f]/.test(path);
 const pad = (n) => String(n).padStart(2, "0");
 const clockText = (d) => `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? "AM" : "PM"}`;
 const dateText = (d) => `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
@@ -120,19 +124,33 @@ const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const hash = (text) => { let h = 0; for (const c of String(text)) h = (h * 31 + c.codePointAt(0)) | 0; return (h >>> 0).toString(36); };
 const selectable = (id, text) => TextView.html(`${id}-${hash(text)}`, `<span>${esc(text)}</span>`).selectable(true);
 
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
+const relData = (path) => path.replaceAll("\\", "/").replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
 
 // A command on machine `on` (null: this one), or, for an omo-runner session, on the runner reached from there over
 // ssh as `via` (relative paths start in the runner user's home).
 const quoteSh = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
-const run = (command, args, on, via) => via
-  ? exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", via, [command, ...args].map(quoteSh).join(" ")], { on })
-  : exec(command, args, { on });
+const run = (command, args, on, via) =>
+  exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", via, [command, ...args].map(quoteSh).join(" ")], { on });
 
-// Drops a request file for the OmO session (handled inside OmO); written whole so the session never reads half.
+/** @param {string | null} on @param {string} via @param {object} input */
+async function runnerDashboard(on, via, input) {
+  const r = await run("sh", ["-c", 'exec "$HOME/.bun/bin/bun" -e "$1" -- "$2"', "sh", runnerProbe, JSON.stringify(input)], on, via);
+  if (r.code !== 0) throw new Error("Runner unavailable");
+  return JSON.parse(r.stdout);
+}
+
+async function readRemote(path, on, via) {
+  if (!via) return remoteText(path, on);
+  const r = await run("cat", [path], on, via);
+  if (r.code === 255) throw new Error("Runner connection lost");
+  return r.code === 0 ? r.stdout : null;
+}
+
+// Local writes use the host file API; only the remote hop needs a shell.
 async function request(dir, on, id, body, via) {
-  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const folder = `${on || via ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
+  if (!via) return sendPanelRequest(folder, body, on);
+  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
   const r = await run("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], on, via);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
@@ -146,7 +164,7 @@ function parseJson(raw) {
 async function readResult(dir, on, id, via) {
   const rel = `dashboard/requests/${safe(id)}.result.json`;
   const raw = on || via
-    ? await run("cat", [`.omo/agent/omo-mods/${rel}`], on, via).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+    ? await readRemote(`.omo/agent/omo-mods/${rel}`, on, via).catch(() => null)
     : await readTextFile(`${dir}/${rel}`).catch(() => null);
   return parseJson(raw);
 }
@@ -158,7 +176,7 @@ async function readGoalStore(sessionDir, sessionId, on, via) {
   const dir = `${sessionDir}/extensions/goal`;
   const name = encodeURIComponent(sessionId);
   const text = (path) => (on || via
-    ? run("cat", [path], on, via).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+    ? readRemote(path, on, via).catch(() => null)
     : readTextFile(path).catch(() => null));
   const goal = parseJson(await text(`${dir}/${name}.json`))?.goal;
   if (!goal || typeof goal.objective !== "string" || typeof goal.status !== "string") return null;
@@ -208,7 +226,9 @@ export default class OmoSession extends View {
     // Marks matching keys for a fresh read; the panel redraws only when one of its own files moved.
     const expire = (cx, test) => {
       let any = false;
-      for (const key of this.cache.keys()) if (test(key)) { this.stale.add(key); any = true; }
+      for (const key of new Set([...this.cache.keys(), ...this.loading.keys()])) {
+        if (!this.stale.has(key) && test(key)) { this.stale.add(key); any = true; }
+      }
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
@@ -221,8 +241,9 @@ export default class OmoSession extends View {
         // moves (the footer's goal line changes with it).
         expire(cx, (key) => {
           const [kind, file, on] = key.split("|");
-          if (!changed) return !on && (kind === "file" || kind === "goal");
-          return changed.some((path) => path.endsWith(`/${file}`)) || (kind === "goal" && changed.some((path) => path.includes("/dashboard/hud/")));
+          if (on) return false;
+          if (!changed) return kind === "file" || kind === "goal";
+          return changed.some((path) => path.endsWith(`/${file}`)) || (kind === "goal" && changed.some((path) => path.endsWith(`/dashboard/hud/${safe(this.activeId ?? "")}.json`)));
         });
       });
     });
@@ -240,26 +261,32 @@ export default class OmoSession extends View {
     // Another machine's folder can't be watched from here: its files are read again every few seconds.
     cx.timer.every(3000, (cx) => {
       if (windowHidden()) return;
-      if ([...this.cache.keys()].some((key) => key.split("|")[2])) expire(cx, (key) => Boolean(key.split("|")[2]));
+      // The launcher records a space *after* opening the terminal. This directory
+      // is outside the dashboard watch, including on a local launcher.
+      for (const key of this.cache.keys()) {
+        if (key.split("|")[2] || key.startsWith("file|runner/") || key === "file|config-omo-runner.json|") this.stale.add(key);
+      }
+      // Refresh the focused files in place. Only a changed answer wakes the window.
+      this.pick(cx);
     });
   }
 
   // One async read per key ("kind|file|machine"). An expired key is read again while the last value stays shown.
   cached(kind, file, on, load, cx) {
     const key = `${kind}|${file}|${on ?? ""}`;
-    if ((!this.cache.has(key) || this.stale.has(key)) && !(this.loading.get(key) > Date.now() - LOAD_MS)) {
+    if ((!this.cache.has(key) || this.stale.has(key)) && !(this.loading.get(key)?.at > Date.now() - LOAD_MS)) {
       this.stale.delete(key);
-      const started = Date.now();
+      const started = { at: Date.now() };
       this.loading.set(key, started);
       cx.spawn(async (cx) => {
-        const value = (await load().catch(() => null)) ?? null;
+        const value = (await load(this.cache.get(key)).catch(() => this.cache.get(key))) ?? null;
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
         // A read that found what is already shown redraws nothing (each mod redraw is a whole-window redraw).
         const same = this.cache.has(key) && JSON.stringify(this.cache.get(key)) === JSON.stringify(value);
         this.cache.set(key, value);
-        if (!same) cx.notify();
+        if (!same || this.stale.has(key)) cx.notify();
       });
     }
     return this.cache.get(key);
@@ -282,7 +309,7 @@ export default class OmoSession extends View {
   }
 
   // The key the phase folds and the goal toggle are kept under: the session's id, else its terminal's.
-  sessionKey(found) { return found.hud.sessionId ?? found.owner?.sessionId ?? found.id; }
+  sessionKey(found) { return found.hud?.sessionId ?? found.owner?.sessionId ?? found.id; }
 
   // The "goal" key command (keys.json: "omo-session.goal"): shows or hides the whole goal of the session in view.
   toggleGoal(cx) {
@@ -307,6 +334,13 @@ export default class OmoSession extends View {
 
   // Sends one request and resolves with the session's answer ({ok, error?}); an unanswered request gives up after ANSWER_MS.
   ask(found, body) {
+    if (found.source) {
+      const { id, on, via, source, socket } = found;
+      if (!socket || via !== source.via) return Promise.resolve({ ok: false, error: "Runner session unavailable" });
+      return runnerDashboard(on, via, { id, file: source.file, socket, action: body })
+        .then(reply => reply?.ok ? { ok: true } : { ok: false, error: "Runner session changed or refused the request" })
+        .catch(() => ({ ok: false, error: "Runner did not confirm the change" }));
+    }
     return request(this.dir, found.on, found.id, body, found.via)
       .then((rid) => new Promise((resolve) => this.pending.set(rid, { on: found.on, via: found.via, id: found.id, resolve, at: Date.now() })))
       .catch((e) => ({ ok: false, error: e?.message ?? String(e) }));
@@ -320,7 +354,8 @@ export default class OmoSession extends View {
         const now = Date.now();
         for (const [rid, p] of [...this.pending]) {
           const res = await readResult(this.dir, p.on, p.id, p.via);
-          if (res?.id === rid) { this.pending.delete(rid); p.resolve(res); }
+          const answer = res?.id === rid ? res : res?.recent?.findLast?.(r => r?.id === rid);
+          if (answer) { this.pending.delete(rid); p.resolve(answer); }
           else if (now - p.at > ANSWER_MS) { this.pending.delete(rid); p.resolve({ ok: false, error: "no answer from the session in 20 s (is it running on the current omo-mods?)" }); }
         }
       } finally { this.settling = false; }
@@ -349,37 +384,116 @@ export default class OmoSession extends View {
   }
 
   readFile(rel, on, cx, via) {
-    return this.cached("file", rel, via ? `${on ?? ""}>${via}` : on, async () => parseJson(on || via
-      ? await run("cat", [`.omo/agent/omo-mods/${rel}`], on, via).then((r) => (r.code === 0 ? r.stdout : null))
-      : await readTextFile(`${this.dir}/${rel}`)), cx);
+    return this.cached("file", rel, via ? `${on ?? ""}>${via}` : on, async () => {
+      if (!on && !via) return parseJson(await readTextFile(`${this.dir}/${rel}`));
+      return parseJson(await readRemote(`.omo/agent/omo-mods/${rel}`, on, via));
+    }, cx);
+  }
+
+  // A direct SSH launch has no handoff publisher. Only the focused terminal's
+  // exact TUI can fill the same HUD and picker as a published local session.
+  /** @param {string} address @param {string | null} on @param {any} live @param {any} cx */
+  directSession(address, on, live, cx) {
+    const { via, file } = live.source;
+    const id = live.job.jobId;
+    const base = { address, on, id, ...live };
+    if (!/^[\w][\w.-]*(?:@[\w.-]+)?$/.test(via) || !/^[\w-]+$/.test(id)
+      || typeof file !== "string" || !file.startsWith("/") || !file.endsWith(".jsonl") || /[\0\r\n|]/.test(file)) return base;
+    const snapshot = this.cached("runner", `${id}:${file}`, `${on ?? ""}>${via}`, async (/** @type {any} */ previous) => {
+      let data;
+      try { data = await runnerDashboard(on, via, { id, file, previous: previous?.stamp }); }
+      catch {
+        return previous && { ...previous, hud: { ...previous.hud, now: "offline · last known state" }, plugins: null, socket: null };
+      }
+      if (data?.hud?.sessionId !== id || data.hud.sessionFile !== file) return null;
+      if (previous?.stamp && data.stamp === previous.stamp) {
+        data.hud.todos = previous.hud.todos;
+        if (data.hud.totals) data.hud.totals.requests = previous.hud.totals?.requests;
+      }
+      return data;
+    }, cx);
+    if (!snapshot) return { ...base, loading: snapshot === undefined };
+    const { hud, plugins, watchdog, socket } = snapshot;
+    return { ...base, via, hud, plugins, watchdog, socket };
   }
 
   // A terminal that `omo-mods runner` opened runs OmO on a runner over ssh: the launching machine's runner/spaces.json
   // names its handoff and runner, and that session publishes its files there as handoff-<id>.
-  runnerOf(on, id, cx) {
+  runnerOf(on, id, workspace, cx) {
     const spaces = this.readFile("runner/spaces.json", on, cx);
-    const space = Array.isArray(spaces) ? [...spaces].reverse().find((s) => s?.paneId === id && typeof s.handoffId === "string") : null;
-    const entry = space ? this.readFile("config-omo-runner.json", on, cx)?.runners?.find((r) => r?.name === space.runner) : null;
+    const space = Array.isArray(spaces) && [...spaces].reverse().find(s => s?.paneId === id || (on && s?.paneId === `${on}/${id}`));
+    if (!space || !/^[\w-]+$/.test(space.handoffId ?? "") || typeof space.runner !== "string") return null;
+    if (workspace && space.workspaceId !== workspace && (!on || `${on}/${space.workspaceId}` !== workspace)) return null;
+    if (space.jobId) {
+      // --no-extensions jobs have no HUD or action inbox. Use the launcher's
+      // compact probe and let its collected receipt supersede the last probe.
+      if (space.jobId !== space.handoffId || typeof space.remoteDir !== "string") return null;
+      const rows = this.readFile("runner/panel.json", on, cx);
+      const receipt = this.readFile(`runner/jobs/${space.jobId}/result/handoff.json`, on, cx);
+      const row = Array.isArray(rows) && rows.find(r => r?.runner === space.runner && r.jobId === space.jobId);
+      const ended = receipt?.id === space.jobId && receipt.cwd === space.remoteDir && receipt.state === "ended";
+      const state = ended ? (receipt.exitCode === 0 ? "completed" : "failed")
+        : row && Date.now() - row.checkedAt < 180_000 ? row.state
+        : Date.now() - space.openedAt < 180_000 ? "starting" : "unknown";
+      return { id: `handoff-${space.jobId}`, openedAt: space.openedAt, job: { ...row, state, runner: space.runner, cwd: space.remoteDir,
+        jobId: space.jobId, exitCode: ended ? receipt.exitCode : row?.exitCode, at: ended ? receipt.updatedAt : row?.checkedAt ?? space.openedAt } };
+    }
+    const runners = this.readFile("config-omo-runner.json", on, cx)?.runners;
+    const entry = Array.isArray(runners) && runners.find(r => r?.name === space.runner);
     if (!entry) return null;
     const host = entry.host ?? entry.ip ?? entry.name;
-    return { via: entry.user && !entry.host ? `${entry.user}@${host}` : host, id: `handoff-${space.handoffId}` };
+    const via = entry.user && !entry.host ? `${entry.user}@${host}` : host;
+    if (typeof via !== "string" || !via || /^-|\s|\|/.test(via)) return null;
+    return { via, id: `handoff-${space.handoffId}`, openedAt: space.openedAt };
   }
 
   pick(cx) {
     if (!this.dir) return null;
     const f = focused();
-    const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const all = panes();
+    const inTab = all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
     const now = Date.now();
-    const own = [f?.terminal, ...inTab].filter(Boolean);
-    const owners = () => (f ? monitorOwners(f.tab, panes(), (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
+    const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, terminal] = address.includes("/") ? address.split("/") : [null, address];
-      const runner = this.runnerOf(on, terminal, cx);
-      for (const [id, via] of [[terminal, null], ...(runner ? [[runner.id, runner.via]] : [])]) {
-        const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx, via);
-        if (hud && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
-          return { address, on, via, id, hud, owner: this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via), plugins: this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via) };
+      // A collected job keeps its space record. The pane can since have been
+      // reused by a local OmO, or by its restored shell after the next reboot.
+      const pane = all.find(p => p.terminal === address);
+      const live = list !== owners && liveSession(address, pane, rel => this.readFile(rel, on, cx));
+      const local = !live?.report?.ssh && (pane?.app === "omo" || pane?.program?.key === "omo");
+      const runner = list === owners || local ? null : this.runnerOf(on, terminal, f?.space, cx);
+      // A kept terminal can return as a shell. Its cached HUD isn't proof that
+      // OmO is still running; never inject input or automatically replay a command.
+      if (address === f?.terminal && pane?.program?.shell && !pane.app && !pane.status) {
+        const saved = this.readFile(`dashboard/resume/${safe(terminal)}.json`, on, cx);
+        if (saved?.terminal === terminal && (!runner || saved.updatedAt > runner.openedAt)
+          && typeof saved.sessionId === "string" && saved.sessionId && absolute(saved.sessionFile) && saved.sessionFile.endsWith(".jsonl")
+          && absolute(saved.cwd) && (!saved.space || saved.space === f.space || (on && `${on}/${saved.space}` === f.space))
+          && (!saved.tab || saved.tab === f.tab || (on && `${on}/${saved.tab}` === f.tab))
+          && (saved.tab || saved.space || pane.cwd === saved.cwd)) {
+          return { address, on, id: terminal, resume: saved, space: f.space };
         }
+        if (!runner) continue;
+      }
+      // A kept terminal can also be reused by a direct SSH session. An old
+      // receipt or a handoff for a different host cannot identify that TUI.
+      if (live?.job && (!runner || runner.job || runner.via !== live.source.via)) return this.directSession(address, on, live, cx);
+      if (runner?.job) return { address, on, ...runner, report: live?.report };
+      if (!runner && live?.report?.ssh) {
+        if (pane.app === "omo" || pane.program?.key === "omo") return { address, on, id: terminal, report: live.report };
+        continue;
+      }
+      const id = runner?.id ?? terminal, via = runner?.via ?? null;
+      const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx, via);
+      if (hud && (!live?.job || hud.sessionId === live.job.jobId) && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
+        this.activeId = id;
+        const sameSession = doc => doc?.sessionId && hud.sessionId && doc.sessionId !== hud.sessionId ? null : doc;
+        return { address, on, via, id, hud, job: null, owner: sameSession(this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via)), plugins: sameSession(this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via)) };
+      }
+      if (live?.job) return this.directSession(address, on, live, cx);
+      if (live?.report && this.cache.has(`file|dashboard/hud/${safe(id)}.json|${via ? `${on ?? ""}>${via}` : on ?? ""}`)) {
+        return { address, on, id, report: live.report };
       }
     }
     return null;
@@ -394,6 +508,36 @@ export default class OmoSession extends View {
     const clock = v_flex().items_end().flex_none()
       .child(div().text_size(20).font_semibold().child(clockText(nowDate)))
       .child(div().text_size(12).text_color(t.dim).child(dateText(nowDate)));
+    if (found?.report && !found.hud && (!found.job || found.source)) {
+      const { report, address } = found;
+      return card.child(v_flex().p(16).gap(12)
+        .child(div().text_size(16).font_semibold().child("OmO"))
+        .child(div().text_color(t.accent).child(`${address} · ${report.status || "Connected"}`))
+        .when(Boolean(report.message), el => el.child(selectable("live-status", report.message)))
+        .when(Boolean(report.cwd) && !report.ssh, el => el.child(selectable("live-cwd", report.cwd)))
+        .child(div().text_color(t.dim).text_size(13).child(found.source
+          ? found.loading ? "Connecting to OmO…" : "Could not verify the active OmO session on the runner."
+          : report.ssh
+          ? "SSH session · No matching runner snapshot. Refresh Runners on the launching machine."
+          : "Live terminal status only. This session has not published its OmO dashboard.")));
+    }
+    if (found?.resume) {
+      const { sessionId, sessionFile, cwd } = found.resume;
+      const opened = this.reopened === sessionFile;
+      return card.child(v_flex().p(16).gap(12)
+        .child(div().text_size(16).font_semibold().child("Previous OmO session"))
+        .child(selectable("resume-cwd", cwd))
+        .child(div().text_size(12).text_color(t.dim).child(selectable("resume-id", sessionId)))
+        .child(div().id("resume-session").rounded(8).p(10).bg(t.raised)
+          .when(!opened, el => el.cursor_pointer().hover(st => st.bg(t.hover)).on_click((_event, cx) => {
+            const current = this.pick(cx);
+            if (this.reopened === sessionFile || current?.resume?.sessionFile !== sessionFile || current.space !== found.space) return;
+            appRun("tab.new", { space: found.space, folder: cwd, argv: ["omo", "--session", sessionFile] });
+            this.reopened = sessionFile;
+            cx.notify();
+          }))
+          .child(opened ? "Opened in a new tab" : "Resume in a new tab")));
+    }
     if (!found) {
       return card.child(h_flex().h(50).flex_none().px(16).items_center().border_b(1).border_color(t.border).child(div().text_size(16).font_semibold().child("OmO")).child(div().flex_1()).child(clock))
         .child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
@@ -401,25 +545,57 @@ export default class OmoSession extends View {
           .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
           .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO and its session shows here.")));
     }
-    const { address, on, via, id, hud, owner, plugins } = found;
+    const { address, on, via, id, owner, plugins } = found;
+    // Isolated --no-extensions jobs only have a launcher receipt, not a TUI.
+    const receipt = !found.hud && found.job;
+    const hud = found.hud ?? {
+      cwd: receipt.cwd, host: receipt.runner, sessionName: receipt.runner, lastRunAt: receipt.at,
+      now: receipt.state.charAt(0).toUpperCase() + receipt.state.slice(1),
+      statuses: {
+        Task: receipt.title, Progress: receipt.todo?.total ? `${receipt.todo.done}/${receipt.todo.total}` : null,
+        Current: receipt.todo?.current, Reply: receipt.last,
+      },
+    };
     const now = Date.now();
+    const pill = (text, color, icon, spin) => h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(7).bg(color + "22").text_size(12.5).text_color(color)
+      .when(Boolean(icon), (el) => el.child(spin ? svg(icon).size(12).flex_none().spin(900) : svg(icon).size(12).flex_none()))
+      .child(div().truncate().max_w(280).child(text));
+    const meter = (id, pct, color, cells = 24) => h_flex().id(id).w_full().gap(2).children(Array.from({ length: cells }, (_, i) =>
+      div().flex_1().h(10).rounded(2).bg((i + 0.5) / cells * 100 <= pct ? color : t.raised)));
+    const section = (icon, label, right) => h_flex().pt(20).pb(10).gap(8).items_center()
+      .child(svg(icon).size(14).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(label))
+      .child(div().flex_1().h(1).bg(t.border))
+      .when(Boolean(right), (el) => el.child(div().flex_none().text_size(12.5).text_color(t.muted).child(right)));
+    // The copied mark belongs to the value copied: once the field shows another value (a new session), its label is back.
+    const field = (label, value, opts = {}) => { const copied = this.copied === `${label}\n${value}`; return h_flex().id(`field-${label}`).py(4).px(6).mx(-6).gap(12).items_start().rounded(6).cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .tooltip(copied ? "Copied" : "Click to copy")
+      .on_click((_e, cx) => { cx.write_to_clipboard(String(value)); this.copied = `${label}\n${value}`; cx.notify(); })
+      .child(div().w(92).flex_none().pt(1).text_size(12.5).text_color(copied ? t.ansi2 : t.dim).child(copied ? "copied ✓" : label))
+      .child(div().flex_1().min_w(0).text_size(13.5).text_color(opts.color ?? t.foreground).when(Boolean(opts.mono), (el) => el.font_family(mono))
+        .child(selectable(`fv-${label}`, value))); };
+
+    const header = (right) => h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
+      .child(div().text_size(16).font_semibold().child("OmO"))
+      .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(right));
     const pane = panes().find((p) => p.terminal === address);
     const cwd = hud.cwd ?? owner?.cwd ?? pane?.cwd ?? null;
     const sessionId = hud.sessionId ?? owner?.sessionId ?? null;
     const sessionFile = hud.sessionFile ?? owner?.sessionFile ?? null;
-    const branch = hud.branch ?? (cwd ? this.cached("branch", cwd, on, async () => {
+    const branch = hud.branch ?? (cwd && !via && !receipt ? this.cached("branch", cwd, on, async () => {
       const r = await exec("git", ["branch", "--show-current"], { cwd, on });
       return r.code === 0 ? r.stdout.trim() || null : null;
     }, cx) : null);
-    const lastRunAt = hud.lastRunAt ?? (sessionFile ? this.cached("lastrun", sessionFile, on, async () => {
+    const lastRunAt = hud.lastRunAt ?? (sessionFile && !via && (on || window()?.platform !== "windows") ? this.cached("lastrun", sessionFile, on, async () => {
       const r = await exec("stat", ["-f", "%m", sessionFile], { on });
       return r.code === 0 ? Number(r.stdout.trim()) * 1000 : null;
     }, cx) : null);
-    const host = on ?? hud.host ?? this.cached("host", "hostname", null, async () => {
-      const r = await exec("hostname", ["-s"]);
+    const host = hud.host ?? via ?? on ?? this.cached("host", "hostname", null, async () => {
+      const r = await exec("hostname", window()?.platform === "windows" ? [] : ["-s"]);
       return r.code === 0 ? r.stdout.trim() : null;
     }, cx);
-    const watchdog = sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
+    const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
     const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
     const memoryRepo = /mem:([\w.-]+)/.exec(memoryStatus ?? "")?.[1];
@@ -431,32 +607,15 @@ export default class OmoSession extends View {
 
     const nowText = hud.now || "idle";
     const control = statuses["omo-mods.control"];
-    const state = /waiting for your answer|question/i.test(nowText) ? "blocked" : /paused/i.test(nowText + (control ?? "")) ? "paused" : /^idle\b/.test(nowText) ? "idle" : "working";
-    const stateColor = state === "blocked" ? t.blocked : state === "working" ? t.working : state === "paused" ? t.ansi3 : (t.idle ?? t.dim);
+    const state = found.source && !found.socket ? "offline" : receipt ? receipt.state === "running" ? "working" : receipt.state
+      : /waiting for your answer|question/i.test(nowText) ? "blocked" : /paused/i.test(nowText + (control ?? "")) ? "paused" : /^idle\b/.test(nowText) ? "idle" : "working";
+    const stateColor = state === "blocked" ? t.blocked : state === "working" ? t.working : state === "paused" ? t.ansi3 : state === "offline" || state === "failed" ? t.ansi1 : (t.idle ?? t.dim);
     const level = (pct) => (pct >= 80 ? t.ansi1 : pct >= 50 ? t.ansi3 : t.ansi2);
 
-    const pill = (text, color, icon, spin) => h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(7).bg(color + "22").text_size(12.5).text_color(color)
-      .when(Boolean(icon), (el) => el.child(spin ? svg(icon).size(12).flex_none().spin(900) : svg(icon).size(12).flex_none()))
-      .child(div().truncate().max_w(280).child(text));
-    const meter = (id, pct, color, cells = 24) => h_flex().id(id).w_full().gap(2).children(Array.from({ length: cells }, (_, i) =>
-      div().flex_1().h(10).rounded(2).bg((i + 0.5) / cells * 100 <= pct ? color : t.raised)));
-    const section = (icon, label, right) => h_flex().pt(20).pb(10).gap(8).items_center()
-      .child(svg(icon).size(14).flex_none().text_color(t.dim))
-      .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(label))
-      .child(div().flex_1().h(1).bg(t.border))
-      .when(Boolean(right), (el) => el.child(div().flex_none().text_size(12.5).text_color(t.muted).child(right)));
     const tile = (id, label, value, sub, color) => v_flex().id(id).flex_1().min_w(0).p(12).gap(3).rounded(10).border_1().border_color(t.border).bg(t.surface)
       .child(div().text_size(11.5).font_medium().text_color(t.dim).child(label))
       .child(div().text_size(22).font_semibold().text_color(color ?? t.foreground).truncate().child(value))
       .child(div().text_size(12).text_color(t.dim).truncate().child(sub ?? ""));
-    // The copied mark belongs to the value copied: once the field shows another value (a new session), its label is back.
-    const field = (label, value, opts = {}) => { const copied = this.copied === `${label}\n${value}`; return h_flex().id(`field-${label}`).py(4).px(6).mx(-6).gap(12).items_start().rounded(6).cursor_pointer()
-      .hover((st) => st.bg(t.hover))
-      .tooltip(copied ? "Copied" : "Click to copy")
-      .on_click((_e, cx) => { cx.write_to_clipboard(String(value)); this.copied = `${label}\n${value}`; cx.notify(); })
-      .child(div().w(92).flex_none().pt(1).text_size(12.5).text_color(copied ? t.ansi2 : t.dim).child(copied ? "copied ✓" : label))
-      .child(div().flex_1().min_w(0).text_size(13.5).text_color(opts.color ?? t.foreground).when(Boolean(opts.mono), (el) => el.font_family(mono))
-        .child(selectable(`fv-${label}`, value))); };
 
     const sessionLevel = plugins?.current?.thinking ?? hud.thinking ?? null;
     const heroLevel = sessionLevel && !String(hud.model ?? "").endsWith(`:${sessionLevel}`) ? sessionLevel : null;
@@ -466,21 +625,22 @@ export default class OmoSession extends View {
         .child(div().size(44).flex_none().rounded(10).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center().child(pic))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(17).font_semibold().truncate().child(hud.sessionName || "OmO session"))
-          .child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
+          .when(!receipt, row => row.child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
             .hover((st) => st.text_color(t.foreground))
             .on_click((_e, cx) => { this.togglePicker(); cx.notify(); })
             .child(div().truncate().child(hud.model ?? "?"))
             .when(Boolean(heroLevel), (el) => el.child(div().flex_none().text_color(t.dim).child(`· ${heroLevel}`)))
             .child(svg(`mods/workspace-chrome/chevron-${this.picker ? "down" : "right"}.svg`).size(11).flex_none())
-            .when(Boolean(hud.fastMode), (el) => el.child(pill("fast", t.ansi3)))))
+            .when(Boolean(hud.fastMode), (el) => el.child(pill("fast", t.ansi3))))))
         .child(clock))
       .child(h_flex().gap(6).items_center().flex_wrap()
         .child(pill(nowText, stateColor, state === "working" ? "mods/workspace-chrome/spinner.svg" : null, state === "working"))
+        .when(Number.isInteger(receipt?.exitCode), el => el.child(pill(`Exit ${receipt.exitCode}`, receipt.exitCode ? t.ansi1 : t.ansi2)))
         .when(Boolean(branch), (el) => el.child(pill(branch, t.accent, "mods/workspace-chrome/git-branch.svg")))
         .when(Boolean(control) && state !== "paused", (el) => el.child(pill(control, t.ansi3)))
         .when(Boolean(statuses.aside), (el) => el.child(pill(statuses.aside, t.ansi6))));
 
-    const models = plugins?.models ?? [];
+    const models = this.picker ? plugins?.models ?? [] : [];
     const current = plugins?.current ?? {};
     const currentLevel = current.thinking ?? hud.thinking ?? null;
     const levels = Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : [];
@@ -549,7 +709,7 @@ export default class OmoSession extends View {
     // it nor the card may shrink; the wheel stops here so the body behind it never takes the scroll.
     const note = models.length === 0 || matches.length === 0 || hidden > 0;
     const listHeight = Math.min(380, 8 + groups.length * 32 + (this.expanded ? 76 : 0) + (note ? 44 : 0));
-    const picker = v_flex().id("model-picker").flex_none().mt(10).rounded(10).border_1().border_color(t.accent + "55").bg(t.surface).overflow_hidden()
+    const picker = this.picker && v_flex().id("model-picker").flex_none().mt(10).rounded(10).border_1().border_color(t.accent + "55").bg(t.surface).overflow_hidden()
       .child(div().id("picker-search").m(10).h(34).px(12).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.pickerSearch).h_full().w_full().text_size(13.5).text_color(t.foreground)))
       .child(v_flex().id("picker-list").h(listHeight).min_h(0).flex_none().overflow_y_scrollbar().mode("always").px(6).pb(8)
@@ -561,16 +721,16 @@ export default class OmoSession extends View {
 
     const where = v_flex().pt(14)
       .child(field("Directory", cwd ? cwd.replace(home(), "~") : "?", { mono: true }))
-      .child(field("Session ID", sessionId ?? "?", { mono: true, color: t.muted }))
+      .child(field(receipt ? "Job ID" : "Session ID", receipt ? receipt.jobId : sessionId ?? "?", { mono: true, color: t.muted }))
       .child(field("Last run", typeof lastRunAt === "number" ? `${ago(now - lastRunAt)} · ${clockText(new Date(lastRunAt))}` : state === "working" ? "running now" : "?"))
       .child(field("Machine", `${host ?? "?"} · ${address}${zone() ? ` · ${zone()}` : ""}`, { color: t.muted }))
-      .child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted }));
+      .when(!receipt, el => el.child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted })));
 
     const ctxPct = typeof hud.context?.percent === "number" ? hud.context.percent : null;
     const totals = hud.totals;
     const prompt = totals ? totals.input + totals.cacheRead + totals.cacheWrite : 0;
     const sessionHit = prompt > 0 ? (totals.cacheRead / prompt) * 100 : null;
-    const usage = v_flex()
+    const usage = receipt ? null : v_flex()
       .child(section("mods/workspace-chrome/monitor.svg", "CONTEXT", ctxPct === null ? "" : `${compact(hud.context.tokens)} / ${compact(hud.context.window)}`))
       .when(ctxPct !== null, (el) => el.child(h_flex().gap(14).items_center()
         .child(div().flex_none().w(76).text_size(28).font_semibold().text_color(level(ctxPct)).child(`${ctxPct.toFixed(0)}%`))
@@ -601,7 +761,7 @@ export default class OmoSession extends View {
     const foldAll = (open) => (_e, cx) => { this.setPhases(sessionKey, phases.map((x) => [x.p.name, open])); cx.notify(); };
     const foldLink = (id, label, enabled, action) => div().id(id).flex_none().text_size(12).text_color(enabled ? t.dim : t.dim + "66")
       .when(enabled, (el) => el.cursor_pointer().hover((st) => st.text_color(t.foreground)).on_click(action)).child(label);
-    const todoView = v_flex()
+    const todoView = receipt ? null : v_flex()
       .child(section("mods/omo-tabs/list-checks.svg", "TODOS", tasks.length ? `${done}/${tasks.length} · ${Math.round(done / tasks.length * 100)}%` : "")
         .when(phases.length > 1, (el) => el
           .child(foldLink("todos-expand", "Expand all", phases.some((x) => !x.open), foldAll(true)))
@@ -686,15 +846,13 @@ export default class OmoSession extends View {
         .child(div().flex_1().min_w(0).pt(2).text_size(13).text_color(t.muted).child(selectable(`status-${k}`, v))))));
 
     return card
-      .child(h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
-        .child(div().text_size(16).font_semibold().child("OmO"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(`${hud.provider ?? ""}`)))
+      .child(header(hud.provider ?? ""))
       .child(v_flex().id("omo-session-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
         .child(hero)
-        .when(this.picker, (el) => el.child(picker))
-        .when(Boolean(this.pickerNote), (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
+        .when(this.picker && !receipt, (el) => el.child(picker))
+        .when(Boolean(this.pickerNote) && !receipt, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
           .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
           .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
-        .child(where).child(usage).child(todoView).child(goalView).child(watchdogView).child(memoryView).child(statusView));
+        .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(memoryView).child(statusView));
   }
 }

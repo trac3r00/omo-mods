@@ -6,6 +6,7 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, focused, home, notify, panes, readTextFile, theme, watchFolder, window } from "herdr";
+import { remoteText } from "./remote.js";
 
 // Redraws stop while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
@@ -20,6 +21,9 @@ const LOAD_MS = 10_000;
 // nothing for QUIET_MS is cancelled and armed again.
 const QUIET_MS = 15_000;
 const RETRY_MS = 5_000;
+// Windows watchers report canonical paths (including the extended-length prefix); auth watches the parent.
+/** @param {string} path */
+const watchPath = (path) => path.replaceAll("\\", "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\//, "").replace(/\/+$/, "").replace(/\/[^/]+\/\.\.$/, "");
 function keepWatching(cx, folder, onChange) {
   let watch = null;
   let heard = Date.now();
@@ -31,7 +35,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(watchPath);
+      await onChange(paths.includes(watchPath(folder)) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -146,7 +151,15 @@ export default class OmoQuota extends View {
       });
     });
     cx.timer.every(30000, (cx) => windowHidden() || cx.notify());
-    cx.timer.every(3000, (cx) => { if (windowHidden()) return; this.checkUsage?.(cx); this.checkAuth?.(cx); cx.notify(); });
+    cx.timer.every(3000, (cx) => { if (windowHidden()) return; this.checkUsage?.(cx); this.checkAuth?.(cx); this.refreshAccount(cx); });
+  }
+
+  // Poll the focused session without redrawing for unchanged files or HUD heartbeats.
+  /** @param {import("gpui-kit").Context} cx */
+  refreshAccount(cx) {
+    const next = this.pick(cx);
+    const prev = this.currentAccount;
+    if (next?.provider !== prev?.provider || next?.name !== prev?.name || next?.on !== prev?.on) cx.notify();
   }
 
   sessionRead(key, load, cx) {
@@ -155,7 +168,7 @@ export default class OmoQuota extends View {
       cx.spawn(async (cx) => {
         try { this.sessionCache.set(key, await load()); }
         catch { this.sessionCache.set(key, null); }
-        finally { this.sessionReadAt.set(key, Date.now()); this.sessionLoading.delete(key); cx.notify(); }
+        finally { this.sessionReadAt.set(key, Date.now()); this.sessionLoading.delete(key); this.refreshAccount(cx); }
       });
     }
     return this.sessionCache.get(key);
@@ -169,27 +182,44 @@ export default class OmoQuota extends View {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const hud = this.sessionRead(`hud|${address}`, async () => {
         const rel = `dashboard/hud/${id.replace(/[^\w.-]/g, "_")}.json`;
-        return on ? parseJsonSafe(await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => r.code === 0 ? r.stdout : null)) : readJson(`${this.root}/${rel}`);
+        return on ? parseJsonSafe(await remoteText(`.omo/agent/omo-mods/${rel}`, on)) : readJson(`${this.root}/${rel}`);
       }, cx);
       if (!hud || typeof hud.updatedAt !== "number" || Date.now() - hud.updatedAt >= 24 * 3600_000) continue;
       if (hud.account?.provider === hud.provider) return { ...hud.account, on };
       // Existing sessions cannot be reloaded: consult their already-published session identity.
       const owner = !hud.sessionId ? this.sessionRead(`owner|${address}`, async () => {
         const rel = `dashboard/owners/${id.replace(/[^\w.-]/g, "_")}.json`;
-        return on ? parseJsonSafe(await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => r.code === 0 ? r.stdout : null)) : readJson(`${this.root}/${rel}`);
+        return on ? parseJsonSafe(await remoteText(`.omo/agent/omo-mods/${rel}`, on)) : readJson(`${this.root}/${rel}`);
       }, cx) : null;
       const sessionId = hud.sessionId || owner?.sessionId;
       if (!sessionId || !hud.provider) return null;
       const identity = this.sessionRead(`identity|${address}|${sessionId}`, async () => {
-        const result = await exec("sh", ["-c", 'hash=$(printf %s "$1" | shasum -a 256); hash=${hash%% *}; cat "$2/usage/session-$hash.json"', "sh", sessionId, on ? ".omo/agent/omo-mods" : this.root], { on });
-        return result.code === 0 ? parseJsonSafe(result.stdout) : null;
+        const root = on ? ".omo/agent/omo-mods" : this.root;
+        const readIdentity = async (path) => on ? parseJsonSafe(await remoteText(path, on)) : readJson(path);
+        if (this.identityPath?.id === sessionId && this.identityPath.on === on) return readIdentity(this.identityPath.path);
+        if (on || typeof window !== "function" || window()?.platform !== "windows") {
+          try {
+            const result = await exec("sh", ["-c", 'hash=$(printf %s "$1" | shasum -a 256); hash=${hash%% *}; cat "$2/usage/session-$hash.json"', "sh", sessionId, root], { on });
+            return result.code === 0 ? parseJsonSafe(result.stdout) : null;
+          } catch (error) {
+            if (!on || !/cannot start sh\b|spawn sh ENOENT/i.test(String(error))) throw error;
+          }
+        }
+        // Only the Windows identity file changes. Hash its session ID once, not every poll.
+        const result = await exec(on ? "bun.exe" : this.paths.bunPath || "bun.exe", ["-e",
+          'console.log(new Bun.CryptoHasher("sha256").update(process.argv[1]).digest("hex"))', "--", sessionId], { on });
+        const hash = result.stdout.trim();
+        if (result.code !== 0 || !/^[a-f0-9]{64}$/.test(hash)) return null;
+        const path = `${root}/usage/session-${hash}.json`;
+        this.identityPath = { id: sessionId, on, path };
+        return readIdentity(path);
       }, cx);
       let selected = identity?.providers?.[hud.provider]?.lastUsed;
       // Claude: the engine records the account each session's last turn ran on beside the session file.
       if (typeof selected !== "string" && hud.provider === "anthropic-subscription" && typeof hud.sessionFile === "string") {
         const binding = this.sessionRead(`binding|${address}|${hud.sessionFile}`, async () => {
           const path = `${hud.sessionFile}.claude-sdk-oauth-binding.json`;
-          return on ? parseJsonSafe(await exec("cat", [path], { on }).then((r) => r.code === 0 ? r.stdout : null)) : readJson(path);
+          return on ? parseJsonSafe(await remoteText(path, on)) : readJson(path);
         }, cx);
         selected = binding?.sessionId === sessionId ? binding.accountName : undefined;
       }

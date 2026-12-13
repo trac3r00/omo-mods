@@ -33,21 +33,29 @@ export function herdrHost(env: NodeJS.ProcessEnv = process.env, argv: readonly s
 	return undefined;
 }
 
-function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
-	for (const dir of (env.PATH ?? "").split(delimiter)) {
+function onPath(name: string, env: NodeJS.ProcessEnv, windows: boolean): string | undefined {
+	for (const entry of (env.PATH ?? env.Path ?? "").split(windows ? ";" : delimiter)) {
+		const dir = windows ? entry.replace(/^"(.*)"$/, "$1") : entry;
 		if (!dir) continue;
-		const candidate = join(dir, name);
+		const candidate = join(dir, windows ? `${name}.exe` : name);
 		if (existsSync(candidate)) return candidate;
 	}
 	return undefined;
 }
 
-export function hcBin(env: NodeJS.ProcessEnv = process.env): string {
-	return env.HC_BIN_PATH || onPath("hc", env) || onPath("herdr-core", env) || join(homedir(), ".local", "bin", "herdr-core");
+function defaultBin(name: string, env: NodeJS.ProcessEnv, windows: boolean): string {
+	if (!windows) return join(homedir(), ".local", "bin", name);
+	return join(env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "Programs", name, `${name}.exe`);
 }
 
-export function herdrAppBin(env: NodeJS.ProcessEnv = process.env): string {
-	return env.HERDR_APP_BIN_PATH || onPath("herdr-app", env) || join(homedir(), ".local", "bin", "herdr-app");
+export function hcBin(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
+	const windows = platform === "win32";
+	return env.HC_BIN_PATH || onPath("hc", env, windows) || onPath("herdr-core", env, windows) || defaultBin("herdr-core", env, windows);
+}
+
+export function herdrAppBin(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
+	const windows = platform === "win32";
+	return env.HERDR_APP_BIN_PATH || onPath("herdr-app", env, windows) || defaultBin("herdr-app", env, windows);
 }
 
 export function hasApp(): boolean {
@@ -449,7 +457,7 @@ export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) =>
 				const ratio = flag(rest, "--ratio");
 				const created: unknown = JSON.parse(await hc(["run", "--bg", "--json", "--label", `herdr.space=${space}`, ...(tab ? ["--label", `herdr.tab=${tab}`] : []),
 					"--label", `omo.split.from=${from}`, "--label", `omo.split.direction=${direction}`, ...(ratio !== undefined ? ["--label", `omo.split.ratio=${ratio}`] : []),
-					"--label", `omo.owner=${from}`, "--", process.env.SHELL || "/bin/zsh"]));
+					"--label", `omo.owner=${from}`, "--", process.env.SHELL || (process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : "/bin/zsh")]));
 				const address = isRecord(created) && typeof created.address === "string" ? created.address : undefined;
 				if (!address) throw new Error("hc did not report the new terminal");
 				return ok({ pane: { pane_id: address } });

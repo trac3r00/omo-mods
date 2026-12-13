@@ -1,16 +1,22 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, posix, relative, win32 } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
-const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs"];
+const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs"];
 
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
 const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web"), join("mods", "omo-tabs", "web.svg"), join("mods", "omo-tabs", "layout.svg")];
 
-export function herdrAppHome(env: NodeJS.ProcessEnv = process.env): string {
-	return env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
+function userHome(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+	return (platform === "win32" ? env.USERPROFILE : env.HOME) || homedir();
+}
+
+/** Mirrors Herdr's mods::app_dir on every OS, including Windows. */
+export function herdrAppHome(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+	const path = platform === "win32" ? win32 : posix;
+	return env.HERDR_APP_HOME || path.join(env.XDG_CONFIG_HOME || path.join(userHome(env, platform), ".config"), "herdr-app");
 }
 
 function listFiles(dir: string): string[] {
@@ -23,27 +29,55 @@ function listFiles(dir: string): string[] {
  * a mod on every save, so each file lands through a hidden temp file (which Herdr ignores) and a rename. Does
  * nothing when Herdr.app has no home folder yet.
  */
-export function installAppMods(dataDir: string, options: { source?: string; target?: string } = {}): string[] {
+export function installAppMods(dataDir: string, options: { source?: string; target?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): string[] {
+	const { env = process.env, platform = process.platform } = options;
 	const source = options.source ?? join(extensionPackageRoot(), "herdr-app");
-	const target = options.target ?? herdrAppHome();
+	const target = options.target ?? herdrAppHome(env, platform);
 	if (!existsSync(target) || !existsSync(source)) return [];
 	// Only what Herdr.app loads is installed; tools/ (handler sources, reports) stays in the package.
-	const wanted = new Map(listFiles(source).map((path) => [relative(source, path), path] as const).filter(([rel]) => /^(mods|layouts|themes)\//.test(rel)).map(([rel, path]) => [rel, readFileSync(path)]));
-	for (const mod of READS_DATA) wanted.set(join("mods", mod, "paths.json"), Buffer.from(`${JSON.stringify({
-		dataDir,
-		...(mod === "omo-quota" || mod === "omo-runners" ? {
-			cliPath: existsSync(join(dirname(source), "bin", "omo-mods.ts"))
-				? join(dirname(source), "bin", "omo-mods.ts") : join(dirname(source), "dist", "bin", "omo-mods.js"),
-			bunPath: join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "bin", "bun"),
-		} : {}),
-	})}\n`));
+	const wanted = new Map<string, Buffer>();
+	for (const entry of readdirSync(source, { withFileTypes: true })) {
+		if (!entry.isDirectory() || !["mods", "layouts", "themes"].includes(entry.name)) continue;
+		for (const file of listFiles(join(source, entry.name))) {
+			// `herdr-app check` generates these locally. Copying them over the host's
+			// own versions reloads every panel, even when no mod has changed.
+			if (entry.name === "mods" && ["gpui-kit.d.ts", "jsconfig.json"].includes(basename(file))) continue;
+			wanted.set(relative(source, file), readFileSync(file));
+		}
+	}
+	// Panels match slash-separated data roots for remote reads. Local exec takes native paths as separate arguments.
+	const windows = platform === "win32";
+	const path = windows ? win32 : posix;
+	const data = { dataDir: windows ? dataDir.replaceAll("\\", "/") : dataDir };
+	const devCli = join(dirname(source), "bin", "omo-mods.ts");
+	const cli = {
+		...data,
+		cliPath: existsSync(devCli) ? path.normalize(devCli) : path.join(dirname(source), "dist", "bin", "omo-mods.js"),
+		bunPath: path.join(env.BUN_INSTALL || path.join(userHome(env, platform), ".bun"), "bin", windows ? "bun.exe" : "bun"),
+	};
+	for (const mod of READS_DATA) {
+		const paths = mod === "omo-quota" || mod === "omo-runners" ? cli : data;
+		wanted.set(join("mods", mod, "paths.json"), Buffer.from(`${JSON.stringify(paths)}\n`));
+	}
+	const transport = wanted.get(join("mods", "omo-session", "remote.js"));
+	if (transport) {
+		for (const mod of READS_DATA) {
+			const dir = join("mods", mod);
+			if (["main.js", "session.js"].some(file => wanted.get(join(dir, file))?.includes('from "./remote.js"'))) {
+				wanted.set(join(dir, "remote.js"), transport);
+			}
+		}
+	}
 	const written: string[] = [];
 	for (const path of RETIRED) {
 		if (!existsSync(join(target, path))) continue;
 		rmSync(join(target, path), { recursive: true, force: true });
 		written.push(path);
 	}
-	for (const [path, content] of wanted) {
+	// The host hot-reloads immediately. Publish imports before any consumer.
+	const priority = (file: string) => ["remote.js", "dashboard.js"].includes(basename(file)) ? 0 : 1;
+	const ordered = [...wanted].sort(([a], [b]) => priority(a) - priority(b));
+	for (const [path, content] of ordered) {
 		const dest = join(target, path);
 		if (existsSync(dest) && readFileSync(dest).equals(content)) continue;
 		mkdirSync(dirname(dest), { recursive: true });

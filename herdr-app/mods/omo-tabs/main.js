@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, exec, home, readTextFile, watchFolder } from "herdr";
+import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, appHome, exec, home, readTextFile, watchFolder } from "herdr";
 
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
 
@@ -13,9 +13,15 @@ class RenderPanes {
     this.owned = parseJson(localStorage.getItem("renderPanes")) ?? {};
     cx.spawn(async (cx) => {
       const raw = await Promise.race([readTextFile(`${appHome()}/mods/omo-tabs/paths.json`).catch(() => null), cx.sleep(10_000).then(() => null)]);
-      this.dir = `${parseJson(raw)?.dataDir || `${home()}/.omo/agent/omo-mods`}/render`;
+      this.root = parseJson(raw)?.dataDir || `${home()}/.omo/agent/omo-mods`;
+      this.dir = `${this.root}/render`;
+      cx.notify();
       // A watch on a missing folder fails and retries slowly, which would delay the first pane.
-      await exec("mkdir", ["-p", this.dir]).catch(() => null);
+      if (window()?.platform === "windows") {
+        const encoded = encodeURIComponent(this.dir).replaceAll("'", "%27");
+        await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+          `[void][IO.Directory]::CreateDirectory([Uri]::UnescapeDataString('${encoded}'))`]).catch(() => {});
+      } else await exec("mkdir", ["-p", this.dir]).catch(() => {});
       await this.scan(true);
       cx.timer.every(3000, () => { this.reap(); });
       for (;;) {
@@ -90,12 +96,56 @@ export default class Tabs extends View {
     this.pressed = null;
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.omoPanes = new Set();
+    /** @type {{ key: string, ready: boolean } | null} */
+    this.runnerProbe = null;
+  }
+
+  // The launching machine, not the runner, records the terminal and space in its own namespace.
+  /** @param {import("herdr").SpaceInfo} space @param {import("gpui-kit").Context} cx */
+  runnerPane(space, cx) {
+    const f = focused();
+    const pane = f?.space === space.id && !f.shown && f.terminal && panes().find(p =>
+      p.pane === f.pane && p.tab === f.tab && p.terminal === f.terminal && p.program?.key === "ssh");
+    if (!pane || !this.renderPanes.root || this.omoPanes.has(pane.pane)) { this.runnerProbe = null; return null; }
+    const address = f.terminal;
+    const [machine, terminal] = address.includes("/") ? address.split("/") : [null, address];
+    const on = space.machine || machine;
+    if (machine && machine !== on) return null;
+    const prefix = on ? `${on}/` : "";
+    const workspace = space.id.startsWith(prefix) ? space.id.slice(prefix.length) : space.id;
+    const key = `${space.id}|${pane.pane}|${address}`;
+    if (this.runnerProbe?.key === key) return this.runnerProbe.ready ? pane : null;
+    const probe = { key, ready: false };
+    this.runnerProbe = probe;
+    const current = () => this.runnerProbe === probe && focused()?.terminal === address && focused()?.space === space.id;
+    const path = `${on ? ".omo/agent/omo-mods" : this.renderPanes.root}/runner/spaces.json`;
+    /** @param {import("gpui-kit").AsyncContext} cx */
+    const check = async (cx, retry = true) => {
+      const records = parseJson(await readTextFile(path, { on }).catch(() => ""));
+      if (!current()) return;
+      const row = Array.isArray(records) && records.slice().reverse().find(r => r?.paneId === terminal || r?.paneId === address);
+      const age = Date.now() - row?.openedAt;
+      if (row && (row.workspaceId === workspace || row.workspaceId === space.id) &&
+          typeof row.runner === "string" && row.runner.trim() && typeof row.handoffId === "string" && /^[\w-]+$/.test(row.handoffId) &&
+          typeof row.openedAt === "number" && age >= -60_000 && age < 24 * 3600_000) {
+        probe.ready = true;
+        cx.notify();
+      } else if (retry) {
+        // openSpace publishes after starting ssh. Retry that race once, not on every draw.
+        cx.timer.after(1500, cx => { if (current()) return check(cx, false); });
+      }
+    };
+    cx.spawn(check);
+    return null;
   }
 
   // An OmO pane seen for the first time (a launch, or the first frame after Herdr starts) opens the OmO panel once.
-  revealOmo(space, shown, panel, body) {
+  /** @param {import("gpui-kit").Context} cx */
+  revealOmo(space, shown, panel, body, cx) {
     if (!space || !panel || this.pending) return;
     const fresh = panes().filter(p => (p.program?.key === "omo" || p.app === "omo") && shown.some(tab => tab.id === p.tab) && !this.omoPanes.has(p.pane));
+    const runner = this.runnerPane(space, cx);
+    if (runner) fresh.push(runner);
     if (fresh.length === 0) return;
     for (const p of fresh) this.omoPanes.add(p.pane);
     if (!panel.hidden && body?.active === "omo") return;
@@ -165,7 +215,7 @@ export default class Tabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "runners", "plugins"];
     this.syncPanel(space, panel, body, enabled);
-    this.revealOmo(space, shown, panel, body);
+    this.revealOmo(space, shown, panel, body, cx);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)

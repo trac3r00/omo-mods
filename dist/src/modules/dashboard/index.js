@@ -10,7 +10,7 @@ import { showAgentPane, syncAgentPanes } from "./agents.js";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.js";
 import { closeSessionPanes, pruneStaleDashboardData, restartSessionPanes } from "./teardown.js";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
-import { HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.js";
+import { clearResume, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.js";
 import { followGoalHud, readGoalHud, readSessionAccount, writeHud } from "./hud.js";
 import { isRecord } from "../usage/util.js";
 import { SessionLogFollower, todosFromPayload } from "./log.js";
@@ -570,6 +570,15 @@ export default function dashboardModule(pi, _hub) {
         // A reload or a switch to another session keeps the panes for the next session_start; a quit takes them along.
         if (event.reason !== "quit" || !dataDir || !inHerdr())
             return;
+        const pane = selfPane();
+        if (pane && pane === process.env.HC_TERMINAL_ID) {
+            try {
+                clearResume(dataDir, pane, process.pid);
+            }
+            catch (error) {
+                health.recordError("clear Herdr resume pointer", error);
+            }
+        }
         const { errors } = await closeSessionPanes(new Herdr(), dataDir);
         for (const error of errors)
             health.recordError("agent tabs at quit", error);

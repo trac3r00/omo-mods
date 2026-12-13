@@ -70,6 +70,21 @@ export function statusCachePath(dataDir: string): string {
 
 export function writeStatusCache(dataDir: string, statuses: readonly RunnerStatus[], at = Date.now()): void {
 	writeJsonAtomic(statusCachePath(dataDir), { at, statuses });
+	// Herdr can read at most 1 MiB. A fleet's status.json includes transcripts and
+	// log tails, so publish only the fields for jobs attached to this launcher's panes.
+	const jobs = readSpaces(spacesPath(dataDir)).flatMap(({ runner, jobId, remoteDir }) => {
+		if (!jobId) return [];
+		const host = statuses.find(s => s.runner.name === runner);
+		if (!host) return [];
+		const session = host.sessions.find(s => s.id === jobId && s.cwd === remoteDir);
+		const handoff = host.handoffs?.find(h => h.id === jobId && h.cwd === remoteDir);
+		const exitCode = handoff?.exitCode ?? session?.exitCode;
+		const state = !host.up ? "offline" : handoff?.state === "ended" ? (exitCode === 0 ? "completed" : "failed")
+			: handoff ? (handoff.alive ? "running" : "interrupted") : session?.live ? "running" : "unknown";
+		return [{ runner, jobId, state, exitCode, checkedAt: host.checkedAt, title: session?.title.slice(0, 160),
+			last: session?.last.slice(0, 320), lastAt: session?.lastAt, todo: session?.todo }];
+	});
+	if (jobs.length) writeJsonAtomic(join(dataDir, "runner", "panel.json"), jobs);
 }
 
 export function readStatusCache(dataDir: string): { at: number; statuses: RunnerStatus[] } | undefined {

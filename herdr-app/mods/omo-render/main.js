@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { appHome, exec, home, props, readTextFile, theme, watchFolder } from "herdr";
+import { appHome, home, props, readTextFile, theme, watchFolder, writeTextFile } from "herdr";
 
 const LOAD_MS = 10_000;
 const RETRY_MS = 5_000;
@@ -69,10 +69,16 @@ export default class Render extends View {
       return;
     }
     const result = { id: this.view.id, action: binding.action, params, state: this.view.state, at: Date.now() };
-    const script = 'mkdir -p "$1" && printf %s "$2" > "$1/.result.tmp" && mv "$1/.result.tmp" "$1/result.json"';
-    const r = await exec("sh", ["-c", script, "sh", this.dir, JSON.stringify(result)]).catch((e) => ({ code: 1, stderr: String(e) }));
-    if (r.code !== 0) this.error = `Couldn't send the answer: ${r.stderr?.trim() || "unknown error"}`;
-    else this.done = true;
+    try {
+      // showView removes the previous result; never overwrite another pane's answer.
+      await writeTextFile(`${this.dir}/result.json`, JSON.stringify(result), null);
+      if (this.view?.id !== result.id) return;
+      this.error = null;
+      this.done = true;
+    } catch (error) {
+      if (this.view?.id !== result.id || this.done) return;
+      this.error = `Couldn't send the answer: ${error?.message ?? error}`;
+    }
     cx.notify();
   }
 

@@ -8,6 +8,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { appHome, exec, focused, home, notify, panes, props, readTextFile, settings, theme, watchFolder, window as appWindow } from "herdr";
+import { remoteText, sendPanelRequest } from "./remote.js";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => appWindow()?.visible === false;
@@ -33,6 +34,8 @@ const KINDS = ["user", "text", "thinking", "tool", "error", "status"];
 // nothing for QUIET_MS is cancelled and armed again.
 const QUIET_MS = 15_000;
 const RETRY_MS = 5_000;
+/** @param {string} path */
+const watchPath = (path) => path.replaceAll("\\", "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\//, "").replace(/\/+$/, "");
 function keepWatching(cx, folder, onChange) {
   let watch = null;
   let heard = Date.now();
@@ -44,7 +47,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(watchPath);
+      await onChange(paths.includes(watchPath(folder)) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -67,34 +71,45 @@ async function dataDir(cx) {
 
 const safe = (id) => String(id).replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, REL);
+/** @param {string} path */
+const relData = (path) => path.replaceAll("\\", "/").replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/i, REL);
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
 
-// Drops a request file for the OmO session; written whole (temp file + rename) so the session never reads half.
-async function request(dir, on, id, body) {
-  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function request(dir, on, id, body) {
   const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
-  const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
-  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
-  return rid;
+  return sendPanelRequest(folder, body, on);
 }
 
-// A file under the data folder, here or on another machine; `big` also tries cat here (readTextFile stops at 1 MiB).
+// Herdr has no directory listing and limits text reads to 1 MiB. Keep paths out of PowerShell syntax.
+/** @param {string} path @param {string} script */
+function windowsRead(path, script) {
+  const encoded = encodeURIComponent(path).replaceAll("'", "%27");
+  const setup = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $p=[Uri]::UnescapeDataString('${encoded}'); `;
+  return exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", setup + script]);
+}
+
 async function readData(dir, on, rel, big = false) {
-  if (on) {
-    const r = await exec("cat", [`${REL}/${rel}`], { on }).catch(() => null);
-    return r && r.code === 0 ? r.stdout : null;
+  if (on) return remoteText(`${REL}/${rel}`, on).catch(() => null);
+  const path = `${dir}/${rel}`;
+  try { return await readTextFile(path); }
+  catch {
+    if (!big) return null;
+    const r = await (appWindow()?.platform === "windows"
+      ? windowsRead(path, "[Console]::Write([IO.File]::ReadAllText($p))")
+      : exec("cat", [path])).catch(() => ({ code: 1, stdout: "" }));
+    return r?.code === 0 ? r.stdout : null;
   }
-  const text = await readTextFile(`${dir}/${rel}`).catch(() => null);
-  if (text !== null || !big) return text;
-  const r = await exec("cat", [`${dir}/${rel}`]).catch(() => null);
-  return r && r.code === 0 ? r.stdout : null;
 }
 
 async function listRoster(dir, on) {
-  const r = await exec("ls", [on ? `${REL}/dashboard/roster` : `${dir}/dashboard/roster`], { on }).catch(() => null);
-  return r && r.code === 0 ? r.stdout.split("\n").filter((f) => f.endsWith(".json")) : [];
+  const path = `${on ? REL : dir}/dashboard/roster`;
+  const r = await (!on && appWindow()?.platform === "windows"
+    ? windowsRead(path, "Get-ChildItem -LiteralPath $p -File -Name -Filter '*.json'")
+    : exec("ls", [path], { on }).catch((error) => {
+      if (!on || !/cannot start ls\b|spawn ls ENOENT/i.test(String(error))) throw error;
+      return exec("bun.exe", ["-e", 'console.log(require("node:fs").readdirSync(process.argv[1]).join("\\n"))', "--", path], { on });
+    })).catch(() => ({ code: 1, stdout: "" }));
+  return r?.code === 0 ? r.stdout.split(/\r?\n/).filter((f) => f.endsWith(".json")) : [];
 }
 
 function compact(n) {

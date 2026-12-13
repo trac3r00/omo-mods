@@ -8,7 +8,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
+import { appHome, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
+import { remoteText, sendPanelRequest, liveSession } from "./remote.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -41,7 +42,8 @@ function keepWatching(cx, folder, onChange) {
       // [] is a cancelled watch (check already read everything); touching cx ends this loop in a closed copy.
       if (!changed.length) { await cx.sleep(0); continue; }
       heard = Date.now();
-      await onChange(changed.some((path) => path.replace(/\/+$/, "") === folder) ? null : changed, cx);
+      const paths = changed.map(path => path.replaceAll("\\", "/").replace(/\/+$/, ""));
+      await onChange(paths.includes(folder.replaceAll("\\", "/")) ? null : paths, cx);
     }
   });
   return (cx) => {
@@ -61,28 +63,19 @@ async function dataDir(cx) {
 
 const safe = (address) => address.replace(/[^\w.-]/g, "_");
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const relData = (path) => path.replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
+const relData = (path) => path.replaceAll("\\", "/").replace(/^.*?\/\.omo\/agent\/omo-mods(?=\/|$)/, ".omo/agent/omo-mods");
 // A markdown fence longer than any backtick run inside, so a log cannot break out of its block.
 const fence = (text) => "`".repeat(Math.max(3, ...Array.from(String(text).matchAll(/`+/g), (m) => m[0].length + 1)));
 const code = (text) => { const f = fence(text); return `${f}\n${text}\n${f}`; };
 
-// Drops a request file for the OmO session; written whole (temp file + rename) so the session never reads half.
-async function request(dir, on, id, body) {
-  const rid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function request(dir, on, id, body) {
   const folder = `${on ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
-  const script = 'mkdir -p "$1" && printf %s "$3" > "$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"';
-  const r = await exec("sh", ["-c", script, "sh", folder, rid, JSON.stringify({ id: rid, ...body })], { on });
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "could not reach the session");
-  return rid;
+  return sendPanelRequest(folder, body, on);
 }
 
-async function readResult(dir, on, id) {
-  const rel = `dashboard/requests/${safe(id)}.result.json`;
-  const raw = on
-    ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-    : await readTextFile(`${dir}/${rel}`).catch(() => null);
-  return parseJson(raw);
-}
+const readData = (dir, on, rel) => (on
+  ? remoteText(`.omo/agent/omo-mods/${rel}`, on)
+  : readTextFile(`${dir}/${rel}`)).catch(() => null);
 
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
 
@@ -145,7 +138,7 @@ export default class OmoAgents extends View {
     // Marks matching keys for a fresh read; the panel redraws only when one of its own files moved.
     const expire = (cx, test) => {
       let any = false;
-      for (const key of this.cache.keys()) if (test(key)) { this.stale.add(key); any = true; }
+      for (const key of this.cache.keys()) if (!this.stale.has(key) && test(key)) { this.stale.add(key); any = true; }
       if (any) cx.notify();
     };
     cx.spawn(async (cx) => {
@@ -155,11 +148,11 @@ export default class OmoAgents extends View {
       this.check = keepWatching(cx, `${this.dir}/dashboard`, (changed, cx) => {
         if (!changed || changed.some((path) => path.endsWith(".result.json"))) this.settle(cx);
         // Everything: every file of this machine.
-        expire(cx, (key) => { const [file, on] = key.split("|"); return changed ? changed.some((path) => path.endsWith(`/${file}`)) : !on; });
+        expire(cx, (key) => { const [file, on] = key.split("|"); return !on && (!changed || changed.some((path) => path.endsWith(`/${file}`))); });
       });
     });
     // Elapsed times move without a file change; another machine's files are read again every few seconds.
-    cx.timer.every(3000, (cx) => { if (windowHidden()) return; expire(cx, (key) => Boolean(key.split("|")[1])); cx.notify(); });
+    cx.timer.every(3000, (cx) => { if (windowHidden()) return; expire(cx, (key) => key.startsWith("runner/") || Boolean(key.split("|")[1])); cx.notify(); });
     cx.timer.every(1000, (cx) => {
       if (windowHidden()) return;
       this.settle(cx);
@@ -183,9 +176,7 @@ export default class OmoAgents extends View {
       const started = Date.now();
       this.loading.set(key, started);
       cx.spawn(async (cx) => {
-        const raw = on
-          ? await exec("cat", [`.omo/agent/omo-mods/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
-          : await readTextFile(`${this.dir}/${rel}`).catch(() => null);
+        const raw = await readData(this.dir, on, rel);
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
@@ -202,26 +193,35 @@ export default class OmoAgents extends View {
   pick(cx) {
     if (!this.dir) return null;
     const f = focused();
-    const inTab = this.pin ? [] : panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    const own = [this.pin ?? f?.terminal, ...inTab].filter(Boolean);
-    const owners = () => (f && !this.pin ? monitorOwners(f.tab, panes(), (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const all = panes();
+    const inTab = this.pin ? [] : all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const own = new Set([this.pin ?? f?.terminal, ...inTab].filter(Boolean));
+    const owners = () => (f && !this.pin ? monitorOwners(f.tab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
+      const live = liveSession(address, all.find(p => p.terminal === address), rel => this.read(rel, on, cx));
+      // An SSH child's terminal id belongs to the launcher, never the runner.
+      if (live?.report.ssh) return { address, on, ...live };
       const hud = this.read(`dashboard/hud/${safe(id)}.json`, on, cx);
-      if (hud && typeof hud.updatedAt === "number" && Date.now() - hud.updatedAt < STALE_MS) {
-        return {
-          address, on, id, hud,
-          roster: this.read(`dashboard/roster/${safe(id)}.json`, on, cx),
-          jobs: this.read(`dashboard/jobs/${safe(id)}.json`, on, cx),
-          automations: this.read(`dashboard/automations/${safe(id)}.json`, on, cx),
-        };
+      const freshHud = typeof hud?.updatedAt === "number" && Date.now() - hud.updatedAt < STALE_MS;
+      if (!freshHud && !live) continue;
+      const roster = this.read(`dashboard/roster/${safe(id)}.json`, on, cx);
+      if (!roster || (freshHud && hud.sessionId && roster.sessionId && hud.sessionId !== roster.sessionId)
+        || (!freshHud && !(Date.now() - roster.updatedAt < STALE_MS))) {
+        return { address, on, id, report: live?.report ?? { message: hud.now }, hud: freshHud ? hud : null };
       }
+      return {
+        address, on, id, hud: freshHud ? hud : null, roster,
+        jobs: this.read(`dashboard/jobs/${safe(id)}.json`, on, cx),
+        automations: this.read(`dashboard/automations/${safe(id)}.json`, on, cx),
+      };
     }
     return null;
   }
 
   // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
   ask(found, key, body, labels, cx, done) {
+    if (!found?.roster || this.pick(cx)?.roster !== found.roster) return;
     this.outcomes.set(key, { state: "pending", text: labels.pending });
     cx.spawn(async (cx) => {
       let result;
@@ -245,8 +245,9 @@ export default class OmoAgents extends View {
       try {
         const now = Date.now();
         for (const [rid, p] of [...this.pending]) {
-          const res = await readResult(this.dir, p.on, p.id);
-          if (res?.id === rid) { this.pending.delete(rid); p.resolve(res); }
+          const res = parseJson(await readData(this.dir, p.on, `dashboard/requests/${safe(p.id)}.result.json`));
+          const answer = res?.id === rid ? res : res?.recent?.findLast?.(r => r?.id === rid);
+          if (answer) { this.pending.delete(rid); p.resolve(answer); }
           else if (now - p.at > (p.deadline ?? ANSWER_MS)) { this.pending.delete(rid); p.resolve({ ok: false, error: `no answer from the session in ${Math.round((p.deadline ?? ANSWER_MS) / 1000)} s (is it running on the current omo-mods?)` }); }
         }
       } finally { this.settling = false; }
@@ -287,7 +288,7 @@ export default class OmoAgents extends View {
   // Opens the task's monitor tab: through the session (agent open) when it answers within a few seconds, else from here
   // (an older omo-mods build has no such action, or the session is busy).
   openMonitor(found, key, name, taskId, cx) {
-    if (!taskId) return;
+    if (!taskId || !found?.roster || this.pick(cx)?.roster !== found.roster) return;
     const okey = `agent:${key}`;
     const here = () => run("tab.new", { name: name || taskId, mod: "omo-agent-view", props: { taskId, owner: found.id, machine: found.on } });
     this.outcomes.set(okey, { state: "pending", text: "Opening…" });
@@ -306,7 +307,7 @@ export default class OmoAgents extends View {
 
   submitAutomation(cx) {
     const found = this.pick(cx);
-    if (!found) return;
+    if (!found?.roster) return;
     const minutes = Number(this.addMinutes.value().trim());
     if (!(minutes > 0) || minutes > 7 * 24 * 60) { this.addError = "Minutes must be a number above 0 (up to a week)"; cx.notify(); return; }
     this.addError = null;
@@ -333,9 +334,20 @@ export default class OmoAgents extends View {
         .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
         .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO to see its subagents, runners, background work and automations.")));
     }
-    const { address, hud, roster } = found;
-    const legacyRemote = Boolean(found.on && roster === null);
-    const remoteSubagents = legacyRemote ? Number(/(\d+) subagents?/.exec(String(hud.now ?? ""))?.[1] ?? 0) : null;
+    const { address, hud, roster, report, job } = found;
+    if (!roster) {
+      const todo = job?.todo;
+      const message = job?.last || report.message || hud?.now;
+      return card.child(v_flex().id("agents-summary").flex_1().min_h(0).p(16).gap(10).overflow_y_scrollbar()
+        .child(div().text_size(16).font_semibold().child("Agents · Read-only"))
+        .child(div().font_semibold().child(job?.title || hud?.sessionName || address))
+        .child(div().text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
+        .when(Boolean(todo), el => el.child(div().child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
+        .when(Boolean(message), el => el.child(div().child(message)))
+        .child(div().text_size(13).text_color(t.dim).child(report.ssh
+          ? "SSH provides status only. The launcher cannot list or control the remote session’s agents or automations."
+          : "No agent roster is available. Agent controls require an OmO session publishing its roster through omo-mods.")));
+    }
     const sameSession = (doc) => doc && (!doc.sessionId || !roster?.sessionId || doc.sessionId === roster.sessionId);
     const button = (id, label, onClick, look) => div().id(id).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(12.5)
       .bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 : t.raised)
@@ -382,17 +394,15 @@ export default class OmoAgents extends View {
       .child(div().text_size(11.5).font_medium().text_color(t.dim).child(label));
     const showView = (id) => (_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); };
 
-    const allSubagents = sameSession(roster) ? roster.subagents ?? [] : [];
-    const dags = sameSession(roster) ? roster.dags ?? [] : [];
+    const allSubagents = roster.subagents ?? [];
+    const dags = roster.dags ?? [];
     const subagents = allSubagents.filter((s) => !s.dagRunId || !dags.some((d) => d.id === s.dagRunId));
-    const runners = sameSession(roster) ? roster.runners ?? [] : [];
+    const runners = roster.runners ?? [];
     const jobs = (sameSession(found.jobs) ? found.jobs?.jobs ?? [] : []).slice().sort((a, b) => Number(a.endedAt !== undefined) - Number(b.endedAt !== undefined) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
     const nodeState = (st) => (/run|active|start/i.test(st) ? "running" : /done|complete|succe/i.test(st) ? "done" : /fail|error/i.test(st) ? "failed" : /cancel|skip/i.test(st) ? "cancelled" : "queued");
     const dagLive = (d) => !d.endedAt && !/done|complete|failed|cancel/i.test(d.state ?? "");
     const dagFraction = (d) => (typeof d.progress === "number" ? Math.min(1, Math.max(0, d.progress)) : (d.nodes ?? []).length ? d.nodes.filter((n) => nodeState(n.state) === "done").length / d.nodes.length : null);
     const running = allSubagents.filter((s) => s.state === "running").length;
-    const runningCount = legacyRemote ? remoteSubagents : running;
-    const subagentCount = legacyRemote ? remoteSubagents : allSubagents.length;
     const liveDags = dags.filter(dagLive).length;
     const liveJobs = jobs.filter((j) => j.endedAt === undefined).length;
     const liveRunners = runners.filter((r) => r.live).length;
@@ -538,7 +548,7 @@ export default class OmoAgents extends View {
 
     if (this.view === "runners") {
       // Hosts come from the roster when the session publishes them; older sessions only name a host on each runner.
-      const hosts = Array.isArray(roster?.runnerHosts) && sameSession(roster) ? roster.runnerHosts
+      const hosts = Array.isArray(roster.runnerHosts) ? roster.runnerHosts
         : [...new Set(runners.map((r) => r.host).filter(Boolean))].map((host) => ({ host, reachable: null, sessions: runners.filter((r) => r.host === host).length }));
       const live = runners.filter((r) => r.live).length;
       const reachable = hosts.filter((h) => h.reachable === true).length;
@@ -659,8 +669,7 @@ export default class OmoAgents extends View {
           .when(hosts.length > 0, (el) => el.child(h_flex().px(2).gap(6).flex_wrap().children(hostChips))))
         .child(section("SESSIONS", `${live} live · ${runners.length - live} idle`, "runners"))
         .when(!this.folded.has("runners"), (el) => el
-          .when(!roster, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("This session runs an omo-mods build that does not publish its roster yet; it shows here after a restart.")))
-          .when(Boolean(roster) && runners.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No omo-runner sessions. Work handed to a runner host shows here with its host, folder, branch and progress.")))
+          .when(runners.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No omo-runner sessions. Work handed to a runner host shows here with its host, folder, branch and progress.")))
           .children(rows));
       return card.child(header(`${live} live · ${hosts.length} host${hosts.length === 1 ? "" : "s"}`)).child(body);
     }
@@ -673,8 +682,8 @@ export default class OmoAgents extends View {
       .child(div().size(34).flex_none().rounded(8).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center()
         .child(pane?.program?.icon ? (pane.program.tint ? svg(pane.program.icon).size(18).text_color(t.foreground) : image(pane.program.icon).size(18)) : svg("mods/omo-tabs/bot.svg").size(18)))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(14.5).font_semibold().truncate().child(hud.sessionName || "OmO session"))
-        .child(div().text_size(12.5).text_color(t.muted).truncate().child(hud.now ?? "")))
+        .child(div().text_size(14.5).font_semibold().truncate().child(hud?.sessionName || "OmO session"))
+        .child(div().text_size(12.5).text_color(t.muted).truncate().child(hud?.now ?? "")))
       .child(chip("OmO", t.accent));
 
     const top = Math.min(...subagents.map((s) => s.depth ?? 1));
@@ -766,17 +775,15 @@ export default class OmoAgents extends View {
     const body = v_flex().id("agents-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
       .child(strip)
       .child(h_flex().pt(12).gap(8)
-        .child(tile("t-run", "RUNNING", runningCount, t.working))
-        .child(tile("t-sub", "SUBAGENTS", subagentCount, t.ansi5))
+        .child(tile("t-run", "RUNNING", running, t.working))
+        .child(tile("t-sub", "SUBAGENTS", allSubagents.length, t.ansi5))
         .child(tile("t-dag", "DAGS", liveDags, t.ansi5))
         .child(tile("t-bg", "BACKGROUND", liveJobs, t.ansi4))
         .child(tile("t-rn", "RUNNERS", liveRunners, t.ansi6, showView("runners"))))
       .child(sessionRow)
-      .child(section("SUBAGENTS", legacyRemote ? `${remoteSubagents} running` : `${running} running · ${subagents.length - running} done`, "sub"))
+      .child(section("SUBAGENTS", `${running} running · ${subagents.length - running} done`, "sub"))
       .when(!this.folded.has("sub"), (el) => el
-        .when(legacyRemote, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child(`${found.on} runs an omo-mods build without panel support. Update omo-mods there and restart its OmO session.`)))
-        .when(!roster && !legacyRemote, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("This session runs an omo-mods build that does not publish its roster yet; it shows here after a restart.")))
-        .when(Boolean(roster) && subagents.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No subagents in this session yet")))
+        .when(subagents.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No subagents in this session yet")))
         .children(agentRows))
       .when(dags.length > 0, (el) => el.child(section("DAG RUNS", `${liveDags} running · ${dags.length - liveDags} finished`, "dag"))
         .when(!this.folded.has("dag"), (el) => el.children(dagCards)))
@@ -785,6 +792,6 @@ export default class OmoAgents extends View {
         .when(jobs.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No monitors, commands, eval cells or DAG runs")))
         .children(jobRows));
 
-    return card.child(header(`${runningCount} running · ${liveJobs} background`)).child(body);
+    return card.child(header(`${running} running · ${liveJobs} background`)).child(body);
   }
 }

@@ -54,6 +54,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Herdr.app: read Windows dashboards without `cat.exe` and deliver requests without `sh`. Recognize direct SSH runner sessions by host and exact session reference, even when the terminal reports itself as OmO and has no recorded workspace handoff.
+- Herdr.app: install panels on Windows, find native executables and accept Windows folder events. Keep host-generated editor files intact. Coalesce duplicate panel updates and build model rows only while the picker is open.
+- Kept terminals: supply the resume command when the host leaves it to the extension. If the restored terminal is a shell, the OmO panel offers to open its saved conversation in a new tab. A deliberate quit clears the pointer.
+- The OmO panel reads disposable runner jobs from the launcher's status and collection records instead of waiting for a dashboard extension that these workers never load.
 - Herdr.app: the OmO panel no longer shows "No OmO session in this tab" or the tab's previous session while
   OmO runs there. Every omo panel (OmO, Agents, Plugins, Bots, Quota, the agent view and the agents sidebar) now
   keeps its folder watch alive: a watch Herdr refuses (at most 64 folders wait at once) is retried after 5 s, a

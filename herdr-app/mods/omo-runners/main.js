@@ -7,6 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, home, layout, machines, readTextFile, theme, window } from "herdr";
+import { remoteText } from "./remote.js";
 
 const DATA_REL = ".omo/agent/omo-mods";
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long it is started again.
@@ -38,7 +39,7 @@ async function paths() {
 // `on`: a connected machine (files under its home), null: this one.
 async function readData(on, dataDir, rel) {
   const raw = on
-    ? await exec("cat", [`${DATA_REL}/${rel}`], { on }).then((r) => (r.code === 0 ? r.stdout : null), () => null)
+    ? await remoteText(`${DATA_REL}/${rel}`, on).catch(() => null)
     : await readTextFile(`${dataDir}/${rel}`).catch(() => null);
   return parseJson(raw);
 }
@@ -46,9 +47,19 @@ async function readData(on, dataDir, rel) {
 // The CLI probes every configured runner over ssh, rewrites the status cache and prints the statuses; it exits 1 when
 // any runner is down, so the printed JSON decides.
 async function probe(on, p) {
-  const r = on
-    ? await exec("sh", ["-c", 'PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; exec omo-mods runner status --json'], { on, timeout: PROBE_MS })
-    : await exec(p.bunPath, [p.cliPath, "runner", "status", "--json"], { timeout: PROBE_MS });
+  let r;
+  if (on) {
+    const options = { on, timeout: PROBE_MS };
+    try {
+      r = await exec("sh", ["-c", 'PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; exec omo-mods runner status --json'], options);
+    } catch (error) {
+      // The probe rewrites the cache. Never replay a command that may have started.
+      if (!/cannot start sh\b|spawn sh ENOENT/i.test(String(error))) throw error;
+      r = await exec("bun.exe", [".omo/agent/omo-mods-package/dist/bin/omo-mods.js", "runner", "status", "--json"], options);
+    }
+  } else {
+    r = await exec(p.bunPath, [p.cliPath, "runner", "status", "--json"], { timeout: PROBE_MS });
+  }
   const statuses = parseJson(r.stdout);
   if (!Array.isArray(statuses)) throw new Error(r.stderr.trim().split("\n").pop() || `omo-mods runner status exited ${r.code}`);
   return statuses;

@@ -4,7 +4,7 @@
 // commands there through herdr-core (absent means this computer). Chats, adapter memos and the last known status
 // live in shared state, so the sidebar list and a bot's chat window (another copy of this mod) see the same.
 
-import { appHome, exec, hc, readTextFile, writeTextFile, shared, setShared } from "herdr";
+import { appHome, exec, hc, readTextFile, writeTextFile, shared, setShared, window } from "herdr";
 
 export const BOTS_FILE = () => `${appHome()}/omo-bots.json`;
 const CHATS = "omo-bots.chats";
@@ -96,12 +96,23 @@ const ADAPTERS = {
     async status(bot) {
       if (!bot.app) return { state: "unavailable", detail: "no app named in omo-bots.json" };
       const where = bot.machine ? ` on ${bot.machine}` : "";
-      const r = await exec("/usr/bin/pgrep", ["-f", appPattern(bot.app)], { on: bot.machine ?? null });
-      return r.code === 0 ? { state: "unknown", detail: `app running${where} · its chats live in the app (no API)` } : { state: "unavailable", detail: `app not running${where}` };
+      let running;
+      if (!bot.machine && window()?.platform === "windows") {
+        const image = bot.app.split(/[\\/]/).at(-1).replace(/\.exe$/i, "") + ".exe";
+        const r = await exec("tasklist.exe", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"]);
+        running = r.code === 0 && r.stdout.trimStart().startsWith('"');
+      } else {
+        const r = await exec("/usr/bin/pgrep", ["-f", appPattern(bot.app)], { on: bot.machine ?? null });
+        running = r.code === 0;
+      }
+      return running ? { state: "unknown", detail: `app running${where} · its chats live in the app (no API)` } : { state: "unavailable", detail: `app not running${where}` };
     },
     async open(bot) {
-      const r = await exec("open", ["-a", bot.app], { on: bot.machine ?? null });
-      if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || `open -a "${bot.app}" exited ${r.code}`);
+      const r = !bot.machine && window()?.platform === "windows"
+        ? await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+          `Start-Process -ErrorAction Stop -FilePath ([Uri]::UnescapeDataString('${encodeURIComponent(bot.app).replaceAll("'", "%27")}'))`])
+        : await exec("open", ["-a", bot.app], { on: bot.machine ?? null });
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || `Opening "${bot.app}" exited ${r.code}`);
     },
   },
   terminal: {

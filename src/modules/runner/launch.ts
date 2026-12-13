@@ -54,6 +54,7 @@ export interface SpaceRecord {
 	handoffId?: string;
 	remote?: string;
 	prompt?: string;
+	jobId?: string;
 }
 
 export function spacesPath(dataDir: string): string {

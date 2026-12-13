@@ -12,7 +12,7 @@ import { showAgentPane, syncAgentPanes, type TilerDeps } from "./agents.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.ts";
 import { closeSessionPanes, pruneStaleDashboardData, restartSessionPanes } from "./teardown.ts";
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
-import { type DashboardConfig, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
+import { clearResume, type DashboardConfig, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
 import { followGoalHud, type HudSnapshot, readGoalHud, readSessionAccount, writeHud } from "./hud.ts";
 import { isRecord } from "../usage/util.ts";
 import { SessionLogFollower, todosFromPayload } from "./log.ts";
@@ -546,6 +546,11 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 		jobsFlush = undefined;
 		// A reload or a switch to another session keeps the panes for the next session_start; a quit takes them along.
 		if (event.reason !== "quit" || !dataDir || !inHerdr()) return;
+		const pane = selfPane();
+		if (pane && pane === process.env.HC_TERMINAL_ID) {
+			try { clearResume(dataDir, pane, process.pid); }
+			catch (error) { health.recordError("clear Herdr resume pointer", error); }
+		}
 		const { errors } = await closeSessionPanes(new Herdr(), dataDir);
 		for (const error of errors) health.recordError("agent tabs at quit", error);
 	});
