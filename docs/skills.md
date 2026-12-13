@@ -36,30 +36,26 @@ Similar-sounding skills, and the line between them:
 
 | Request | Skill | Not |
 | --- | --- | --- |
-| Continue one delegated objective while away, including several sessions | `watcher` | process inventories (`session-finder`), interactive work while the user is present |
-| Inspect or control Herdr, `hc`, Herdr.app, or Doriterm terminals, panes, or agents | `herdr` | process inventories (`session-finder`), fleet health (`watcher`) |
-| List running coding-agent processes | `session-finder` | transcripts (`coding-agent-sessions`), fleet supervision (`watcher`) |
-| Create or resume one isolated project task under a Herdr group | `project-sessions` | same-directory reopens (native `/resume`), process lists, worktree cleanup, Git merging |
+| Continue one delegated objective while away, including several sessions | `watcher` | process inventories (`herdr`), interactive work while the user is present |
+| Inspect or control Herdr, `hc`, Herdr.app, or Doriterm terminals, panes, or agents, or list running coding-agent processes | `herdr` (process lists in `references/session-finder.md`) | transcripts (`coding-agent-sessions`), fleet health (`watcher`) |
+| Create or resume one isolated project task under a Herdr group, or continue an OmO desktop (omo-apps) thread in the CLI | `session-continuity` (`new`/`list`/`resume`, or `apps <id>`) | same-directory reopens (native `/resume`), process lists (`herdr`), worktree cleanup, Git merging |
 | Plan remote work, assign independent jobs to runners, collect and verify results, or set up the pool | `omo-runner` | unattended supervision (`watcher`), local child dependencies (native `workflow`) |
 | Plan on a big model (Astra, Fable, Mythos) and have child OmO sessions do every job, here (Herdr pane, tab, child task) or on a runner shown in Herdr when this computer is busy | `orchestrations` (explicit; `scripts/orch.mjs` gates the model, picks child models from OmO categories, places each job here or on a runner, launches children and collects their reports and runner patches) | remote hosts (`omo-runner`), supervising while away (`watcher`), doing the work in the main session (`max-build`) |
-| Hand this session to Aside | `browser-aside` | general browsing (native `browser`), Claude artifacts (`claude-design`) |
-| Continue an OmO desktop (omo-apps) thread in the CLI | `apps-handoff` | Herdr task groups (`project-sessions`), process lists (`session-finder`) |
 | Claude Docs/Slides/Design/Dashboards | `claude-design` | local frontend work (`frontend`) |
-| macOS app automation | `apple-suite`, `finder`, `moffice`, `spotify`, `apple-tv` | calls (`phone-facetime`), Home (`apple-home`), iPhone UI (`iphone-mirroring`) |
-| Chat platforms | `slack-messenger`, `discord-messenger`, `kakao-messenger` | the other platforms; approvals still gate sending |
+| macOS app automation: Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls, iPhone Mirroring | `mac-apps` (one reference per app) | Office files (`moffice`), screenshots (`appshot`), other UI (`opencua`) |
+| Chat platforms: Slack, Discord, KakaoTalk | `messenger` (one reference per platform) | calls (`mac-apps`); approvals still gate sending |
 | Knowledge lookup | `notion`, `obsidian-vault` | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
-| Make output readable and verifiable | `karpathy-prompt` | execution prompts (`prompt-builder`), skill authoring (`init`), audience simplification (`eli5`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `max-test` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
 | Fuzz, turn every fixed bug into a test, or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`qa` dft) |
 | Define done, dogfood, or gate a release | `qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
 | Push one target by an order of magnitude (10-100x faster, half the code) | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |
-| Take existing work to its ideal state through a gated checklist loop | `max-qa` | new builds (`max-build`), one named QA procedure (`qa` mode) |
+| Take existing work to its ideal state through a gated checklist loop | `qa` (checklist mode) | new builds (`max-build`), one named QA procedure (another `qa` mode) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
-| Audit an answer or review completed work | `qa` (anti-bs mode: invented facts, order drift) or `pro-review` (explicit second-opinion code review) | ordinary code review, lint, or tests |
-| Run one task in any domain at maximum rigor | `max-build` (explicit; 2.6.0 adds a scope gate: `scripts/scope.mjs` freezes the run's orders and edit paths and fails any change or report that leaves them) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test` fdd mode), auditing another answer (`qa` anti-bs mode), polishing existing work (`max-qa`) |
+| Audit an answer or review completed work | `qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
+| Run one task in any domain at maximum rigor | `max-build` (explicit; 2.6.0 adds a scope gate: `scripts/scope.mjs` freezes the run's orders and edit paths and fails any change or report that leaves them) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test` fdd mode), auditing another answer (`qa` anti-bs mode), polishing existing work (`qa` checklist mode) |
 
 ## Catalog
 
@@ -68,48 +64,29 @@ frontmatter; `explicit` means `disable-model-invocation: true`.
 
 | Skill | Invocation |
 | --- | --- |
-| `apple-home` | auto |
-| `apple-suite` | auto |
-| `apple-tv` | auto |
-| `apps-handoff` | auto |
 | `appshot` | auto |
-| `browser-aside` | auto |
 | `claude-design` | explicit |
 | `cleanup-worktrees` | auto |
-| `cyber-bypass` | auto |
-| `discord-messenger` | auto |
 | `eli5` | auto |
-| `finder` | auto |
 | `finish-pr` | auto |
-| `game-film` | auto |
 | `herdr` | auto |
 | `init` | auto |
-| `iphone-mirroring` | auto |
-| `kakao-messenger` | auto |
-| `karpathy-prompt` | auto |
-| `macos-settings` | auto |
+| `mac-apps` | auto |
 | `max-build` | explicit |
 | `max-fast` | auto |
-| `max-qa` | auto |
 | `max-test` | auto |
+| `messenger` | auto |
 | `moffice` | auto |
 | `notion` | auto |
 | `obsidian-vault` | auto |
 | `omo-runner` | auto |
-| `orchestrations` | explicit |
 | `optimize-omo-config` | auto |
-| `phone-facetime` | auto |
-| `pro-review` | explicit |
-| `project-sessions` | auto |
+| `orchestrations` | explicit |
 | `prompt-builder` | explicit |
 | `qa` | auto |
 | `reorient` | auto |
-| `session-finder` | auto |
-| `side-hustle` | auto |
-| `slack-messenger` | auto |
-| `spotify` | auto |
+| `session-continuity` | auto |
 | `sys-health` | auto |
-| `tv-detox` | auto |
 | `vaultwarden` | auto |
 | `watcher` | auto |
 
@@ -150,6 +127,20 @@ link here rather than re-listing the skills.
   task checkout under an existing Herdr project group; same-directory reopens
   now route to native `/resume`, and read-only history to
   `coding-agent-sessions`.
+
+## Retired and merged skills (2026-12-13)
+
+- Removed: `side-hustle` (not OmO work), `cyber-bypass` (prompt rewording around safety flags),
+  `pro-review` (brittle ChatGPT web transport; independent review is native `review-work` or a
+  reviewer child), `game-film` (native `ulw-research` covers competitor research), `tv-detox`
+  (one-off device cleanup), `karpathy-prompt` (its rules live in max-build `references/karpathy.md`)
+  and `browser-aside` (the `aside` module's `aside_handoff` tool and `/aside` command remain).
+- `apple-suite`, `apple-tv`, `apple-home`, `finder`, `macos-settings`, `phone-facetime`,
+  `spotify`, `iphone-mirroring` → `mac-apps` (helpers and tests unchanged, one reference per app).
+- `slack-messenger`, `discord-messenger`, `kakao-messenger` → `messenger`.
+- `max-qa` → `qa` checklist mode (`qa/checklist/`; its executed-bench unit is now `exec/qa/checklist`).
+- `apps-handoff`, `project-sessions` → `session-continuity`.
+- `session-finder` → `herdr` (`references/session-finder.md`, `scripts/session_finder.py`).
 
 ## Add or change a skill
 

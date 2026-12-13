@@ -4,7 +4,7 @@ import { TITLE_PROMPTS } from "./compat.js";
 import { cannedEvents, textOf, toContext, ZERO_USAGE } from "./openai.js";
 export const RETURN_TOOL = "return_to_omo";
 export const HANDBACK_TEXT = "Done. I handed this back to OmO. Go back to your terminal to continue there.";
-export const DISCONNECTED_TEXT = "This Aside chat is not connected to OmO right now. In your OmO terminal, run $browser-aside to connect it again.";
+export const DISCONNECTED_TEXT = "This Aside chat is not connected to OmO right now. In your OmO terminal, ask OmO to continue in Aside to connect it again.";
 const RETURN_TOOL_DEF = {
     type: "function",
     function: {

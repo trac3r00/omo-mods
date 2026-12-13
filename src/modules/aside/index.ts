@@ -317,7 +317,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 		name: "aside_handoff",
 		label: "Aside handoff",
 		description:
-			"Connect this OmO session to the Aside browser's chat: Aside's chats then run on this session's model through OmO (with Aside's tools, computer use and memory) until the user returns. Use when the user invokes $browser-aside or asks to continue in Aside.",
+			"Connect this OmO session to the Aside browser's chat: Aside's chats then run on this session's model through OmO (with Aside's tools, computer use and memory) until the user returns. Use when the user asks to continue in Aside.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -359,7 +359,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 			ctx.ui.notify(
 				(active
 					? `Aside is connected since ${new Date(active.startedAt).toLocaleTimeString()}: ${formatStats(active.session.stats())}. Record: ${active.log}. /aside end brings it back.`
-					: "Aside is not connected. Invoke $browser-aside to hand this session over.") + compatLine,
+					: "Aside is not connected. Ask OmO to continue in Aside to hand this session over.") + compatLine,
 				"info",
 			);
 		},

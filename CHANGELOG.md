@@ -10,6 +10,22 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Removed
+
+- Skills `side-hustle`, `cyber-bypass`, `pro-review`, `game-film`, `tv-detox`, `karpathy-prompt` and
+  `browser-aside`. Independent review in `optimize-omo-config` now uses OmO's native `review-work` or a
+  reviewer child instead of `pro-review`; Aside handoff stays in the `aside` module (`aside_handoff` tool,
+  `/aside`). Unedited installed copies move to the restorable `/skills` trash on the next start.
+
+### Changed
+
+- Skills merged to cut the catalog from 44 to 25 entries (see [docs/skills.md](docs/skills.md)):
+  `mac-apps` replaces `apple-suite`, `apple-tv`, `apple-home`, `finder`, `macos-settings`,
+  `phone-facetime`, `spotify` and `iphone-mirroring`; `messenger` replaces `slack-messenger`,
+  `discord-messenger` and `kakao-messenger`; `max-qa` is now `qa`'s `checklist` mode;
+  `session-continuity` replaces `apps-handoff` (`$session-continuity apps <id>`) and `project-sessions`;
+  `herdr` absorbs `session-finder`. Helpers and their tests moved unchanged.
+
 ### Added
 
 - `orchestrations` skill (explicit, `$orchestrations <task>`): an Astra, Fable or Mythos session plans the

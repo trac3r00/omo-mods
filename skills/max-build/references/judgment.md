@@ -80,7 +80,7 @@ Reject and strip any of these before calling a task done:
   cannot fail, prose/wording pinning, sleeps/polling, weakened assertions.
 - **Prose slop:** AI buzzwords (*delve, leverage, seamless, holistic, tapestry,
   blazing-fast*), chatty preamble, hedging verified facts or asserting
-  unverified ones (apply `karpathy-prompt`).
+  unverified ones (apply [karpathy.md](karpathy.md)).
 - **Korean translationese:** words carried over from English that a Korean
   reader trips on: "적었다" for writing a file (저장했다, 만들었다), "서버가
   살아있다" (서버가 실행 중이다), "몫", "축", "~를 진행했습니다", "해당 ~",

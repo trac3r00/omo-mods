@@ -40,7 +40,7 @@ the claims it can support. A test log proves its run, not all current behavior.
   similar folder names alone. Exclude unrelated projects and explain ambiguity.
 - Check linked artifacts when tool output was truncated. Missing artifacts are
   gaps, not successful results. Summarize decisions without private reasoning.
-- Use Herdr/session-finder only if actual terminal/process inspection is needed
+- Use the herdr skill (its live-process reference) only if actual terminal/process inspection is needed
   and authorized; neither a stale transcript nor pane title proves live state.
 - Reading active siblings never permits steering them: no task messages,
   terminal input, cancellation or process termination as recap work.

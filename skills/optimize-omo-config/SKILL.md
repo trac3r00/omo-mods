@@ -1,7 +1,7 @@
 ---
 name: optimize-omo-config
 description: "Inventory real OmO model access and draft evidence-backed routing proposals. Use when asked to optimize model routing. Not for first-run setup (onboarding)."
-version: 1.0.2
+version: 1.1.0
 ---
 
 # Optimize OmO configuration
@@ -113,21 +113,21 @@ exit 2 means invalid input. **Exit 0 is not deployment or full native validation
    or supported dry-run. The helper validates only its snapshot/routing contract,
    not every native config field. If that validator cannot be invoked safely,
    report the exact missing validation and keep the proposal unapproved.
-3. Read and use **pro-review** with the explicit GPT-6 Pro engine. Scope the
-   sanitized proposal, policy, evidence ledger, current contract, and meaningful
-   changes. Never upload account identities, tokens, private prompts, or private
-   knowledge sources. Verify the nonce-bound report and recorded Pro selection;
-   reproduce findings locally before accepting or fixing them. Another model or
-   an unverified report is not Pro review.
-4. Bind successful checks, installed-host validation, and a verified GPT-6 Pro
-   **APPROVE** to the exact final snapshot and proposal digests. A verified
-   `REQUEST_CHANGES` or `INCONCLUSIVE` report is not approval. Failed,
+3. Get an independent review: OmO's native `review-work` skill, or a reviewer
+   child (`omo-native-gate-reviewer`) on a different model from the one that wrote
+   the proposal. Give it the sanitized proposal, policy, evidence ledger, current
+   contract, and meaningful changes. Never pass account identities, tokens, private
+   prompts, or private knowledge sources. Reproduce findings locally before
+   accepting or fixing them; a reviewer's verdict alone is not evidence.
+4. Bind successful checks, installed-host validation, and the reviewer's
+   **APPROVE** to the exact final snapshot and proposal digests. A
+   `REQUEST_CHANGES` or `INCONCLUSIVE` verdict is not approval. Failed,
    unavailable, or superseded checks keep the proposal unapproved. Any later
    edit to the proposal, policy, or supporting evidence invalidates affected
    results: rerun the relevant checks and review on the final revision.
    Repeated quota-consuming evaluation still needs the existing explicit budget.
 5. Report the candidate list, selected chains, strengths/weaknesses, exclusions,
-   cost/access assumptions, validation results, Pro evidence, and unresolved
+   cost/access assumptions, validation results, review evidence, and unresolved
    cases. No readiness claim when a required gate is missing.
 
 Do not write live config, change accounts, pin providers, install packages, or

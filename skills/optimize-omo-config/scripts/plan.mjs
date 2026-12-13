@@ -131,7 +131,7 @@ export function plan(input) {
   }
   return { schemaVersion: 1, policyVersion: p.version, snapshotSha256: digest,
     status: recommendations.every((r) => r.status === "proposed") ? "proposal" : "incomplete",
-    validation: "snapshot-and-routing-only; native-full-config-validation-and-Pro-review-required",
+    validation: "snapshot-and-routing-only; native-full-config-validation-and-independent-review-required",
     recommendations, proposedConfig: proposal };
 }
 

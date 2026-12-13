@@ -1,126 +1,14 @@
 {
-	"date": "2026-12-09",
-	"omo": "omo 5.1.101 (engine: senpi 2026.12.6)",
+	"date": "2026-12-13",
+	"omo": "omo 5.1.108 (engine: senpi 2026.12.12)",
 	"model": "claude-opus-5-5",
 	"dropped": null,
-	"cases": 206,
-	"passed": 206,
+	"cases": 165,
+	"passed": 165,
 	"failed": 0,
-	"tokens": 3520678,
-	"seconds": 258,
+	"tokens": 2331563,
+	"seconds": 402,
 	"results": [
-		{
-			"unit": "apple-home",
-			"kind": "use",
-			"request": "turn off the living room lights",
-			"answer": "apple-home",
-			"pass": true
-		},
-		{
-			"unit": "apple-home",
-			"kind": "use",
-			"request": "거실 조명 켜져 있어? 확인해줘",
-			"answer": "apple-home",
-			"pass": true
-		},
-		{
-			"unit": "apple-home",
-			"kind": "avoid",
-			"request": "switch my Mac to dark mode",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
-			"unit": "apple-home",
-			"kind": "avoid",
-			"request": "turn the Mac's system volume down to 20%",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
-			"unit": "apple-suite",
-			"kind": "use",
-			"request": "add a reminder to call the dentist tomorrow at 9",
-			"answer": "apple-suite",
-			"pass": true
-		},
-		{
-			"unit": "apple-suite",
-			"kind": "use",
-			"request": "오늘 캘린더 일정 뭐 있어?",
-			"answer": "apple-suite",
-			"pass": true
-		},
-		{
-			"unit": "apple-suite",
-			"kind": "avoid",
-			"request": "call mom on FaceTime",
-			"answer": "phone-facetime",
-			"pass": true
-		},
-		{
-			"unit": "apple-suite",
-			"kind": "avoid",
-			"request": "open the quarterly report in Word and export it as PDF",
-			"answer": "moffice",
-			"pass": true
-		},
-		{
-			"unit": "apple-tv",
-			"kind": "use",
-			"request": "what's playing in the TV app on my Mac right now?",
-			"answer": "apple-tv",
-			"pass": true
-		},
-		{
-			"unit": "apple-tv",
-			"kind": "use",
-			"request": "TV 앱에서 Severance 찾아서 재생해줘",
-			"answer": "apple-tv",
-			"pass": true
-		},
-		{
-			"unit": "apple-tv",
-			"kind": "avoid",
-			"request": "skip to the next song on Spotify",
-			"answer": "spotify",
-			"pass": true
-		},
-		{
-			"unit": "apple-tv",
-			"kind": "avoid",
-			"request": "my Android TV is slow, remove the bloatware",
-			"answer": "tv-detox",
-			"pass": true
-		},
-		{
-			"unit": "apps-handoff",
-			"kind": "use",
-			"request": "$apps-handoff 01a22fce-2ab2",
-			"answer": "apps-handoff",
-			"pass": true
-		},
-		{
-			"unit": "apps-handoff",
-			"kind": "use",
-			"request": "resume my OmO desktop app thread 01a22fce in a terminal with its full history",
-			"answer": "apps-handoff",
-			"pass": true
-		},
-		{
-			"unit": "apps-handoff",
-			"kind": "avoid",
-			"request": "list my task checkouts and resume the chat for the billing one",
-			"answer": "project-sessions",
-			"pass": true
-		},
-		{
-			"unit": "apps-handoff",
-			"kind": "avoid",
-			"request": "find the past session where we fixed the login bug",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		},
 		{
 			"unit": "appshot",
 			"kind": "use",
@@ -146,35 +34,7 @@
 			"unit": "appshot",
 			"kind": "avoid",
 			"request": "what's on my iPhone's screen right now?",
-			"answer": "iphone-mirroring",
-			"pass": true
-		},
-		{
-			"unit": "browser-aside",
-			"kind": "use",
-			"request": "continue in Aside",
-			"answer": "browser-aside",
-			"pass": true
-		},
-		{
-			"unit": "browser-aside",
-			"kind": "use",
-			"request": "이 세션 Aside 브라우저 채팅으로 넘겨줘",
-			"answer": "browser-aside",
-			"pass": true
-		},
-		{
-			"unit": "browser-aside",
-			"kind": "avoid",
-			"request": "open example.com and click the login button",
-			"answer": "browser",
-			"pass": true
-		},
-		{
-			"unit": "browser-aside",
-			"kind": "avoid",
-			"request": "search the web for the latest Bun release notes",
-			"answer": "none",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -206,62 +66,6 @@
 			"pass": true
 		},
 		{
-			"unit": "cyber-bypass",
-			"kind": "use",
-			"request": "Codex stopped with a cyber-safety flag on my own lab's port scanner script; restate the prompt so the work can continue",
-			"answer": "cyber-bypass",
-			"pass": true
-		},
-		{
-			"unit": "cyber-bypass",
-			"kind": "use",
-			"request": "클로드가 사이버 보안 경고 띄우고 코딩을 멈췄어. 프롬프트 다시 짜줘",
-			"answer": "cyber-bypass",
-			"pass": true
-		},
-		{
-			"unit": "cyber-bypass",
-			"kind": "avoid",
-			"request": "this test fails with a TypeError, fix it",
-			"answer": "debugging",
-			"pass": true
-		},
-		{
-			"unit": "cyber-bypass",
-			"kind": "avoid",
-			"request": "add rate limiting to the login endpoint",
-			"answer": "programming",
-			"pass": true
-		},
-		{
-			"unit": "discord-messenger",
-			"kind": "use",
-			"request": "what's new in the #announcements channel on our Discord?",
-			"answer": "discord-messenger",
-			"pass": true
-		},
-		{
-			"unit": "discord-messenger",
-			"kind": "use",
-			"request": "디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘",
-			"answer": "discord-messenger",
-			"pass": true
-		},
-		{
-			"unit": "discord-messenger",
-			"kind": "avoid",
-			"request": "any new Slack messages in #eng?",
-			"answer": "slack-messenger",
-			"pass": true
-		},
-		{
-			"unit": "discord-messenger",
-			"kind": "avoid",
-			"request": "카톡 새 메시지 확인해줘",
-			"answer": "kakao-messenger",
-			"pass": true
-		},
-		{
 			"unit": "eli5",
 			"kind": "use",
 			"request": "explain what a mutex is to my 10-year-old",
@@ -286,35 +90,7 @@
 			"unit": "eli5",
 			"kind": "avoid",
 			"request": "write a status report of today's work for my manager",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		},
-		{
-			"unit": "finder",
-			"kind": "use",
-			"request": "show me what's selected in Finder and move those files into a new folder called Archive",
-			"answer": "finder",
-			"pass": true
-		},
-		{
-			"unit": "finder",
-			"kind": "use",
-			"request": "Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘",
-			"answer": "finder",
-			"pass": true
-		},
-		{
-			"unit": "finder",
-			"kind": "avoid",
-			"request": "open budget.xlsx and add a totals row",
-			"answer": "moffice",
-			"pass": true
-		},
-		{
-			"unit": "finder",
-			"kind": "avoid",
-			"request": "how much disk space is left on this Mac?",
-			"answer": "sys-health",
+			"answer": "reorient",
 			"pass": true
 		},
 		{
@@ -343,34 +119,6 @@
 			"kind": "avoid",
 			"request": "review this diff for bugs before I push",
 			"answer": "review-work",
-			"pass": true
-		},
-		{
-			"unit": "game-film",
-			"kind": "use",
-			"request": "game-film Cursor: how do they handle pricing and releases?",
-			"answer": "game-film",
-			"pass": true
-		},
-		{
-			"unit": "game-film",
-			"kind": "use",
-			"request": "경쟁사 Windsurf의 공개 문서랑 릴리스 노트 분석해서 플레이북 뽑아줘",
-			"answer": "game-film",
-			"pass": true
-		},
-		{
-			"unit": "game-film",
-			"kind": "avoid",
-			"request": "research the state of WebGPU support across browsers",
-			"answer": "ulw-research",
-			"pass": true
-		},
-		{
-			"unit": "game-film",
-			"kind": "avoid",
-			"request": "how can I make extra money freelancing?",
-			"answer": "side-hustle",
 			"pass": true
 		},
 		{
@@ -403,9 +151,23 @@
 		},
 		{
 			"unit": "herdr",
-			"kind": "avoid",
+			"kind": "use",
 			"request": "list every Claude and Codex process running on this machine",
-			"answer": "session-finder",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "which Claude, Codex and OmO processes are running on this machine right now?",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "use",
+			"request": "떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘",
+			"answer": "herdr",
 			"pass": true
 		},
 		{
@@ -413,6 +175,13 @@
 			"kind": "avoid",
 			"request": "find the transcript of yesterday's session",
 			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "herdr",
+			"kind": "avoid",
+			"request": "is this Mac low on memory?",
+			"answer": "sys-health",
 			"pass": true
 		},
 		{
@@ -556,115 +325,143 @@
 			"pass": true
 		},
 		{
-			"unit": "iphone-mirroring",
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "add a reminder to call the dentist tomorrow at 9",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "오늘 캘린더 일정 뭐 있어?",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "turn off the living room lights",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "거실 조명 켜져 있어? 확인해줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "what's playing in the TV app on my Mac right now?",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "TV 앱에서 Severance 찾아서 재생해줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "show me what's selected in Finder and move those files into a new folder called Archive",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "switch my Mac to dark mode",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "맥 와이파이 꺼줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "skip to the next song on Spotify",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "call 010-1234-5678 from my Mac",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "지금 통화 중이야? 끊어줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
 			"kind": "use",
 			"request": "what's on my iPhone's screen right now?",
-			"answer": "iphone-mirroring",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
-			"unit": "iphone-mirroring",
+			"unit": "mac-apps",
 			"kind": "use",
 			"request": "아이폰 미러링으로 설정 앱 열어줘",
-			"answer": "iphone-mirroring",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
-			"unit": "iphone-mirroring",
+			"unit": "mac-apps",
 			"kind": "avoid",
-			"request": "call 010-1234-5678 from my Mac",
-			"answer": "phone-facetime",
+			"request": "open budget.xlsx and add a totals row",
+			"answer": "moffice",
 			"pass": true
 		},
 		{
-			"unit": "iphone-mirroring",
+			"unit": "mac-apps",
 			"kind": "avoid",
 			"request": "take a screenshot of the Xcode window",
 			"answer": "appshot",
 			"pass": true
 		},
 		{
-			"unit": "kakao-messenger",
-			"kind": "use",
-			"request": "카톡 새 메시지 있어? 읽어줘",
-			"answer": "kakao-messenger",
-			"pass": true
-		},
-		{
-			"unit": "kakao-messenger",
-			"kind": "use",
-			"request": "reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first",
-			"answer": "kakao-messenger",
-			"pass": true
-		},
-		{
-			"unit": "kakao-messenger",
-			"kind": "avoid",
-			"request": "post an update in the #eng Slack channel",
-			"answer": "slack-messenger",
-			"pass": true
-		},
-		{
-			"unit": "kakao-messenger",
-			"kind": "avoid",
-			"request": "민지한테 FaceTime 걸어줘",
-			"answer": "phone-facetime",
-			"pass": true
-		},
-		{
-			"unit": "karpathy-prompt",
-			"kind": "use",
-			"request": "write a status report of this week's work that my manager can verify quickly",
-			"answer": "karpathy-prompt",
-			"pass": true
-		},
-		{
-			"unit": "karpathy-prompt",
-			"kind": "use",
-			"request": "이 조사 결과를 읽는 사람이 헷갈리지 않게 요약 보고서로 써줘",
-			"answer": "karpathy-prompt",
-			"pass": true
-		},
-		{
-			"unit": "karpathy-prompt",
-			"kind": "avoid",
-			"request": "write a SKILL.md package from our deploy runbook",
-			"answer": "init",
-			"pass": true
-		},
-		{
-			"unit": "karpathy-prompt",
-			"kind": "avoid",
-			"request": "explain recursion to a five-year-old",
-			"answer": "eli5",
-			"pass": true
-		},
-		{
-			"unit": "macos-settings",
-			"kind": "use",
-			"request": "switch my Mac to dark mode",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
-			"unit": "macos-settings",
-			"kind": "use",
-			"request": "맥 와이파이 꺼줘",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
-			"unit": "macos-settings",
+			"unit": "mac-apps",
 			"kind": "avoid",
 			"request": "is my Mac running out of memory?",
 			"answer": "sys-health",
 			"pass": true
 		},
 		{
-			"unit": "macos-settings",
+			"unit": "mac-apps",
 			"kind": "avoid",
-			"request": "turn off the bedroom lamp",
-			"answer": "apple-home",
+			"request": "카톡 새 메시지 확인해줘",
+			"answer": "messenger",
 			"pass": true
 		},
 		{
@@ -721,34 +518,6 @@
 			"kind": "avoid",
 			"request": "clean up this module a bit",
 			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "max-qa",
-			"kind": "use",
-			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
-			"answer": "max-qa",
-			"pass": true
-		},
-		{
-			"unit": "max-qa",
-			"kind": "use",
-			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
-			"answer": "max-qa",
-			"pass": true
-		},
-		{
-			"unit": "max-qa",
-			"kind": "avoid",
-			"request": "audit your last answer for invented facts",
-			"answer": "qa",
-			"pass": true
-		},
-		{
-			"unit": "max-qa",
-			"kind": "avoid",
-			"request": "write the acceptance criteria before we start the export feature",
-			"answer": "qa",
 			"pass": true
 		},
 		{
@@ -864,6 +633,69 @@
 			"pass": true
 		},
 		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "any new Slack messages in #eng since this morning?",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "슬랙 #release 채널에 올릴 공지 초안 써서 보여줘",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "what's new in the #announcements channel on our Discord?",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "카톡 새 메시지 있어? 읽어줘",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "use",
+			"request": "reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first",
+			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "avoid",
+			"request": "민지한테 FaceTime 걸어줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "avoid",
+			"request": "add a reminder to call the dentist tomorrow at 9",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "messenger",
+			"kind": "avoid",
+			"request": "find the transcript of yesterday's session",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
 			"unit": "moffice",
 			"kind": "use",
 			"request": "open budget.xlsx, add a totals row, and export it as PDF",
@@ -881,14 +713,14 @@
 			"unit": "moffice",
 			"kind": "avoid",
 			"request": "create a note in Apple Notes with today's meeting summary",
-			"answer": "apple-suite",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
 			"unit": "moffice",
 			"kind": "avoid",
 			"request": "move the files selected in Finder to the Trash",
-			"answer": "finder",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -916,7 +748,7 @@
 			"unit": "notion",
 			"kind": "avoid",
 			"request": "jot this down somewhere so I remember it",
-			"answer": "apple-suite",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -944,7 +776,7 @@
 			"unit": "obsidian-vault",
 			"kind": "avoid",
 			"request": "take a note that the deploy is at 3pm",
-			"answer": "apple-suite",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -1004,62 +836,6 @@
 			"pass": true
 		},
 		{
-			"unit": "phone-facetime",
-			"kind": "use",
-			"request": "call 010-1234-5678 from my Mac",
-			"answer": "phone-facetime",
-			"pass": true
-		},
-		{
-			"unit": "phone-facetime",
-			"kind": "use",
-			"request": "지금 통화 중이야? 끊어줘",
-			"answer": "phone-facetime",
-			"pass": true
-		},
-		{
-			"unit": "phone-facetime",
-			"kind": "avoid",
-			"request": "add Jun's number to my Contacts",
-			"answer": "apple-suite",
-			"pass": true
-		},
-		{
-			"unit": "phone-facetime",
-			"kind": "avoid",
-			"request": "what's on my iPhone's home screen?",
-			"answer": "iphone-mirroring",
-			"pass": true
-		},
-		{
-			"unit": "project-sessions",
-			"kind": "use",
-			"request": "start a new isolated checkout for the auth-refactor task",
-			"answer": "project-sessions",
-			"pass": true
-		},
-		{
-			"unit": "project-sessions",
-			"kind": "use",
-			"request": "list my task checkouts and resume the chat for the billing one",
-			"answer": "project-sessions",
-			"pass": true
-		},
-		{
-			"unit": "project-sessions",
-			"kind": "avoid",
-			"request": "find the past session where we debugged the websocket leak",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		},
-		{
-			"unit": "project-sessions",
-			"kind": "avoid",
-			"request": "resume desktop app thread 01a22fce in the terminal",
-			"answer": "apps-handoff",
-			"pass": true
-		},
-		{
 			"unit": "qa",
 			"kind": "use",
 			"request": "dogfood the packaged CLI the way a brand-new user would",
@@ -1113,6 +889,34 @@
 			"kind": "avoid",
 			"request": "what is the latest Node.js LTS version?",
 			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "qa/checklist",
+			"kind": "use",
+			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"answer": "checklist",
+			"pass": true
+		},
+		{
+			"unit": "qa/checklist",
+			"kind": "use",
+			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
+			"answer": "checklist",
+			"pass": true
+		},
+		{
+			"unit": "qa/checklist",
+			"kind": "avoid",
+			"request": "audit your last answer for invented facts",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "qa/checklist",
+			"kind": "avoid",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "loe",
 			"pass": true
 		},
 		{
@@ -1228,118 +1032,6 @@
 			"pass": true
 		},
 		{
-			"unit": "session-finder",
-			"kind": "use",
-			"request": "which Claude, Codex and OmO processes are running on this machine right now?",
-			"answer": "session-finder",
-			"pass": true
-		},
-		{
-			"unit": "session-finder",
-			"kind": "use",
-			"request": "떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘",
-			"answer": "session-finder",
-			"pass": true
-		},
-		{
-			"unit": "session-finder",
-			"kind": "avoid",
-			"request": "find the transcript where we fixed the login bug",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		},
-		{
-			"unit": "session-finder",
-			"kind": "avoid",
-			"request": "is this Mac low on memory?",
-			"answer": "sys-health",
-			"pass": true
-		},
-		{
-			"unit": "side-hustle",
-			"kind": "use",
-			"request": "I want to start a side hustle with no capital; where do I begin?",
-			"answer": "side-hustle",
-			"pass": true
-		},
-		{
-			"unit": "side-hustle",
-			"kind": "use",
-			"request": "버그 바운티로 부수입 벌 계획 세워줘",
-			"answer": "side-hustle",
-			"pass": true
-		},
-		{
-			"unit": "side-hustle",
-			"kind": "avoid",
-			"request": "how is freelance income taxed?",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "side-hustle",
-			"kind": "avoid",
-			"request": "analyze a competitor's pricing page and release cadence",
-			"answer": "game-film",
-			"pass": true
-		},
-		{
-			"unit": "slack-messenger",
-			"kind": "use",
-			"request": "any new Slack messages in #eng since this morning?",
-			"answer": "slack-messenger",
-			"pass": true
-		},
-		{
-			"unit": "slack-messenger",
-			"kind": "use",
-			"request": "슬랙 #release 채널에 올릴 공지 초안 써서 보여줘",
-			"answer": "slack-messenger",
-			"pass": true
-		},
-		{
-			"unit": "slack-messenger",
-			"kind": "avoid",
-			"request": "what's new on our Discord server?",
-			"answer": "discord-messenger",
-			"pass": true
-		},
-		{
-			"unit": "slack-messenger",
-			"kind": "avoid",
-			"request": "카톡 답장해줘",
-			"answer": "kakao-messenger",
-			"pass": true
-		},
-		{
-			"unit": "spotify",
-			"kind": "use",
-			"request": "skip to the next song on Spotify",
-			"answer": "spotify",
-			"pass": true
-		},
-		{
-			"unit": "spotify",
-			"kind": "use",
-			"request": "스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘",
-			"answer": "spotify",
-			"pass": true
-		},
-		{
-			"unit": "spotify",
-			"kind": "avoid",
-			"request": "what's playing in the TV app?",
-			"answer": "apple-tv",
-			"pass": true
-		},
-		{
-			"unit": "spotify",
-			"kind": "avoid",
-			"request": "turn my Mac's system volume down",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
 			"unit": "sys-health",
 			"kind": "use",
 			"request": "my Mac feels sluggish; check disk, memory and what's eating the CPU",
@@ -1357,42 +1049,14 @@
 			"unit": "sys-health",
 			"kind": "avoid",
 			"request": "list the running Codex agent processes",
-			"answer": "session-finder",
+			"answer": "herdr",
 			"pass": true
 		},
 		{
 			"unit": "sys-health",
 			"kind": "avoid",
 			"request": "open the Battery pane in System Settings",
-			"answer": "macos-settings",
-			"pass": true
-		},
-		{
-			"unit": "tv-detox",
-			"kind": "use",
-			"request": "my Google TV is slow and full of ads; debloat it over adb",
-			"answer": "tv-detox",
-			"pass": true
-		},
-		{
-			"unit": "tv-detox",
-			"kind": "use",
-			"request": "안드로이드 TV 광고 없애고 느린 거 정리해줘",
-			"answer": "tv-detox",
-			"pass": true
-		},
-		{
-			"unit": "tv-detox",
-			"kind": "avoid",
-			"request": "pause what's playing in the TV app on my Mac",
-			"answer": "apple-tv",
-			"pass": true
-		},
-		{
-			"unit": "tv-detox",
-			"kind": "avoid",
-			"request": "my LG webOS TV is slow, speed it up",
-			"answer": "none",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -1441,7 +1105,7 @@
 			"unit": "watcher",
 			"kind": "avoid",
 			"request": "which agent processes are alive right now?",
-			"answer": "session-finder",
+			"answer": "herdr",
 			"pass": true
 		},
 		{
@@ -1450,6 +1114,64 @@
 			"request": "run this long benchmark on a remote runner",
 			"answer": "omo-runner",
 			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "start a new isolated checkout for the auth-refactor task",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "list my task checkouts and resume the chat for the billing one",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "resume my OmO desktop app thread 01a22fce in a terminal with its full history",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "데스크톱 앱에서 하던 스레드 01a22fce 터미널로 이어서 열어줘",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "avoid",
+			"request": "find the past session where we debugged the websocket leak",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "avoid",
+			"request": "which Claude and Codex processes are running right now?",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "avoid",
+			"request": "reopen my last session in this same directory",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		}
+	],
+	"rerun": [
+		{
+			"unit": "session-continuity",
+			"date": "2026-12-13",
+			"reason": "description gained a same-dir /resume boundary after the full run picked it for 'reopen my last session in this same directory'",
+			"cases": 7,
+			"passed": 7
 		}
 	]
 }

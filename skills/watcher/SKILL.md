@@ -1,9 +1,9 @@
 ---
 name: watcher
-description: "Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. Not for process lists (session-finder)."
+description: "Supervise delegated OmO work while the user is away; fixes ship as CI-watched PRs. Use when continuation is delegated. Not for process lists (herdr)."
 compatibility: "Instruction-only supervisor. Needs python3, git, and gh for PR delivery; Herdr and omo-mods runner inventory are optional and reported when absent."
 metadata:
-  version: "2.2.0"
+  version: "2.2.1"
   evaluation: "scanner fixture-tested; unattended procedure scenario-checked; no long unattended run measured"
 ---
 

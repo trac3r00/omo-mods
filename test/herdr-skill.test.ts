@@ -219,7 +219,9 @@ describe("herdr skill documentation coverage", () => {
 		expect(existsSync(coreRef)).toBe(true);
 		const refMd = readFileSync(coreRef, "utf8");
 
-		expect(skillMd).toMatch(/^version:\s*1\.2\.0/m);
+		expect(skillMd).toMatch(/^version:\s*1\.3\.0/m);
+		expect(skillMd).toContain("references/session-finder.md");
+		expect(existsSync(join(SKILL_DIR, "scripts", "session_finder.py"))).toBe(true);
 		expect(skillMd).toContain("scripts/detect-env.sh");
 		expect(skillMd).toContain("references/herdr-core.md");
 		expect(skillMd).toContain("HC_TERMINAL_ID");

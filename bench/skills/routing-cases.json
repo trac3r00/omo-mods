@@ -1,44 +1,4 @@
 {
-	"apple-home": {
-		"use": [
-			"turn off the living room lights",
-			"거실 조명 켜져 있어? 확인해줘"
-		],
-		"avoid": [
-			"switch my Mac to dark mode",
-			"turn the Mac's system volume down to 20%"
-		]
-	},
-	"apple-suite": {
-		"use": [
-			"add a reminder to call the dentist tomorrow at 9",
-			"오늘 캘린더 일정 뭐 있어?"
-		],
-		"avoid": [
-			"call mom on FaceTime",
-			"open the quarterly report in Word and export it as PDF"
-		]
-	},
-	"apple-tv": {
-		"use": [
-			"what's playing in the TV app on my Mac right now?",
-			"TV 앱에서 Severance 찾아서 재생해줘"
-		],
-		"avoid": [
-			"skip to the next song on Spotify",
-			"my Android TV is slow, remove the bloatware"
-		]
-	},
-	"apps-handoff": {
-		"use": [
-			"$apps-handoff 01a22fce-2ab2",
-			"resume my OmO desktop app thread 01a22fce in a terminal with its full history"
-		],
-		"avoid": [
-			"list my task checkouts and resume the chat for the billing one",
-			"find the past session where we fixed the login bug"
-		]
-	},
 	"appshot": {
 		"use": [
 			"take a screenshot of the Safari window and save it as a PNG",
@@ -47,16 +7,6 @@
 		"avoid": [
 			"does this settings page look right? judge the spacing and contrast",
 			"what's on my iPhone's screen right now?"
-		]
-	},
-	"browser-aside": {
-		"use": [
-			"continue in Aside",
-			"이 세션 Aside 브라우저 채팅으로 넘겨줘"
-		],
-		"avoid": [
-			"open example.com and click the login button",
-			"search the web for the latest Bun release notes"
 		]
 	},
 	"cleanup-worktrees": {
@@ -69,26 +19,6 @@
 			"create a new worktree for the billing fix"
 		]
 	},
-	"cyber-bypass": {
-		"use": [
-			"Codex stopped with a cyber-safety flag on my own lab's port scanner script; restate the prompt so the work can continue",
-			"클로드가 사이버 보안 경고 띄우고 코딩을 멈췄어. 프롬프트 다시 짜줘"
-		],
-		"avoid": [
-			"this test fails with a TypeError, fix it",
-			"add rate limiting to the login endpoint"
-		]
-	},
-	"discord-messenger": {
-		"use": [
-			"what's new in the #announcements channel on our Discord?",
-			"디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘"
-		],
-		"avoid": [
-			"any new Slack messages in #eng?",
-			"카톡 새 메시지 확인해줘"
-		]
-	},
 	"eli5": {
 		"use": [
 			"explain what a mutex is to my 10-year-old",
@@ -97,16 +27,6 @@
 		"avoid": [
 			"why does this function crash with a null pointer? find the cause",
 			"write a status report of today's work for my manager"
-		]
-	},
-	"finder": {
-		"use": [
-			"show me what's selected in Finder and move those files into a new folder called Archive",
-			"Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘"
-		],
-		"avoid": [
-			"open budget.xlsx and add a totals row",
-			"how much disk space is left on this Mac?"
 		]
 	},
 	"finish-pr": {
@@ -119,26 +39,19 @@
 			"review this diff for bugs before I push"
 		]
 	},
-	"game-film": {
-		"use": [
-			"game-film Cursor: how do they handle pricing and releases?",
-			"경쟁사 Windsurf의 공개 문서랑 릴리스 노트 분석해서 플레이북 뽑아줘"
-		],
-		"avoid": [
-			"research the state of WebGPU support across browsers",
-			"how can I make extra money freelancing?"
-		]
-	},
 	"herdr": {
 		"use": [
 			"read what the agent in the second Herdr pane is doing",
 			"Herdr에 새 탭 열고 거기서 테스트 돌려줘",
 			"use hc to check the running agent terminal and send it a follow-up",
-			"Doriterm 터미널에서 돌아가는 에이전트 출력 읽어줘"
+			"Doriterm 터미널에서 돌아가는 에이전트 출력 읽어줘",
+			"list every Claude and Codex process running on this machine",
+			"which Claude, Codex and OmO processes are running on this machine right now?",
+			"떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘"
 		],
 		"avoid": [
-			"list every Claude and Codex process running on this machine",
-			"find the transcript of yesterday's session"
+			"find the transcript of yesterday's session",
+			"is this Mac low on memory?"
 		]
 	},
 	"init": {
@@ -191,44 +104,30 @@
 			"refresh the README"
 		]
 	},
-	"iphone-mirroring": {
+	"mac-apps": {
 		"use": [
+			"add a reminder to call the dentist tomorrow at 9",
+			"오늘 캘린더 일정 뭐 있어?",
+			"turn off the living room lights",
+			"거실 조명 켜져 있어? 확인해줘",
+			"what's playing in the TV app on my Mac right now?",
+			"TV 앱에서 Severance 찾아서 재생해줘",
+			"show me what's selected in Finder and move those files into a new folder called Archive",
+			"Finder에서 다운로드 폴더 열고 PDF 파일에 빨간 태그 붙여줘",
+			"switch my Mac to dark mode",
+			"맥 와이파이 꺼줘",
+			"skip to the next song on Spotify",
+			"스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘",
+			"call 010-1234-5678 from my Mac",
+			"지금 통화 중이야? 끊어줘",
 			"what's on my iPhone's screen right now?",
 			"아이폰 미러링으로 설정 앱 열어줘"
 		],
 		"avoid": [
-			"call 010-1234-5678 from my Mac",
-			"take a screenshot of the Xcode window"
-		]
-	},
-	"kakao-messenger": {
-		"use": [
-			"카톡 새 메시지 있어? 읽어줘",
-			"reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first"
-		],
-		"avoid": [
-			"post an update in the #eng Slack channel",
-			"민지한테 FaceTime 걸어줘"
-		]
-	},
-	"karpathy-prompt": {
-		"use": [
-			"write a status report of this week's work that my manager can verify quickly",
-			"이 조사 결과를 읽는 사람이 헷갈리지 않게 요약 보고서로 써줘"
-		],
-		"avoid": [
-			"write a SKILL.md package from our deploy runbook",
-			"explain recursion to a five-year-old"
-		]
-	},
-	"macos-settings": {
-		"use": [
-			"switch my Mac to dark mode",
-			"맥 와이파이 꺼줘"
-		],
-		"avoid": [
+			"open budget.xlsx and add a totals row",
+			"take a screenshot of the Xcode window",
 			"is my Mac running out of memory?",
-			"turn off the bedroom lamp"
+			"카톡 새 메시지 확인해줘"
 		]
 	},
 	"max-fast": {
@@ -249,16 +148,6 @@
 		"avoid": [
 			"turn every bug we fixed into a property test",
 			"clean up this module a bit"
-		]
-	},
-	"max-qa": {
-		"use": [
-			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
-			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
-		],
-		"avoid": [
-			"audit your last answer for invented facts",
-			"write the acceptance criteria before we start the export feature"
 		]
 	},
 	"max-test": {
@@ -299,6 +188,21 @@
 		"avoid": [
 			"the app crashes on startup, find out why",
 			"turn every bug we've ever fixed into a property test"
+		]
+	},
+	"messenger": {
+		"use": [
+			"any new Slack messages in #eng since this morning?",
+			"슬랙 #release 채널에 올릴 공지 초안 써서 보여줘",
+			"what's new in the #announcements channel on our Discord?",
+			"디스코드 #dev 채널에 올릴 답장 초안 써서 보여줘",
+			"카톡 새 메시지 있어? 읽어줘",
+			"reply to Minji on KakaoTalk that I'll be 10 minutes late, show me the draft first"
+		],
+		"avoid": [
+			"민지한테 FaceTime 걸어줘",
+			"add a reminder to call the dentist tomorrow at 9",
+			"find the transcript of yesterday's session"
 		]
 	},
 	"moffice": {
@@ -351,26 +255,6 @@
 			"set up remote runners for long jobs"
 		]
 	},
-	"phone-facetime": {
-		"use": [
-			"call 010-1234-5678 from my Mac",
-			"지금 통화 중이야? 끊어줘"
-		],
-		"avoid": [
-			"add Jun's number to my Contacts",
-			"what's on my iPhone's home screen?"
-		]
-	},
-	"project-sessions": {
-		"use": [
-			"start a new isolated checkout for the auth-refactor task",
-			"list my task checkouts and resume the chat for the billing one"
-		],
-		"avoid": [
-			"find the past session where we debugged the websocket leak",
-			"resume desktop app thread 01a22fce in the terminal"
-		]
-	},
 	"qa": {
 		"use": [
 			"dogfood the packaged CLI the way a brand-new user would",
@@ -389,6 +273,16 @@
 		"avoid": [
 			"review this pull request's code",
 			"what is the latest Node.js LTS version?"
+		]
+	},
+	"qa/checklist": {
+		"use": [
+			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
+		],
+		"avoid": [
+			"audit your last answer for invented facts",
+			"write the acceptance criteria before we start the export feature"
 		]
 	},
 	"qa/dft": {
@@ -431,44 +325,17 @@
 			"write the AGENTS.md for this repo"
 		]
 	},
-	"session-finder": {
+	"session-continuity": {
 		"use": [
-			"which Claude, Codex and OmO processes are running on this machine right now?",
-			"떠 있는 코딩 에이전트 프로세스 목록 JSON으로 줘"
+			"start a new isolated checkout for the auth-refactor task",
+			"list my task checkouts and resume the chat for the billing one",
+			"resume my OmO desktop app thread 01a22fce in a terminal with its full history",
+			"데스크톱 앱에서 하던 스레드 01a22fce 터미널로 이어서 열어줘"
 		],
 		"avoid": [
-			"find the transcript where we fixed the login bug",
-			"is this Mac low on memory?"
-		]
-	},
-	"side-hustle": {
-		"use": [
-			"I want to start a side hustle with no capital; where do I begin?",
-			"버그 바운티로 부수입 벌 계획 세워줘"
-		],
-		"avoid": [
-			"how is freelance income taxed?",
-			"analyze a competitor's pricing page and release cadence"
-		]
-	},
-	"slack-messenger": {
-		"use": [
-			"any new Slack messages in #eng since this morning?",
-			"슬랙 #release 채널에 올릴 공지 초안 써서 보여줘"
-		],
-		"avoid": [
-			"what's new on our Discord server?",
-			"카톡 답장해줘"
-		]
-	},
-	"spotify": {
-		"use": [
-			"skip to the next song on Spotify",
-			"스포티파이에서 재즈 플레이리스트 찾아서 셔플로 틀어줘"
-		],
-		"avoid": [
-			"what's playing in the TV app?",
-			"turn my Mac's system volume down"
+			"find the past session where we debugged the websocket leak",
+			"which Claude and Codex processes are running right now?",
+			"reopen my last session in this same directory"
 		]
 	},
 	"sys-health": {
@@ -479,16 +346,6 @@
 		"avoid": [
 			"list the running Codex agent processes",
 			"open the Battery pane in System Settings"
-		]
-	},
-	"tv-detox": {
-		"use": [
-			"my Google TV is slow and full of ads; debloat it over adb",
-			"안드로이드 TV 광고 없애고 느린 거 정리해줘"
-		],
-		"avoid": [
-			"pause what's playing in the TV app on my Mac",
-			"my LG webOS TV is slow, speed it up"
 		]
 	},
 	"vaultwarden": {

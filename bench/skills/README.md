@@ -7,7 +7,7 @@ skill folder, because skill folders are copied to users.
 | Bench | Question | Covers | Command |
 | --- | --- | --- | --- |
 | Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | every auto skill and every mode of `qa`, `init`, `max-fast` and `max-test` | `bun bench/skills/routing.ts` |
-| Executed | Does an agent do the job better with the skill than without it? | every mode, plus `max-qa` | `bun bench/skills/exec/run.ts run` |
+| Executed | Does an agent do the job better with the skill than without it? | every mode (`qa/checklist` was recorded as the former `max-qa` skill) | `bun bench/skills/exec/run.ts run` |
 
 ## Routing bench
 
@@ -22,7 +22,7 @@ must then fail. Run it after changing the runner or the grading.
 `test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
 requests, or when a request has no recorded result, so a new or reworded case needs a rerun.
 
-Explicit-only skills (`claude-design`, `max-build`, `pro-review`, `prompt-builder`) are never listed
+Explicit-only skills (`claude-design`, `max-build`, `orchestrations`, `prompt-builder`) are never listed
 in the catalog, so there is no selection to bench; they need an executed bench.
 
 ## Executed bench
@@ -70,8 +70,16 @@ tool calls. `run.ts blind <dir>` writes each run's diff under a shuffled id for 
 - Runs per cell are stated in each record. A one-check difference in one run is not a result.
 - The graders are regular expressions and file comparisons. They can miss a wrong result that uses
   the right words, and they have failed correct results that used unexpected words.
-- The routing catalog holds about 66 skills. A user with more than 100 installed skills gets a
+- The routing catalog held about 66 skills when recorded on 2026-12-01; the 2026-12-13 merge cut the
+  bundled share from 44 to 25 skills. A user with more than 100 installed skills gets a
   compacted catalog, which this bench does not reproduce.
+
+## Record: 2026-12-13, after the skill merge
+
+omo 5.1.108 (engine: senpi 2026.12.12), model claude-opus-5-5. Full routing run after merging 44 bundled skills into 25: 164 of 165 passed
+(2.23M tokens, 384 s). The one failure was `session-continuity` chosen for "reopen my last session in this same
+directory"; its description gained a same-dir `/resume` boundary and that unit was rerun alone (7 of 7, 98k
+tokens), recorded under `rerun` in `results/routing.json`. `qa/checklist` (formerly `max-qa`) still calibrates.
 
 ## Record: 2026-12-01
 

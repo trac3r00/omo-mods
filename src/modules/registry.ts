@@ -20,7 +20,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "dashboard", description: "Herdr subagent tabs and session snapshots for native Herdr.app panels (/dashboard)" },
 	{ id: "bots", description: "Send context-aware tasks to personal bots and receive their replies (/bot, bot_send)" },
 	{ id: "chat", description: "OmO chat in the /mods dashboard, on OmO's own session host, and a way into your terminal sessions (/mods chat)" },
-	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return ($browser-aside, /aside)" },
+	{ id: "aside", description: "Hands this session to the Aside browser's chat: Aside runs on the session's model through OmO until you return (ask to continue in Aside; /aside shows or ends it)" },
 	{ id: "backlog", description: "Tasks that start as /parallel agents when subscription quota would reset unused (/backlog)" },
 	{ id: "notify", description: "Phone push (ntfy, Pushover) and shell hooks for OmO events (/notify)" },
 	{ id: "companion", description: "Opt-in evidence-linked next actions without automatic model calls (/companion)" },

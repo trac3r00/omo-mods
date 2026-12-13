@@ -27,8 +27,8 @@ disclosure keeps context lean while keeping every capability inside one skill.
   while keeping `max-build` in charge of the run.
 - **Specialized non-core custom skills:** for narrow domain adapters the host
   installs separately (such as `opencua`, `vaultwarden`, `moffice`,
-  `apple-suite`, `pptx`, `xlsx`, `pdf`, `docx`, `gpt-image-gen`,
-  `$max-test ci-test-rebuild`, `pro-review`), check the session's skill list and load
+  `mac-apps`, `pptx`, `xlsx`, `pdf`, `docx`, `gpt-image-gen`,
+  `$max-test ci-test-rebuild`), check the session's skill list and load
   them only when the task genuinely needs that specialized adapter.
 - **Children:** when spawning a delegated child under M/L orchestration, pass
   only the exact `load_skills` that child needs (e.g. `["programming"]`,

@@ -1,11 +1,11 @@
 ---
 name: moffice
-description: "Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. Not for Notes (apple-suite)."
+description: "Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. Not for Notes (mac-apps)."
 when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
-version: 1.1.2
+version: 1.1.3
 license: MIT
 metadata:
-  version: "1.1.2"
+  version: "1.1.3"
   agentskills:
     tags: [macos, microsoft, office, word, excel, powerpoint, applescript, documents]
 ---

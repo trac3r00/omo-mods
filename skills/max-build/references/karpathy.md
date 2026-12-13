@@ -80,7 +80,7 @@ and his precision-output notes (X, 2026-10-02):
 - **Optimize for verification speed.** Keep diffs small, scoped, and easy to
   audit; pair every claim with runnable proof; write reports in crisp 80%-STE
   precision prose and escalate to diagrams/interactive views only when prose
-  cannot carry the structure (see installed `karpathy-prompt` skill).
+  cannot carry the structure.
 - **Slide autonomy intentionally:**
   - **Slide UP (near-autonomous mode):** objective oracle, fast checks,
     reversible two-way doors, authorized scope -> explore, execute, verify,

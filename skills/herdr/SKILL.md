@@ -1,7 +1,7 @@
 ---
 name: herdr
-description: "Drive Herdr, hc (herdr-core), Herdr.app, and Doriterm terminals, panes, and agents. Use when reading or driving them. Not for process lists (session-finder)."
-version: 1.2.0
+description: "Drive Herdr, hc, Herdr.app, Doriterm panes and agents; list live agent processes. Use when reading or driving them. Not for transcripts (coding-agent-sessions)."
+version: 1.3.0
 license: MIT
 metadata:
   agentskills:
@@ -28,6 +28,7 @@ Read a reference only when the task needs it:
 | [`references/api.md`](references/api.md) | Legacy `herdr` socket API directly, event subscriptions, error codes |
 | [`references/config.md`](references/config.md) | Editing legacy `herdr` `config.toml`, keybindings, themes |
 | [`references/integrations.md`](references/integrations.md) | Legacy `herdr` agent-state integrations |
+| [`references/session-finder.md`](references/session-finder.md) | Which coding agents (Claude, Codex, OmO) are running in any terminal, whether an OmO host is alive, or stopping one by PID (`scripts/session_finder.py`) |
 
 ## 1. Environment gate (always first)
 

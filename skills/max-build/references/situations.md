@@ -23,7 +23,7 @@ and always honor standing choices in memory or agreements.
 | Optimization, perf, or eval hill-climbing | M-L | [karpathy.md](karpathy.md) autoresearch loop, [embedded-playbooks.md](embedded-playbooks.md) #4 | fixed-budget baseline, immutable oracle, keep/discard TSV ratchet | benchmark scripts, perf docs |
 | Deep research or contested investigation | M-L | [research-browsing.md](research-browsing.md) #1 (embedded `ulw-research`) | team saturation, claim graph, code-verified claims, debate log, inline visual report | synthesis + cited report |
 | Blocked URL, Cloudflare/WAF, signed-in web | S-M | [research-browsing.md](research-browsing.md) #2 (embedded `ultimate-browsing` + `browser`) | observed snapshot/screenshot/JSON proof, snapshot timestamps | none |
-| Docs, skills, or prompts | S-M | `karpathy-prompt`, `$init skill` | contract tests, all cross-file links resolve, claims traced to runs | skill catalog, README, installed mirror |
+| Docs, skills, or prompts | S-M | `karpathy.md`, `$init skill` | contract tests, all cross-file links resolve, claims traced to runs | skill catalog, README, installed mirror |
 | Release, PR, commit | S | [embedded-playbooks.md](embedded-playbooks.md) #7, `finish-pr`, `$qa preflight`, `$qa dft` | checks green on exact head, dogfood journey | changelog, version, release notes |
 | Data or analysis | S-M | [embedded-playbooks.md](embedded-playbooks.md) #3-#4 (DuckDB/Polars/NumPy + `show_html_page`) | numbers recomputed from source tables | charts, report figures |
 | Mac app or desktop automation | S | Computer use below (`opencua` standing choice) | app state observed after each action | none |
@@ -43,7 +43,7 @@ Pick the most structured surface that can do the job, in order:
    tool (on this setup OpenCUA, formerly apple-cua: `opencua` MCP/skill).
    Never write ad-hoc input scripts or substitute another computer-use tool
    when a standing choice exists.
-4. iPhone: `iphone-mirroring` or OpenCUA's iPhone tools.
+4. iPhone: `mac-apps` (iPhone Mirroring) or OpenCUA's iPhone tools.
 
 Name the target app explicitly, observe state after each action, and confirm
 before anything irreversible (sending, deleting, paying).
