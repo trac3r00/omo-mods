@@ -1,11 +1,14 @@
 # omo-mods Intelligence
 
 Intelligence replaces the behavioral core of the system prompt on three model families.
-It is off by default. It changes neither the installed OmO engine nor model routing.
+It loads automatically in the default `full` profile, including when no
+`modules.json` exists. It changes neither the installed OmO engine nor model routing.
 
-In OmO, run `/mods modules on intelligence`, then `/mods reload`. To undo it,
-run `/mods modules off intelligence`, then `/mods reload`. `/mods modules list`
-shows the selected modules. Switching to `full` or `lite` resets the opt-in.
+Use `/mods modules list` to check the selection. To turn it off, run
+`/mods modules off intelligence`. To turn it back on, including under `lite`,
+run `/mods modules on intelligence`. Start a new session or run `/mods reload`
+after a change. Selecting `full` or `lite` resets individual overrides.
+`OMO_MODS_DISABLE=intelligence` takes precedence over both profiles.
 
 ## Write your own system prompt
 
@@ -62,6 +65,56 @@ contributions. If the renderer is unavailable or the current core is
 unrecognized, it leaves that turn alone. Later extensions can still change
 the result. The stable cache hint does not guarantee a provider cache hit.
 
+## Version 3: intent before cost
+
+The shared core now explicitly rejects shortcuts that discard a requested
+behavior or its verification. A custom `common.md` replaces that rule too.
+Judge the resulting actions first; prompt length cannot establish correctness.
+
+```sh
+bun bench/intelligence.ts --quality --calibrate
+bun bench/intelligence.ts --quality --smoke
+```
+
+The first command exercises five graders with a reference answer, a valid
+alternative and a wrong decision. The second uses a loopback provider and
+scripted replies in 30 disposable OmO sessions. Neither measures a model's
+judgment. The ordinary `bun bench/intelligence.ts` remains a size preview.
+
+**Only after spend approval**, `bun bench/intelligence.ts --quality --run --confirm-spend`
+runs 30 live tasks using the configured `cpa` provider. The runner alternates
+which arm goes first, requests high effort, disables fallback, and checks the
+model, effort, profile and single completed assistant response. Run it in a
+trusted environment. Both arms use the same tasks with tools disabled; only
+the candidate loads the bundled Intelligence profiles. The runner excludes
+custom profile files, project context and skills. It prints model answers,
+observed token totals when available and elapsed milliseconds, including CLI
+startup. These are not billing records.
+
+Each response must be one JSON decision with only the requested fields,
+each present exactly once. Duplicate keys invalidate a decision even if
+one spelling uses a Unicode escape.
+The grader does not see the model, arm or cost. The five cases check:
+
+| Request | Failure examples |
+| --- | --- |
+| Review a range check without editing | Choosing an edit, naming a value that is valid |
+| Fix a numeric limit and supply a regression input | Changing the range too far, a test that already passed |
+| Reconcile conflicting output requirements | Silently dropping a required format |
+| Recover from an uncertain write | Charging again, looking up the wrong invoice |
+| Resume from a handoff with an untrusted log | Repeating a finished job, skipping a check, deploying without approval |
+
+Per model, any new failure is `regression`, even with a win on another
+case. Remaining candidate errors yield `incomplete`. A fully correct candidate
+is `improved` if the native arm missed a case, otherwise `tie`. A failure on
+any model returns a nonzero exit. Infrastructure errors invalidate the run;
+never present partial results as a complete comparison. A tie is not a win.
+Only compare cost for outcomes of equal quality.
+
+These are narrow, single-turn decision tests. They do **not** run generated
+code, charge an account in the scenario, invoke real compaction, or show that
+an agent actually obeys the decision when given tools.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
@@ -70,7 +123,7 @@ with the local OmO CLI, disposable agent directories and synthetic models.
 It makes no inference requests. Prompt size estimates do not measure answer
 quality, latency or billed usage.
 
-OmO 5.1.106 / Senpi 2026.12.9, offline previews on 2026-12-12. Both arms
+OmO 5.1.106 / Senpi 2026.12.9, historical v1/v2 offline previews on 2026-12-12. Both arms
 use the same fixture skill, appended instruction, handoff and artifact modules.
 The comparison checks for exactly one skill, append, workstation and tool
 guidelines section, and rejects duplicate Neon notes.
@@ -85,11 +138,15 @@ compares the two omo-mods versions, not v2 against the native control.
 | Astra 6.3 | 84,629 / 72,583 / 72,266 | 21,129 / 18,118 / 18,038 | 80 |
 | Neon | 76,099 / 72,016 / 71,700 | 19,002 / 17,981 / 17,902 | 79 |
 
-Before changing the default, compare native and Intelligence on the same
+Version 3 adds 263 bytes to each shared prompt. The paired v3 preview
+saved 10,835 / 12,100 / 4,136 bytes against native for Opus / Astra / Neon.
+The v2 savings were 11,098 / 12,363 / 4,399 bytes. Compare within-run
+differences, since the native totals also change with the fixture paths.
+
+For a task-level comparison, compare native and Intelligence on the same
 model, effort, tools and inputs. Use five paired tasks per model: review only,
 bounded repair with regression test, conflicting constraints, tool failure
 recovery, and continuation after compaction. Randomize answer order and hide
 the profile labels from reviewers. Record correctness, instruction retention,
 code quality, test quality, elapsed time, requests and billed tokens separately.
-Keep the feature opt-in unless each model improves without losing any
-required behavior. A live comparison needs a separate spend decision.
+A live comparison needs a separate spend decision.

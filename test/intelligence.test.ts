@@ -7,7 +7,7 @@ import type { Hub } from "../src/hub/hub.ts";
 import { registerIntelligence } from "../src/modules/intelligence/index.ts";
 import { loadProfiles, profileFor } from "../src/modules/intelligence/profiles.ts";
 import { MODULE_LOADERS } from "../src/modules/registry.ts";
-import { changeModules, enabledModules } from "../src/shared/modules-config.ts";
+import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "../src/shared/modules-config.ts";
 import type { Presets } from "../src/shared/prompt.ts";
 
 const dirs: string[] = [];
@@ -20,10 +20,20 @@ function directory() {
 	return dir;
 }
 
-test.each(["full", "lite"] as const)("Intelligence is explicit in %s, environment disable always wins", (profile) => {
+test("a fresh agent enables Intelligence and a saved opt-out survives reload", () => {
+	const dir = directory();
+	const ids = ["gemini", "intelligence"];
+	const fresh = readModulesConfig(dir);
+	expect(enabledModules(ids, fresh, "")).toContain("intelligence");
+	writeModulesConfig(dir, changeModules(fresh, ["off", "intelligence"], ids));
+	expect([...enabledModules(ids, readModulesConfig(dir), "")]).toEqual(["gemini"]);
+});
+
+test.each(["full", "lite"] as const)("Intelligence follows the %s profile and respects explicit overrides", (profile) => {
 	const ids = ["gemini", "intelligence"];
 	const initial = { profile, enabled: [], disabled: [] };
-	expect(enabledModules(ids, initial, "")).not.toContain("intelligence");
+	expect(enabledModules(ids, initial, "").has("intelligence")).toBe(profile === "full");
+	expect(enabledModules(ids, initial, "intelligence")).not.toContain("intelligence");
 	const on = changeModules(initial, ["on", "intelligence"], ids);
 	expect(enabledModules(ids, on, "")).toContain("intelligence");
 	expect(enabledModules(ids, on, "intelligence")).not.toContain("intelligence");

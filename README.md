@@ -24,7 +24,7 @@ caches, not more background model calls.
 | Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
 | Models | **model-blacklist** | Ordered model exclusion patterns with `!` exceptions, without category overrides. `/model-blacklist status` lists blocked models. [Configuration and manual-selection limitation](docs/model-blacklist.md). |
 | Models | **daybreak** | Daybreak Blue and Red in the native OpenAI API and ChatGPT subscription catalogs, without per-machine model setup. Requires the account's approved Daybreak access. [Access and troubleshooting](docs/daybreak.md). |
-| Models | **intelligence** | Opt in to an independent omo-mods system prompt for Opus 5.5, Astra 6.3 and Neon. [Activation, custom profiles and comparison](docs/intelligence.md). |
+| Models | **intelligence** | Automatically selects the omo-mods system prompt for Opus 5.5, Astra 6.3 and Neon in the default profile. [Controls, custom profiles and comparison](docs/intelligence.md). |
 | Models | **gemini** | A short system prompt note for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's reported habits and worded to agree with OmO's own prompt, announced on a model switch like OmO's own presets (`optimized system prompt applied: gemini-4-neon`). Works under any provider's spelling of the model id. [Notes, thinking levels and limits](docs/gemini.md). |
 | Chat | **chat** | OmO in your browser. Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
 | Awareness | **dashboard**, **activity**, **herdr** | Herdr.app's omo-main right panel adds Git (branch vs default branch, branches, worktrees), OmO (session + todos), Quota (every account and limit window), and Agents beside Files and Changes. Subagent tabs and explicit `/activity` work in both Herdr hosts; terminal herdr no longer gets dashboard panes. |
@@ -462,7 +462,7 @@ select a native provider instead of a previously managed API model.
 
 ### Module profiles: lighter inside OmO
 
-Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, handoff, artifacts and console. `/mods modules full` restores the default set. Both profile commands reset individual overrides. `intelligence` is opt-in in either profile. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
+Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
 
 ### activity: background work, live
 

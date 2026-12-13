@@ -36,7 +36,7 @@ export function writeModulesConfig(dataDir: string, config: ModulesConfig): void
 /** Module ids that load: the profile's set, plus `enabled`, minus `disabled`, minus the `OMO_MODS_DISABLE` list. */
 export function enabledModules(all: readonly string[], config: ModulesConfig, envDisable = process.env.OMO_MODS_DISABLE ?? ""): Set<string> {
 	const off = new Set([...config.disabled, ...envDisable.split(",").map((id) => id.trim()).filter(Boolean)]);
-	const base = all.filter((id) => config.profile === "lite" ? LITE_MODULES.includes(id) : id !== "intelligence");
+	const base = config.profile === "lite" ? all.filter((id) => LITE_MODULES.includes(id)) : all;
 	return new Set([...base, ...config.enabled.filter((id) => all.includes(id))].filter((id) => !off.has(id)));
 }
 

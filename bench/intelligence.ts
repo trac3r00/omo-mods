@@ -50,7 +50,10 @@ async function preview(root: string, model: string, enabled: boolean) {
 	return total;
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "--quality") {
+	const { runQuality } = await import("./intelligence-run.ts");
+	process.exitCode = await runQuality(models, process.argv.slice(3));
+} else if (import.meta.main) {
 	const root = mkdtempSync(join(tmpdir(), "omo-intelligence-"));
 	try {
 		mkdirSync(join(root, "agent/omo-mods"), { recursive: true });
