@@ -30,3 +30,9 @@ test("tests wait for events, never for time", () => {
 	const sleeps = lines(suites, /\bBun\.sleep(?:Sync)?\(|(?<![\w.])sleep\(|new Promise\b.*\bsetTimeout\(\s*\w+\s*,/);
 	expect(sleeps.map((at) => `${at}: replace the sleep with a wait on the exact event (subscribe before triggering; a bounded timeout is only the failure deadline)`)).toEqual([]);
 });
+
+test("repo scripts and source never unset core.bare", () => {
+	const code = [...files("src", /\.ts$/), ...files("scripts", /\.[cm]?[jt]s$/)];
+	const bad = lines(code, /git\b[^\n]*\bconfig\b[^\n]*\bcore\.bare\b/);
+	expect(bad.map((at) => `${at}: never mutate core.bare; run git with --git-dir=.git --work-tree=. in this repo`)).toEqual([]);
+});

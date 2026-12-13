@@ -643,9 +643,16 @@ hierarchical `AGENTS.md` files; the skill catalog covers skill behavior instead)
 ```sh
 bun install
 npm run link-host    # links your installed OmO engine for typechecking and the pool integration test
-npm run check        # tsc + bun test
+npm run typecheck    # check against the linked engine without emitting files
+npm run ci           # local typecheck, build, dist parity, Bun and Node skill tests
+npm run check        # check against the newest reviewed full-routing release
 npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```
+
+`npm run check` installs its candidate in a temporary folder, temporarily
+relinks `.host`, runs the contract checks, typecheck, build and both test
+suites, then restores the original engine link. Use `npm run check -- installed`
+to test the linked engine instead. Both commands rebuild `dist/`.
 
 **Preflight.** `npm run preflight -- latest` (or `installed`, `beta`, an omo-ai version, or an engine folder) checks a new OmO build against everything omo-mods needs from it: engine internals, extension events, session methods, exports and the repair recipe. It packs and unpacks the candidate into a temp folder without installing it or running any scripts, so it takes a second or two, prints PASS/WARN/FAIL grouped by the feature that would break, and exits 1 on any FAIL. `--port` also dry-runs the repair-recipe port when the build has no recipe, and `--json` prints the report as JSON. The list it checks is `src/modules/guard/contract.ts`, the same list the startup guard uses.
 
@@ -653,7 +660,7 @@ npm run compat       # check against the latest OmO release (or: -- installed, -
 
 1. Installs the candidate into a throwaway folder; your real OmO is never touched.
 2. Points the typecheck and tests at the candidate's engine.
-3. Runs the typecheck, the full test suite, the seam probes and an extension-API diff against the last passing build.
+3. Runs the typecheck, Bun tests, seam probes and an extension-API diff against the last passing build.
 4. Restores the link.
 
 A pass records the engine build in `package.json` (`omoMods.testedWith`) and writes `compat/reports/<version>.json`. A build with no reviewed repair recipe is reported with a `!` warning and does not fail the run: on an engine that ranks accounts itself (OmO 5.1.90 and later) it steers through OmO's account order and health blocks; on an older engine it runs on the extension's own pin and block steering, and the Usage pane says so (`Account-routing repairs ...: priority order and session stickiness are not verified; native account behavior applies.`). Users on a newer OmO are still covered by the guard at runtime.

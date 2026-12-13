@@ -2,13 +2,13 @@
 
 ## Set up
 
-Requirements: [Bun](https://bun.sh) 1.4+ and an OmO installation (its engine provides the
+Requirements: [Bun](https://bun.sh) 1.4+, Node.js 24+ and an OmO installation (its engine provides the
 extension's types).
 
 ```sh
 bun install
 npm run link-host
-npm run check
+npm run ci
 ```
 
 There is no hosted CI: `npm run ci` is the merge gate, and `npm run ci:hook` runs it before every
