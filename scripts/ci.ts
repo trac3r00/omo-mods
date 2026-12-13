@@ -14,6 +14,9 @@ import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const root = join(import.meta.dir, "..");
+// Run as a git hook, git exports GIT_DIR and GIT_WORK_TREE for this repository (a push with --work-tree sets
+// both). Tests that build their own repositories must not inherit them; this script names its own with flags.
+for (const key of Object.keys(process.env)) if (/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE)$/.test(key)) delete process.env[key];
 
 function distSnapshot(directory: string, prefix = ""): Map<string, string> {
 	const snapshot = new Map<string, string>();

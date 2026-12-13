@@ -335,8 +335,10 @@ test("place keeps work here while this computer has room, else picks the runner 
   assert.equal(at({ cores: 10, load: 30, freePct: 50, working: 0 }, []).at(-1), "PLACE host (no runners configured)");
 });
 
+// Without the hook's GIT_DIR/GIT_WORK_TREE, which would point every call at the repository being pushed.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k)));
 const git = (cwd, ...args) => {
-  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", env: { ...cleanEnv, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -383,6 +385,14 @@ exit 9
   const call = (...args) => orch([...args, "--runners", join(root, "runners.json")], env);
   return { root, repo, run, remote: join(remoteHome, "orch", "demo", "edit"), log, call };
 }
+
+test("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (t) => {
+  const w = runnerWorld(t);
+  const hook = { GIT_DIR: join(w.root, "elsewhere", ".git"), GIT_WORK_TREE: "." };
+  const r = orch(["launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "m", "--cwd", w.repo, "--runners", join(w.root, "runners.json")], { PATH: `${join(w.root, "bin")}:${process.env.PATH}`, ...hook });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(readFileSync(join(w.remote, "work", "src", "new.txt"), "utf8"), "untracked\n");
+});
 
 for (const bare of [false, true]) {
   test(`a runner job ships the working tree, shows in Herdr, mirrors its report and comes back as a patch${bare ? " (bare repository with a work tree)" : ""}`, (t) => {

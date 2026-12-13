@@ -23,6 +23,9 @@ const STATES = ["done", "blocked", "failed"];
 // unspecified-low is OmO's category for moderate work; its chain is where efficient models sit.
 const DEFAULT_CATEGORY = "unspecified-low";
 
+// Started from a git hook or alias, GIT_DIR and GIT_WORK_TREE may name another repository than --cwd's.
+for (const key of Object.keys(process.env)) if (/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE)$/.test(key)) delete process.env[key];
+
 const fail = (code, message) => {
   process.stderr.write(`${message}\n`);
   process.exit(code);
