@@ -10,6 +10,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `omo-mods session send <omo://ref> <text|->` and the `session_send` tool deliver a message to the OmO session
+  a Session Ref names over the SSH/Herdr route the panel used (`hc exec --on <host>`, then `ssh` to a runner),
+  with no OmO account relay sign-in. Results say `delivered`, `unresolved`, `unreachable`, `not_found`,
+  `not_running` or `refused`; `omo-mods session resolve <ref>` shows the route (#68).
+
 ## [0.10.0] - 2026-12-13
 
 ### Removed

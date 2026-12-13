@@ -245,7 +245,7 @@ test.each(["legacy", "core"])("%s publishes HUD todos without panes, footer repl
 		const cacheDir = join(root, ".local", "state", "omo-mods");
 		mkdirSync(cacheDir, { recursive: true });
 		writeFileSync(join(cacheDir, "version-fixture-dashboard.json"), JSON.stringify({ current: "fixture-dashboard", checkedAt: NOW }));
-		dashboardModule({ on: (name: string, handler: Handler) => handlers.set(name, handler), registerCommand: () => {}, registerMarkdownTransformer: () => {},
+		dashboardModule({ on: (name: string, handler: Handler) => handlers.set(name, handler), registerCommand: () => {}, registerTool: () => {}, registerMarkdownTransformer: () => {},
 			getThinkingLevel: () => "medium", getCommands: () => [], getMcpServers: () => [],
 		} as never, new Hub(0));
 		await invoke("session_start");

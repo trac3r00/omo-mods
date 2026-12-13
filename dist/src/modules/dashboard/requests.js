@@ -28,6 +28,12 @@ function parseRequest(raw) {
             if (typeof raw.text !== "string" || raw.text.length > 20_000)
                 throw new Error("Paste text must be a string of at most 20000 characters");
             return { id: raw.id, action: "paste", text: raw.text };
+        case "message":
+            if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > 20_000)
+                throw new Error("Message text must be a non-empty string of at most 20000 characters");
+            if (raw.sessionId !== undefined && typeof raw.sessionId !== "string")
+                throw new Error("Message sessionId must be a string");
+            return { id: raw.id, action: "message", text: raw.text, ...(raw.sessionId !== undefined ? { sessionId: raw.sessionId } : {}) };
         case "skill":
             if (typeof raw.name !== "string" || !/^(?:skill:)?[A-Za-z][A-Za-z0-9:_-]*$/.test(raw.name))
                 throw new Error("Invalid skill name");
@@ -84,6 +90,10 @@ export async function handlePanelRequest(raw, pi, ctx, actions) {
             if (!actions?.bot)
                 throw new Error("Bot actions unavailable");
             return actions.bot(request);
+        case "message":
+            if (!actions?.message)
+                throw new Error("Message delivery unavailable");
+            return actions.message(request);
     }
 }
 const scheduler = {

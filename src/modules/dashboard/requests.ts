@@ -22,7 +22,9 @@ type PanelRequest =
 	| (AutomationRequest & { id: string })
 	| (RunnerRequest & { id: string })
 	| (BotRequest & { id: string })
-	| { id: string; action: "paste"; text: string };
+	| { id: string; action: "paste"; text: string }
+	| MessageRequest;
+export interface MessageRequest { id: string; action: "message"; text: string; sessionId?: string }
 export interface PanelResult { id: string; ok: boolean; error?: string; data?: Record<string, unknown>; at: number }
 
 function parseRequest(raw: unknown): PanelRequest {
@@ -39,6 +41,10 @@ function parseRequest(raw: unknown): PanelRequest {
 		case "paste":
 			if (typeof raw.text !== "string" || raw.text.length > 20_000) throw new Error("Paste text must be a string of at most 20000 characters");
 			return { id: raw.id, action: "paste", text: raw.text };
+		case "message":
+			if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > 20_000) throw new Error("Message text must be a non-empty string of at most 20000 characters");
+			if (raw.sessionId !== undefined && typeof raw.sessionId !== "string") throw new Error("Message sessionId must be a string");
+			return { id: raw.id, action: "message", text: raw.text, ...(raw.sessionId !== undefined ? { sessionId: raw.sessionId } : {}) };
 		case "skill":
 			if (typeof raw.name !== "string" || !/^(?:skill:)?[A-Za-z][A-Za-z0-9:_-]*$/.test(raw.name)) throw new Error("Invalid skill name");
 			return { id: raw.id, action: "skill", name: raw.name.replace(/^skill:/, "") };
@@ -59,6 +65,7 @@ export interface PanelActions {
 	automation?(request: AutomationRequest): Promise<void>;
 	runner?(request: RunnerRequest): Promise<void>;
 	bot?(request: BotRequest): Promise<void>;
+	message?(request: MessageRequest): Promise<{ data: Record<string, unknown> }>;
 }
 
 export async function handlePanelRequest(raw: unknown, pi: Pick<ExtensionAPI, "setModel" | "setThinkingLevel"> & Partial<Pick<ExtensionAPI, "getCommands">>, ctx: {
@@ -96,6 +103,9 @@ export async function handlePanelRequest(raw: unknown, pi: Pick<ExtensionAPI, "s
 		case "bot":
 			if (!actions?.bot) throw new Error("Bot actions unavailable");
 			return actions.bot(request);
+		case "message":
+			if (!actions?.message) throw new Error("Message delivery unavailable");
+			return actions.message(request);
 	}
 }
 

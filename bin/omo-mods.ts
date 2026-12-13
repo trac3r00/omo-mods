@@ -45,6 +45,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 } else if (process.argv[2] === "runner" && process.argv[3] !== "switch") {
 	const { runnerCommand } = await import("../src/modules/runner/cli.ts");
 	process.exitCode = await runnerCommand(process.argv.slice(3));
+} else if (process.argv[2] === "session") {
+	const { sessionCommand } = await import("../src/modules/dashboard/session-cli.ts");
+	process.exitCode = await sessionCommand(process.argv.slice(3));
 } else if (process.argv[2] === "proxy") {
 	const { proxyCommand } = await import("../src/modules/proxy/cli.ts");
 	process.exitCode = await proxyCommand(process.argv.slice(3));
@@ -138,6 +141,7 @@ function printHelp(): void {
   omo-mods herdr install                                Install the OmO, Quota and Agents panels and the omo-main layout into Herdr.app
   omo-mods herdr link-handler install|uninstall|status   Register or remove the macOS omo-open file handler
   omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
+  omo-mods session send <omo://ref> [text|-] [--json]   Message the session a Session Ref names over its SSH/Herdr route (no OmO account relay); session resolve <ref> shows the route
   omo-mods setup                                        Register this npm install with OmO (once, after npm i -g omo-mods)
   omo-mods update [--ref BRANCH|TAG]                     Update omo-mods through the public installer (not OmO itself)
   omo-mods export-setup [-o FILE] [--with-credentials]  Pack your models, roles, providers and skills into one .tar.gz for another machine (secrets redacted unless --with-credentials)

@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ownPaneId } from "../../shared/herdr.ts";
-import { extensionDataDir, omoVersion } from "../../shared/paths.ts";
+import { extensionDataDir, omoVersion, resolveAgentDir } from "../../shared/paths.ts";
 import { readOmoVersionInfo, refreshOmoVersionInfo } from "../../shared/version.ts";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/collect.ts";
@@ -38,12 +38,14 @@ import { hasApp, inHerdrCore } from "../../shared/herdr-core.ts";
 import { ownHandoff } from "../runner/handoffs.ts";
 import { DashboardNotifications } from "./notifications.ts";
 import { HerdrFileLinks } from "../herdr/file-links-runtime.ts";
+import { registerSessionSendTool } from "./session-ref.ts";
 
 const COMMANDS = ["help", "close", "status", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off", "footer native", "footer hidden", "notify on", "notify off", "links on", "links off"];
 const USAGE = `usage: /dashboard [help|close|status|subagents on|off|subagents max 1-${MAX_AGENT_PANES}|mouse on|off|footer native|hidden|notify on|off|links on|off]`;
 
 export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 	const fileLinks = new HerdrFileLinks(pi);
+	registerSessionSendTool(pi, extensionDataDir(resolveAgentDir()));
 	let dataDir: string | undefined;
 	let watcher: ReturnType<typeof setInterval> | undefined;
 	let syncing = false;
@@ -407,6 +409,12 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 					},
 					runner: (request) => applyRunnerRequest(request, { dataDir: scope.dataDir, cwd: current.cwd }),
 					bot: (request) => applyBotRequest(pi, current, request),
+					message: async (request) => {
+						if (request.sessionId && request.sessionId !== scope.sessionId) throw new Error(`Session ${request.sessionId} is no longer in this pane (it now runs ${scope.sessionId})`);
+						const queued = !current.isIdle();
+						pi.sendUserMessage(request.text, queued ? { deliverAs: "followUp" } : {});
+						return { data: { queued } };
+					},
 					agent: (request) => applyAgentRequest(request, {
 						ownerSessionId: scope.sessionId,
 						...(current.evalHandleHost ? { host: current.evalHandleHost, sender: current.evalHandleHost } : {}),
