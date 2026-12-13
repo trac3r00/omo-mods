@@ -234,7 +234,7 @@ test("omo-session shows a runner session through the launching machine's runner 
 		return command === "ssh" && args.includes("omo-runner-02") && runner.has(remote) ? { code: 0, stdout: runner.get(remote) ?? "", stderr: "" } : { code: 1, stdout: "", stderr: "" };
 	};
 	const found = await panel("omo-session/main.js", "OmoSession", { tab: "r", terminal: "bob-mini/t7" }, readFixture, exec).settle() as { id?: string; on?: string; via?: string } | null;
-	expect(found).toMatchObject({ id: "handoff-h7", on: "bob-mini", via: "omo-runner-02" });
+	expect(found).toMatchObject({ id: "handoff-h7", on: "bob-mini", via: "omo-runner-02", runnerName: "omo-runner-02" });
 	expect(calls.some((call) => call.startsWith("bob-mini ssh -o BatchMode=yes"))).toBe(true);
 	// A runner terminal without a handoff record (older launches) has nothing to find.
 	expect(await panel("omo-session/main.js", "OmoSession", { tab: "r", terminal: "bob-mini/t8" }, readFixture, exec).settle()).toBeNull();

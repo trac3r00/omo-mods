@@ -253,7 +253,7 @@ test("direct SSH and local sessions use the identical OmO panel, including the p
 		todos: [{ name: "Plan", tasks: [{ content: "Scope", status: "completed" }] },
 			{ name: "Verify", tasks: [{ content: "Check <output> & logs", status: "in_progress" }] }],
 		goal: { objective: "Ship safely", status: "active" } };
-	const base = { address: "launcher/t8", id: "s9", hud, plugins: { models: [{ provider: "cpa", id: "astra" }] } };
+	const base = { address: "launcher/t8", on: "launcher", id: "s9", hud, plugins: { models: [{ provider: "cpa", id: "astra" }] } };
 	const ssh = { ...base, via: "worker-09", job: { runner: hud.host, jobId: "s9", cwd: hud.cwd, state: "running" }, report: { ssh: true, status: "blocked" } };
 	const draw = (found: object) => {
 		v.pick = () => found;
@@ -263,7 +263,13 @@ test("direct SSH and local sessions use the identical OmO panel, including the p
 		return [...h.drawn];
 	};
 	const local = draw(base);
-	expect(draw(ssh)).toEqual(local);
+	expect(local).toContain("<span>omo://launcher/session/s9</span>");
+	const remote = draw(ssh);
+	// The selectable text's key must also change so a selection cannot follow a different route.
+	const refKey = (line: string) => line.startsWith("fv-Session Ref-");
+	expect(remote.find(refKey)).not.toBe(local.find(refKey));
+	expect(remote.filter(line => !refKey(line))).toEqual(local.filter(line => !refKey(line))
+		.map(line => line.replace("omo://launcher/session/s9", "omo://launcher/worker-09/session/s9")));
 	for (const text of ["OmO", "cpa", "astra:medium", "waiting for your answer", "CONTEXT", "25%", "REQUESTS", "11", "CACHE HIT", "TOKENS", "TODOS", "1/2 · 50%", "Plan", "Verify", "GOAL", "Directory", "Session ID"]) {
 		expect(h.drawn).toContain(text);
 	}
@@ -272,21 +278,42 @@ test("direct SSH and local sessions use the identical OmO panel, including the p
 	expect(text).not.toMatch(/Read-only|LAST REPLY|Runner/);
 	const copied: string[] = [];
 	h.clicks.get("field-Session ID")?.(null, { ...h.cx, write_to_clipboard: (s: string) => copied.push(s) });
-	expect(copied).toEqual(["s9"]);
+	h.clicks.get("field-Session Ref")?.(null, { ...h.cx, write_to_clipboard: (s: string) => copied.push(s) });
+	expect(copied).toEqual(["s9", "omo://launcher/worker-09/session/s9"]);
 	h.clicks.get("phase-head-0")?.(null, h.cx);
 	h.clicks.get("model-toggle")?.(null, h.cx);
 	expect(draw(ssh).join("\n")).toContain("Scope");
 	expect(v.picker).toBe(true);
 });
 
+test("Session Ref below Session ID follows the launcher, not the worker hostname, login or terminal", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const v = view as any;
+	v.cache.set("host|hostname|", "cms-mbp");
+	const draw = (found: object) => {
+		v.pick = () => ({ address: "t1", id: "t1", ...found });
+		h.drawn.length = 0;
+		v.render(h.cx);
+		return h.drawn;
+	};
+	const hud = { host: "cms-mbp.local", sessionId: "s1" };
+	const local = draw({ hud });
+	expect(local.filter(text => ["Session ID", "Session Ref", "Last run"].includes(text))).toEqual(["Session ID", "Session Ref", "Last run"]);
+	expect(local).toContain("<span>omo://cms-mbp/session/s1</span>");
+	expect(draw({ on: "cms-desktop", hud: { host: "PC" }, owner: { sessionId: "s2" } })).toContain("<span>omo://cms-desktop/session/s2</span>");
+	expect(draw({ via: "user@10.0.0.1", runnerName: "worker 08", hud: { host: "node", sessionId: "s3" } })).toContain("<span>omo://cms-mbp/worker%2008/session/s3</span>");
+	expect(draw({ hud: { host: "PC" } })).not.toContain("Session Ref");
+});
+
 test("a collected job shows its exit code, with no fabricated progress or stale live status", async () => {
 	const { h, view } = await started(PANELS[0]!);
 	const v = view as any;
-	v.pick = () => ({ address: "t1", id: "handoff-j", job: { runner: "worker", jobId: "j", cwd: "/sandbox/work/repo",
+	v.pick = () => ({ address: "launcher/t1", on: "launcher", id: "handoff-j", job: { runner: "worker", jobId: "j", cwd: "/sandbox/work/repo",
 		state: "failed", exitCode: 7, todo: { done: 0, total: 0 } }, report: { status: "working", message: "still running" } });
 	h.drawn.length = 0;
 	v.render(h.cx);
 	for (const text of ["Failed", "Exit 7", "Job ID", "Directory"]) expect(h.drawn).toContain(text);
+	expect(h.drawn).toContain("<span>omo://launcher/worker/job/j</span>");
 	expect(h.drawn.join("\n")).not.toMatch(/TODOS|LAST REPLY|still running|NaN|undefined|0\/0/);
 });
 

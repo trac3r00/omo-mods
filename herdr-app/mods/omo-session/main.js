@@ -444,7 +444,7 @@ export default class OmoSession extends View {
     const host = entry.host ?? entry.ip ?? entry.name;
     const via = entry.user && !entry.host ? `${entry.user}@${host}` : host;
     if (typeof via !== "string" || !via || /^-|\s|\|/.test(via)) return null;
-    return { via, id: `handoff-${space.handoffId}`, openedAt: space.openedAt };
+    return { via, runnerName: space.runner, id: `handoff-${space.handoffId}`, openedAt: space.openedAt };
   }
 
   pick(cx) {
@@ -489,7 +489,7 @@ export default class OmoSession extends View {
       if (hud && (!live?.job || hud.sessionId === live.job.jobId) && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
         this.activeId = id;
         const sameSession = doc => doc?.sessionId && hud.sessionId && doc.sessionId !== hud.sessionId ? null : doc;
-        return { address, on, via, id, hud, job: null, owner: sameSession(this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via)), plugins: sameSession(this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via)) };
+        return { address, on, via, runnerName: runner?.runnerName, id, hud, job: null, owner: sameSession(this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via)), plugins: sameSession(this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via)) };
       }
       if (live?.job) return this.directSession(address, on, live, cx);
       if (live?.report && this.cache.has(`file|dashboard/hud/${safe(id)}.json|${via ? `${on ?? ""}>${via}` : on ?? ""}`)) {
@@ -591,10 +591,18 @@ export default class OmoSession extends View {
       const r = await exec("stat", ["-f", "%m", sessionFile], { on });
       return r.code === 0 ? Number(r.stdout.trim()) * 1000 : null;
     }, cx) : null);
-    const host = hud.host ?? via ?? on ?? this.cached("host", "hostname", null, async () => {
+    const localHost = () => this.cached("host", "hostname", null, async () => {
       const r = await exec("hostname", window()?.platform === "windows" ? [] : ["-s"]);
       return r.code === 0 ? r.stdout.trim() : null;
     }, cx);
+    const host = hud.host ?? via ?? on ?? localHost();
+    // Route through the launcher and its runner alias, never the SSH login or a reusable terminal number.
+    const runnerName = found.runnerName ?? found.job?.runner;
+    const launcher = on ?? (runnerName ? localHost() : host?.replace(/\.local$/i, ""));
+    const refId = receipt ? receipt.jobId : sessionId;
+    const ref = launcher && refId && (!via || runnerName)
+      ? `omo://${encodeURIComponent(launcher)}${runnerName ? `/${encodeURIComponent(runnerName)}` : ""}/${receipt ? "job" : "session"}/${encodeURIComponent(refId)}`
+      : null;
     const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
     const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
@@ -722,6 +730,7 @@ export default class OmoSession extends View {
     const where = v_flex().pt(14)
       .child(field("Directory", cwd ? cwd.replace(home(), "~") : "?", { mono: true }))
       .child(field(receipt ? "Job ID" : "Session ID", receipt ? receipt.jobId : sessionId ?? "?", { mono: true, color: t.muted }))
+      .when(Boolean(ref), el => el.child(field(receipt ? "Job Ref" : "Session Ref", ref, { mono: true, color: t.muted })))
       .child(field("Last run", typeof lastRunAt === "number" ? `${ago(now - lastRunAt)} · ${clockText(new Date(lastRunAt))}` : state === "working" ? "running now" : "?"))
       .child(field("Machine", `${host ?? "?"} · ${address}${zone() ? ` · ${zone()}` : ""}`, { color: t.muted }))
       .when(!receipt, el => el.child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted })));
