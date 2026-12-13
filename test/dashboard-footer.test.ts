@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readDashboardConfig, writeDashboardConfig } from "../src/modules/dashboard/config.ts";
-import { DashboardFooter, footerMode } from "../src/modules/dashboard/footer.ts";
+import { DashboardFooter, detectRemoteApp, footerMode, hasAppPanels } from "../src/modules/dashboard/footer.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -25,6 +25,28 @@ test("footer config persists overrides and uses hidden default only with install
 	expect(footerMode(readDashboardConfig(root), false)).toBe("native");
 	writeFileSync(join(root, "dashboard/config.json"), JSON.stringify({ footer: "bad" }));
 	expect(footerMode(readDashboardConfig(root), true)).toBe("hidden");
+});
+
+test("a terminal a Herdr.app window on another computer placed in a space hides the footer like a local one", async () => {
+	const saved = new Map(["HERDR_APP_HOME", "HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID"].map((key) => [key, process.env[key]]));
+	try {
+		process.env.HERDR_APP_HOME = box();
+		process.env.HC_TERMINAL_ID = "t12";
+		delete process.env.HERDR_ENV;
+		delete process.env.HERDR_PANE_ID;
+		const asked: string[] = [];
+		const terminal = (labels: Record<string, string>) => async (address: string) => { asked.push(address); return JSON.stringify({ address, labels }); };
+		expect(await detectRemoteApp(undefined, terminal({ "herdr.seen": "0" }))).toBe(false);
+		expect(hasAppPanels()).toBe(false);
+		expect(await detectRemoteApp(undefined, terminal({ "herdr.space": "sp1", "herdr.tab": "tb1" }))).toBe(true);
+		expect(asked).toEqual(["t12", "t12"]);
+		expect(hasAppPanels()).toBe(true);
+		expect(footerMode(readDashboardConfig(box()))).toBe("hidden");
+		expect(await detectRemoteApp(undefined, async () => { throw new Error("hc unavailable"); })).toBe(false);
+		expect(hasAppPanels()).toBe(false);
+	} finally {
+		for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+	}
 });
 
 test("Herdr app footer exposes native data, renders nothing, and restores on switch or shutdown", () => {

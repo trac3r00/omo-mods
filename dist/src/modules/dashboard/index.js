@@ -23,7 +23,7 @@ import { captureStatuses, HudExtras } from "./hud-extras.js";
 import { handlePanelRequest, PanelRequests } from "./requests.js";
 import { pluginsSnapshot, writePlugins } from "./plugins.js";
 import { rosterDags } from "./dags.js";
-import { DashboardFooter, footerMode } from "./footer.js";
+import { DashboardFooter, detectRemoteApp, footerMode, hasAppPanels } from "./footer.js";
 import { routeTaskWidget } from "./task-widget.js";
 import { applyMcpRequest, McpQueue } from "./mcp.js";
 import { applyAgentRequest } from "./agent-requests.js";
@@ -393,6 +393,15 @@ export default function dashboardModule(pi, _hub) {
         taskWidget?.dispose();
         taskWidget = routeTaskWidget(ctx.ui);
         taskWidget.setHidden(footerMode(readDashboardConfig(dataDir)) === "hidden");
+        if (!hasAppPanels()) {
+            const dir = dataDir;
+            untilShutdown("dashboard remote Herdr.app", async () => {
+                if (!await detectRemoteApp() || ctxRef !== ctx)
+                    return;
+                footer.apply(ctx, readDashboardConfig(dir), () => snapshotHud(ctxRef ?? ctx, true));
+                taskWidget?.setHidden(footerMode(readDashboardConfig(dir)) === "hidden");
+            })();
+        }
         stopInventory?.();
         stopInventory = pi.events?.on("senpi.rpc.mcp_inventory.changed", inventoryChanged);
         requestInventory(ctx);
