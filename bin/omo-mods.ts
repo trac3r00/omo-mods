@@ -89,6 +89,14 @@ async function setupBundleCommand(command: "export-setup" | "import-setup", args
 }
 
 async function dashboardMain(): Promise<number> {
+const views = ["runner", "usage", "activity", "dashboard", "timer", "herdr", "web"] as const;
+const requested = process.argv[2];
+const view = views.find((name) => name === requested);
+if (!view) {
+	printHelp();
+	return requested === undefined || requested === "help" || requested === "--help" ? 0 : 1;
+}
+
 const [
 	{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator },
 	{ renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath },
@@ -112,7 +120,8 @@ const [
 	import("../src/modules/dashboard/teardown.ts"),
 ]);
 
-const HELP = `omo-mods - add-ons for OmO
+function printHelp(): void {
+	process.stdout.write(`omo-mods - add-ons for OmO
 
   omo-mods --version                                    Print this extension's version
   omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
@@ -142,7 +151,8 @@ const HELP = `omo-mods - add-ons for OmO
   omo-mods proxy start|stop|status --provider opencode-go [--port N]  Separate OpenCode Go gateway with bounded pre-output retries
   omo-mods aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
-Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
+Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.\n`);
+}
 
 const color: ThemeLike = {
 	fg: (c, text) => {
@@ -324,8 +334,8 @@ function controlRoom(store: UsageStore, agentDir: string): { render: (width: num
 	};
 }
 
-async function main(argv: string[]): Promise<number> {
-	const [command, arg] = argv;
+async function main(command: typeof views[number], argv: string[]): Promise<number> {
+	const arg = argv[1];
 	const paneView = command === "dashboard" || command === "timer" || command === "activity" || command === "runner";
 	const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
 	const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
@@ -443,7 +453,7 @@ async function main(argv: string[]): Promise<number> {
 				if (arg === "recover" && found === 0) process.stdout.write("No frozen Herdr window found.\n");
 				return 0;
 			}
-			process.stdout.write(`${HELP}\n`);
+			printHelp();
 			return 1;
 		}
 		case "web": {
@@ -479,11 +489,8 @@ async function main(argv: string[]): Promise<number> {
 			await hub.close();
 			return 0;
 		}
-		default:
-			process.stdout.write(`${HELP}\n`);
-			return command === undefined || command === "help" || command === "--help" ? 0 : 1;
 	}
 }
 
-return main(process.argv.slice(2));
+return main(view, process.argv.slice(2));
 }

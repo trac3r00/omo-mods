@@ -97,6 +97,13 @@ async function setupBundleCommand(command, args) {
     }
 }
 async function dashboardMain() {
+    const views = ["runner", "usage", "activity", "dashboard", "timer", "herdr", "web"];
+    const requested = process.argv[2];
+    const view = views.find((name) => name === requested);
+    if (!view) {
+        printHelp();
+        return requested === undefined || requested === "help" || requested === "--help" ? 0 : 1;
+    }
     const [{ Hub }, { collectActivity }, { ControlRoom, taskRequest }, { SessionLocator }, { renderActivity }, { activitySection }, { readTimer, renderTimer, timerPath }, { createManagers, managerSections }, { Ledger }, { renderDashboard }, { UsageStore }, { buildDashboard, quotaLines }, { Herdr, inHerdrCore, ownPaneId }, { errorLines, Screen }, { FreezeDetector, freezeSummary }, { doctorReport }, { handleFreeze, probeClients, readHerdrConfig, sampleProcess }, { Analytics }, { ExternalUsage }, { publicSnapshot }, { writeJsonAtomic }, { openInBrowser }, { extensionDataDir, resolveAgentDir }, { leaveWhenOwnerGone },] = await Promise.all([
         import("../src/hub/hub.js"), import("../src/modules/activity/collect.js"),
         import("../src/modules/activity/control-room.js"), import("../src/modules/activity/detail.js"),
@@ -111,7 +118,8 @@ async function dashboardMain() {
         import("../src/modules/usage/util.js"), import("../src/shared/open.js"), import("../src/shared/paths.js"),
         import("../src/modules/dashboard/teardown.js"),
     ]);
-    const HELP = `omo-mods - add-ons for OmO
+    function printHelp() {
+        process.stdout.write(`omo-mods - add-ons for OmO
 
   omo-mods --version                                    Print this extension's version
   omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
@@ -141,7 +149,8 @@ async function dashboardMain() {
   omo-mods proxy start|stop|status --provider opencode-go [--port N]  Separate OpenCode Go gateway with bounded pre-output retries
   omo-mods aside-mcp                                    Read-only MCP server Aside starts itself (set up with /aside mcp install)
 
-Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.`;
+Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account routing run inside OmO.\n`);
+    }
     const color = {
         fg: (c, text) => {
             const codes = { accent: "38;5;141", success: "32", warning: "33", error: "31", muted: "90", dim: "2", borderMuted: "90" };
@@ -330,8 +339,8 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
             },
         };
     }
-    async function main(argv) {
-        const [command, arg] = argv;
+    async function main(command, argv) {
+        const arg = argv[1];
         const paneView = command === "dashboard" || command === "timer" || command === "activity" || command === "runner";
         const agentDirFlag = paneView ? argv.indexOf("--agent-dir") : -1;
         const agentDir = (agentDirFlag >= 0 ? argv[agentDirFlag + 1] : undefined) ?? resolveAgentDir();
@@ -451,7 +460,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                         process.stdout.write("No frozen Herdr window found.\n");
                     return 0;
                 }
-                process.stdout.write(`${HELP}\n`);
+                printHelp();
                 return 1;
             }
             case "web": {
@@ -490,10 +499,7 @@ Inside OmO: /mods, /usage, /skills, /activity. Live quota refresh and account ro
                 await hub.close();
                 return 0;
             }
-            default:
-                process.stdout.write(`${HELP}\n`);
-                return command === undefined || command === "help" || command === "--help" ? 0 : 1;
         }
     }
-    return main(process.argv.slice(2));
+    return main(view, process.argv.slice(2));
 }

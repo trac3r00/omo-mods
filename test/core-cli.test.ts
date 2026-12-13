@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectDoctor } from "../src/modules/doctor.ts";
@@ -28,6 +28,23 @@ import { updateExtension } from "../src/modules/update.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+
+test("help aliases work without dashboard modules and unknown commands still fail", () => {
+	const root = mkdtempSync(join(tmpdir(), "omo-help-"));
+	roots.push(root);
+	const entry = join(root, "cli.ts");
+	copyFileSync(new URL("../bin/omo-mods.ts", import.meta.url), entry);
+	let help: string | undefined;
+	for (const args of [[], ["--help"], ["help"], ["not-a-command"]]) {
+		const result = Bun.spawnSync([process.execPath, entry, ...args]);
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(args[0] === "not-a-command" ? 1 : 0);
+		help ??= result.stdout.toString();
+		expect(help).toContain("omo-mods doctor");
+		expect(result.stdout.toString()).toBe(help);
+	}
+});
+
 function fixture() {
 	const base = mkdtempSync(join(tmpdir(), "omo-core-cli-"));
 	roots.push(base);
