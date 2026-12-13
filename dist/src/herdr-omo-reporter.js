@@ -1,6 +1,7 @@
 import { openSync, writeSync } from "node:fs";
+import { win32 } from "node:path";
 import { taskDirs } from "./modules/activity/collect.js";
-import { CoreReporter } from "./modules/herdr/core-reporter.js";
+import { CoreReporter, RESUME_CONTROL } from "./modules/herdr/core-reporter.js";
 import { countRunningChildren, HerdrReporter } from "./modules/herdr/reporter.js";
 import { inHerdr } from "./shared/herdr.js";
 import { inHerdrCore } from "./shared/herdr-core.js";
@@ -11,7 +12,10 @@ const POLL_MS = 4_000;
 export const VERIFY_EVERY_TICKS = 5;
 function sessionRefOf(ctx) {
     const file = ctx.sessionManager.getSessionFile?.();
-    return typeof file === "string" && file.startsWith("/") ? { agent_session_path: file } : { agent_session_id: ctx.sessionManager.getSessionId() };
+    if (typeof file === "string" && win32.isAbsolute(file) && !RESUME_CONTROL.test(file))
+        return { agent_session_path: file };
+    const id = ctx.sessionManager.getSessionId();
+    return id && !RESUME_CONTROL.test(id) && !id.startsWith("-") ? { agent_session_id: id } : {};
 }
 function isBlockedEvent(data) {
     return typeof data === "object" && data !== null && typeof data.id === "string" && typeof data.active === "boolean";
@@ -37,7 +41,7 @@ let tty;
  */
 export function writeTerminal(sequence) {
     try {
-        tty ??= openSync("/dev/tty", "w");
+        tty ??= openSync(process.platform === "win32" ? "CONOUT$" : "/dev/tty", "w");
         writeSync(tty, sequence);
     }
     catch {
@@ -62,73 +66,110 @@ export function muteHostProgramStatus(ui) {
             ui.setProgramStatus = original;
     };
 }
-/** Herdr.app (herdr-core) reads agent status from OSC 7501 records the program writes to its own terminal. */
-export function herdrCoreReporter(pi, write = writeTerminal) {
+function reportSessionStatus(pi, sink) {
     let reporter;
     let poll;
     const unsubscribe = [];
-    const refresh = (ctx) => {
-        if (!reporter)
-            return;
-        reporter.setTurn(!ctx.isIdle());
-        reporter.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
-        reporter.publish();
+    const refresh = (active, ctx) => {
+        sink.syncSession?.(active, ctx);
+        active.setTurn(!ctx.isIdle());
+        active.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
     };
-    pi.on("session_start", async (_event, ctx) => {
-        if (ctx.mode !== "tui" || reporter)
-            return;
-        const active = new CoreReporter(write);
-        reporter = active;
-        refresh(ctx);
-        unsubscribe.push(muteHostProgramStatus(ctx.ui), pi.events.on("herdr:blocked", (data) => {
-            if (!isBlockedEvent(data))
-                return;
-            active.setBlocked(data.id, data.active, data.label, data.kind);
-            active.publish();
-        }), pi.events.on(GOAL_TIMER_EVENT, (data) => {
-            const wait = goalWaitOf(data);
-            if (wait === null)
-                return;
-            active.setGoalWait(wait);
-            active.publish();
-        }), pi.events.on("terminal_monitor_state", (data) => {
-            const count = data?.activeCount;
-            if (typeof count !== "number")
-                return;
-            active.setMonitors(count);
-            active.publish();
-        }), pi.events.on("wake_source_state", (data) => {
-            const event = data;
-            if (typeof event?.source !== "string" || typeof event.activeCount !== "number")
-                return;
-            active.setWakeSource(event.source, event.activeCount);
-            active.publish();
-        }));
-        poll = safeInterval("herdr-core reporter", async () => refresh(ctx), POLL_MS);
+    const on = (event, apply) => pi.events.on(event, (data) => {
+        if (reporter && apply(reporter, data))
+            sink.publish(reporter);
     });
-    pi.on("agent_start", async () => {
+    pi.on("session_start", async (event, ctx) => {
+        if (ctx.mode !== "tui")
+            return;
+        if (reporter)
+            return sink.syncSession?.(reporter, ctx);
+        const active = sink.create();
+        reporter = active;
+        refresh(active, ctx);
+        const extra = sink.start(active, ctx, event.reason);
+        if (extra)
+            unsubscribe.push(extra);
+        unsubscribe.push(on("herdr:blocked", (r, data) => isBlockedEvent(data) && (r.setBlocked(data.id, data.active, data.label, data.kind), true)), on(GOAL_TIMER_EVENT, (r, data) => {
+            const wait = goalWaitOf(data);
+            return wait !== null && (r.setGoalWait(wait), true);
+        }), on("terminal_monitor_state", (r, data) => {
+            const count = data?.activeCount;
+            return typeof count === "number" && (r.setMonitors(count), true);
+        }), on("wake_source_state", (r, data) => {
+            const wake = data;
+            return typeof wake?.source === "string" && typeof wake.activeCount === "number" && (r.setWakeSource(wake.source, wake.activeCount), true);
+        }));
+        poll = safeInterval(sink.name, async () => {
+            refresh(active, ctx);
+            await sink.tick(active, ctx);
+        }, POLL_MS);
+    });
+    pi.on("agent_start", async (_event, ctx) => {
         if (!reporter)
             return;
+        sink.syncSession?.(reporter, ctx);
         reporter.setTurn(true);
-        reporter.publish();
+        sink.agentStart(reporter, ctx);
     });
     pi.on("input", async (event) => {
         if (!reporter || event.source !== "interactive")
             return;
         reporter.releaseDialogs();
-        reporter.publish();
+        sink.publish(reporter);
     });
-    pi.on("agent_end", async (_event, ctx) => refresh(ctx));
-    pi.on("agent_settled", async (_event, ctx) => refresh(ctx));
+    const settle = async (_event, ctx) => {
+        if (!reporter)
+            return;
+        refresh(reporter, ctx);
+        sink.publish(reporter);
+    };
+    pi.on("agent_end", settle);
+    pi.on("agent_settled", settle);
     pi.on("session_shutdown", async (event) => {
         if (poll)
             clearInterval(poll);
         poll = undefined;
         for (const off of unsubscribe.splice(0))
             off();
-        if (event.reason === "quit")
-            reporter?.clear();
+        const active = reporter;
         reporter = undefined;
+        if (active)
+            await sink.stop(active, event.reason);
+    });
+}
+// Session replacement can register a new extension instance in the same process.
+// Keep the fallback token private rather than restoring it to the environment.
+const resumeTokens = new WeakMap();
+/** herdr-core (Herdr.app, Doriterm, headless hc) reads agent status from OSC 7501 records the program writes to its own terminal. */
+export function herdrCoreReporter(pi, write = writeTerminal, env = process.env) {
+    // Current Senpi takes the token before extensions load and owns OSC 7577.
+    // Only take over on older hosts; never pass the token on to child processes.
+    if (env.OSC7577_TOKEN !== undefined) {
+        resumeTokens.set(env, env.OSC7577_TOKEN);
+        delete env.OSC7577_TOKEN;
+    }
+    const token = resumeTokens.get(env);
+    reportSessionStatus(pi, {
+        name: "herdr-core reporter",
+        create: () => new CoreReporter(write, token),
+        syncSession: (r, ctx) => {
+            if (token)
+                r.syncResume(sessionRefOf(ctx), ctx.sessionManager.getCwd?.() ?? ctx.cwd);
+        },
+        publish: (r) => r.publish(),
+        start: (r, ctx) => {
+            r.publish();
+            return muteHostProgramStatus(ctx.ui);
+        },
+        tick: async (r) => r.publish(),
+        agentStart: (r) => r.publish(),
+        stop: (r, reason) => {
+            if (reason === "quit") {
+                resumeTokens.delete(env);
+                r.clear();
+            }
+        },
     });
 }
 export default function herdrOmoReporter(pi) {
@@ -138,94 +179,37 @@ export default function herdrOmoReporter(pi) {
     const paneId = process.env.HERDR_PANE_ID;
     if (!inHerdr() || !socketPath || !paneId)
         return;
-    let reporter;
-    let poll;
+    herdrSocketReporter(pi, socketSend(socketPath), paneId);
+}
+/** Terminal herdr: reports over its socket, and checks every `VERIFY_EVERY_TICKS` ticks that Herdr shows what was sent. */
+export function herdrSocketReporter(pi, send, paneId) {
     let ticks = 0;
-    const unsubscribe = [];
-    const refreshChildren = (ctx) => {
-        reporter?.setChildren(countRunningChildren(taskDirs(ctx.cwd), ctx.sessionManager.getSessionId()));
-    };
-    pi.on("session_start", async (event, ctx) => {
-        if (ctx.mode !== "tui" || reporter)
-            return;
-        const active = new HerdrReporter({ paneId, send: socketSend(socketPath) });
-        reporter = active;
-        active.setTurn(!ctx.isIdle());
-        refreshChildren(ctx);
-        void active.claim(sessionRefOf(ctx), event.reason);
-        void active.publish(true);
-        const name = ctx.sessionManager.getSessionName?.();
-        if (name)
-            void active.title(name);
-        // OmO's built-in reporter stands down when this user reporter is loaded, so retain its
-        // background bash, detached eval and DAG wake-source signals here too.
-        unsubscribe.push(pi.events.on("herdr:blocked", (data) => {
-            if (!isBlockedEvent(data))
-                return;
-            active.setBlocked(data.id, data.active, data.label, data.kind);
-            void active.publish();
-        }), pi.events.on(GOAL_TIMER_EVENT, (data) => {
-            const wait = goalWaitOf(data);
-            if (wait === null)
-                return;
-            active.setGoalWait(wait);
-            void active.publish();
-        }), pi.events.on("terminal_monitor_state", (data) => {
-            const count = data?.activeCount;
-            if (typeof count !== "number")
-                return;
-            active.setMonitors(count);
-            void active.publish();
-        }), pi.events.on("wake_source_state", (data) => {
-            const event = data;
-            if (typeof event?.source !== "string" || typeof event.activeCount !== "number")
-                return;
-            active.setWakeSource(event.source, event.activeCount);
-            void active.publish();
-        }));
-        poll = safeInterval("herdr reporter", async () => {
-            active.setTurn(!ctx.isIdle());
-            refreshChildren(ctx);
+    reportSessionStatus(pi, {
+        name: "herdr reporter",
+        create: () => new HerdrReporter({ paneId, send }),
+        publish: (r) => void r.publish(),
+        start: (r, ctx, reason) => {
+            void r.claim(sessionRefOf(ctx), reason);
+            void r.publish(true);
+            // Sent even before the session has a name: the title metadata carries the app token Herdr resumes with.
+            void r.title(ctx.sessionManager.getSessionName?.() ?? "");
+            return undefined;
+        },
+        tick: async (r, ctx) => {
             const title = ctx.sessionManager.getSessionName?.();
             if (title)
-                await active.title(title);
-            await active.publish();
+                await r.title(title);
+            await r.publish();
             if (++ticks % VERIFY_EVERY_TICKS === 0)
-                await active.verify();
-        }, POLL_MS);
-    });
-    pi.on("agent_start", async (_event, ctx) => {
-        if (!reporter)
-            return;
-        const active = reporter;
-        active.setTurn(true);
-        void active.claim(sessionRefOf(ctx));
-        void active.publish().then(() => active.verify());
-    });
-    pi.on("input", async (event) => {
-        if (!reporter || event.source !== "interactive")
-            return;
-        reporter.releaseDialogs();
-        void reporter.publish();
-    });
-    const settle = (ctx) => {
-        if (!reporter)
-            return;
-        reporter.setTurn(!ctx.isIdle());
-        refreshChildren(ctx);
-        void reporter.publish();
-    };
-    pi.on("agent_end", async (_event, ctx) => settle(ctx));
-    pi.on("agent_settled", async (_event, ctx) => settle(ctx));
-    pi.on("session_shutdown", async (event) => {
-        if (poll)
-            clearInterval(poll);
-        poll = undefined;
-        for (const off of unsubscribe.splice(0))
-            off();
-        const active = reporter;
-        reporter = undefined;
-        if (active && event.reason === "quit")
-            await active.release();
+                await r.verify();
+        },
+        agentStart: (r, ctx) => {
+            void r.claim(sessionRefOf(ctx));
+            void r.publish().then(() => r.verify());
+        },
+        stop: async (r, reason) => {
+            if (reason === "quit")
+                await r.release();
+        },
     });
 }

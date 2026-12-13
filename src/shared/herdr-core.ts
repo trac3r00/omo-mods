@@ -290,12 +290,17 @@ export interface CoreStatus {
  */
 export function osc7501(status: CoreStatus): string {
 	const clean = (text: string): string =>
-		text
-			.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-			.replace(/:/g, " -")
-			.replace(/\s+/g, " ")
-			.trim()
-			.slice(0, 200);
+		[
+			...text
+				.replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
+				.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+				.replace(/:/g, " -")
+				.replace(/\s+/g, " ")
+				.trim(),
+		]
+			.slice(0, 200)
+			.join("")
+			.trim();
 	const fields = [`state=${status.state}`];
 	if (status.app) fields.push(`app=${clean(status.app)}`);
 	if (status.kind && status.state === "blocked") fields.push(`kind=${status.kind}`);
@@ -312,6 +317,23 @@ function ok(result: unknown): string {
 function flag(args: readonly string[], name: string): string | undefined {
 	const at = args.indexOf(name);
 	return at >= 0 ? args[at + 1] : undefined;
+}
+
+/** The window that shows an herdr-core terminal: Herdr.app, Doriterm (its `doriface-host` bridge), or none (headless `hc`). */
+export type CoreFrontend = "Herdr.app" | "Doriterm" | "hc";
+
+const running = (name: string): Promise<boolean> => execFileAsync("pgrep", ["-x", name], { timeout: 3_000 }).then(() => true, () => false);
+const dorifaceRunning = async (): Promise<boolean> =>
+	(process.platform === "darwin" || process.platform === "linux") && ((await running("doriface-host")) || (await running("Doriterm")));
+
+/** Herdr.app lists the terminals it shows; a Doriterm terminal is in no Herdr.app space. */
+export async function coreFrontend(terminal: string | undefined, options: { exec?: CoreExec; doriterm?: () => Promise<boolean> } = {}): Promise<CoreFrontend> {
+	const exec = options.exec ?? defaultCoreExec;
+	if (terminal && (options.exec || hasApp())) {
+		const shown = await exec("app", ["ls"]).then((text) => parseAppLs(text).some((t) => t.terminal === terminal), () => false);
+		if (shown) return "Herdr.app";
+	}
+	return (await (options.doriterm ?? dorifaceRunning)()) ? "Doriterm" : "hc";
 }
 
 /** Label a session without a window on its machine sets on its terminal; the window machine's arranger names the space from it. */

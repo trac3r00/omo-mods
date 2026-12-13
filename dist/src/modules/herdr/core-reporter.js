@@ -1,27 +1,64 @@
+import { createHash } from "node:crypto";
 import { osc7501 } from "../../shared/herdr-core.js";
-import { releaseDialogBlocks, selectReport } from "./reporter.js";
+import { APP_COMMAND, ReporterStore } from "./reporter.js";
 /** The app name Herdr.app shows (and picks the OmO icon from); terminal herdr still knows OmO as "pi". */
 export const CORE_REPORTER_APP = "omo";
-export function blockKind(id, label) {
+export const RESUME_CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+const base64 = (text) => Buffer.from(text, "utf8").toString("base64");
+// OSC 7577 rev 0.5 (pi-tui/program-resume). Older hosts that leave the token
+// to extensions don't necessarily ship pi-tui's encodeProgramResume.
+function resumeFrame(fields, token) {
+    const body = `pid=${process.pid}:time=${Math.floor(Date.now() / 1000)}:${fields}`;
+    const mac = createHash("sha256").update(`${body}:${token}`).digest("hex");
+    return `\x1b]7577;${body}:mac=${mac}\x1b\\`;
+}
+/** The kind herdr-core shows for a blocker: the one its event named, else a guess from its id and label. */
+export function blockKind(id, label, named) {
+    if (named === "permission" || named === "question" || named === "auth")
+        return named;
     return /permission|approv|allow/i.test(`${id} ${label ?? ""}`) ? "permission" : "question";
 }
 /**
- * Reports an OmO session's state to herdr-core (Herdr.app) as OSC 7501 records written into its own
- * terminal, the way herdr-core reads agent status. It reports the same state as the terminal-herdr
+ * Reports an OmO session's state to herdr-core (Herdr.app, Doriterm, headless hc) as OSC 7501 records written
+ * into its own terminal, the way herdr-core reads agent status. It reports the same state as the terminal-herdr
  * reporter; a record is written only when the state changes.
  */
-export class CoreReporter {
+export class CoreReporter extends ReporterStore {
     write;
-    state = { turnActive: false, children: 0, monitors: 0, blocked: new Map() };
     last;
-    questions = new Set();
-    constructor(write) {
+    #token;
+    lastResume;
+    constructor(write, token) {
+        super();
         this.write = write;
+        this.#token = token && /^[A-Za-z0-9_-]{22,64}$/.test(token) ? token : undefined;
+    }
+    syncResume(ref, cwd) {
+        if (!this.#token)
+            return;
+        const session = ref?.agent_session_path ?? ref?.agent_session_id;
+        if (session && !RESUME_CONTROL.test(session) && !(cwd && RESUME_CONTROL.test(cwd))) {
+            // The optional cwd field must start with '/'. Windows paths are valid argv elements.
+            const dir = cwd?.startsWith("/") ? `:cwd=${base64(cwd)}` : "";
+            const fields = `argv=${[APP_COMMAND, "--session", session].map(base64).join(",")}${dir}`;
+            if (fields === this.lastResume)
+                return;
+            const frame = resumeFrame(fields, this.#token);
+            if (Buffer.byteLength(frame) <= 2048) {
+                this.write(frame);
+                this.lastResume = fields;
+                return;
+            }
+        }
+        // Do not leave a previous session armed when its replacement is unreportable.
+        if (this.lastResume)
+            this.write(resumeFrame("clear=1", this.#token));
+        this.lastResume = undefined;
     }
     sequence() {
-        const report = selectReport(this.state);
-        const first = this.state.blocked.entries().next();
-        const kind = report.state === "blocked" && !first.done ? blockKind(first.value[0], first.value[1]) : undefined;
+        const report = this.current();
+        const first = this.firstBlocker();
+        const kind = report.state === "blocked" && first ? blockKind(first.id, first.label, first.kind) : undefined;
         return osc7501({ state: report.state, app: CORE_REPORTER_APP, ...(kind ? { kind } : {}), ...(report.message ? { msg: report.message } : {}) });
     }
     publish(force = false) {
@@ -32,46 +69,8 @@ export class CoreReporter {
         this.write(sequence);
     }
     clear() {
+        this.syncResume();
         this.last = osc7501({ state: "clear" });
         this.write(this.last);
-    }
-    setTurn(active) {
-        this.state = { ...this.state, turnActive: active };
-    }
-    setChildren(count) {
-        this.state = { ...this.state, children: count };
-    }
-    setMonitors(count) {
-        this.state = { ...this.state, monitors: count };
-    }
-    setWakeSource(source, count) {
-        const wakeSources = new Map(this.state.wakeSources);
-        if (count > 0)
-            wakeSources.set(source, count);
-        else
-            wakeSources.delete(source);
-        this.state = { ...this.state, wakeSources };
-    }
-    setBlocked(id, active, label, kind) {
-        if (active && kind === "question")
-            this.questions.add(id);
-        else if (!active)
-            this.questions.delete(id);
-        if (this.state.blocked.has(id) === active)
-            return;
-        const blocked = new Map(this.state.blocked);
-        if (active)
-            blocked.set(id, label);
-        else
-            blocked.delete(id);
-        this.state = { ...this.state, blocked };
-    }
-    releaseDialogs() {
-        const blocked = releaseDialogBlocks(this.state.blocked, this.questions);
-        if (blocked)
-            this.state = { ...this.state, blocked };
-    }
-    setGoalWait(kind) {
-        this.state = { ...this.state, goalWait: kind };
     }
 }

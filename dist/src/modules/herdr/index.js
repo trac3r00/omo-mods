@@ -2,19 +2,22 @@ import { basename, join } from "node:path";
 import { emitAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
 import { defaultRunner, inHerdr } from "../../shared/herdr.js";
-import { coreRunner, hasApp, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.js";
+import { coreFrontend, coreRunner, hasApp, inHerdrCore, inLegacyHerdr } from "../../shared/herdr-core.js";
 import { socketSend } from "../../shared/herdr-socket.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
 import { installAppMods } from "./app-mods.js";
 import { RemotePaneArranger } from "./arranger.js";
 import { classifySample, FreezeDetector, freezeSummary } from "./freeze.js";
+import { registerRenderTool } from "./render.js";
 import { handleFreeze, herdrDir, probeClients, readHerdrConfig, sampleProcess, takeLease, writeHerdrConfig } from "./runtime.js";
-import { registerWebTool } from "./web.js";
 const WATCH_MS = 10_000;
-/** Herdr.app draws its window itself instead of attaching a terminal client, so the legacy freeze checks do not apply there. */
-export async function coreDoctorReport(run = coreRunner()) {
-    const lines = ["Herdr.app (herdr-core): the freeze watchdog only watches the terminal herdr client, so it is off here."];
+function coreName(frontend) {
+    return frontend === "hc" ? "herdr-core (hc, no window)" : `${frontend} (herdr-core)`;
+}
+/** Herdr.app and Doriterm draw their windows themselves instead of attaching a terminal client, so the legacy freeze checks do not apply there. */
+export async function coreDoctorReport(run = coreRunner(), frontend = coreFrontend(process.env.HC_TERMINAL_ID)) {
+    const lines = [`${coreName(await frontend)}: the freeze watchdog only watches the terminal herdr client, so it is off here.`];
     const core = await run(["--version"]).then((v) => v.trim(), (error) => `not reachable (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
     lines.push(`herdr-core: ${core}`);
     const own = process.env.HC_TERMINAL_ID;
@@ -49,7 +52,7 @@ export default function herdrModule(pi, _hub) {
     let renameAttempted = false;
     let lastLabel;
     const detector = new FreezeDetector({ clients: () => probeClients(), sample: (pid) => sampleProcess(pid), now: Date.now });
-    registerWebTool(pi);
+    registerRenderTool(pi, () => dataDir);
     async function rename(ctx, name) {
         const label = (name || basename(ctx.cwd)).replace(/[\x00-\x1f\x7f\s]+/g, " ").trim().slice(0, 32).trim();
         if (inHerdrCore()) {
@@ -153,7 +156,7 @@ export default function herdrModule(pi, _hub) {
                     return ctx.ui.notify(await doctorReport(), "info");
                 const policy = readHerdrConfig(dataDir).freeze;
                 ctx.ui.notify((inHerdrCore()
-                    ? ["Herdr.app (herdr-core): freeze watchdog not needed (it watches the terminal herdr client)", "Status reporting to Herdr.app: omo-mods reporter (OSC 7501)", "/herdr doctor checks herdr-core now"]
+                    ? await coreFrontend(process.env.HC_TERMINAL_ID).then((frontend) => [`${coreName(frontend)}: freeze watchdog not needed (it watches the terminal herdr client)`, `Status reporting to ${frontend === "hc" ? "herdr-core" : frontend}: omo-mods reporter (OSC 7501)`, "/herdr doctor checks herdr-core now"])
                     : [`Freeze watchdog: ${policy}${watcher ? "" : " (not running in this session)"}`, "Status reporting to Herdr: omo-mods reporter", "/herdr doctor checks the window now"]).join("\n"), "info");
             }
             catch (error) {

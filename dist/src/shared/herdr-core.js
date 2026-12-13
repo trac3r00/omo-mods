@@ -238,12 +238,17 @@ export function parseCoreTerminal(value) {
  * Values may not carry `:` (the field separator) or control characters, so a message is flattened to one safe line.
  */
 export function osc7501(status) {
-    const clean = (text) => text
-        .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-        .replace(/:/g, " -")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 200);
+    const clean = (text) => [
+        ...text
+            .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
+            .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+            .replace(/:/g, " -")
+            .replace(/\s+/g, " ")
+            .trim(),
+    ]
+        .slice(0, 200)
+        .join("")
+        .trim();
     const fields = [`state=${status.state}`];
     if (status.app)
         fields.push(`app=${clean(status.app)}`);
@@ -262,6 +267,18 @@ function ok(result) {
 function flag(args, name) {
     const at = args.indexOf(name);
     return at >= 0 ? args[at + 1] : undefined;
+}
+const running = (name) => execFileAsync("pgrep", ["-x", name], { timeout: 3_000 }).then(() => true, () => false);
+const dorifaceRunning = async () => (process.platform === "darwin" || process.platform === "linux") && ((await running("doriface-host")) || (await running("Doriterm")));
+/** Herdr.app lists the terminals it shows; a Doriterm terminal is in no Herdr.app space. */
+export async function coreFrontend(terminal, options = {}) {
+    const exec = options.exec ?? defaultCoreExec;
+    if (terminal && (options.exec || hasApp())) {
+        const shown = await exec("app", ["ls"]).then((text) => parseAppLs(text).some((t) => t.terminal === terminal), () => false);
+        if (shown)
+            return "Herdr.app";
+    }
+    return (await (options.doriterm ?? dorifaceRunning)()) ? "Doriterm" : "hc";
 }
 /** Label a session without a window on its machine sets on its terminal; the window machine's arranger names the space from it. */
 export const SPACE_NAME_LABEL = "omo.space.name";

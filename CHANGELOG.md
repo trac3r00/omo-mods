@@ -58,6 +58,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 - Herdr.app: install panels on Windows, find native executables and accept Windows folder events. Keep host-generated editor files intact. Coalesce duplicate panel updates and build model rows only while the picker is open.
 - Kept terminals: supply the resume command when the host leaves it to the extension. If the restored terminal is a shell, the OmO panel offers to open its saved conversation in a new tab. A deliberate quit clears the pointer.
 - The OmO panel reads disposable runner jobs from the launcher's status and collection records instead of waiting for a dashboard extension that these workers never load.
+- Terminal herdr: an OmO pane can be resumed again after Herdr restarts. omo-mods' reporter (which makes
+  OmO's built-in one stand down) now claims the pane with `resume_argv` (`omo --session <file>`) and reports the
+  `app` token, and a quit clears that token before giving the pane back, as the built-in reporter does.
+- Herdr.app, Doriterm and headless `hc`: a blocked record names the kind its event gave (`permission`,
+  `question`, `auth`) instead of guessing from the label, so a permission prompt worded as a question shows as a
+  permission. Status messages drop invisible and bidi formatting characters and are shortened by whole
+  characters, so an emoji at the cut no longer leaves a broken character.
+- `/herdr` and `/herdr doctor` name the window that shows the session: Herdr.app, Doriterm or `hc` without a
+  window, instead of always Herdr.app.
+- The Herdr status reporter re-reads only the child-task records that changed since its last 4 s tick: 86.7 ms
+  to 8.6 ms per tick on a 2,000-record task store, same counts.
 - Herdr.app: the OmO panel no longer shows "No OmO session in this tab" or the tab's previous session while
   OmO runs there. Every omo panel (OmO, Agents, Plugins, Bots, Quota, the agent view and the agents sidebar) now
   keeps its folder watch alive: a watch Herdr refuses (at most 64 folders wait at once) is retried after 5 s, a
