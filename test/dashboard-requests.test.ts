@@ -161,6 +161,31 @@ test("watch and fallback drain in filename order once and stop both subscription
 	expect(t.pasted).toHaveLength(2);
 });
 
+test("native panel creates may notify before the first write; incomplete requests are retried but not forever", async () => {
+	const root = box();
+	const seen: unknown[] = [];
+	let now = Date.now();
+	const channel = new PanelRequests(root, "pane", async (raw) => { seen.push(raw); }, {
+		watch: () => ({ close() {}, on() {} }), interval: () => () => {}, now: () => now,
+	});
+	try {
+		await channel.drain();
+		const path = join(channel.dir, "1797103205000-abcde.json");
+		writeFileSync(path, "");
+		await channel.drain();
+		expect(readdirSync(channel.dir)).toHaveLength(1);
+		writeFileSync(path, '{"id":"a"}');
+		await channel.drain();
+		expect(seen).toEqual([{ id: "a" }]);
+		writeFileSync(path, "{");
+		await channel.drain();
+		now += 5000;
+		await channel.drain();
+		expect(readdirSync(channel.dir)).toEqual([]);
+		expect(JSON.parse(readFileSync(join(root, "dashboard/requests/pane.result.json"), "utf8"))).toMatchObject({ ok: false, error: "Invalid request JSON" });
+	} finally { await channel.stop(); }
+});
+
 test("shutdown waits for the current action and leaves unhandled files untouched", async () => {
 	const root = box();
 	let release: (() => void) | undefined;

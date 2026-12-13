@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, watch } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { guarded, safeInterval } from "../../shared/timers.ts";
 import { isRecord, writeJsonAtomic } from "../usage/util.ts";
@@ -176,7 +176,14 @@ export class PanelRequests {
 			try {
 				let raw: unknown;
 				try { raw = JSON.parse(readFileSync(path, "utf8")); }
-				catch { throw new Error("Invalid request JSON"); }
+				catch {
+					// Herdr writeTextFile creates a new file before filling it. A create event can
+					// precede the write; leave it in order for the change event or fallback tick.
+					const file = statSync(path, { throwIfNoEntry: false });
+					if (!file) continue;
+					if (/^\d+-[\da-z]+\.json$/.test(name) && Math.abs(this.now() - file.mtimeMs) < 2_000) return;
+					throw new Error("Invalid request JSON");
+				}
 				if (isRecord(raw) && typeof raw.id === "string") id = raw.id;
 				const outcome = await this.handle(raw);
 				let data: Record<string, unknown> | undefined;

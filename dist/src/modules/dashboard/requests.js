@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, watch } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { guarded, safeInterval } from "../../shared/timers.js";
 import { isRecord, writeJsonAtomic } from "../usage/util.js";
@@ -164,6 +164,13 @@ export class PanelRequests {
                     raw = JSON.parse(readFileSync(path, "utf8"));
                 }
                 catch {
+                    // Herdr writeTextFile creates a new file before filling it. A create event can
+                    // precede the write; leave it in order for the change event or fallback tick.
+                    const file = statSync(path, { throwIfNoEntry: false });
+                    if (!file)
+                        continue;
+                    if (/^\d+-[\da-z]+\.json$/.test(name) && Math.abs(this.now() - file.mtimeMs) < 2_000)
+                        return;
                     throw new Error("Invalid request JSON");
                 }
                 if (isRecord(raw) && typeof raw.id === "string")
