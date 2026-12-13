@@ -1,4 +1,5 @@
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { shellQuote } from "../../shared/shell.js";
 import { apiCommand } from "./api-command.js";
 import { Desktop } from "./ax/client.js";
 import { DiscordClient } from "./discord/client.js";
@@ -100,7 +101,9 @@ export async function messagingCommand(service, argv, io = runtime()) {
                 if (service !== "slack")
                     throw new MessagingError("unsupported", "Status updates are only supported for Slack.");
                 if (!command.yes) {
-                    emit({ confirmation_required: true, action: "set Slack status", text: command.text, emoji: command.emoji, expires: command.expires, rerun: "omo-mods slack status-set <text> --yes" }, options.json);
+                    const { text, emoji, expires } = command;
+                    const rerun = `omo-mods slack status-set${emoji ? ` --emoji ${emoji}` : ""} --expires ${expires} --yes -- ${shellQuote(text)}`;
+                    emit({ confirmation_required: true, action: "set Slack status", text, emoji, expires, rerun }, options.json);
                     return 2;
                 }
                 break;

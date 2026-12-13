@@ -406,6 +406,10 @@ Drafts are staged locally (mode 0600). Sending needs the exact chat ID and the
 exact staged text, after you approve it; a successful API send clears the draft,
 and an uncertain send is never retried automatically.
 
+`omo-mods slack status-set "Lunch" --emoji :rice: --expires 30m` previews the
+change without contacting Slack. Review the text, emoji and expiration before
+using the returned `rerun` command. It quotes the text for a POSIX shell.
+
 Without a token the commands fall back to the signed-in macOS desktop app
 through Accessibility (needs Accessibility permission and Xcode Command Line
 Tools). Only recognised English labels and loaded content are supported, and

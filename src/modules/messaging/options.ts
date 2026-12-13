@@ -80,7 +80,7 @@ export function parseOptions(argv: readonly string[]): Options {
 			return { command: { kind: name, chat, text: content }, json };
 		case "status-set":
 			if (positional.length !== 2 || !chat?.trim()) throw new MessagingError("usage", "Usage: status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] [--yes]");
-			if (emoji && !/^:[a-z0-9_+-]+:$/i.test(emoji)) throw new MessagingError("usage", "--emoji must be a Slack emoji name such as :wave:.");
+			if (hasEmoji && !/^:[a-z0-9_+-]+:$/i.test(emoji)) throw new MessagingError("usage", "--emoji must be a Slack emoji name such as :wave:.");
 			if (!/^(?:never|today|[1-9]\d{0,3}[mh])$/.test(expires)) throw new MessagingError("usage", "--expires must be never, today, or a positive number of minutes/hours.");
 			return { command: { kind: "status-set", text: chat, emoji, expires, yes }, json };
 		case "status-clear":

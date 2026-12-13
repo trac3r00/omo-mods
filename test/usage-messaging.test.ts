@@ -58,6 +58,7 @@ test("options preserve literal text and reject unsafe or invalid operations", ()
 	for (const argv of [["send", "C1", "text"], ["login", "secret"], ["read", "C1", "-n", "0"], ["read", "C1", "-n", "1.5"], ["read", "C1", "-n", "1001"], ["delete", "C1"], ["dnd", "on", "1441"]]) expect(() => parseOptions(argv)).toThrow();
 	expect(statusExpiration("1h", new Date(0))).toBe(3600);
 	expect(statusExpiration("never", new Date(0))).toBe(0);
+	expect(() => parseOptions(["status-set", "away", "--emoji"])).toThrow("--emoji");
 });
 
 test("Slack pagination preserves unread counts and bearer authorization", async () => {
@@ -169,6 +170,17 @@ test("API auth errors stay on the API path and transport diagnostics do not disc
 	expect(await messagingCommand("slack", ["chats", "--json"], h.io)).toBe(0);
 	expect(h.desktop()).toBe(1);
 });
+test("Slack status confirmation preserves literal text, emoji and expiration in the approval command", async () => {
+	const h = command();
+	const text = "--점심 O'Brien $HOME";
+	expect(await messagingCommand("slack", ["status-set", "--json", "--emoji", ":rice:", "--expires", "30m", "--", text], h.io)).toBe(2);
+	expect(h.result()).toMatchObject({
+		confirmation_required: true, text, emoji: ":rice:", expires: "30m",
+		rerun: "omo-mods slack status-set --emoji :rice: --expires 30m --yes -- '--점심 O'\\''Brien $HOME'",
+	});
+	expect(h.posts).toEqual([]);
+});
+
 test("unverified Discord login and unconfirmed Slack administrative actions never mutate remote state", async () => {
 	const h = command();
 	let writes = 0;
@@ -177,6 +189,7 @@ test("unverified Discord login and unconfirmed Slack administrative actions neve
 	expect(writes).toBe(0);
 	expect(await messagingCommand("slack", ["status-set", "fixture", "--json"], h.io)).toBe(2);
 	expect(h.result()).toMatchObject({ confirmation_required: true });
+	expect(h.result()).toMatchObject({ rerun: "omo-mods slack status-set --expires today --yes -- 'fixture'" });
 	expect(h.posts).toEqual([]);
 });
 test("AX parsing preserves only message descendants and rejects cycles and ambiguous composers", () => {
