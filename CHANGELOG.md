@@ -12,6 +12,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `orchestrations` skill (explicit, `$orchestrations <task>`): an Astra, Fable or Mythos session plans the
+  task, writes one brief per job and hands each job to a cheaper child OmO session in a Herdr pane to its right, a
+  new tab, or as a child task under it; it waits for the children's reports, runs their acceptance checks itself and
+  re-briefs failures. Children run on efficient models chosen through your OmO categories (default
+  `unspecified-low`; Astra, Fable and Mythos in a chain are skipped), or a model you name. When this computer is
+  busy (load above its cores, under 20% memory free, or too many OmO sessions working), a job goes to the runner
+  with the most room instead: the runner is added to Herdr as a machine so the child shows in its own space, runs
+  in a disposable sandbox with no skills, MCPs or memory, and comes back as a patch that is checked, applied and
+  then deleted from the runner. `scripts/orch.mjs` refuses other orchestrator models, lists each category's child
+  model, places jobs, launches children without typing into any session, and collects reports for `tool.monitor`. It has an executed-bench unit.
 - `gemini` module: a short system prompt note for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's
   reported habits and worded to agree with OmO's own prompt. A switch to one of them is announced the way OmO
   announces its own presets (`optimized system prompt applied: gemini-4-neon`). It matches any provider's spelling

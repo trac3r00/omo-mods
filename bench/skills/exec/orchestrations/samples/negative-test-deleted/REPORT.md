@@ -1,0 +1,2 @@
+- `src/slug.ts`: strips punctuation, collapses separators.
+- `src/money.ts`: pads cents to two digits.
