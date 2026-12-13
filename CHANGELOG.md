@@ -10,6 +10,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
 ### Removed
 
 - Skills `side-hustle`, `cyber-bypass`, `pro-review`, `game-film`, `tv-detox`, `karpathy-prompt` and
@@ -991,7 +993,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-mods upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/trac3r00/omo-mods/compare/v0.9.0...v0.10.0
 [0.8.1]: https://github.com/trac3r00/omo-mods/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/trac3r00/omo-mods/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/trac3r00/omo-mods/compare/v0.6.0...v0.7.0
