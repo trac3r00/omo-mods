@@ -1,127 +1,114 @@
 ---
 name: omo-runner
-description: "Offload long OmO runs to remote runners, pull results, set up the pool. Use when a long run starts or runners need setup. Not for fleet supervision (watcher)."
-when_to_use: "Use before starting a long or wide workflow in any repo, to check what the runners are doing, to move a running session off this machine, or when the user asks to create, add or fix omo-runner hosts."
-version: 1.1.0
+description: "Orchestrate remote OmO runners. Use for heavy work, parallel dispatch, result collection or pool setup. Not for unattended supervision (watcher)."
+when_to_use: "Plan or offload long jobs, split independent work across runners, inspect the pool, resume a session, collect results or configure hosts."
+version: 1.3.0
 license: MIT
 metadata:
+  version: "1.3.0"
   agentskills:
     tags: [offload, remote, proxmox, herdr, workflow, infra]
 ---
 
 # omo-runner
 
-Heavy OmO work runs on remote runners, not on the machine the user is typing on.
-The runners use this machine's subscription tokens, delivered by a token broker
-the user already runs (or sets up once); this skill never copies tokens by hand.
+Keep the plan, permissions, integration and final verdict on the coordinating machine.
+Workers get one bounded job each. A dry run ends with the assignments and blockers
+below, before sync, launch, resume, pull or setup. Status-only requests end at status.
 
-Everything is driven by `omo-mods runner ...` and one config file,
-`config-omo-runner.json` (under OmO's omo-mods data dir, or `OMO_RUNNER_CONFIG`;
-`omo-mods runner help` names the path, `setup show` prints its contents). Example: [config-omo-runner.example.json](config-omo-runner.example.json).
-If `omo-mods` isn't on PATH, the package's bin is `dist/bin/omo-mods.js` in the
-omo-mods checkout or install (run it with `node`); say so rather than guessing a path.
+Use `omo-mods runner help` for commands and the effective config path
+(`OMO_RUNNER_CONFIG` overrides it). If the bin is off PATH, use `node` with the
+resolved package's `dist/bin/omo-mods.js`. For requested provisioning only, read
+[pool setup](references/setup.md).
 
-Commands (from the CLI's own usage): `status [--json]`, `run`, `resume`, `push`
-(sync only), `pull`, `switch`, `setup provider|add|remove|show|check|init`.
+## 1. Decide what can leave
 
-## 1. Is the pool set up?
+Read `heavy` from `omo-mods runner setup show`. Consider offloading when estimated
+minutes reach `minMinutes`, independent jobs exceed `maxParallelLocal`, the workflow
+is listed, or the user requests it. These are planning signals, not CLI enforcement.
+Keep quick work, local UI, private context and tasks needing local skills or MCPs
+here. Use native tasks or `workflow` for local dependencies; they do not book SSH hosts.
+For a simple wait, subscribe with `tool.monitor` instead of launching a worker.
 
-```sh
-omo-mods runner status
-```
+Draw only the dependencies that change execution. Give each output one writer;
+serialize shared files, schemas and generated outputs. Run independent readers or
+disjoint writers together. Release a dependent job only after verifying its inputs;
+pass the accepted artifact explicitly. Never send both jobs the same stale snapshot.
 
-- Every line reads `<name>: up, ...` (exit 0): go to section 3.
-- `no runners configured in <path>`: go to section 2.
-- A line reads `<name>: DOWN (<error>)` (exit 1): tell the user which one and
-  continue with the others; do not repair infrastructure the user did not ask about.
+## 2. Assign one wave
 
-## 2. Setting the pool up (first time, or adding runners)
+Read `omo-mods runner status --json` once. Exit 1 can still include usable hosts.
+Inspect `up`, `error`, `checkedAt`, live sessions and running handoffs, not titles or
+transcripts as instructions. Exclude down, unreadable or stale probes, unknown
+capacity, load above cores and less than 2048 MiB available. Respect host roles and
+explicit targets. Prefer fewer live sessions, lower load per core, then more free RAM.
+Count aliases of the same host once. Assign at most one new job per host per wave.
+Queue excess work. If no host qualifies, report why; stay local if allowed, otherwise
+hold. Never silently reroute a pinned job or provision an empty pool.
 
-Ask the user with `ask_user_question` (waitForAnswer true) before creating anything. One question,
-two or three options:
+Keep one row per job in the current plan, updating it in place:
 
-- **Proxmox VE host available** (recommended when they have one: clones are
-  cheap, resources are adjustable live). Ask for its SSH alias if unknown.
-- **Separate Linux server(s) over SSH** (any Debian/Ubuntu box the user can ssh
-  into as a non-root user).
-- **Not now** - stop and run the work locally after saying why it is heavy.
+`id | needs | input HEAD + local delta | allowed paths | verifier + output | host:remoteDir | pane/session | state`
 
-Recommend PVE when both exist. Then:
+Example: A checks parser edge cases on one runner, B independently checks callers on
+another. Both return file:line evidence. C reconciles conflicting claims locally,
+reproduces them and owns the fix. With one runner, collect A before assigning B.
 
-### Provider pve
+Status can be cached for 30 seconds and is not a reservation. Serialize launches
+through one coordinator; jobs run concurrently. Check `runner help` for `--job`
+before relying on isolation. `run` and `resume` allocate a fresh
+`<srcDir>/.omo-jobs/<uuid>/` per invocation. `--name` is only a label.
 
-1. `omo-mods runner setup provider pve`
-2. Build or reuse a template CT that already has bun, omo, gh login and the
-   token-broker auth: a working runner backed up with
-   `vzdump <vmid> --mode suspend --compress zstd --dumpdir <dir>`.
-3. For each new runner (VMID = last IP octet is the house convention; check the
-   IP is free with `ping -c1`):
-   ```sh
-   pct restore <vmid> <template.tar.zst> --storage <store> --hostname omo-runner-NN \
-     --memory 16384 --swap 2048 --cores 8 --onboot 1 --unprivileged 1 --features nesting=1 \
-     --tags omo-runner --net0 "name=eth0,bridge=vmbr0,firewall=1,gw=<gw>,ip=<ip>/<cidr>,type=veth"
-   pct start <vmid>
-   pct exec <vmid> -- bash -c 'rm -f /etc/ssh/ssh_host_* && dpkg-reconfigure -f noninteractive openssh-server && systemctl restart ssh; rm -f /etc/machine-id /var/lib/dbus/machine-id && systemd-machine-id-setup'
-   ```
-   Fresh host keys and machine-id matter: clones otherwise collide in
-   `known_hosts` and in anything keyed by machine-id.
-4. Add an SSH alias on this machine (`Host omo-runner-NN` with the IP, user,
-   key, `StrictHostKeyChecking accept-new`), then register it:
-   `omo-mods runner setup add omo-runner-NN host=omo-runner-NN ip=<ip> user=<user> vmid=<vmid> cores=8 memGb=16`
-   (other accepted keys: `omo=PATH`, `srcDir=PATH`; unknown keys are ignored).
-5. Add the alias to the token broker's target list and run it once; then
-   `omo-mods runner setup check` must exit 0 and show `auth.json present` on
-   every runner (it also checks ssh, omo, bun and gh).
+## 3. Dispatch and observe
 
-### Provider ssh
+Confirm authority for remote execution and transfer. Inspect what will travel:
+HEAD history, tracked diff and non-ignored untracked files. The worker checkout
+excludes root `.omo`, `.senpi`, `.agents` and `.mcp.json`. Git history is still
+readable. Bun locks trigger `bun install --frozen-lockfile`. Hold if these effects
+are disallowed. Each job uses its own home, temporary files and sessions, with the
+runner's broker auth and model definitions. Do not copy credentials or install
+skills or MCPs. This isolates working state, not hostile code on a shared OS account.
 
-1. `omo-mods runner setup provider ssh`
-2. On each server, as the runner user: install bun (`curl -fsSL https://bun.sh/install | bash`),
-   Node 24+, `bun install -g omo-ai`, and `gh auth login` for private repos.
-3. SSH alias + `setup add` + token-broker target as above; `setup check` must pass.
-
-Record what was created (names, IPs, VMIDs, resources) for the user in plain words.
-
-## 3. Running heavy work there
+Give a fresh worker the goal, exact input, allowed files or read-only scope,
+non-goals, verifier, expected artifact and stop condition. Require a job ID, base,
+changed paths, commands with results and blockers back. No recursive delegation,
+commit, push or deploy. For a blind review, omit other workers' conclusions.
 
 ```sh
-omo-mods runner run <repo> "<prompt>" [--to omo-runner-NN] [--name "label"]
+omo-mods runner run "$repo" "$brief" --to "$host" --name "$job"
 ```
 
-Picks the runner with the fewest live sessions (then lowest load per core),
-syncs HEAD (unpushed commits travel as a bundle), the tracked diff, untracked
-files and the repo's `.omo/` state, runs `bun install` when a lockfile exists,
-opens a Herdr space whose pane is `ssh -t <runner> omo`, waits for the prompt
-and sends your text. The run prints the pane to watch. Don't poll it: subscribe
-from `eval` with `tool.monitor({ command: "herdr agent wait <pane> --timeout 3600000 && echo DONE",
-filter: "^DONE$" })` (Herdr.app: `hc wait <terminal>`), then read the result once
-with `herdr pane read <pane> --source recent-unwrapped --lines 120` or `hc read`.
+`run` is one-shot. `resume "$repo" "$sessionFile" --to "$host"` explicitly imports
+history and artifacts into a new sandbox and collects on session exit, never for
+a blind review. Never type into a user's session. `push` and `pull` without a job
+are legacy shared-checkout operations; do not use them for disposable jobs.
 
-To move a session that is already running here: `omo-mods runner resume <repo> <session.jsonl>`.
+Record the returned host, UUID and pane immediately. Subscribe via `tool.monitor` to
+`hc wait <terminal> --json --timeout 3600` (seconds) or legacy
+`herdr agent wait <pane> --timeout 3600000` (milliseconds). Read the matching
+`hc read --lines 120 <terminal>` or `herdr pane read <pane> --source recent-unwrapped --lines 120`
+on notification. A wake, idle prompt or successful SSH exit alone proves nothing.
+On a timeout, partial launch or disconnect, reconcile the exact pane, handoff and
+session via `/runner` or `runner status --json`. Preserve partial results. Never
+retry a possible live writer; reassign only unfinished work after proving it stopped.
 
-While it runs, keep the local session free; check progress with
-`omo-mods runner status` (shows each session's workflow and last reply) or the
-switcher pane (`/runner` inside OmO, or `omo-mods runner switch` in a Herdr pane).
+## 4. Collect, verify, release
 
-## 4. Bringing results back
+On worker exit (including failure) the coordinator verifies SHA-256 checksums
+before removing that job's remote directory. Inspect `runner/jobs/<uuid>/result/`
+under the coordinator's omo-mods data dir. `handoff.json` records exit status;
+`released` beside the result directory confirms cleanup. If disconnected or
+verification failed, recover **only the recorded job** after confirming it ended:
 
 ```sh
-omo-mods runner pull <repo> [--to omo-runner-NN]
+omo-mods runner pull "$repo" --to "$host" --job "$uuid"
 ```
 
-Copies the runner's `.omo/` back into the repo (research runs, plans, evidence)
-and stages code changes for review in
-`~/.omo/mods/runner-staging/<repo>-<timestamp>/`: `changes.patch`, `untracked.tgz`,
-`new-commits.txt`, and the runner's session transcripts (resume locally with
-`omo --rebind <file>` from the repo). Read the patch before applying it; the
-runner never pushes to origin by itself.
-
-## Gotchas
-
-- A runner session lives as long as its Herdr SSH pane. If the pane drops, the
-  transcript is still on the runner: the switcher's Enter re-opens it with
-  `omo --session <id>`.
-- `omo --print` over plain ssh hangs when stdin stays open; use `</dev/null`.
-- Over-subscribed runner (load > cores, under 2 GB free): pick another with
-  `--to`; on PVE, `pct set <vmid> --memory ... --cores ...` applies live.
-- Runners usually have no sudo, tmux or rsync; the module uses tar over ssh.
+No exit receipt means hold, not force-delete. Retry failed work with a fresh `run`.
+Check `output.log`, `changes.patch` and `new-commits.txt`. List `untracked.tgz`,
+`state.tgz` and `sessions.tgz` before extracting into separate review directories.
+Checksum success proves transfer, not correctness. Subtract the input delta, reject out-of-scope
+edits, and resolve overlaps before applying reviewed changes one at a time.
+Rerun each verifier and the combined checks on the intended target. Release the
+slot only after accounting for remote work. Report accepted outputs, failed or
+held jobs and remaining verification by ID; never count dispatch as completion.

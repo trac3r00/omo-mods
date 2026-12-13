@@ -1,12 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { shellQuote } from "../../shared/shell.js";
 import { remoteHome, remoteSrcDir, sshTarget } from "./config.js";
 import { defaultExec, ssh } from "./remote.js";
-function bash(exec, script, options = {}) {
+export function bash(exec, script, options = {}) {
     const cd = options.cwd ? `cd ${quote(options.cwd)} && ` : "";
     return exec(["bash", "-o", "pipefail", "-c", cd + script], options);
 }
-async function must(promise, what) {
+export async function must(promise, what) {
     const result = await promise;
     if (result.code !== 0)
         throw new Error(`${what} failed (${result.code}): ${result.stderr.trim().split("\n").slice(-6).join("\n")}`);
@@ -67,6 +68,7 @@ export async function pullRepo(repo, runner, stagingRoot, exec = defaultExec, no
 export function sessionKey(absoluteDir) {
     return `--${absoluteDir.replace(/^\//, "").replace(/\//g, "-")}--`;
 }
-export function quote(text) {
-    return `'${text.replace(/'/g, `'\\''`)}'`;
+export const quote = shellQuote;
+export function quoteRemotePath(path) {
+    return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
 }

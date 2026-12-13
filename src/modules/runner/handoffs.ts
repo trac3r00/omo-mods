@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { readJson, writeJsonAtomic } from "../usage/util.ts";
 import { configPath, readRunnerConfig } from "./config.ts";
+import { jobDirectory } from "./jobs.ts";
 import { listPanes, readSpaces, type HerdrPane, type SpaceRecord, spacesPath } from "./launch.ts";
 import { expandSessionPath, probeAll, type RemoteSession, type RunnerStatus, type TodoCount } from "./remote.ts";
 
@@ -93,7 +94,7 @@ export function readStatusCache(dataDir: string): { at: number; statuses: Runner
 }
 
 /** The newest handoffs of the last two days, each matched to its runner session by id, else by its repository folder. */
-export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly RunnerStatus[], now: number, panes: readonly HerdrPane[] = []): RunnerHandoff[] {
+export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly RunnerStatus[], now: number, panes: readonly HerdrPane[] = [], dataDir?: string): RunnerHandoff[] {
 	const rows: RunnerHandoff[] = [];
 	const seen = new Set<string>();
 	for (const space of [...spaces].sort((a, b) => b.openedAt - a.openedAt)) {
@@ -107,7 +108,8 @@ export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly R
 		if (seen.has(key)) continue;
 		seen.add(key);
 		const heartbeat = session?.lastHeartbeatAt ?? status?.checkedAt;
-		const handoff = space.handoffId ? status?.handoffs?.find((handoff) => handoff.id === space.handoffId) : undefined;
+		const receipt = space.jobId && dataDir ? readJson<{ exitCode: number } | undefined>(join(jobDirectory(dataDir, space.jobId), "result", "handoff.json"), undefined) : undefined;
+		const handoff = receipt ? { ...receipt, state: "ended", alive: false } : space.handoffId ? status?.handoffs?.find((handoff) => handoff.id === space.handoffId) : undefined;
 		const error = status?.error || (status && !status.up ? "Runner host is unreachable" : undefined)
 			|| (handoff?.exitCode !== undefined && handoff.exitCode !== 0 ? `Runner exited with code ${handoff.exitCode}` : undefined)
 			|| (handoff?.state === "running" && !handoff.alive ? "Runner process disappeared without an exit status" : undefined)
@@ -123,9 +125,9 @@ export function handoffRows(spaces: readonly SpaceRecord[], statuses: readonly R
 			...(session?.workflow ? { workflow: session.workflow } : {}),
 			...(session?.todo ? { todo: session.todo } : {}),
 			lastAt: session?.lastAt ?? space.openedAt,
-			...(session?.id || space.sessionId ? { sessionId: session?.id ?? space.sessionId } : {}),
+			...(space.jobId || session?.id || space.sessionId ? { sessionId: space.jobId ?? session?.id ?? space.sessionId } : {}),
 			cwd: session?.cwd ?? space.remoteDir,
-			canResume: !!session && !!status?.up && !session.live,
+			canResume: !space.jobId && !!session && !!status?.up && !session.live,
 			...(error || stalled ? { state: stalled ? "stalled" : "failed", failed: true, error: error ?? "Runner heartbeat is stale; refresh the log and check the host" } : {}),
 			...(heartbeat !== undefined ? { lastHeartbeatAt: heartbeat } : {}),
 			...(session?.logTail ? { logTail: session.logTail } : {}),
@@ -180,7 +182,7 @@ export class HandoffWatch {
 					this.refreshing = undefined;
 				});
 		}
-		return handoffRows(spaces, cache?.statuses ?? [], now, this.panes);
+		return handoffRows(spaces, cache?.statuses ?? [], now, this.panes, this.dataDir);
 	}
 
 	hosts(): Array<{ host: string; reachable: boolean; detail?: string; sessions: number }> {

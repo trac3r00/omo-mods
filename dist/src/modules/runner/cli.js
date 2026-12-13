@@ -3,18 +3,20 @@ import { inHerdrCore } from "../../shared/herdr-core.js";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, userHome, writeRunnerConfig } from "./config.js";
 import { writeStatusCache } from "./handoffs.js";
+import { collectJob } from "./jobs.js";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.js";
 import { defaultExec, probeAll, rankRunners, ssh } from "./remote.js";
-import { pullRepo, pushRepo } from "./sync.js";
+import { pullRepo, pushRepo, quote } from "./sync.js";
 import { switcherPane } from "./switch.js";
 export const RUNNER_HELP = `omo-mods runner - heavy OmO work on remote runners (config: ${configPath(extensionDataDir(resolveAgentDir()))})
   runner status [--json]                       Each runner: reachable, load, memory, omo version, live sessions and their workflow
   runner run <repo> <prompt...> [--to NAME] [--name LABEL]
-                                               Sync the repo to the least busy runner and start omo there in a new Herdr space
+                                               Run one isolated job, verify results locally, then discard its remote files
   runner resume <repo> <session.jsonl> [--to NAME]
-                                               Move a local session (transcript + artifacts) to a runner and continue it there
+                                               Continue a transcript in its own sandbox; collect when the session exits
   runner push <repo> [--to NAME]               Sync only (HEAD, unpushed commits, diff, untracked files, .omo/)
-  runner pull <repo> [--to NAME]               Bring back .omo/ and stage changes.patch, untracked.tgz, sessions for review
+  runner pull <repo> --to NAME --job ID        Recover an ended job; retain remote files if verification fails
+  runner pull <repo> [--to NAME]               Legacy shared checkout only: bring back .omo/ and stage changes
   runner switch                                Pane: every runner and session; Enter jumps to its space or opens one
   runner setup provider pve|ssh                Write the provider into config-omo-runner.json
   runner setup add NAME [host=H] [ip=IP] [user=U] [vmid=N] [cores=N] [memGb=N]
@@ -27,7 +29,7 @@ function flag(argv, name) {
 function positional(argv) {
     const out = [];
     for (let i = 0; i < argv.length; i++) {
-        if (argv[i] === "--to" || argv[i] === "--name") {
+        if (argv[i] === "--to" || argv[i] === "--name" || argv[i] === "--job" || argv[i] === "--data-dir") {
             i++;
             continue;
         }
@@ -68,7 +70,7 @@ async function choose(config, to, exec) {
 export async function runnerCommand(argv, deps = {}) {
     const exec = deps.exec ?? defaultExec;
     const out = deps.out ?? ((text) => process.stdout.write(`${text}\n`));
-    const dataDir = deps.dataDir ?? extensionDataDir(resolveAgentDir());
+    const dataDir = deps.dataDir ?? (argv[0] === "pull" ? flag(argv, "--data-dir") : undefined) ?? extensionDataDir(resolveAgentDir());
     const path = configPath(dataDir);
     const [command, ...rest] = argv;
     try {
@@ -97,7 +99,7 @@ export async function runnerCommand(argv, deps = {}) {
                 const name = flag(rest, "--name");
                 const result = await runOnRunner({ repo, prompt, runner, ...(name ? { name } : {}), exec, log: out, spaces: spacesPath(dataDir) });
                 out(`started on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
-                out(`watch: ${inHerdrCore() ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   bring back: omo-mods runner pull ${result.cwd} --to ${runner.name}`);
+                out(`watch: ${inHerdrCore() ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   automatic collection; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
                 return 0;
             }
             case "resume": {
@@ -109,6 +111,7 @@ export async function runnerCommand(argv, deps = {}) {
                 const runner = await choose(config, flag(rest, "--to"), exec);
                 const result = await resumeOnRunner({ repo, sessionFile, runner, exec, log: out, spaces: spacesPath(dataDir) });
                 out(`resumed on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
+                out(`automatic collection on exit; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
                 return 0;
             }
             case "push": {
@@ -125,6 +128,15 @@ export async function runnerCommand(argv, deps = {}) {
                 if (!repo) {
                     out(RUNNER_HELP);
                     return 2;
+                }
+                if (rest.includes("--job")) {
+                    const id = flag(rest, "--job");
+                    const to = flag(rest, "--to");
+                    if (!id || !to)
+                        throw new Error("Job recovery needs --to NAME --job ID");
+                    const result = await collectJob(dataDir, findRunner(config, to), repo, id, exec);
+                    out(`job ${id} exited ${result.exitCode}; verified ${result.result}; remote sandbox removed`);
+                    return 0;
                 }
                 const runner = await choose(config, flag(rest, "--to"), exec);
                 const result = await pullRepo(repo, runner, join(userHome(), ".omo", "mods", "runner-staging"), exec);

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { shellQuote } from "../../shared/shell.js";
 import { readJson, writeJsonAtomic } from "../usage/util.js";
 import { remoteHome, sshTarget } from "./config.js";
 // Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
@@ -125,6 +126,14 @@ try {
       const value = JSON.parse(fs.readFileSync(path.join(handoffDir, name), "utf8"));
       let alive = false; if (typeof value.pid === "number") { try { process.kill(value.pid, 0); alive = true; } catch {} }
       handoffs.push({ ...value, alive });
+      // Print jobs have their own session root and never appear in the interactive process scan.
+      const job = path.dirname(path.dirname(value.cwd));
+      if (path.basename(job) !== value.id || path.basename(path.dirname(job)) !== ".omo-jobs") continue;
+      const dir = path.join(job, "sessions");
+      const file = fs.readdirSync(dir).filter(f => f.endsWith(".jsonl")).sort().at(-1);
+      const session = file && parse(path.join(dir, file));
+      sessions.push({ ...(session || { title: path.basename(value.cwd), last: "", file: "", lastAt: value.updatedAt }),
+        id: value.id, cwd: value.cwd, live: value.state === "running" && alive, exitCode: value.exitCode });
     } catch {}
   }
 } catch {}
@@ -249,9 +258,6 @@ export function rankRunners(statuses) {
             return a.up ? -1 : 1;
         return live(a) - live(b) || (a.load1 ?? 0) / (a.cores ?? 1) - (b.load1 ?? 0) / (b.cores ?? 1) || (b.availMb ?? 0) - (a.availMb ?? 0);
     });
-}
-export function shellQuote(text) {
-    return `'${text.replace(/'/g, `'\\''`)}'`;
 }
 /** First meaningful line; skips the source frame (`1 | code`, `   ^`) bun prints before a script's error. */
 function firstLine(text) {

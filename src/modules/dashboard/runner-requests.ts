@@ -1,9 +1,11 @@
-import { basename } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { type HerdrRunner, defaultRunner } from "../../shared/herdr.ts";
 import { runnerCommand } from "../runner/cli.ts";
 import { configPath, readRunnerConfig, remoteSrcDir } from "../runner/config.ts";
 import { readStatusCache, writeStatusCache } from "../runner/handoffs.ts";
-import { jumpToSession, listPanes, openSpace, readSpaces, sendPrompt, spaceForSession, spacesPath } from "../runner/launch.ts";
+import { jobDirectory, readJob } from "../runner/jobs.ts";
+import { jumpToSession, listPanes, openSpace, readSpaces, runOnRunner, sendPrompt, spaceForSession, spacesPath } from "../runner/launch.ts";
 import { expandSessionPath, probeRunner, type Exec } from "../runner/remote.ts";
 
 export type RunnerRequest =
@@ -33,6 +35,16 @@ function target(dataDir: string, id: string) {
 /** Pull needs a known local counterpart, not a guess based only on the repository's basename. */
 export function canPullRunner(dataDir: string, id: string, localCwd: string): boolean {
 	const found = target(dataDir, id);
+	if (found?.session.cwd.includes("/.omo-jobs/")) {
+		if (!found.status.up || found.session.live) return false;
+		try {
+			const job = readJob(dataDir, found.session.id);
+			return job.cwd === resolve(localCwd) && job.host === found.runner.name && job.remoteDir === found.session.cwd &&
+				!existsSync(join(jobDirectory(dataDir, job.jobId), "released"));
+		} catch {
+			return false;
+		}
+	}
 	return found !== undefined && found.status.up && found.session.cwd === expandSessionPath(`${remoteSrcDir(found.runner)}/${basename(localCwd)}`, found.session);
 }
 
@@ -47,9 +59,25 @@ export interface RunnerRequestDeps {
 export async function applyRunnerRequest(request: RunnerRequest, deps: RunnerRequestDeps): Promise<void> {
 	if (request.op === "stop") throw new Error("Runner stop is unsupported: the runner module exposes no stop operation");
 	const found = target(deps.dataDir, request.runnerId);
+	const jobSpace = readSpaces(spacesPath(deps.dataDir)).findLast(s => s.jobId && `${s.runner}:${s.jobId}` === request.runnerId);
+	if (jobSpace?.jobId) {
+		const id = jobSpace.jobId;
+		const released = existsSync(join(jobDirectory(deps.dataDir, id), "released"));
+		if (request.op === "retry") {
+			if (!released) throw new Error("Collect and release the previous job before retry");
+			if (!jobSpace.prompt) throw new Error("Use runner resume with the collected transcript");
+			const job = readJob(deps.dataDir, id);
+			const runner = readRunnerConfig(configPath(deps.dataDir)).runners.find(r => r.name === job.host);
+			if (!runner || job.cwd !== resolve(deps.cwd)) throw new Error("Retry needs the original runner and repository");
+			await runOnRunner({ runner, repo: job.cwd, prompt: jobSpace.prompt, exec: deps.exec, run: deps.run, spaces: spacesPath(deps.dataDir) });
+			return;
+		}
+		if (request.op === "log" && released) return;
+		if (request.op === "resume" || (request.op === "message" && jobSpace.prompt)) throw new Error("A one-shot job cannot accept input or resume in place");
+	}
 	if (!found && (request.op === "log" || request.op === "retry")) {
 		const runner = readRunnerConfig(configPath(deps.dataDir)).runners.find((runner) => request.runnerId.startsWith(`${runner.name}:`));
-		const space = runner && readSpaces(spacesPath(deps.dataDir)).findLast((space) => space.runner === runner.name && `${runner.name}:${space.sessionId ?? basename(space.remoteDir)}` === request.runnerId);
+		const space = runner && readSpaces(spacesPath(deps.dataDir)).findLast((space) => space.runner === runner.name && `${runner.name}:${space.jobId ?? space.sessionId ?? basename(space.remoteDir)}` === request.runnerId);
 		if (!runner || !space) throw new Error("Runner handoff is not available");
 		const status = await probeRunner(runner, deps.exec, deps.now);
 		const cached = readStatusCache(deps.dataDir)?.statuses ?? [];
@@ -99,7 +127,7 @@ export async function applyRunnerRequest(request: RunnerRequest, deps: RunnerReq
 		case "pull": {
 			if (!canPullRunner(deps.dataDir, request.runnerId, deps.cwd)) throw new Error("Runner pull needs this session's known local repository counterpart; use omo-mods runner pull <repo> --to <host>");
 			let detail = "";
-			const code = await runnerCommand(["pull", deps.cwd, "--to", runner.name], {
+			const code = await runnerCommand(["pull", deps.cwd, "--to", runner.name, ...(session.cwd.includes("/.omo-jobs/") ? ["--job", session.id] : [])], {
 				dataDir: deps.dataDir,
 				...(deps.exec ? { exec: deps.exec } : {}),
 				out: (text) => { detail = text; },

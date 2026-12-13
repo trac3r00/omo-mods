@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { shellQuote } from "../../shared/shell.ts";
 import { type RunnerEntry, remoteHome, remoteSrcDir, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, ssh } from "./remote.ts";
 
@@ -13,12 +14,12 @@ export interface RepoInfo {
 	remoteDir: string;
 }
 
-function bash(exec: Exec, script: string, options: { cwd?: string; input?: string; timeoutMs?: number } = {}) {
+export function bash(exec: Exec, script: string, options: { cwd?: string; input?: string; timeoutMs?: number } = {}) {
 	const cd = options.cwd ? `cd ${quote(options.cwd)} && ` : "";
 	return exec(["bash", "-o", "pipefail", "-c", cd + script], options);
 }
 
-async function must(promise: ReturnType<Exec>, what: string): Promise<string> {
+export async function must(promise: ReturnType<Exec>, what: string): Promise<string> {
 	const result = await promise;
 	if (result.code !== 0) throw new Error(`${what} failed (${result.code}): ${result.stderr.trim().split("\n").slice(-6).join("\n")}`);
 	return result.stdout;
@@ -103,6 +104,8 @@ export function sessionKey(absoluteDir: string): string {
 	return `--${absoluteDir.replace(/^\//, "").replace(/\//g, "-")}--`;
 }
 
-export function quote(text: string): string {
-	return `'${text.replace(/'/g, `'\\''`)}'`;
+export const quote = shellQuote;
+
+export function quoteRemotePath(path: string): string {
+	return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
 }

@@ -40,7 +40,7 @@ Similar-sounding skills, and the line between them:
 | Inspect or control Herdr, `hc`, Herdr.app, or Doriterm terminals, panes, or agents | `herdr` | process inventories (`session-finder`), fleet health (`watcher`) |
 | List running coding-agent processes | `session-finder` | transcripts (`coding-agent-sessions`), fleet supervision (`watcher`) |
 | Create or resume one isolated project task under a Herdr group | `project-sessions` | same-directory reopens (native `/resume`), process lists, worktree cleanup, Git merging |
-| Move heavy work to a remote runner, then bring it back | `omo-runner` | watching sessions across runners (`watcher`) |
+| Plan remote work, assign independent jobs to runners, collect and verify results, or set up the pool | `omo-runner` | unattended supervision (`watcher`), local child dependencies (native `workflow`) |
 | Hand this session to Aside | `browser-aside` | general browsing (native `browser`), Claude artifacts (`claude-design`) |
 | Continue an OmO desktop (omo-apps) thread in the CLI | `apps-handoff` | Herdr task groups (`project-sessions`), process lists (`session-finder`) |
 | Claude Docs/Slides/Design/Dashboards | `claude-design` | local frontend work (`frontend`) |

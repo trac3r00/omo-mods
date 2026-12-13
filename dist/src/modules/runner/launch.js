@@ -1,10 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defaultRunner } from "../../shared/herdr.js";
-import { remoteHome, remoteOmo, sshTarget } from "./config.js";
-import { defaultExec, expandSessionPath, ssh } from "./remote.js";
-import { pushRepo, quote } from "./sync.js";
+import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { remoteOmo, sshTarget } from "./config.js";
+import { defaultExec, expandSessionPath } from "./remote.js";
+import { prepareJob } from "./jobs.js";
+import { quote, quoteRemotePath } from "./sync.js";
 function parseJson(text) {
     const json = JSON.parse(text);
     return typeof json === "object" && json !== null && "result" in json && typeof json.result === "object" ? (json.result ?? {}) : {};
@@ -12,9 +15,6 @@ function parseJson(text) {
 export async function listPanes(run = defaultRunner) {
     const result = parseJson(await run(["pane", "list"]));
     return Array.isArray(result.panes) ? result.panes : [];
-}
-function quoteRemotePath(path) {
-    return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
 }
 /** Home expansion belongs to the remote shell; the complete command is quoted again at the SSH boundary. */
 export function remoteCommand(runner, remoteDir, options = {}) {
@@ -58,11 +58,16 @@ export async function openSpace(options) {
     const workspaceId = root && typeof root.workspace_id === "string" ? root.workspace_id : undefined;
     if (!paneId || !workspaceId)
         throw new Error(`herdr workspace create returned no pane: ${JSON.stringify(created).slice(0, 200)}`);
-    const handoffId = options.spaces ? randomUUID() : undefined;
+    const handoffId = options.jobId ?? (options.spaces ? randomUUID() : undefined);
     const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
-    await run(["pane", "run", paneId, `ssh -t ${quote(sshTarget(options.runner))} ${quote(remote)}`]);
+    // Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
+    const guarded = options.jobId && options.remoteDir ? `mkdir ${quote(join(options.remoteDir, "../..", "started"))} || exit 255; ${remote}` : remote;
+    const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(guarded)}`;
+    const command = options.collect ? `( c=0; ${launch} || c=$?; if [ "$c" -eq 255 ]; then echo 'SSH uncertain; job retained' >&2; exit 255; fi; ${options.collect} || exit 1; exit "$c" )` : launch;
+    await run(["pane", "run", paneId, command]);
     if (options.spaces && options.remoteDir)
         recordSpace(options.spaces, { runner: options.runner.name, remoteDir: options.remoteDir, remote: options.remote,
+            ...(options.jobId ? { jobId: options.jobId } : {}),
             ...(options.prompt ? { prompt: options.prompt } : {}), ...(options.sessionId ? { sessionId: options.sessionId } : {}), ...(handoffId ? { handoffId } : {}), paneId, workspaceId, openedAt: Date.now() });
     return { workspaceId, paneId, label: options.label, runner: options.runner.name };
 }
@@ -83,28 +88,20 @@ export async function sendPrompt(paneId, prompt, run = defaultRunner, waitMs = 1
     await run(["pane", "wait-output", "--match", "\u276f", "--timeout", String(waitMs), paneId]);
     await run(["pane", "run", paneId, prompt]);
 }
-export async function runOnRunner(options) {
-    const pushed = await pushRepo(options.repo, options.runner, options.exec ?? defaultExec, options.log);
-    const label = options.name ?? `${options.runner.name}: ${pushed.name}`;
-    const launched = await openSpace({ runner: options.runner, cwd: pushed.cwd, label, prompt: options.prompt, remote: remoteCommand(options.runner, pushed.remoteDir, { name: options.name }), remoteDir: pushed.remoteDir, ...(options.spaces ? { spaces: options.spaces } : {}), ...(options.run ? { run: options.run } : {}) });
-    await sendPrompt(launched.paneId, options.prompt, options.run ?? defaultRunner);
-    return { ...launched, ...pushed };
-}
-export async function resumeOnRunner(options) {
+async function launchJob(options) {
     const exec = options.exec ?? defaultExec;
-    const pushed = await pushRepo(options.repo, options.runner, exec, options.log);
-    const local = resolve(options.sessionFile);
-    const migrate = `${remoteHome(options.runner)}/.omo/agent/sessions/migrate`;
-    const target = sshTarget(options.runner);
-    await ssh(options.runner, `mkdir -p ${migrate}`, exec);
-    await exec(["scp", "-q", local, `${target}:${migrate}/`]);
-    const artifacts = local.replace(/\.jsonl$/, "-artifacts");
-    await exec(["bash", "-c", `[ -d ${quote(artifacts)} ] && scp -rq ${quote(artifacts)} ${target}:${migrate}/ || true`]);
-    const label = `${options.runner.name}: ${pushed.name} (resumed)`;
-    const sessionId = basename(local).match(/_([0-9a-f-]{36})\.jsonl$/)?.[1];
-    const launched = await openSpace({ runner: options.runner, cwd: pushed.cwd, label, remote: remoteCommand(options.runner, pushed.remoteDir, { rebind: `${migrate}/${basename(local)}` }), remoteDir: pushed.remoteDir, ...(sessionId ? { sessionId } : {}), ...(options.spaces ? { spaces: options.spaces } : {}), ...(options.run ? { run: options.run } : {}) });
-    return { ...launched, ...pushed };
+    const dataDir = options.spaces ? dirname(dirname(options.spaces)) : extensionDataDir(resolveAgentDir());
+    const job = await prepareJob(dataDir, options.repo, options.runner, exec, options, options.log);
+    const script = quote(join(job.remoteDir, "../..", "run.sh"));
+    const bin = fileURLToPath(new URL(`../../../bin/omo-mods.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
+    const collect = [process.execPath, bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir].map(quote).join(" ");
+    const launched = await openSpace({ runner: options.runner, cwd: job.cwd, label: options.name ?? `${job.host}: ${job.name} (${job.jobId.slice(0, 8)})`,
+        remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, collect,
+        ...("prompt" in options ? { prompt: options.prompt } : {}) });
+    return { ...launched, ...job };
 }
+export const runOnRunner = (options) => launchJob(options);
+export const resumeOnRunner = (options) => launchJob(options);
 /** The Herdr pane already attached to a runner session: its shell command names the runner and the session's repo. */
 export function paneForSession(panes, runner, session) {
     const repo = basename(session.cwd);
@@ -119,11 +116,14 @@ export async function jumpToSession(options) {
     const run = options.run ?? defaultRunner;
     const panes = await listPanes(run);
     const recorded = options.spaces ? spaceForSession(readSpaces(options.spaces), panes, options.runner, options.session) : undefined;
-    const existing = options.restart ? undefined : recorded ? { pane_id: recorded.paneId, workspace_id: recorded.workspaceId } : paneForSession(panes, options.runner, options.session);
+    const disposable = options.session.cwd.includes("/.omo-jobs/");
+    const existing = options.restart ? undefined : recorded ? { pane_id: recorded.paneId, workspace_id: recorded.workspaceId } : disposable ? undefined : paneForSession(panes, options.runner, options.session);
     if (existing) {
         await run(existing.workspace_id ? ["workspace", "focus", existing.workspace_id] : ["agent", "focus", existing.pane_id]);
         return { action: "focused", paneId: existing.pane_id };
     }
+    if (disposable)
+        throw new Error("No attached job pane; recover the ended job with runner pull --job instead of reopening its sandbox");
     const launched = await openSpace({
         runner: options.runner,
         cwd: options.localCwd,
