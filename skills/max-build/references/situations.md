@@ -24,7 +24,7 @@ and always honor standing choices in memory or agreements.
 | Deep research or contested investigation | M-L | [research-browsing.md](research-browsing.md) #1 (embedded `ulw-research`) | team saturation, claim graph, code-verified claims, debate log, inline visual report | synthesis + cited report |
 | Blocked URL, Cloudflare/WAF, signed-in web | S-M | [research-browsing.md](research-browsing.md) #2 (embedded `ultimate-browsing` + `browser`) | observed snapshot/screenshot/JSON proof, snapshot timestamps | none |
 | Docs, skills, or prompts | S-M | `karpathy.md`, `$init skill` | contract tests, all cross-file links resolve, claims traced to runs | skill catalog, README, installed mirror |
-| Release, PR, commit | S | [embedded-playbooks.md](embedded-playbooks.md) #7, `finish-pr`, `$qa preflight`, `$qa dft` | checks green on exact head, dogfood journey | changelog, version, release notes |
+| Release, PR, commit | S | [embedded-playbooks.md](embedded-playbooks.md) #7, `finish-pr`, `$max-qa preflight`, `$max-qa dft` | checks green on exact head, dogfood journey | changelog, version, release notes |
 | Data or analysis | S-M | [embedded-playbooks.md](embedded-playbooks.md) #3-#4 (DuckDB/Polars/NumPy + `show_html_page`) | numbers recomputed from source tables | charts, report figures |
 | Mac app or desktop automation | S | Computer use below (`opencua` standing choice) | app state observed after each action | none |
 | Long, multi-phase or overnight | L | [embedded-playbooks.md](embedded-playbooks.md) #6 (`ulw-loop` + `mass-ulw` + `dag-library`) | per-phase checks, ledger receipts, clean teardown | plan file, ledger |

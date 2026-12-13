@@ -1,9 +1,9 @@
 ---
 name: max-fast
-description: "Make code 10-100x faster or half the size with behavior locked and a measured gate. Use for big speed or deletion asks. Not for slow tests/CI (max-test)."
+description: "Speed up code or shrink it without breaking behavior. Use for latency, throughput or deleting half the code. Not for slow tests or CI (max-test)."
 metadata:
-  version: "1.0.0"
-  status: "benchmarked: beats base by one check in 3 of 3 runs at about 2x tokens (2026-12-09)"
+  version: "1.1.0"
+  status: "1.0 speed benchmark only; new selection behavior not yet compared"
 ---
 
 # max-fast
@@ -25,11 +25,17 @@ report, and the mode's axis table picks the target and proof bar.
 ## Run a mode
 
 - Explicit form: `$max-fast <mode> <task>` or `/skill:max-fast <mode> <task>`.
-- With no mode named, run `stretch`.
+- For plain requests and `$max-fast <task>`, identify the costly user operation
+  and what must not change. Select the available profiler, domain skills and
+  correctness tests that observe that operation. Slow tests/CI go to `max-test`.
+  For diagnosis only, report a measured baseline and bottleneck without editing.
+  For safety alone with no performance goal, use `max-qa` or `max-test` instead.
+- Otherwise run `stretch` without asking for a mode. Keep the user's target
+  distinct from a more ambitious experiment. Never trade correctness for speed.
 - Read only the chosen MODE.md and follow it as the whole procedure.
 - `<skill-dir>` is this folder; relative links in a mode file resolve from that
   mode's own folder.
 - The gate is [scripts/measure.mjs](scripts/measure.mjs); its tests are in
   `test/`.
 
-Done when `node <skill-dir>/scripts/measure.mjs compare before.json after.json --min-gain <target> --invariant "<locked tests>"` exits 0, or the report names the measured ceiling with that command's failing verdict.
+For optimization, finish when `node <skill-dir>/scripts/measure.mjs compare before.json after.json --min-gain <target> --invariant "<locked tests>"` exits 0, or report the measured ceiling with that command's failing verdict.

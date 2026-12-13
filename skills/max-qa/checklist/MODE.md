@@ -1,4 +1,4 @@
-# qa checklist
+# max-qa checklist
 
 Take something that already exists (code, docs, a skill, a UI, a config, a release) to its ideal
 state with no compromise, and prove it. One ledger file is the plan, the progress record and the
@@ -14,7 +14,7 @@ Every rule below that can be checked is a check in that script. Rules it cannot 
 ## Boundaries
 
 - Building a feature or product from scratch: `max-build`. Once it exists, this mode can finish it.
-- One named procedure: the other qa modes (dogfood `dft`, acceptance contract `loe`, release gate
+- One named procedure: the other max-qa modes (dogfood `dft`, acceptance contract `loe`, release gate
   `preflight`, claim audit `anti-bs`) or `max-test` modes (fuzzing `fdd`, fixed bugs `bugs`, test/CI
   rebuild `ci-test-rebuild`). This mode calls them as evidence sources inside its own loop; it does not
   replace them.
@@ -60,7 +60,7 @@ bar. Sources: the request in the user's words, the project's own promises (READM
 AGENTS.md, CHANGELOG, roadmap, tests, `--help`), and its neighbors (callers, CI, catalogs).
 
 - One binary, observable property per item, with the verifier you will run. For writing strict
-  criteria use [qa loe](../loe/MODE.md) steps 4-5 and its "Verification and recovery" section:
+  criteria use [max-qa loe](../loe/MODE.md) steps 4-5 and its "Verification and recovery" section:
   name a plausible wrong result each item rejects; if none, sharpen the item.
 - Cover more than the happy path: failure and recovery, edge inputs (0, empty, huge, unicode,
   case, whitespace), consistency with docs and neighbors, no dead code or stale text, the user's
@@ -103,11 +103,11 @@ scratch, not from memory:
 
 1. Rerun every command evidence and compare its output with the recorded line; open every path
    evidence at its line. Replace any line that no longer matches.
-2. Attack the result with [adversarial-qa.md](../../max-build/references/adversarial-qa.md): at least
+2. Attack the result with at least
    one falsifying check per Ideal group (Devil's Advocate), one fresh-context cold read of
    user-facing text (Goldfish), and the Forest checklist for docs, CI and callers the change
-   touched. For a product with users, add `$qa dft`; for a release, `$qa preflight`; for the
-   report's own claims, `$qa anti-bs`.
+   touched. For user journeys use [dft](../dft/MODE.md); for a requested gate script
+   use [preflight](../preflight/MODE.md); check claims with [anti-bs](../anti-bs/MODE.md).
 3. Every new finding becomes an Ideal item and an open gap, then back to step 3. Small ones too.
 
 ### 5. Done

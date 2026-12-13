@@ -178,8 +178,8 @@ invocation, source-to-check map, candidate identity, actual exits, blockers,
 manual evidence, runtime needs and cleanup. Say "passed the declared checks,"
 not "guaranteed to work live." Release approval remains a separate action.
 
-Invoke in OmO: `/skill:qa preflight <repo and release target>` or `$qa preflight <target>`.
-Example: `$qa preflight create our pre-live gate for the invoice-export milestone`.
+Invoke in OmO: `/skill:max-qa preflight <repo and release target>` or `$max-qa preflight <target>`.
+Example: `$max-qa create our pre-live gate for the invoice-export milestone`.
 A request to deploy now or brainstorm new features alone is a near miss.
 
 Unbenchmarked. This is a generator procedure, not a prewritten gate for any

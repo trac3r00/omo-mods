@@ -130,8 +130,19 @@
 			"카톡 새 메시지 확인해줘"
 		]
 	},
+	"max-build": {
+		"use": [
+			"Build the export feature end to end, wiring the CLI to storage and verifying saved results after a restart",
+			"작업 대기열 기능을 저장부터 재시도까지 구현하고 앱을 다시 열어도 제대로 되는지 확인해줘"
+		],
+		"avoid": [
+			"only run the existing parser tests, don't edit anything",
+			"기존 앱을 처음 쓰는 사람처럼 QA만 하고 문제점을 알려줘"
+		]
+	},
 	"max-fast": {
 		"use": [
+			"검색 지연을 줄여줘. 취소와 재시도 동작은 그대로 유지하고 전후를 비교해줘",
 			"make this 100x faster",
 			"delete half the codebase without breaking anything"
 		],
@@ -152,6 +163,7 @@
 	},
 	"max-test": {
 		"use": [
+			"기존 회귀 테스트만 돌려줘. 코드는 건드리지 마",
 			"turn every bug we've ever fixed into a property test",
 			"fuzz our CSV parser until an invariant breaks"
 		],
@@ -255,8 +267,9 @@
 			"set up remote runners for long jobs"
 		]
 	},
-	"qa": {
+	"max-qa": {
 		"use": [
+			"저장 화면 QA만 해줘. 새로고침 후에도 값이 남는지 확인하고 코드는 바꾸지 마",
 			"dogfood the packaged CLI the way a brand-new user would",
 			"audit your last answer for invented facts and order drift"
 		],
@@ -265,7 +278,7 @@
 			"fuzz our JSON parser until an invariant breaks"
 		]
 	},
-	"qa/anti-bs": {
+	"max-qa/anti-bs": {
 		"use": [
 			"audit your last answer for invented facts and order drift",
 			"방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘"
@@ -275,7 +288,7 @@
 			"what is the latest Node.js LTS version?"
 		]
 	},
-	"qa/checklist": {
+	"max-qa/checklist": {
 		"use": [
 			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
 			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
@@ -285,7 +298,7 @@
 			"write the acceptance criteria before we start the export feature"
 		]
 	},
-	"qa/dft": {
+	"max-qa/dft": {
 		"use": [
 			"dogfood the packaged CLI release as a brand-new user would",
 			"릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘"
@@ -295,7 +308,7 @@
 			"fuzz the config parser"
 		]
 	},
-	"qa/loe": {
+	"max-qa/loe": {
 		"use": [
 			"write the acceptance criteria before we start the export feature",
 			"이 작업 완료 기준이 뭔지 먼저 정의해줘"
@@ -305,7 +318,7 @@
 			"audit your last answer for fabricated claims"
 		]
 	},
-	"qa/preflight": {
+	"max-qa/preflight": {
 		"use": [
 			"create our pre-live gate script for the invoice-export milestone",
 			"배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘"

@@ -84,8 +84,8 @@ Stop once the expectation contract is complete or its missing decisions are
 identified. FDD may test invariants, DFT may prove real journeys, and Preflight
 may enforce release criteria later; do not invoke them recursively.
 
-Invoke in OmO: `/skill:qa loe <task>` or `$qa loe <task>`.
-Example: `$qa loe define expectations for offline invoice export`.
+Invoke in OmO: `/skill:max-qa loe <task>` or `$max-qa loe <task>`.
+Example: `$max-qa define expectations for offline invoice export`.
 A request to estimate implementation hours alone is a near miss.
 
 Unbenchmarked. Revisit when acceptance escapes are found or routing changes.

@@ -117,11 +117,18 @@ test("max-build embeds Q's prompt byte for byte from prompt-builder", () => {
 // Explicit-only skills are never listed in the catalog, so there is no selection to bench for them.
 test("every auto skill and bundle mode has routing-bench cases with a recorded result", () => {
 	const cases = JSON.parse(readFileSync(join(ROOT, "bench/skills/routing-cases.json"), "utf8")) as Record<string, { use: string[]; avoid: string[] }>;
-	const record = JSON.parse(readFileSync(join(ROOT, "bench/skills/results/routing.json"), "utf8")) as { results: { unit: string; request: string }[] };
-	const recorded = new Set(record.results.map((r) => `${r.unit}\n${r.request}`));
+	const recorded = new Set<string>();
+	for (const file of ["routing.json", "max-routing.json"]) {
+		const record: { results: { unit: string; request: string; kind: string; answer: string; error?: string }[] } =
+			JSON.parse(readFileSync(join(ROOT, "bench/skills/results", file), "utf8"));
+		for (const r of record.results) {
+			if (!r.error && r.answer.trim()) recorded.add(`${r.unit}\n${r.kind}\n${r.request}`);
+		}
+	}
 	const units = skills.flatMap((s) => [...(s.explicit ? [] : [s.name]), ...modesOf(s).map((d) => `${s.name}/${d}`)]);
 	const thin = units.filter((u) => (cases[u]?.use.length ?? 0) < 2 || (cases[u]?.avoid.length ?? 0) < 2);
-	const unrun = units.filter((u) => [...(cases[u]?.use ?? []), ...(cases[u]?.avoid ?? [])].some((request) => !recorded.has(`${u}\n${request}`)));
+	const unrun = units.filter((u) => (["use", "avoid"] as const).some((kind) =>
+		cases[u]?.[kind].some((request) => !recorded.has(`${u}\n${kind}\n${request}`))));
 	expect([
 		...thin.map((u) => `${u}: give it at least 2 use and 2 avoid requests in bench/skills/routing-cases.json`),
 		...unrun.map((u) => `${u}: record its requests with bun bench/skills/routing.ts`),

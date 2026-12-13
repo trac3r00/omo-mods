@@ -6,8 +6,8 @@ skill folder, because skill folders are copied to users.
 
 | Bench | Question | Covers | Command |
 | --- | --- | --- | --- |
-| Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | every auto skill and every mode of `qa`, `init`, `max-fast` and `max-test` | `bun bench/skills/routing.ts` |
-| Executed | Does an agent do the job better with the skill than without it? | every mode (`qa/checklist` was recorded as the former `max-qa` skill) | `bun bench/skills/exec/run.ts run` |
+| Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | every auto skill and every mode of `max-qa`, `init`, `max-fast` and `max-test` | `bun bench/skills/routing.ts` |
+| Executed | Does an agent do the job better with the skill than without it? | every mode (older `qa/*` and standalone `max-qa` records keep their original names) | `bun bench/skills/exec/run.ts run` |
 
 ## Routing bench
 
@@ -16,13 +16,31 @@ it, and `avoid` requests, which must not. The host builds its own catalog from t
 folders plus OmO's own skills; for a mode the request is sent as `$<skill> <request>`. The answer is
 the one line the host replies with. A full run rewrites `results/routing.json`.
 
-`bun bench/skills/routing.ts --only qa --drop qa` leaves a skill out of the catalog; its `use` cases
+For a bounded run, `--pin provider/model` requires an exact model, disables
+extensions and model fallback, and skips the harness retry. Each answer must
+report the pinned provider and model. A gateway's own billing and upstream
+routing must be checked separately. Use `--only` and `--out` together to retain
+a targeted result without replacing the full catalog's history.
+
+### Max routing, 2026-12-13
+
+`results/max-routing.json` is the first run on the four automatic Max skills
+and nine modes. It is a selection test, not a task-quality comparison. On
+OmO 5.1.108, `cpa/claude-opus-5-5` selected correctly on 53/55 requests
+(824,270 tokens, 81 seconds). It chose `refactor` for a large code reduction
+and `none` for an answer audit. The two descriptions were clarified afterwards.
+
+```sh
+bun bench/skills/routing.ts --pin cpa/claude-opus-5-5 --only max-build,max-fast,max-fast/stretch,max-test,max-test/bugs,max-test/ci-test-rebuild,max-test/fdd,max-qa,max-qa/anti-bs,max-qa/checklist,max-qa/dft,max-qa/loe,max-qa/preflight --concurrency 3 --out <new-file>
+```
+
+`bun bench/skills/routing.ts --only max-qa --drop max-qa` leaves a skill out of the catalog; its `use` cases
 must then fail. Run it after changing the runner or the grading.
 
 `test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
 requests, or when a request has no recorded result, so a new or reworded case needs a rerun.
 
-Explicit-only skills (`claude-design`, `max-build`, `orchestrations`, `prompt-builder`) are never listed
+Explicit-only skills (`claude-design`, `orchestrations`, `prompt-builder`) are never listed
 in the catalog, so there is no selection to bench; they need an executed bench.
 
 ## Executed bench

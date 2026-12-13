@@ -19,7 +19,35 @@ major skill** without needing to switch to or spawn separate skills:
 Read only the specific reference file your current task needs — progressive
 disclosure keeps context lean while keeping every capability inside one skill.
 
-## When to reach for a host skill script or custom domain skill
+## Select by outcome, not by command
+
+Build a short internal brief from the actual request and the named artifacts:
+who needs what, observations versus suspected causes, proof, what must stay
+unchanged and where to stop. For "do it" recover the agreed scope, not new
+permissions. If two readings imply different work, check what distinguishes
+them; ask one question only if the remaining choice belongs to the user.
+When asked only for a brief, return that text without executing it.
+
+Choose the owner by the requested result, not by which Max names appear in
+examples. A build owns its verification. Tests alone, performance alone and QA
+alone belong to the corresponding specialist. Don't reroute a question, review
+or verification-only request into implementation. With multiple outcomes,
+apply just the relevant procedures below, in dependency order:
+
+| Evidence needed | How to get it when available |
+| --- | --- |
+| Test coverage or a faster test loop | `max-test`: focused regression, history, generated inputs or CI according to the failure. Don't rebuild CI to run a suite. |
+| Faster or smaller product | `max-fast`: capture a comparable baseline and lock correctness **before** editing; remeasure after. |
+| A working user journey | `max-qa`: use the real entry point, check persisted results and a failure path. Report only unless repairs are in scope. |
+| Domain-specific work | Match the live skill descriptions and exclusions: e.g. frontend + visual QA for layout, a document adapter for Office, versioned docs for unfamiliar APIs. |
+
+Read the selected skill and only its applicable procedure, relative to its
+own location. Use the session's available tools, MCPs and agents where they
+improve a check. Never assume a tool list, start a nested Max run, or invoke
+an explicit-only workflow on the user's behalf. Keep the embedded procedure
+when it suffices or the adapter is missing; never claim an unavailable gate
+passed. Parallelize independent observations, not competing edits or timing
+measurements. Reuse evidence only while its inputs are unchanged.
 
 - **Host helper scripts:** when an embedded playbook needs a host-bundled
   executable (for example `omowright.mjs`, `ultimate-browsing`'s `engine/`,

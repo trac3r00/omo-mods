@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { omoAiRoot } from "../../src/shared/paths.ts";
 
 export interface ToolCall { name: string; args: Record<string, unknown> }
-export interface HostReply { text: string; model: string; tokens: number; outputTokens: number; turns: number; seconds: number; tools: ToolCall[]; error?: string }
-interface HostLine { type?: string; toolName?: string; args?: Record<string, unknown>; message?: { role?: string; model?: string; content?: { type: string; text?: string }[]; usage?: { totalTokens?: number; output?: number } } }
+export interface HostReply { text: string; model: string; provider?: string; tokens: number; outputTokens: number; turns: number; seconds: number; tools: ToolCall[]; error?: string }
+interface HostLine { type?: string; toolName?: string; args?: Record<string, unknown>; message?: { role?: string; model?: string; provider?: string; content?: { type: string; text?: string }[]; usage?: { totalTokens?: number; output?: number } } }
 
 /** OmO's own skills, so a bench session lists what a real session would also list. */
 export function nativeSkillsDir(): string {
@@ -30,6 +30,7 @@ export async function askHost(flags: string[], prompt: string, cwd: string, time
 		if (message?.role !== "assistant") return;
 		const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
 		if (text) reply.text = text;
+		reply.provider = message.provider;
 		reply.model = message.model ?? reply.model;
 		reply.tokens += message.usage?.totalTokens ?? 0;
 		reply.outputTokens += message.usage?.output ?? 0;

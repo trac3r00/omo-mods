@@ -32,6 +32,13 @@ load only when the body points at one.
 
 ## Routing clusters
 
+All four Max skills are available for normal requests and explicit calls.
+Describe the result; no mode name is required. Selection is a model decision,
+not a command hook. For example, “build search and verify it after reload”
+is one build with a journey check, not two independent jobs. If speed is also
+requested, measure before editing. “Run the tests” and “QA this” do not grant
+permission to repair. A question about these commands is not a request to run them.
+
 Similar-sounding skills, and the line between them:
 
 | Request | Skill | Not |
@@ -49,13 +56,13 @@ Similar-sounding skills, and the line between them:
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `max-test` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
-| Fuzz, turn every fixed bug into a test, or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`qa` dft) |
-| Define done, dogfood, or gate a release | `qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
-| Push one target by an order of magnitude (10-100x faster, half the code) | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |
-| Take existing work to its ideal state through a gated checklist loop | `qa` (checklist mode) | new builds (`max-build`), one named QA procedure (another `qa` mode) |
+| Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
+| Define done, dogfood, or gate a release | `max-qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
+| Improve product speed or cut size while preserving behavior | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |
+| Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
-| Audit an answer or review completed work | `qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
-| Run one task in any domain at maximum rigor | `max-build` (explicit; 2.6.0 adds a scope gate: `scripts/scope.mjs` freezes the run's orders and edit paths and fails any change or report that leaves them) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test` fdd mode), auditing another answer (`qa` anti-bs mode), polishing existing work (`qa` checklist mode) |
+| Audit an answer | `max-qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
+| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
 
 ## Catalog
 
@@ -72,8 +79,9 @@ frontmatter; `explicit` means `disable-model-invocation: true`.
 | `herdr` | auto |
 | `init` | auto |
 | `mac-apps` | auto |
-| `max-build` | explicit |
+| `max-build` | auto |
 | `max-fast` | auto |
+| `max-qa` | auto |
 | `max-test` | auto |
 | `messenger` | auto |
 | `moffice` | auto |
@@ -83,7 +91,6 @@ frontmatter; `explicit` means `disable-model-invocation: true`.
 | `optimize-omo-config` | auto |
 | `orchestrations` | explicit |
 | `prompt-builder` | explicit |
-| `qa` | auto |
 | `reorient` | auto |
 | `session-continuity` | auto |
 | `sys-health` | auto |
@@ -138,7 +145,9 @@ link here rather than re-listing the skills.
 - `apple-suite`, `apple-tv`, `apple-home`, `finder`, `macos-settings`, `phone-facetime`,
   `spotify`, `iphone-mirroring` → `mac-apps` (helpers and tests unchanged, one reference per app).
 - `slack-messenger`, `discord-messenger`, `kakao-messenger` → `messenger`.
-- `max-qa` → `qa` checklist mode (`qa/checklist/`; its executed-bench unit is now `exec/qa/checklist`).
+- The former standalone checklist and the other four QA procedures now share
+  `max-qa`. Replace `$qa` with `$max-qa`; explicit mode names still work.
+  The checklist's executed-bench unit is `exec/max-qa/checklist`.
 - `apps-handoff`, `project-sessions` → `session-continuity`.
 - `session-finder` → `herdr` (`references/session-finder.md`, `scripts/session_finder.py`).
 

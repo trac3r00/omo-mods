@@ -19,10 +19,10 @@ what to look for, not a claim that they are installed or better.
 | Documents and writing | `docs`, `docx`, `pdf`, `karpathy.md`, `doc-coauthoring` | pstack `technical-writing`, `unslop` | one purpose per document, reader's terms, claims sourced, no filler | render or export and read the final layout |
 | Slides and spreadsheets | `pptx`, `xlsx` | none recorded | one message per slide, numbers traceable to source cells | render slides to images and look; recalc and spot-check formulas |
 | Research and analysis | `ulw-research`, `deep-research`, `data-scientist` | gajae-code `autoresearch` | primary sources, every claim cited, a verdict with caveats | citations open and say the sentence; analysis reruns |
-| Performance and cost | `$max-test ci-test-rebuild` | pstack `benchmark-checklist` | decision named before measuring, noise floor, limiter identified | before/after on the same workload and machine |
+| Performance and cost | `max-fast` for product code, `max-test ci-test-rebuild` for tests | pstack `benchmark-checklist` | decision named before measuring, noise floor, limiter identified | before/after on the same workload and machine |
 | Agent skills and prompts | `$init skill`, `karpathy.md` | mattpocock `writing-for-agents` | trigger and boundary clear, procedure testable, no unverifiable claims | the repo's skill contract checks |
 | Mac and app automation | `opencua` (formerly apple-cua; user's standing choice), `moffice`, `mac-apps` | none recorded | the target app named explicitly, irreversible steps confirmed | observe the app state after each action |
-| Release and product | `$qa dft`, `$qa preflight`, `finish-pr`, `review-work` | gajae-code ralplan critic | shipped entry points work for a new user | dogfood journey log |
+| Release and product | `$max-qa dft`, `$max-qa preflight`, `finish-pr`, `review-work` | gajae-code ralplan critic | shipped entry points work for a new user | dogfood journey log |
 
 Quality bars and QA surfaces above are this skill's own; they do not quote the
 external skills. When an installed domain skill states a stricter bar, follow it.

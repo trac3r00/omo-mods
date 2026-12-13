@@ -1,7 +1,7 @@
 // Routing bench for the bundled skills. It asks the real OmO host, in print mode, which skill (catalog level) or
 // which mode (router level) it would use for a request, and grades the stated choice. It measures selection only;
 // whether a skill then improves the work is the executed bench.
-//   bun bench/skills/routing.ts [--only <unit,unit>] [--drop <skill>] [--concurrency <n>] [--out <file>]
+//   bun bench/skills/routing.ts [--only <unit,unit>] [--drop <skill>] [--concurrency <n>] [--out <file>] [--pin provider/model]
 // A full run rewrites results/routing.json. `--drop` leaves one skill out of the catalog, so its `use` cases must
 // fail: that run calibrates the grader and is written only where `--out` says.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -43,6 +43,11 @@ if (import.meta.main) {
 		return index > 0 ? process.argv[index + 1] : undefined;
 	};
 	const only = option("--only")?.split(","), drop = option("--drop");
+	const pin = option("--pin");
+	if (process.argv.includes("--pin") && (!pin || !/^[\w.-]+\/[\w.-]+$/.test(pin))) {
+		throw new Error("--pin needs an exact provider/model");
+	}
+	const pinnedFlags = pin ? ["--no-extensions", "--no-model-fallback", "--model", pin] : [];
 	const outFile = option("--out") ?? (only || drop ? undefined : RESULT_FILE);
 	const cases = JSON.parse(readFileSync(CASES_FILE, "utf8")) as Record<string, UnitCases>;
 	const jobs = Object.entries(cases)
@@ -55,21 +60,23 @@ if (import.meta.main) {
 		const catalog = catalogFlags(drop);
 		const results = await pool(jobs, Number(option("--concurrency") ?? 4), async ({ unit, kind, request }): Promise<CaseResult> => {
 			const slash = unit.indexOf("/");
-			const flags = ["--no-tools", "--no-context-files", ...(slash < 0 ? catalog : ["--skill", join(ROOT, "skills", unit.slice(0, slash))])];
+			const flags = ["--no-tools", "--no-context-files", ...pinnedFlags, ...(slash < 0 ? catalog : ["--skill", join(ROOT, "skills", unit.slice(0, slash))])];
 			const prompt = slash < 0 ? `${request}\n\n${SKILL_ASK}` : `$${unit.slice(0, slash)} ${request}\n\n${MODE_ASK}`;
 			let reply: HostReply;
 			try {
 				reply = await askHost(flags, prompt, cwd, 180_000);
-				if (reply.error) reply = await askHost(flags, prompt, cwd, 180_000); // one retry for a transport failure; a second one is recorded
+				if (!pin && reply.error) reply = await askHost(flags, prompt, cwd, 180_000);
 			} catch (error) {
 				reply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, tools: [], error: String(error) };
 			}
-			model = reply.model || model;
+			const observed = `${reply.provider}/${reply.model}`;
+			if (pin && !reply.error && observed !== pin) reply.error = `expected ${pin}, got ${observed}`;
+			model = pin ?? (reply.model || model);
 			tokens += reply.tokens;
 			const answer = answerOf(reply.text);
 			const result: CaseResult = { unit, kind, request, answer, pass: !reply.error && grade(unit, kind, answer) };
 			if (reply.error) result.error = reply.error;
-			process.stdout.write(`${result.pass ? "pass" : "FAIL"} ${unit} ${kind}: ${answer || reply.error}\n`);
+			process.stdout.write(`${result.pass ? "pass" : "FAIL"} ${unit} ${kind}: ${reply.error || answer}\n`);
 			return result;
 		});
 		const failed = results.filter((result) => !result.pass);

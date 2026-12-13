@@ -135,4 +135,4 @@ Example: `$init rules establish our release and contribution obligations`.
 A request to document repo layout alone belongs to init-deep, not init rules.
 
 Unbenchmarked. Revisit when rules, authority, sources, model identity or host
-routing change. Review history: `../../qa/preflight/references/`.
+routing change. Review history: `../../max-qa/preflight/references/`.

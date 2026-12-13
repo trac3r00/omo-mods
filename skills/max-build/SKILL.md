@@ -1,33 +1,26 @@
 ---
 name: max-build
-description: "Self-contained highest-rigor all-in-one for any deliverable: uses full OmO tools & embedded skills (ulw-research, ultimate-browsing, QA/CI, Karpathy, visual/code/data), ships finished products, debates with evidence, and hunts optimizations. Use only as $max-build TASK."
-disable-model-invocation: true
+description: "Build and verify a finished deliverable end to end. Use for feature or product implementation across steps. Not for QA alone (max-qa)."
 metadata:
-  version: "2.6.0"
+  version: "2.7.0"
   status: "unbenchmarked"
 ---
 
 # Max Build
 
-One self-contained skill for any deliverable (code, UI/TUI, research,
-blocked/live web, video, images, docs, slides, data, automation). Provenance:
-[references/sources.md](references/sources.md).
+Any deliverable: code, UI/TUI, research, web, media, docs, data or automation.
+Sources: [references/sources.md](references/sources.md).
 
-Six habits run through every phase:
+## One request, one owner
 
-- **Full OmO power.** Use the real tool stack (`eval`, `parallel`, LSP,
-  `ast-grep`, `tool.monitor`, tasks, teams, workflows, MCPs, `memory`,
-  `ask_user_question`), never weak manual loops.
-- **Finished products only.** Unless a throwaway prototype is asked for, ship
-  wired, edge-handled, verified work, never a happy-path demo.
-- **One-team partner.** Ask crisp `ask_user_question` forks when vague; push
-  back with evidence when the premise or path fights the end goal; no
-  sycophancy, then commit once decided.
-- **Intent and history first.** Surface ask -> intent -> end goal; past
-  mistakes become guardrails.
-- **Proof, not prose.** Tiered checks, sealed oracles, receipts.
-- **Hunt improvements.** Fix waste inside the scope paths; the rest goes to
-  Core issues, never edits.
+On automatic selection, TASK is the original request. Skip **Read the request**
+and **Compose**, including Q's template and its approvals. Apply the phases to
+the requested outcome without printing a prompt or starting a second workflow.
+If another workflow (e.g. ulw) owns the run, reuse its goal, ledger and gates.
+Explicit `$max-build` or `/skill:max-build` uses the full contract below.
+In either case read [references/native.md](references/native.md) before work
+to select capabilities at intake and when evidence changes the job. Keep one plan, scope,
+verification record and answer even when several Max skills are named.
 
 ## Read the request
 
@@ -68,22 +61,17 @@ set goal and go mass ulw loop, create multiple workflows and workflows, take wor
 
 ## How it runs here
 
-When a host tool is absent, say so once
-under Open and use the plain equivalent; never claim it ran. Files named
-`x.md` are in `references/`; a file is opened only when its Phase 0 read-map trigger fires. This file alone covers a
-size S code change.
+Check the live catalog; tool names are examples. Use the host's equivalent
+(e.g. `request_user_input` for `ask_user_question`). Report a missing capability
+only when it affects the result. Resolve `x.md` under `references/`.
 
 ### Code Mode request model
 
 Turns cost the most, then context growth (code-mode.md).
 
-- **One step, one turn.** Independent reads and checks go in one `eval` cell
-  via `parallel(...)`. This host runs the tool calls of one response in the
-  order written, so a step with no judgment between its parts is ONE response
-  that chains calls: `write`/`edit` carry file bodies as raw text (never in
-  an `eval` string, where quoting breaks), then an `eval` cell runs the
-  checks and prints a digest (counts, full assertion messages, final
-  traceback frames; raw logs to a file).
+- **One step, one turn.** Batch independent reads and checks with `parallel`
+  in `eval`. Chain permitted edits and checks until judgment is needed.
+  Print counts, assertion messages and final frames, not entire logs.
 - **No bookkeeping or waiting turns.** Init `todo` with two phases (Build,
   Report); the response that ends a phase closes it with a `todo` call
   (`op: "done"`, `phase`) as its last call. A todo-only turn, or an item

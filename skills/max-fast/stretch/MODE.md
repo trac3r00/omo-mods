@@ -82,7 +82,11 @@ Record before any change:
 ## 3. Lock behavior before changing anything
 
 1. Write the behavior inventory: public entry points, exports, CLI flags, config
-   keys, documented behavior, and the test that covers each.
+   keys, documented behavior, and the test that covers each. For the affected
+   path include error results and recovery. For async work check cancellation,
+   overlapping callers and retries; for caches check cold, warm and stale reads
+   separately. Record effects as well as returned values. Compare the same
+   workload, state and concurrency; don't hide skipped work in a faster median.
 2. A behavior with no test gets a test that pins its current output first. When
    that is out of reach, list it as unprotected and ask the user before changing
    the code behind it.
@@ -107,12 +111,12 @@ Proof bar:     measure.mjs compare before.json after.json --min-gain <x> --invar
 Honest floor:  <the evidence that shows the real ceiling if the target is out of reach>
 ```
 
-Run the measured keep/discard loop from max-build's
-[karpathy.md](../../max-build/references/karpathy.md) section 2: the benchmark
+Run a measured keep/discard loop: the benchmark
 and locked tests are the sealed oracle, each trial is one row in the ratchet,
 and a trial is kept only when `compare <last kept> <trial> --min-gain 1
---invariant "<tests>"` exits 0. An equal number reached by deleting code is
-kept.
+--invariant "<tests>"` exits 0. A tie is not a speedup. If a locked check
+fails, discard only the trial's changes, verify the last good state and
+report the regression. Never relax a lock to rescue a measurement.
 
 Faster:
 

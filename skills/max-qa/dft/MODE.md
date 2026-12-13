@@ -110,8 +110,8 @@ EXP ID alone is insufficient after its meaning changes. Invalidate affected
 rows when these inputs change, while retaining unaffected evidence. Follow
 project freshness requirements without inventing a universal expiry period.
 
-Invoke in OmO: `/skill:qa dft <candidate and user job>` or `$qa dft <feature>`.
-Example: `$qa dft dogfood packaged invoice export from onboarding through reimport`.
+Invoke in OmO: `/skill:max-qa dft <candidate and user job>` or `$max-qa dft <feature>`.
+Example: `$max-qa dogfood packaged invoice export from onboarding through reimport`.
 A request for a static code review alone is a near miss; use `review-work`.
 
 Unbenchmarked. Revisit after escaped user journeys, onboarding changes, or

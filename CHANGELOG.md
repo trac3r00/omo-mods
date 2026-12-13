@@ -22,9 +22,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 - Skills merged to cut the catalog from 44 to 25 entries (see [docs/skills.md](docs/skills.md)):
   `mac-apps` replaces `apple-suite`, `apple-tv`, `apple-home`, `finder`, `macos-settings`,
   `phone-facetime`, `spotify` and `iphone-mirroring`; `messenger` replaces `slack-messenger`,
-  `discord-messenger` and `kakao-messenger`; `max-qa` is now `qa`'s `checklist` mode;
+  `discord-messenger` and `kakao-messenger`; `max-qa` replaces `qa` and includes all five modes;
   `session-continuity` replaces `apps-handoff` (`$session-continuity apps <id>`) and `project-sessions`;
   `herdr` absorbs `session-finder`. Helpers and their tests moved unchanged.
+- Ordinary requests can select `max-build`, `max-test`, `max-fast` and `max-qa`
+  without a mode name. Only explicit build calls compose Q's prompt. QA and
+  test runs inspect by default; performance work locks behavior before tuning.
 
 ### Added
 
