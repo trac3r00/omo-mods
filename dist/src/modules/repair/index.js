@@ -1,6 +1,6 @@
 import { locateRepairEngine, MAINTENANCE_NOTICE, recipesCanApply, repair, repairStatus } from "./engine.js";
-/** Engine builds with a reviewed recipe in catalog.ts. A session on any other build never loads the recipes (about 715 KB of source). */
-export const REVIEWED_ENGINES = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1", "2026.11.30-3", "2026.12.6"];
+/** Engine builds with a reviewed recipe in catalog.ts. Other builds skip loading the catalog at startup. */
+export const REVIEWED_ENGINES = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1", "2026.11.30-3", "2026.12.6", "2026.12.9"];
 const startupStatuses = new Map();
 async function readStartupStatus(engineRoot) {
     try {

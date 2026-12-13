@@ -1,5 +1,32 @@
 # Portable repair qualification
 
+## Scoped account management (2026-12-12): OmO 5.1.106 / Senpi 2026.12.9
+
+The installed reference was read-only. Qualification ran on a private
+copy of `omo-ai@5.1.106` and its hoisted dependencies, with isolated HOME,
+agent directories, temporary storage and repair state, synthetic credentials,
+and network access denied by the OS. Node 26.13.0 ran the case and verifier.
+Senpi, pi-ai and pi-tui were all `2026.12.9`.
+
+| Qualification | Result |
+| --- | --- |
+| Stock | All eight copied preimages matched the installed reference. The six prior regressions and both login-dialog cases failed on stock. |
+| Apply and status | `pristine` to `patched`, eight files changed, scope `account-management`. Routing remained `unsupported`. |
+| Repeat apply | Zero files changed. |
+| `scripts/repair-qa-verify.ts` | Eight exact before and after SHA-256 hashes; all eight postimages passed `node --check`. |
+| `account-management-20261209.case.mjs` | Eight passed after apply, zero failures or skips. |
+| Revert | Eight files restored, status `pristine`. All eight original hashes verified and each file compared byte for byte with the installed reference. |
+
+Run with `SENPI_TEST_PACKAGE_ROOT` set to the disposable Senpi package root:
+
+```sh
+node --test test/repair-recipes/account-management-20261209.case.mjs
+```
+
+The main and worker command and login methods ran from bundle source with
+fixture UI and the engine's account helpers. This does not qualify a live
+terminal session, worker lifecycle or account routing.
+
 ## Scoped subset for the bundle-only engine (2026-12-09): OmO 5.1.101 / Senpi 2026.12.6
 
 This is an `account-management` mod, not qualification of the Codex/Claude

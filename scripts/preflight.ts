@@ -378,9 +378,9 @@ export function treeVersions(engineDir: string): TreeVersions {
 	return { senpi, ...(omo ? { omo } : {}), ...(ai ? { ai } : {}), ...(tui ? { tui } : {}) };
 }
 
-export function recipeReviewed(versions: TreeVersions, recipes: readonly RepairRecipe[]): boolean {
+export function recipeReviewed(versions: TreeVersions, recipes: readonly RepairRecipe[], scope: RepairRecipe["scope"] = "account-routing"): boolean {
 	return recipes.some((recipe) =>
-		recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && recipe.omoVersion === versions.omo && recipe.aiVersion === versions.ai
+		recipe.scope === scope && recipe.engineVersion === versions.senpi && recipe.omoVersion === versions.omo && recipe.aiVersion === versions.ai
 		&& (recipe.tuiVersion === undefined || recipe.tuiVersion === versions.tui));
 }
 
@@ -395,12 +395,19 @@ export function runPreflight(engineDir: string, options: PreflightOptions = {}):
 	const rows = evaluateContract(engineDir).map((result) => rowOf(result, result.ok ? "PASS" : "FAIL", result.detail));
 	for (const item of CONTRACT.filter((candidate) => candidate.kind === "recipe")) {
 		const build = `omo-ai ${versions.omo ?? "?"} / engine ${versions.senpi} / pi-ai ${versions.ai ?? "?"}`;
-		if (recipeReviewed(versions, options.recipes ?? RECIPES)) rows.push(rowOf(item, "PASS", `reviewed recipe for ${build}`));
-		else if (!options.port || !versions.omo) {
-			rows.push(rowOf(item, "WARN", `no reviewed recipe for ${build}: the Codex/Claude account fixes stay off until one is ported${versions.omo ? " (--port dry-runs the port)" : ""}`));
+		const recipes = options.recipes ?? RECIPES;
+		if (recipeReviewed(versions, recipes)) {
+			rows.push(rowOf(item, "PASS", `reviewed recipe for ${build}`));
+			continue;
+		}
+		const coverage = recipeReviewed(versions, recipes, "account-management")
+			? `reviewed account-management recipe for ${build}; no reviewed account-routing repair`
+			: `no reviewed recipe for ${build}`;
+		if (!options.port || !versions.omo) {
+			rows.push(rowOf(item, "WARN", `${coverage}${versions.omo ? " (--port dry-runs the routing port)" : ""}`));
 		} else {
 			const outcome = options.port(versions.omo);
-			rows.push(rowOf(item, outcome.status, `no reviewed recipe for ${build}; ${outcome.detail}`));
+			rows.push(rowOf(item, outcome.status, `${coverage}; ${outcome.detail}`));
 		}
 	}
 	const count = (status: Status): number => rows.filter((row) => row.status === status).length;

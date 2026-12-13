@@ -1,5 +1,30 @@
 # Repair recipe provenance
 
+## Scoped account management: OmO 5.1.106 (2026-12-12)
+
+`2026.12.9.ts` targets exactly `omo-ai@5.1.106` and Senpi, pi-ai and
+pi-tui `2026.12.9`. The source was a private copy of the installed stock
+package, not a separately verified npm tarball. The only port base was
+`2026.12.6.ts` (5.1.101, `account-management`): eight files, all 36 bounded
+edits, no routing changes.
+
+To reconstruct the generator input, take each base file's `path` and
+`edits` in order, with the following substitutions:
+
+- Relocate chunks AG5S6S4X to 2RJYRSMG, VUZFXLUH to WN4FVA3S and
+  SKWMZWH6 to AUP7BXVR. Change the account helper import from LKVVZ7RA
+  to QYM5IAUL in both sides of the main bundle edit.
+- In the worker edits, replace the bindings `current2` with `current3` and
+  `dialog` with `dialog2` on both sides.
+- In both API-key login edits, include the following stock
+  `,this.reportApiKeyVerification(providerId,providerName)` in the anchor.
+  Append the same call with a leading semicolon in the replacement. This
+  keeps stock verification outside the Anthropic-only display-name branch.
+
+Generate with `node scripts/recipe-amend.ts 2026.12.9 "$ENGINE" --new --scope account-management --omo-version 5.1.106 --stdout payload.json`, where
+`payload.json` wraps those files in a `files` array. See
+`test/repair-recipes/REPORT.md` for the disposable-copy qualification.
+
 ## Scoped subset for the bundle-only engine: OmO 5.1.90 (2026-11-30)
 
 `2026.11.30-3.ts` is scoped to `account-management` for exactly

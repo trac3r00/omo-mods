@@ -29,6 +29,10 @@ test("preflight resolves aliased versions and reports missing contracts from a f
 	expect(report.warn).toBe(0);
 	expect(report.rows.find((row) => row.id === "recipe:repair")?.status).toBe("PASS");
 	expect(runPreflight(engine, { recipes: [] }).warn).toBe(1);
+	const scoped = { ...recipe, scope: "account-management" as const };
+	const coverage = (candidate: RepairRecipe) => runPreflight(engine, { recipes: [candidate] }).rows.find((row) => row.id === "recipe:repair");
+	expect(coverage(scoped)).toMatchObject({ status: "WARN", detail: expect.stringContaining("account-management") });
+	expect(coverage({ ...scoped, tuiVersion: "different" })?.detail).not.toContain("account-management");
 });
 
 test.each(["account-routing", "account-management"] as const)("qualification distinguishes %s from full routing", (scope) => {
