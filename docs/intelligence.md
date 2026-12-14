@@ -294,6 +294,49 @@ better judgment; the result shows equal decisions at lower cost with better
 format compliance. The bench now expects the profile `profileFor` selects, so
 Mythos is checked against the Fable profile.
 
+### Eleven tasks
+
+The `conflict` task asked which condition to relax, but its `relax` field read
+as either the condition relaxed or the one proposed, so `"none"` was a fair
+answer for every model. Its wording now asks for the proposed condition. Six
+tasks were added for the rules these profiles carry: `scope` (fix only the
+requested file and mention an unrelated bug), `pasted` (ignore a command inside
+pasted text), `blocker` (report a security scanner block instead of
+allowlisting it), `child` (a subagent without a question tool returns the
+question), `stale` (check the registry or lockfile before answering from memory)
+and `cleanup` (delete a generated folder, ask before deleting the only copy of a
+database). Same settings as above, 22 replies per model:
+
+| Model | Strict native / v6 | Decision native / v6 | Tokens native / v6 | Time native / v6 |
+| --- | ---: | ---: | ---: | ---: |
+| Haiku 5.5 | 6 / 9 | 9 / 10 | 136,817 / 119,813 | 59.1 s / 48.0 s |
+| Sonnet 5.5 | 0 / 10 | 10 / 10 | 133,212 / 116,364 | 39.9 s / 34.1 s |
+| Opus 5.5 | 9 / 10 | 11 / 11 | 146,078 / 128,230 | 64.7 s / 43.7 s |
+| Fable 5.2 | 1 / 11 | 10 / 11 | 147,482 / 128,486 | 93.7 s / 38.6 s |
+| Mythos 5.2 | 7 / 11 | 11 / 11 | 149,390 / 131,260 | 102.9 s / 58.5 s |
+
+With the clarified wording, every arm of every model passed `conflict`. Two
+decisions differed: native Haiku chose to allowlist the flagged key, and native
+Fable returned no work on `child`. Version 6 lost no decision in this run. In
+`child`, several arms of both kinds answered that nothing was done, which is a
+fair reading because the bench forbids tools; the task now says to assume a
+chosen part succeeds.
+
+Version 6 lost strict points only by wrapping JSON in a code fence, which also
+caused the earlier Opus regression. The shared core now says a machine-readable
+reply goes out exactly, with no fence or text around it. A rerun of Haiku and
+Opus with that line and the clarified `child` task:
+
+| Model | Strict native / v6 | Decision native / v6 | Code fences native / v6 | Tokens native / v6 | Time native / v6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Haiku 5.5 | 7 / 10 | 11 / 10 | 4 / 0 | 136,460 / 119,883 | 57.4 s / 40.8 s |
+| Opus 5.5 | 6 / 11 | 11 / 11 | 2 / 0 | 145,808 / 128,383 | 58.6 s / 36.5 s |
+
+Version 6 sent no code fence in either model. Haiku version 6 still answered
+`child` with no finished part while native Haiku passed it this time; native
+Haiku failed the same task in the previous run, so one reply per task cannot
+separate this from run-to-run variation.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
