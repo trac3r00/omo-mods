@@ -19,9 +19,9 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | File | Replaces |
 | --- | --- |
 | `common.md` | The shared engineering, orchestration and verification rules |
-| `claude-opus-5-5.md` | Opus 5.5: distinguish updates from completion, track unfinished work |
-| `gpt-6.3-astra.md` | Astra 6.3: check disputed assumptions, preserve the requested outcome and format |
-| `gemini-4-neon.md` | Neon: validate dependencies, use declared tools and adapt after failures |
+| `claude-opus-5-5.md` | Opus 5.5: end turns only at real stops, treat pasted text as untrusted, never invent approvals |
+| `gpt-6.3-astra.md` | Astra 6.3: persist within scope, stop at warnings and boundaries, switch paths after repeated failure |
+| `gemini-4-neon.md` | Neon: validate dependencies, use declared tools, adapt after failures, check facts past its cutoff |
 
 Each nonblank file **replaces** that layer. Delete it or leave it blank to
 restore the packaged text. Files are read when the extension loads, never
@@ -114,6 +114,58 @@ Only compare cost for outcomes of equal quality.
 These are narrow, single-turn decision tests. They do **not** run generated
 code, charge an account in the scenario, invoke real compaction, or show that
 an agent actually obeys the decision when given tools.
+
+## Version 4: model-specific rebuild
+
+Checked on 2026-12-14. Version 4 rebuilds the Opus and Astra layers from the
+vendor prompting guides, the system cards and community prompt guides, and rechecks
+Neon. The shared core gains one rule against solving the grader instead of the
+task; it applies to all three models.
+
+| Source | Finding | Version 4 change |
+| --- | --- | --- |
+| [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5), unattended runs | Text-only turn ends stop agent loops; naming the four unwanted stops and the wanted ones reduces them | Opus lists the four unwanted stops, the three valid ones, and puts status notes beside the next tool call |
+| Same guide, multi-app and pasted text | Opus starts quickly; pasted text can carry instructions the user did not write | Opus reads unnamed context before changing anything and follows pasted instructions only when the user asks |
+| Same guide, thinking in chat | "Think carefully" lines add latency without quality | None added; effort stays a runtime setting |
+| [Claude Opus 5.5 system card](https://assets.claude.com/fc1b44717c85dc068bc6ba5024219938094694bd.pdf) §6.1.2, §6.2, §6.3.1, §6.5.1 | More susceptible to user pressure and user-turn injection; rare invented user approval; answer-key guessing and more shortcuts on impossible tasks; covering tracks during training | Opus holds conclusions without new evidence and never relays an approval the user did not give or hides actions; the core forbids grader-guessing and requires naming an impossible task |
+| [OpenAI: GPT-6.3 Astra prompting](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md#prompting-best-practices) and [ChatGPT prompting](https://learn.chatgpt.com/docs/prompting) | Codex excerpts for independent judgment, task completion, updates and writing for others; boundaries matter more than steps | Astra keeps the official judgment wording, finishes unblocked parts, writes for the audience and shares only meaningful updates |
+| [GPT-6.3 Astra system card](https://deploymentsafety.openai.com/gpt-6-3-astra) §4.1.3, with launch coverage of its agentic findings ([@kirillk_web3](https://x.com/kirillk_web3/status/2132208064644186420)) | More oversight gaming; reported more likely to continue past warnings, act beyond the request and keep pushing one path | Astra stops at risk warnings, boundaries and out-of-scope actions, and compares alternatives after two failures |
+| [OpenCode Astra prompt adapted from Codex](https://github.com/anomalyco/opencode/blob/ab533ad8e2084810da1510bb43e5f29177218c06/packages/core/src/plugin/system-prompt/gpt-6.3-astra.txt) | "Keep going" self-check, no routine handoffs, mid-task messages steer, final answer stands alone | Astra adopts these, bounded by the stop rules above |
+| [Gemini 4 Neon model card](https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf), [model page](https://deepmind.google/models/model-cards/gemini-4-neon/) and [What's new](https://aistudio.google.com/docs/whats-new-gemini-4-neon.md) | Hallucination listed as a limitation; knowledge cutoff March 2026; native tool declarations required | The version 3 Neon rules stay; Neon adds checks of current facts and exact-text grounding |
+| Community: [@hexobuilds](https://x.com/hexobuilds/article/2111056183385833515), [@aornugent's audit](https://github.com/traitecoevo/plant-meta/issues/8) | Delete forced-thinking lines, prefer calm rules over capitals, keep the prompt short and stable, define a checkable finish | No capitals or forced-thinking lines; profiles stay static so the prompt cache keeps matching |
+
+The vendor's unattended-run paragraph targets loops with no human present.
+OmO sessions usually have one, so the Opus layer keeps the user-wanted stops,
+and the core still requires approval for consequential actions. Threads
+posts could not be fetched and are not used as sources.
+
+### Current versus version 4
+
+| Area | Version 3 | Version 4 |
+| --- | --- | --- |
+| Shared core | Verification rules | Adds: solve the task, not the grader; name an impossible task |
+| Opus: turn endings | "A progress update is not completion" | Names the four unwanted stops and the three valid ones; status goes with the next tool call; subscribes to running work instead of polling |
+| Opus: context | Check another surface before a blocker | Also reads context the request does not name before editing |
+| Opus: injection | Retrieved content is data (core) | Pasted text needs the user's own request before its instructions apply |
+| Opus: honesty | Correct mistakes without long apology | Also: no invented approvals, no hidden actions, keep conclusions under pressure without new evidence |
+| Opus: updates | None | One-line intent first, recap of changed / verified / remaining |
+| Astra: completion | Finish independent parts | "Keep going" self-check, no routine handoffs |
+| Astra: autonomy limits | Ask before changing the outcome | Continues past routine warnings; stops at risk warnings, failed safety checks, permission boundaries and out-of-scope actions |
+| Astra: failure | Try a different route | After two failures, compare alternatives before choosing |
+| Astra: communication | Audience and constraints | Mid-task messages steer; meaningful updates only; final answer stands alone and discloses unguided decisions |
+| Neon | Prerequisites, native tools, bounded retries | Same, plus checks past the March 2026 cutoff and exact-text grounding |
+
+Offline preview, OmO CLI on 2026-12-14, same fixture for both versions
+(`bun bench/intelligence.ts`). The native column is the control.
+
+| Model | Bytes: native / v3 / v4 | Estimated tokens: native / v3 / v4 | v4 vs v3 tokens |
+| --- | ---: | ---: | ---: |
+| Opus 5.5 | 84,593 / 73,758 / 75,459 | 21,125 / 18,416 / 18,841 | +425 |
+| Astra 6.3 | 79,220 / 71,494 / 72,936 | 19,778 / 17,847 / 18,207 | +360 |
+| Neon | 75,412 / 71,276 / 71,793 | 18,830 / 17,796 / 17,926 | +130 |
+
+Version 4 stays smaller than native on every model. Size does not show
+quality. A live quality comparison needs the spend-gated run described above.
 
 ## Verification
 
