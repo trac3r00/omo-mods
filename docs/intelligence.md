@@ -269,6 +269,31 @@ The core grows by about 120 tokens, so every model's prompt is slightly larger
 than in version 5 and still smaller than native. Measure with
 `bun bench/intelligence.ts`.
 
+Live run of version 6 on 2026-12-14 (`--quality --run --confirm-spend` through
+`cpa`, high effort, five tasks per model, arms alternating). "Strict" is the
+bench's own grade: one JSON object and nothing else. "Decision" grades only the
+last JSON object in the reply, so it separates the choice from the format.
+
+| Model | Verdict | Strict native / v6 | Decision native / v6 | Tokens native / v6 | Time native / v6 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Haiku 5.5 | incomplete | 4 / 4 | 4 / 4 | 62,351 / 54,695 | 28.0 s / 21.6 s |
+| Sonnet 5.5 | incomplete | 1 / 3 | 4 / 4 | 60,403 / 53,024 | 16.7 s / 14.9 s |
+| Opus 5.5 | regression | 3 / 3 | 4 / 4 | 66,414 / 58,262 | 29.1 s / 18.0 s |
+| Fable 5.2 | incomplete | 0 / 4 | 4 / 4 | 67,823 / 58,364 | 48.7 s / 17.4 s |
+| Mythos 5.2 | incomplete | 1 / 4 | 4 / 4 | 68,153 / 59,329 | 47.0 s / 20.7 s |
+
+Both arms made the same decisions on every model. Every strict difference is
+output format. Native replies open with the routing line its core requires
+("I read this as ...") before the JSON, which breaks a JSON-only answer. Version 6
+has no routing line, but Sonnet once explained before the JSON, and Opus once
+wrapped the JSON in a code fence; the Opus case is the bench's `regression`.
+Both arms failed `conflict` on all five models by answering `"relax":"none"`.
+Version 6 used 12-13% fewer tokens on every model and was faster on every
+model, most on Fable and Mythos (about 2.5x). Five tasks are too few to claim
+better judgment; the result shows equal decisions at lower cost with better
+format compliance. The bench now expects the profile `profileFor` selects, so
+Mythos is checked against the Fable profile.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
