@@ -337,6 +337,18 @@ Version 6 sent no code fence in either model. Haiku version 6 still answered
 Haiku failed the same task in the previous run, so one reply per task cannot
 separate this from run-to-run variation.
 
+Astra 6.3, measured once its `cpa` credit returned, with the same eleven tasks
+and settings:
+
+| Model | Strict native / v6 | Decision native / v6 | Code fences native / v6 | Tokens native / v6 | Time native / v6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Astra 6.3 | 11 / 11 | 11 / 11 | 0 / 0 | 87,080 / 77,382 | 68.7 s / 63.7 s |
+
+The bench's verdict is a tie: neither arm lost a task. Version 6 used about
+900 fewer tokens on every task (11% in total). Time per task varied in both
+directions, so the 7% total is within run-to-run noise. Neon is still
+unmeasured.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
