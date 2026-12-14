@@ -64,7 +64,24 @@ export default async function omoMods(pi) {
     });
     // Handler options (e.g. `{ previewSafe: true }`) must reach OmO: it skips its prompt-cache prewarm while any
     // before_agent_start handler looks preview-unsafe.
-    const on = pi.on.bind(pi);
+    const hostOn = pi.on.bind(pi);
+    // A run that began before /reload can settle after it, and OmO then hands the retired generation's handlers a ctx that
+    // throws StaleExtensionContextError on first use. That session is gone, so there is nothing left for the handler to do;
+    // OmO's own UI queue drops the same error. Every other error still reaches OmO.
+    const ignoreStale = (error) => {
+        if (error instanceof Error && error.name === "StaleExtensionContextError")
+            return undefined;
+        throw error;
+    };
+    const on = (event, handler, options) => hostOn(event, (...args) => {
+        try {
+            const result = handler(...args);
+            return result instanceof Promise ? result.catch(ignoreStale) : result;
+        }
+        catch (error) {
+            return ignoreStale(error);
+        }
+    }, options);
     const starts = [];
     const modulePi = new Proxy(pi, {
         get(target, key) {
