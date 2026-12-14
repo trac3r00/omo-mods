@@ -239,6 +239,36 @@ backed by the system cards. The Sonnet and Haiku real-check rule stays because
 their own guides add it for skipped checks. Threads and Reddit returned no
 usable model-specific guidance.
 
+## Version 6: fitted to OmO
+
+Version 6 rewrites the layers for OmO instead of reusing vendor wording.
+OmO's own mechanics now sit once in the shared core: batch independent reads in
+one `eval` cell with `parallel()`, keep one `todo` item in progress, start a
+`task` child only for a sizeable independent track, wait on long jobs with
+`tool.monitor` and end the turn, ask with `ask_user_question` and keep working
+(a child without it returns the question to its parent), record durable facts
+in `memory`, and keep tests free of timing luck. The core says what to do and
+leaves tool usage to each tool's description, as Anthropic's
+[unhobbling article](https://claude.dev/blog/unhobbling-agent-harnesses/)
+advises. Model layers keep only what differs per model and drop the lines the
+core now covers, such as subagent cost and subscribing to running work.
+
+Share of each layer that matches the vendor guides' wording (five-word runs),
+before and after:
+
+| Layer | Version 5 | Version 6 |
+| --- | ---: | ---: |
+| Sonnet 5.5 | 22% | 3% |
+| Haiku 5.5 | 18% | 2% |
+| Fable 5.2 | 9% | 4% |
+| Opus 5.5 | 6% | 0% |
+| Astra 6.3 | 7% | 1% |
+| Neon | 0% | 0% |
+
+The core grows by about 120 tokens, so every model's prompt is slightly larger
+than in version 5 and still smaller than native. Measure with
+`bun bench/intelligence.ts`.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
