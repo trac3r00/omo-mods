@@ -63,7 +63,7 @@ Similar-sounding skills, and the line between them:
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer | `max-qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
 | Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
-| Rework an existing project from the user's own past prompts: real intent, questioned decisions, a simpler project, proof | `master-prompt` (explicit; gabriel's prompt verbatim plus an OmO adapter) | a new task (`prompt-builder`), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
+| Rework an existing project from the user's own past prompts in every agent: real intent, questioned decisions, a simpler project, proof | `master-prompt` (explicit; gabriel's prompt verbatim plus an OmO adapter) | a new task (`prompt-builder`), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
 
 ## Catalog
 
