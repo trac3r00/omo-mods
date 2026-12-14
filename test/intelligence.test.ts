@@ -144,6 +144,23 @@ test("live OmO renderer preserves the suffix across preview, fallback, revert an
 	}
 });
 
+test("untuned models get only the shared layer on selection and on the next turn", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const run = hooks(native);
+	const common = loadProfiles(directory()).get("common");
+	expect(common).toBeTruthy();
+	for (const id of ["gpt-6-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gemini-4-carbon", "vendor/unknown"]) {
+		const event = { model: { id }, systemPrompt: native.buildDynamicSystemPrompt(options), systemPromptOptions: options };
+		for (const hook of ["model_select", "before_agent_start"]) {
+			const result = await run(hook, event);
+			expect(result?.systemPrompt.startsWith(`${common}\n`)).toBe(true);
+			expect(result?.systemPrompt.split("<omo-mods-intelligence ")).toHaveLength(2);
+			expect(result?.systemPrompt.split("PROJECT_RULE")).toHaveLength(2);
+			expect(await run(hook, { ...event, systemPromptOptions: { ...options, customPrompt: "role" } })).toBeUndefined();
+		}
+	}
+});
+
 test("custom roles, forced prompts, foreign cores and absent renderers are left alone", async () => {
 	const event = { model: { id: "gemini-4-neon" }, systemPrompt: "child role", systemPromptOptions: options };
 	const unavailable = hooks(undefined);
@@ -157,7 +174,7 @@ test("custom roles, forced prompts, foreign cores and absent renderers are left 
 	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
 	const supported = hooks(native);
 	expect(await supported("before_agent_start", event)).toBeUndefined();
-	expect(await supported("model_select", { ...event, model: { id: "gemini-4-carbon" } })).toBeUndefined();
+	expect(await supported("model_select", { ...event, model: { id: "" } })).toBeUndefined();
 	for (const override of [{ customPrompt: "review only" }, { forceSystemPrompt: "do not replace" }]) {
 		const custom = { ...event, systemPrompt: native.buildDynamicSystemPrompt(options), systemPromptOptions: { ...options, ...override } };
 		expect(await supported("model_select", custom)).toBeUndefined();

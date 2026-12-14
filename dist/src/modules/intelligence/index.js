@@ -41,11 +41,11 @@ function compose(presets, model, options, profile, live) {
         return appendSystemPrompt ? `${rebuilt}\n\n${appendSystemPrompt}` : rebuilt;
     return replacement + live.slice(core.length);
 }
-export function registerIntelligence(pi, profiles, load = nativePresets) {
+export function registerIntelligence(pi, profiles, load = nativePresets, notes) {
     async function render(model, options, live) {
-        const id = profileFor(model);
-        if (!model || !id || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined)
+        if (!model?.id.trim() || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined)
             return;
+        const id = profileFor(model) ?? "common";
         const profile = profiles.get(id);
         if (!profile || live?.startsWith(profile))
             return;
@@ -53,8 +53,13 @@ export function registerIntelligence(pi, profiles, load = nativePresets) {
         if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt)
             return;
         const systemPrompt = compose(presets, model, options, profile, live);
-        if (systemPrompt)
-            return { systemPrompt, systemPromptName: `omo-mods:${id}` };
+        if (!systemPrompt)
+            return;
+        // Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.
+        return {
+            systemPrompt: live === undefined && id === "common" && notes ? notes(systemPrompt, model) : systemPrompt,
+            systemPromptName: `omo-mods:${id}`,
+        };
     }
     pi.on("model_select", (event) => render(event.model, event.systemPromptOptions));
     pi.on("before_agent_start", async (event, ctx) => {
@@ -63,6 +68,6 @@ export function registerIntelligence(pi, profiles, load = nativePresets) {
             return { systemPrompt: result.systemPrompt, systemPromptCache: "stable" };
     }, { previewSafe: true });
 }
-export default function intelligenceModule(pi) {
-    registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())));
+export default function intelligenceModule(pi, notes) {
+    registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
 }

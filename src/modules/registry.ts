@@ -7,7 +7,7 @@ export const MODULE_INFO: readonly { id: string; description: string }[] = [
 	{ id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
 	{ id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
 	{ id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
-	{ id: "intelligence", description: "Automatic omo-mods system prompts for Claude Opus, Fable/Mythos, Sonnet and Haiku, GPT 6.3 Astra and Gemini 4 Neon" },
+	{ id: "intelligence", description: "Shared omo-mods system prompt for all models, with tailored Claude, Astra and Neon profiles" },
 	{ id: "gemini", description: "Short per-model prompt notes for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's known failure modes" },
 	{ id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
 	{ id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
@@ -37,7 +37,11 @@ export const MODULE_LOADERS: Readonly<Record<string, (enabled?: ReadonlySet<stri
 	"model-blacklist": () => import("./model-blacklist/index.ts"),
 	"gpt-context": () => import("./gpt-context/index.ts"),
 	daybreak: () => import("./daybreak/index.ts"),
-	intelligence: () => import("./intelligence/index.ts"),
+	intelligence: async (enabled) => {
+		const { default: intelligence } = await import("./intelligence/index.ts");
+		const notes = enabled?.has("gemini") ? (await import("./gemini/index.ts")).geminiPrompt : undefined;
+		return { default: (pi) => intelligence(pi, notes) };
+	},
 	gemini: async (enabled) => {
 		const gemini = await import("./gemini/index.ts");
 		if (!enabled?.has("intelligence")) return gemini;

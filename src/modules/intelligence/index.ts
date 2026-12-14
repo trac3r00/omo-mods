@@ -41,16 +41,23 @@ function compose(presets: Presets, model: NonNullable<ModelRef>, options: Option
 	return replacement + live.slice(core.length);
 }
 
-export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Profile, string>, load = nativePresets): void {
+type ModelNotes = (prompt: string, model: ModelRef) => string;
+
+export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Profile, string>, load = nativePresets, notes?: ModelNotes): void {
 	async function render(model: ModelRef, options: Options, live?: string) {
-		const id = profileFor(model);
-		if (!model || !id || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined) return;
+		if (!model?.id.trim() || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined) return;
+		const id = profileFor(model) ?? "common";
 		const profile = profiles.get(id);
 		if (!profile || live?.startsWith(profile)) return;
 		const presets = await load();
 		if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt) return;
 		const systemPrompt = compose(presets, model, options, profile, live);
-		if (systemPrompt) return { systemPrompt, systemPromptName: `omo-mods:${id}` };
+		if (!systemPrompt) return;
+		// Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.
+		return {
+			systemPrompt: live === undefined && id === "common" && notes ? notes(systemPrompt, model) : systemPrompt,
+			systemPromptName: `omo-mods:${id}`,
+		};
 	}
 	pi.on("model_select", (event) => render(event.model, event.systemPromptOptions));
 	pi.on("before_agent_start", async (event, ctx) => {
@@ -59,6 +66,6 @@ export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Pro
 	}, { previewSafe: true });
 }
 
-export default function intelligenceModule(pi: ExtensionAPI): void {
-	registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())));
+export default function intelligenceModule(pi: ExtensionAPI, notes?: ModelNotes): void {
+	registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
 }

@@ -1,6 +1,7 @@
 # omo-mods Intelligence
 
-Intelligence replaces the behavioral core of the system prompt on six model profiles:
+Intelligence replaces the native behavioral core with shared omo-mods rules
+on every model. Six profiles add model-specific instructions:
 Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
 GPT-6.3 Astra and Gemini 4 Neon.
 It loads automatically in the default `full` profile, including when no
@@ -57,8 +58,9 @@ by itself.
 The extension uses the current model and its upstream ID on every turn,
 including previews and turns after compaction. A model switch, fallback or
 revert selects a fresh profile. Explicit custom system prompts (including
-custom child roles) and forced prompts take priority. Unsupported models
-keep their existing behavior. When both modules are enabled, `gemini`
+custom child roles) and forced prompts take priority. Models without an exact
+profile (including GPT-6 Astra and GPT-6.2 Astra) use `omo-mods:common`,
+not the GPT-6.3 Astra instructions. When both modules are enabled, `gemini`
 continues to handle Carbon and Hydrogen, while Intelligence handles Neon.
 Both consult the same profile decision: a recognized upstream ID takes
 priority over a conflicting display alias.

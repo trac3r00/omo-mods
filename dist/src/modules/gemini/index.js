@@ -44,7 +44,8 @@ export async function geminiSwitch(event, cwd, load = async () => (await nativeP
     return { systemPrompt: geminiPrompt(options.appendSystemPrompt ? `${core}\n\n${options.appendSystemPrompt}` : core, event.model), systemPromptName };
 }
 export default function geminiModule(pi, _hub, profileFor) {
-    pi.on("model_select", (event, ctx) => profileFor?.(event.model) ? undefined : geminiSwitch(event, ctx.cwd));
+    // When Intelligence is enabled it composes the switch prompt including these notes.
+    pi.on("model_select", (event, ctx) => profileFor ? undefined : geminiSwitch(event, ctx.cwd));
     pi.on("before_agent_start", (event, ctx) => {
         if (event.systemPromptOptions?.customPrompt || profileFor?.(ctx.model))
             return undefined;
