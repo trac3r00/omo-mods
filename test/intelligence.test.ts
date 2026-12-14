@@ -44,7 +44,11 @@ test("profiles follow provider aliases and reject neighboring versions", () => {
 	expect(profileFor({ id: "cpa/Claude-Opus-5.5" })).toBe("claude-opus-5-5");
 	expect(profileFor({ id: "proxy", upstreamModelId: "gpt-6.3-astra-fast" })).toBe("gpt-6.3-astra");
 	expect(profileFor({ id: "google/gemini-4-neon" })).toBe("gemini-4-neon");
-	for (const id of ["claude-opus-5-50", "gpt-6-astra", "gpt-6.2-astra", "gemini-4-neonatal", "gemini-4-carbon", ""]) {
+	expect(profileFor({ id: "anthropic/claude-fable-5.2" })).toBe("claude-fable-5-2");
+	expect(profileFor({ id: "proxy", upstreamModelId: "claude-mythos-5-2-20261201" })).toBe("claude-fable-5-2");
+	expect(profileFor({ id: "anthropic/Claude-Sonnet-5.5" })).toBe("claude-sonnet-5-5");
+	expect(profileFor({ id: "proxy", upstreamModelId: "claude-haiku-5-5-20261007" })).toBe("claude-haiku-5-5");
+	for (const id of ["claude-sonnet-5", "claude-haiku-4-5", "claude-haiku-5-50", "claude-fable-5-1", "claude-mythos-5-20", "claude-fable-5", "claude-opus-5-50", "gpt-6-astra", "gpt-6.2-astra", "gemini-4-neonatal", "gemini-4-carbon", ""]) {
 		expect(profileFor({ id })).toBeUndefined();
 	}
 	expect(profileFor(undefined)).toBeUndefined();

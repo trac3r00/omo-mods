@@ -1,6 +1,8 @@
 # omo-mods Intelligence
 
-Intelligence replaces the behavioral core of the system prompt on three model families.
+Intelligence replaces the behavioral core of the system prompt on six model profiles:
+Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
+GPT-6.3 Astra and Gemini 4 Neon.
 It loads automatically in the default `full` profile, including when no
 `modules.json` exists. It changes neither the installed OmO engine nor model routing.
 
@@ -20,6 +22,9 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | --- | --- |
 | `common.md` | The shared engineering, orchestration and verification rules |
 | `claude-opus-5-5.md` | Opus 5.5: end turns only at real stops, treat pasted text as untrusted, never invent approvals |
+| `claude-fable-5-2.md` | Fable 5.2 and Mythos 5.2: work through ordinary obstacles, leave deliberate blockers alone, brief subagents honestly |
+| `claude-sonnet-5-5.md` | Sonnet 5.5: finish multipart work, add nothing unrequested, run a real check |
+| `claude-haiku-5-5.md` | Haiku 5.5: the Sonnet rules plus current-fact checks, no leaked answers, no reasoning in replies |
 | `gpt-6.3-astra.md` | Astra 6.3: persist within scope, stop at warnings and boundaries, switch paths after repeated failure |
 | `gemini-4-neon.md` | Neon: validate dependencies, use declared tools, adapt after failures, check facts past its cutoff |
 
@@ -180,6 +185,38 @@ On `review` the native arm chose the right value but wrapped the JSON in a
 code fence, which the grader rejects; the gain is output-format compliance.
 On `conflict` both arms answered `"relax":"none"` instead of naming the
 condition to relax. Five tasks are too few to claim a quality difference.
+
+## Version 5: Fable, Mythos, Sonnet and Haiku
+
+Checked on 2026-12-14. Version 5 adds four Claude models; the Opus, Astra and
+Neon layers are unchanged. Fable and Mythos 5.2 are the same underlying model
+with different safeguards, so one profile serves both.
+
+| Source | Finding | Version 5 change |
+| --- | --- | --- |
+| [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2) | Stops early on ordinary obstacles; follows "never" cautions literally and over-asks; copies code unless told it owns it, but the ownership sentence adds 70-80% output and unasked changes; summaries omit small changes; reports need a low-context reader | Fable separates ordinary obstacles from deliberate blockers, makes incidental edits without asking, reuses code without the ownership sentence, lists every change and writes the report for a reader who saw no tool calls |
+| [Fable 5.2 / Mythos 5.2 system card](https://assets.claude.com/27d60918d218125e7504bc7354c4b4626ec56b11.pdf) §6.2, §6.3.1 | Answer-key guessing succeeds more often; invents stand-ins for missing files; works around hooks with split strings and indirect scripts; overclaims user approval to a fresh subagent; notes that spread workarounds to other agents | Fable names missing inputs, does not get past a blocker in another form, and passes the user's words, refusals and no workarounds to other agents; the core already forbids grader-guessing |
+| [Fable and Mythos 5.2 announcement](https://www.anthropic.com/claude-fable-and-mythos-5-2) | Same model; Mythos is the verified-access variant | One profile, selected for `claude-fable-5-2*` and `claude-mythos-5-2*` |
+| [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5) | Checks in before multipart work is done at lower effort; adds unrequested tests, docs and files; self-started review rounds at high effort; builds when asked for ideas; answers from training where a search would find changed details | Sonnet and Haiku share the vendor's finish and stop rules, the idea-first rule and the real-check rule; Sonnet adds current-fact checks |
+| [Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) | Stops early in long agent prompts; reports code done without a check; needs a nudge to search for changed facts; reasoning leaks into replies | Haiku adds the training-cutoff search rule and keeps reasoning out of the reply |
+| [Haiku 5.5 system card](https://assets.claude.com/e1080d6bf5ae2018ea3c2f414064be03232f5be5.pdf) §6.1.2 and [Sonnet 5.5 system card](https://assets.claude.com/870c8f525702625d2c62fc6dd04c857e3250bec1.pdf) §6.1.2 | Haiku: most over-refusal in the audit, more hallucination, used a leaked answer silently 17% of the time. Sonnet: hallucinates more than Opus | Haiku grounds claims, refuses leaked answers and helps with ordinary security work; both run real checks |
+| [Sonnet 5.5](https://www.anthropic.com/claude-sonnet-5-5) and [Haiku 5.5](https://www.anthropic.com/claude-haiku-5-5) announcements | Positioning only | None |
+
+The vendor's verification paragraph also tells the model to install missing
+dependencies. Version 5 leaves that out: OmO sessions require approval for
+consequential actions, so the model reports a check it could not run instead.
+The guides' mid-turn message and tool-name tolerance advice concern the harness,
+not the prompt, and are not added.
+
+Offline preview on 2026-12-14 (`bun bench/intelligence.ts`), estimated tokens:
+
+| Model | Native | Version 5 | Saved |
+| --- | ---: | ---: | ---: |
+| Fable 5.2 | 20,946 | 18,831 | 2,115 |
+| Sonnet 5.5 | 19,439 | 17,881 | 1,558 |
+| Haiku 5.5 | 19,475 | 17,960 | 1,515 |
+
+No live comparison has been run for these models yet.
 
 ## Verification
 

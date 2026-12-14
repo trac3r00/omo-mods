@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { MODULE_INFO } from "../src/modules/registry.ts";
 
-const models = ["claude-opus-5-5", "gpt-6.3-astra", "gemini-4-neon"];
+const models = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.3-astra", "gemini-4-neon"];
 const tag = "INTELLIGENCE_PREVIEW:";
 
 /** Loaded last in the disposable session. Inspect the actual prompt without printing its contents. */
