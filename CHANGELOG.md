@@ -19,6 +19,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- A local proxy left running by an older omo-mods (or started from another OmO runtime) is replaced when a session
+  finds that its build differs: proxy state now records the built proxy code (`build`). Proxies used to keep
+  serving the code they started with until the machine restarted.
 - `omo`, `omo -r`, `omo -c` and `omo --session` open a session that OmO's multi-session host holds (one another
   session started by messaging it while its terminal was closed) as a normal OmO in that terminal again, with its
   extensions, Herdr status and omo-mods panels, instead of the bare attach view. The new `host-session-reclaim`

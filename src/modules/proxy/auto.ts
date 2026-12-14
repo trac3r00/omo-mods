@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
-import { proxyAlive, readProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
+import { clearProxyState, proxyAlive, proxyBuild, readProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
 
 export interface EnsureProxyOptions {
 	agentDir?: string;
@@ -12,6 +12,9 @@ export interface EnsureProxyOptions {
 	now?: () => number;
 	/** The session's lifetime: once aborted, no proxy is spawned and a running wait ends with its timer cleared. */
 	signal?: AbortSignal;
+	/** This copy's proxy build (default: proxyBuild()); null when unknown, which keeps any live proxy. */
+	build?: string | null;
+	stop?: (pid: number) => void;
 }
 
 export type EnsureProxyResult =
@@ -101,8 +104,19 @@ async function waitForLive(agentDir: string | undefined, provider: ProxyProvider
 	}
 }
 
+/** Stops a live proxy that runs another build. False when it does not exit in time: it then keeps serving. */
+async function replaced(state: ProxyState, options: EnsureProxyOptions): Promise<boolean> {
+	try { (options.stop ?? ((pid) => process.kill(pid, "SIGTERM")))(state.pid); } catch { return false; }
+	const deadline = (options.now ?? Date.now)() + (options.waitMs ?? WAIT_MS);
+	while (proxyAlive(state)) {
+		if (options.signal?.aborted || (options.now ?? Date.now)() >= deadline) return false;
+		await delay(POLL_MS, options.signal);
+	}
+	return true;
+}
+
 /**
- * Starts the local proxy unless one is already live, so a session loaded after install
+ * Starts the local proxy unless one of this build is already live, so a session loaded after install or an update
  * has it without any manual step. Never throws: an unusable proxy must leave the
  * session itself working.
  */
@@ -110,7 +124,11 @@ export async function ensureProxy(options: EnsureProxyOptions = {}): Promise<Ens
 	const provider = options.provider ?? "opengateway";
 	const existing = readProxyState(options.agentDir, provider);
 	if (existing && proxyAlive(existing)) {
-		return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
+		const build = options.build === undefined ? proxyBuild() : options.build;
+		if (!build || existing.build === build || !await replaced(existing, options)) {
+			return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
+		}
+		clearProxyState(options.agentDir, provider);
 	}
 	if (options.signal?.aborted) return { status: "unavailable", reason: SESSION_ENDED };
 	try {

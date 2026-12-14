@@ -2,7 +2,7 @@ import { spawnScriptDetached } from "./auto.ts";
 import { startProxyServer, type ProxyServer } from "./server.ts";
 import { startGoProxyServer } from "./go-server.ts";
 import { GO_PROXY_APIS } from "./go-routing.ts";
-import { clearProxyState, proxyAlive, readProxyState, writeProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
+import { clearProxyState, proxyAlive, proxyBuild, readProxyState, writeProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
 
 export interface ProxyCliOverrides {
 	stateDir?: string;
@@ -81,7 +81,8 @@ async function startForeground(port: number | undefined, provider: ProxyProvider
 		? await (overrides.startGoServer ?? startGoProxyServer)({ port, agentDir: serverAgentDir })
 		: await (overrides.startServer ?? startProxyServer)({ port });
 	const url = `http://127.0.0.1:${server.port}`;
-	writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url, ...(provider === "opencode-go" ? { protocols: GO_PROXY_APIS } : {}) }, agentDir, provider);
+	const build = proxyBuild();
+	writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url, ...(provider === "opencode-go" ? { protocols: GO_PROXY_APIS } : {}), ...(build ? { build } : {}) }, agentDir, provider);
 	out(provider === "opengateway" ? `proxy: listening on ${url}` : `proxy (${provider}): listening on ${url}`);
 	try {
 		await (overrides.shutdown ?? waitForShutdown)();

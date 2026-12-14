@@ -2,7 +2,7 @@ import { spawnScriptDetached } from "./auto.js";
 import { startProxyServer } from "./server.js";
 import { startGoProxyServer } from "./go-server.js";
 import { GO_PROXY_APIS } from "./go-routing.js";
-import { clearProxyState, proxyAlive, readProxyState, writeProxyState } from "./state.js";
+import { clearProxyState, proxyAlive, proxyBuild, readProxyState, writeProxyState } from "./state.js";
 const USAGE = "usage: omo-mods proxy [--provider opengateway|opencode-go] start [--port N] [--agent-dir PATH] [--foreground] | [--provider opengateway|opencode-go] stop | status";
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
@@ -67,7 +67,8 @@ async function startForeground(port, provider, agentDir, overrides, serverAgentD
         ? await (overrides.startGoServer ?? startGoProxyServer)({ port, agentDir: serverAgentDir })
         : await (overrides.startServer ?? startProxyServer)({ port });
     const url = `http://127.0.0.1:${server.port}`;
-    writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url, ...(provider === "opencode-go" ? { protocols: GO_PROXY_APIS } : {}) }, agentDir, provider);
+    const build = proxyBuild();
+    writeProxyState({ pid: process.pid, port: server.port, startedAt: new Date().toISOString(), url, ...(provider === "opencode-go" ? { protocols: GO_PROXY_APIS } : {}), ...(build ? { build } : {}) }, agentDir, provider);
     out(provider === "opengateway" ? `proxy: listening on ${url}` : `proxy (${provider}): listening on ${url}`);
     try {
         await (overrides.shutdown ?? waitForShutdown)();

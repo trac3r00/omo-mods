@@ -4,11 +4,40 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureProxy } from "../src/modules/proxy/auto.ts";
+import { readProxyState, writeProxyState } from "../src/modules/proxy/state.ts";
+import { spawn } from "node:child_process";
 import { startProxyServer, type ProxyServer } from "../src/modules/proxy/server.ts";
 import { startGoProxyServer } from "../src/modules/proxy/go-server.ts";
 import { parseModelPrices, PricingUnavailableError, type ModelPrice } from "../src/modules/proxy/pricing.ts";
 import { applyGoSessionHeader } from "../src/modules/proxy/session-header.ts";
 import { dropForeignThinking } from "../src/modules/proxy/foreign-thinking.ts";
+
+test("a live proxy of another build is replaced; the same build or an unknown one is kept", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "proxy-build-"));
+	// Stands in for a proxy started by an older omo-mods: a real process the replacement has to stop.
+	const old = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+	const exited = new Promise((resolve) => old.once("exit", resolve));
+	try {
+		const oldState = { pid: old.pid ?? 0, port: 1, startedAt: "2026-11-23T00:00:00Z", url: "http://127.0.0.1:1", build: "old" };
+		writeProxyState(oldState, agentDir);
+		const keep = (build: string | null) => ensureProxy({ agentDir, build, spawnDetached: () => { throw new Error("must not spawn"); } });
+		expect(await keep("old")).toMatchObject({ status: "running", pid: old.pid, started: false });
+		expect(await keep(null)).toMatchObject({ status: "running", pid: old.pid, started: false });
+		const spawned: string[][] = [];
+		const result = await ensureProxy({ agentDir, build: "new", spawnDetached: (argv) => {
+			spawned.push([...argv]);
+			writeProxyState({ pid: process.pid, port: 2, startedAt: "2026-12-14T00:00:00Z", url: "http://127.0.0.1:2", build: "new" }, agentDir);
+			return process.pid;
+		} });
+		await exited;
+		expect(result).toEqual({ status: "running", url: "http://127.0.0.1:2", port: 2, pid: process.pid, started: true });
+		expect(spawned).toHaveLength(1);
+		expect(readProxyState(agentDir)?.build).toBe("new");
+	} finally {
+		old.kill();
+		rmSync(agentDir, { recursive: true, force: true });
+	}
+});
 
 test("a proxy start still waiting when the session ends stops waiting at once", async () => {
 	const agentDir = mkdtempSync(join(tmpdir(), "proxy-abort-"));
