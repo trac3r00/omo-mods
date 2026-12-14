@@ -218,6 +218,27 @@ Offline preview on 2026-12-14 (`bun bench/intelligence.ts`), estimated tokens:
 
 No live comparison has been run for these models yet.
 
+### Community check
+
+Checked on 2026-12-14 for all four Claude profiles. Community posts on X
+mostly restate the vendor guides: [@moritzkremb](https://x.com/moritzkremb/status/2120127859175969222)
+and [@rubenhassid](https://x.com/rubenhassid/status/2121211491839770693) on
+Fable 5.2 (narrow "never" rules, finish the job, ownership),
+[@Voxyz_ai](https://x.com/Voxyz_ai/status/2104919123918479521) on Sonnet 5.5
+effort, and [@trq212](https://x.com/trq212/article/2080710971228918066) on
+Claude 5 context engineering (judgment over rules, no repetition, match the
+surrounding code). [@Voxyz_ai](https://x.com/Voxyz_ai/status/2130678867601883355)
+led to Anthropic's [unhobbling article](https://claude.dev/blog/unhobbling-agent-harnesses/),
+which measured these anti-patterns on Opus 5.5: verification rituals (+23% cost),
+a reviewer on every tool call (+89%), mandatory delegation (+55%), boosters such
+as IMPORTANT or "be extra careful" (+11%) and undersized visible token budgets.
+An automated scan of all seven layers found no boosters, no "always", no
+verification rituals and no delegation mandates. The two "never" rules left
+(Opus: relaying approvals; Neon: inventing results) are deliberate absolutes
+backed by the system cards. The Sonnet and Haiku real-check rule stays because
+their own guides add it for skipped checks. Threads and Reddit returned no
+usable model-specific guidance.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
