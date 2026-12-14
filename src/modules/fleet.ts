@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
@@ -42,7 +42,10 @@ async function resolveOmo(run: Run, shellArgs: readonly string[]): Promise<OmoRe
 	const at = lines.findIndex((line) => line.startsWith(MARK));
 	if (at < 0) return { path: null, version: null };
 	const found = lines[at]!.slice(MARK.length).trim();
-	return { path: found || null, version: VERSION.exec(lines.slice(at + 1).join("\n"))?.[1] ?? null };
+	let path: string | null = found || null;
+	// ~/.local/bin/omo is a link to the bun omo on a well set up machine: the same program by two names.
+	try { if (path) path = realpathSync(path); } catch { /* a function name or a dangling link stays as found */ }
+	return { path, version: VERSION.exec(lines.slice(at + 1).join("\n"))?.[1] ?? null };
 }
 
 async function git(run: Run, root: string, args: readonly string[]): Promise<string | null> {
