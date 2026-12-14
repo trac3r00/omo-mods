@@ -165,7 +165,21 @@ Offline preview, OmO CLI on 2026-12-14, same fixture for both versions
 | Neon | 75,412 / 71,276 / 71,793 | 18,830 / 17,796 / 17,926 | +130 |
 
 Version 4 stays smaller than native on every model. Size does not show
-quality. A live quality comparison needs the spend-gated run described above.
+quality.
+
+Live run on 2026-12-14 (`--quality --run --confirm-spend`, `cpa` provider,
+high effort, one reply per task):
+
+| Model | Verdict | Native passed | v4 passed | Tokens native / v4 (sum) | Time native / v4 (sum) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Opus 5.5 | incomplete: improved `review`, no regression, both failed `conflict` | 3 / 5 | 4 / 5 | 66,756 / 58,009 | 28.4 s / 19.7 s |
+| Astra 6.3 | not measured: provider 429, API credit exhausted | - | - | - | - |
+| Neon | not measured: provider 429, subscription quota exhausted | - | - | - | - |
+
+On `review` the native arm chose the right value but wrapped the JSON in a
+code fence, which the grader rejects; the gain is output-format compliance.
+On `conflict` both arms answered `"relax":"none"` instead of naming the
+condition to relax. Five tasks are too few to claim a quality difference.
 
 ## Verification
 
