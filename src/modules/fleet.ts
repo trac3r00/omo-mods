@@ -1,0 +1,173 @@
+import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
+import { hcBin } from "../shared/herdr-core.ts";
+import { HOTFIXES, hotfixStatus, type HotfixState } from "./repair/hotfix.ts";
+import { locateRepairEngine } from "./repair/engine.ts";
+import { compareVersions, packageVersion } from "./status.ts";
+
+// What one machine runs. `doctor --host-facts --json` prints this; `doctor --fleet` gathers it from every
+// machine `hc` reaches and compares the rows, so a machine that drifted from the others shows up by name.
+export interface OmoResolution { readonly path: string | null; readonly version: string | null }
+export interface HostFacts {
+	readonly host: string;
+	readonly omoMods: { readonly version: string; readonly root: string; readonly branch: string | null; readonly commit: string | null; readonly dirty: number | null; readonly mainCommit: string | null };
+	readonly engine: { readonly version: string | null; readonly root: string | null };
+	/** `omo` as a non-interactive login shell (scripts, `hc exec`, launchers) and an interactive one (a typed command) resolve it. */
+	readonly omo: { readonly login: OmoResolution; readonly interactive: OmoResolution };
+	readonly hotfixes: ReadonlyArray<{ readonly id: string; readonly state: HotfixState }>;
+	/** Herdr agent-state extensions installed outside omo-mods; they report the same terminal as omo-mods' reporter. */
+	readonly otherHerdrReporters: readonly string[];
+	readonly cliOnPath: boolean;
+}
+
+export type Run = (file: string, args: readonly string[], timeoutMs: number) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+export const runFile: Run = (file, args, timeoutMs) => new Promise((resolve) => {
+	execFile(file, [...args], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+		const code = error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0;
+		resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+	});
+});
+
+const VERSION = /\bomo\s+(\d+\.\d+\.\d+[\w.-]*)/;
+const MARK = "__omo_mods_fleet__";
+
+async function resolveOmo(run: Run, shellArgs: readonly string[]): Promise<OmoResolution> {
+	const shell = process.env.SHELL || "/bin/sh";
+	const r = await run(shell, [...shellArgs, `printf '${MARK}%s\\n' "$(whence -p omo 2>/dev/null || type -P omo 2>/dev/null || command -v omo)"; omo --version 2>/dev/null | head -1`], 30_000);
+	const lines = r.stdout.split("\n");
+	const at = lines.findIndex((line) => line.startsWith(MARK));
+	if (at < 0) return { path: null, version: null };
+	const found = lines[at]!.slice(MARK.length).trim();
+	return { path: found || null, version: VERSION.exec(lines.slice(at + 1).join("\n"))?.[1] ?? null };
+}
+
+async function git(run: Run, root: string, args: readonly string[]): Promise<string | null> {
+	const plain = await run("git", ["-C", root, ...args], 10_000);
+	if (plain.code === 0) return plain.stdout.trim();
+	// A checkout kept as a bare repository with its own work tree (this repo's layout) needs both named.
+	const named = await run("git", [`--git-dir=${join(root, ".git")}`, `--work-tree=${root}`, ...args], 10_000);
+	return named.code === 0 ? named.stdout.trim() : null;
+}
+
+export function otherHerdrReporters(agentDir: string): string[] {
+	const dir = join(agentDir, "extensions");
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir).filter((name) => /^herdr-[\w.-]+\.(?:[cm]?[jt]s)$/.test(name)).filter((name) => {
+		try { return /HERDR_INTEGRATION_ID=|pane\.report_agent|\]7501;/.test(readFileSync(join(dir, name), "utf8")); }
+		catch { return true; }
+	}).sort();
+}
+
+export async function collectHostFacts(run: Run = runFile, agentDir = resolveAgentDir(), root = extensionPackageRoot()): Promise<HostFacts> {
+	let engineRoot: string | null = null;
+	try { engineRoot = locateRepairEngine(); } catch { engineRoot = null; }
+	const engineVersion = (() => {
+		if (!engineRoot) return null;
+		try { return (JSON.parse(readFileSync(join(engineRoot, "package.json"), "utf8")) as { version?: string }).version ?? null; }
+		catch { return null; }
+	})();
+	const [login, interactive, branch, commit, porcelain, mainCommit, cli] = await Promise.all([
+		resolveOmo(run, ["-lc"]),
+		resolveOmo(run, ["-lic"]),
+		git(run, root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+		git(run, root, ["rev-parse", "--short", "HEAD"]),
+		git(run, root, ["status", "--porcelain"]),
+		git(run, root, ["rev-parse", "--short", "origin/main"]),
+		run(process.env.SHELL || "/bin/sh", ["-lc", "command -v omo-mods"], 15_000),
+	]);
+	const hotfixes = engineRoot ? await Promise.all(HOTFIXES.map(async (hotfix) => ({ id: hotfix.id, state: (await hotfixStatus(engineRoot, hotfix)).state }))) : [];
+	return {
+		host: hostname().replace(/\.local$/i, ""),
+		omoMods: { version: packageVersion(root), root, branch, commit, dirty: porcelain === null ? null : porcelain.split("\n").filter(Boolean).length, mainCommit },
+		engine: { version: engineVersion, root: engineRoot },
+		omo: { login, interactive },
+		hotfixes,
+		otherHerdrReporters: otherHerdrReporters(agentDir),
+		cliOnPath: cli.code === 0 && cli.stdout.trim() !== "",
+	};
+}
+
+export type FleetRow =
+	| { readonly machine: string; readonly kind: "host"; readonly facts: HostFacts }
+	| { readonly machine: string; readonly kind: "runner" | "unreachable" | "no-omo-mods" | "old-omo-mods"; readonly detail: string };
+
+export interface Finding { readonly machine: string; readonly issue: string; readonly fix: string }
+
+export function compareFleet(rows: readonly FleetRow[]): Finding[] {
+	const hosts = rows.filter((row): row is Extract<FleetRow, { kind: "host" }> => row.kind === "host");
+	const findings: Finding[] = [];
+	const newest = (values: Array<string | null>): string | null =>
+		values.filter((value): value is string => Boolean(value)).sort(compareVersions).at(-1) ?? null;
+	const engine = newest(hosts.map((row) => row.facts.engine.version));
+	for (const row of rows) {
+		if (row.kind === "unreachable" || row.kind === "old-omo-mods" || row.kind === "no-omo-mods") {
+			findings.push({ machine: row.machine, issue: row.detail, fix: row.kind === "unreachable" ? "bring the machine online and check `hc machine ls`" : "install or update omo-mods there (install.sh / omo-mods update)" });
+		}
+	}
+	for (const { machine, facts } of hosts) {
+		const add = (issue: string, fix: string): void => { findings.push({ machine, issue, fix }); };
+		if (engine && facts.engine.version && compareVersions(facts.engine.version, engine) < 0) add(`OmO engine ${facts.engine.version} is older than ${engine} elsewhere`, "omo-mods upgrade latest");
+		const { login, interactive } = facts.omo;
+		if (!login.path) add("`omo` is not found in a non-interactive login shell (hc exec, scripts, Herdr launches)", "link ~/.local/bin/omo to the bun omo, or put it on the login PATH");
+		else if (login.version !== interactive.version || login.path !== interactive.path) {
+			add(`a non-interactive login shell runs ${login.path} (${login.version ?? "unknown"}) but an interactive one runs ${interactive.path ?? "nothing"} (${interactive.version ?? "unknown"})`, "make both shells resolve the same omo (PATH order in ~/.zprofile or ~/.zshenv)");
+		}
+		if (!facts.cliOnPath) add("the omo-mods command is not on the login PATH", "run install.sh, or link ~/.local/bin/omo-mods to dist/bin/omo-mods.js");
+		if (facts.omoMods.branch && facts.omoMods.branch !== "main" && facts.omoMods.branch !== "HEAD") add(`OmO loads omo-mods from branch ${facts.omoMods.branch}`, "register a main checkout (install.sh) or merge the branch");
+		if (facts.omoMods.dirty) add(`the omo-mods checkout has ${facts.omoMods.dirty} uncommitted change(s), so it runs code no commit describes`, "commit or stash them, or register a clean checkout");
+		if (facts.omoMods.branch === "main" && facts.omoMods.commit && facts.omoMods.mainCommit && facts.omoMods.commit !== facts.omoMods.mainCommit) add(`omo-mods is at ${facts.omoMods.commit}, not origin/main ${facts.omoMods.mainCommit}`, "omo-mods update");
+		for (const hotfix of facts.hotfixes) if (hotfix.state === "pending" || hotfix.state === "conflict") add(`engine hotfix ${hotfix.id} is ${hotfix.state}`, "omo-mods hotfix apply");
+		if (facts.otherHerdrReporters.length) add(`other Herdr reporters installed: ${facts.otherHerdrReporters.join(", ")}`, "move them out of ~/.omo/agent/extensions; omo-mods reports Herdr status itself");
+	}
+	return findings;
+}
+
+const RUNNER = /^(?:omo-runner-\d+|bop-[\w-]+|bob-worker)$/;
+
+export async function collectFleet(run: Run = runFile, local: () => Promise<HostFacts> = () => collectHostFacts(run)): Promise<FleetRow[]> {
+	const rows: FleetRow[] = [];
+	const self = await local();
+	rows.push({ machine: self.host, kind: "host", facts: self });
+	const listed = await run(hcBin(), ["machine", "ls", "--json"], 15_000);
+	let machines: Array<{ name: string; state?: string }> = [];
+	try {
+		const parsed = JSON.parse(listed.stdout) as { machines?: Array<{ name?: unknown; state?: unknown }> };
+		machines = (parsed.machines ?? []).filter((m): m is { name: string; state?: string } => typeof m.name === "string");
+	} catch { /* no hc here: this machine alone */ }
+	const remote = await Promise.all(machines.map(async (machine): Promise<FleetRow> => {
+		if (machine.state && machine.state !== "connected") return { machine: machine.name, kind: "unreachable", detail: `hc lists it as ${machine.state}` };
+		const r = await run(hcBin(), ["exec", "--on", machine.name, "sh", "-lc", "omo-mods doctor --host-facts --json"], 90_000);
+		try {
+			const facts = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "") as HostFacts;
+			if (facts && typeof facts.host === "string" && facts.omoMods) return { machine: machine.name, kind: "host", facts };
+		} catch { /* not facts */ }
+		const said = `${r.stderr}\n${r.stdout}`;
+		if (/omo-mods: (?:command )?not found|No such file/i.test(said)) return RUNNER.test(machine.name)
+			? { machine: machine.name, kind: "runner", detail: "runner without omo-mods (expected)" }
+			: { machine: machine.name, kind: "no-omo-mods", detail: "omo-mods is not installed" };
+		if (/usage: omo-mods doctor|--host-facts/i.test(said)) return { machine: machine.name, kind: "old-omo-mods", detail: "omo-mods there predates `doctor --host-facts`" };
+		return { machine: machine.name, kind: "unreachable", detail: said.trim().split("\n").at(-1)?.slice(0, 200) || `exit ${r.code}` };
+	}));
+	rows.push(...remote);
+	return rows;
+}
+
+export function renderFleet(rows: readonly FleetRow[], findings: readonly Finding[]): string[] {
+	const lines: string[] = [];
+	for (const row of rows) {
+		if (row.kind !== "host") { lines.push(`${row.machine}: ${row.detail}`); continue; }
+		const f = row.facts;
+		lines.push(`${row.machine}: OmO ${f.engine.version ?? "?"} · omo-mods ${f.omoMods.version} ${f.omoMods.branch ?? "?"}@${f.omoMods.commit ?? "?"}${f.omoMods.dirty ? ` (+${f.omoMods.dirty} uncommitted)` : ""} · hotfixes ${f.hotfixes.map((h) => `${h.id}=${h.state}`).join(", ") || "none"}`);
+	}
+	lines.push("");
+	if (!findings.length) lines.push("No drift between machines; no files changed.");
+	else {
+		for (const finding of findings) lines.push(`! ${finding.machine}: ${finding.issue}\n    fix: ${finding.fix}`);
+		lines.push(`${findings.length} drift finding(s); no files changed.`);
+	}
+	return lines;
+}

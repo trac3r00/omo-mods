@@ -128,6 +128,7 @@ async function dashboardMain() {
   omo-mods --version                                    Print this extension's version
   omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
   omo-mods doctor [--json] [--engine-root PATH]         Read-only registration, repair and engine-contract diagnostics, including unreviewed builds
+  omo-mods doctor --fleet [--json]                      Compare OmO, omo-mods, hotfixes, PATH and Herdr reporters across every machine hc reaches
   omo-mods web [usage|skills|activity|setup]            Open the dashboard in your browser (chat needs a running OmO: /mods chat)
   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
   omo-mods usage pin <provider> <name> | auto <provider>  Select a subscription account or resume automatic routing

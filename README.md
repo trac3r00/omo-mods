@@ -124,6 +124,14 @@ the network. `--json` emits machine-readable results; `--engine-root PATH` check
 a particular installation. `omo-mods status` also checks for extension updates.
 Both exit 1 when something needs attention; an untested version alone is advisory.
 
+`omo-mods doctor --fleet` runs the same read-only checks on this computer and on every machine
+`hc machine ls` reaches (through `hc exec`) and lists what differs: the OmO engine version, which `omo` a
+non-interactive login shell (scripts, `hc exec`, Herdr launches) runs compared with an interactive one, whether
+the `omo-mods` command is on the PATH, the branch, commit and uncommitted changes of the omo-mods checkout OmO
+loads, engine hotfix state, and other Herdr status reporters that compete with omo-mods'. Runners
+(`omo-runner-*`, `bop-*`, `bob-worker`) carry no omo-mods by design and are not reported. Unreachable machines
+are listed with the reason instead of failing the run. It exits 1 when it finds drift.
+
 | Symptom | What to do |
 | --- | --- |
 | `not registered with OmO` | `omo-mods setup` |
@@ -208,6 +216,7 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods --version` | Print this extension's version |
 | `omo-mods status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
 | `omo-mods doctor [--json] [--offline] [--engine-root PATH]` | Read-only local registration, repair and engine-contract checks, including unreviewed OmO builds |
+| `omo-mods doctor --fleet [--json]` | Compare OmO, omo-mods, hotfixes, `omo` on the PATH and Herdr reporters across every machine `hc` reaches; exit 1 on drift |
 | `omo-mods setup [--replace]` | Register this copy with OmO (install.sh runs it); `--replace` unregisters other copies (files are kept) |
 | `omo-mods export-setup [-o FILE] [--with-credentials]` | Pack this machine's OmO setup (models and roles, settings, providers, MCP servers, custom skills) into a `.tar.gz` with secrets redacted; `--with-credentials` adds `auth.json` |
 | `omo-mods import-setup <FILE\|DIR> [--dry-run] [--with-credentials]` | Apply an exported setup: backs up what it changes, never overwrites your skills or providers, lists values to fill in |

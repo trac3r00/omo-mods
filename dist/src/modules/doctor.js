@@ -22,12 +22,23 @@ export async function collectDoctor(deps) {
         problems: status.problems + checks.filter((check) => !check.ok).length + (probeError ? 1 : 0),
     };
 }
-const USAGE = "omo-mods doctor [--json] [--offline] [--engine-root PATH]";
+const USAGE = "omo-mods doctor [--json] [--offline] [--engine-root PATH] | doctor --fleet [--json] | doctor --host-facts --json";
 /** Available without loading the dashboard or importing the installed engine's runtime. */
 export async function doctorCommand(argv, overrides = {}) {
     if (argv.includes("--help") || argv.includes("-h")) {
-        process.stdout.write(`${USAGE}\nRead-only local checks of registration, runtime repair state and engine contracts. No installation, model calls or network access.\n`);
+        process.stdout.write(`${USAGE}\nRead-only local checks of registration, runtime repair state and engine contracts. No installation, model calls or network access.\n--fleet runs the same host facts on every machine hc machine ls reaches and reports where they differ.\n`);
         return 0;
+    }
+    if (argv.includes("--host-facts") || argv.includes("--fleet")) {
+        const { collectFleet, collectHostFacts, compareFleet, renderFleet } = await import("./fleet.js");
+        if (argv.includes("--host-facts")) {
+            process.stdout.write(`${JSON.stringify(await collectHostFacts())}\n`);
+            return 0;
+        }
+        const rows = await collectFleet();
+        const findings = compareFleet(rows);
+        process.stdout.write(argv.includes("--json") ? `${JSON.stringify({ rows, findings }, null, 2)}\n` : `${renderFleet(rows, findings).join("\n")}\n`);
+        return findings.length ? 1 : 0;
     }
     let engineRoot;
     for (let i = 0; i < argv.length; i++) {

@@ -10,6 +10,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `omo-mods doctor --fleet [--json]` compares every machine `hc` reaches: OmO engine version, the `omo` that
+  non-interactive and interactive login shells run, the `omo-mods` command on the PATH, the omo-mods checkout's
+  branch, commit and uncommitted changes, engine hotfixes and competing Herdr reporters. `doctor --host-facts
+  --json` prints one machine's facts.
+
 ### Fixed
 
 - `omo`, `omo -r`, `omo -c` and `omo --session` open a session that OmO's multi-session host holds (one another
