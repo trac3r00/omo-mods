@@ -10,8 +10,18 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-14
+
 ### Added
 
+- Intelligence now covers Claude Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5 next to Opus 5.5,
+  GPT-6.3 Astra and Gemini 4 Neon. The prompts are rebuilt from each model's prompting guide and system card and
+  written for OmO: the shared core now carries OmO's own working rules (batched reads in one `eval` cell, one
+  `todo` item in progress, `task` children only for sizeable tracks, `tool.monitor` waits that end the turn,
+  `ask_user_question` with a fallback for children, memory, tests without timing luck) and sends machine-readable
+  replies with no code fence. On an eleven-task live comparison with five Claude models the new prompts made no worse
+  decision than OmO's own, kept the requested format, and used about 12% fewer tokens in less time
+  (`docs/intelligence.md`).
 - `omo-mods doctor --fleet [--json]` compares every machine `hc` reaches: OmO engine version, the `omo` that
   non-interactive and interactive login shells run, the `omo-mods` command on the PATH, the omo-mods checkout's
   branch, commit and uncommitted changes, engine hotfixes and competing Herdr reporters. `doctor --host-facts
@@ -1022,7 +1032,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-mods upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/trac3r00/omo-mods/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/trac3r00/omo-mods/compare/v0.9.0...v0.10.0
 [0.8.1]: https://github.com/trac3r00/omo-mods/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/trac3r00/omo-mods/compare/v0.7.0...v0.8.0
