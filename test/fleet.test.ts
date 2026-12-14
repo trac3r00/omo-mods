@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectFleet, compareFleet, otherHerdrReporters, type FleetRow, type HostFacts, type Run } from "../src/modules/fleet.ts";
+import { collectFleet, compareFleet, otherHerdrReporters, type FleetRow, type HostFacts } from "../src/modules/fleet.ts";
+import type { Runner } from "../src/shared/process.ts";
 
 const facts = (host: string, over: Partial<{ engine: string; branch: string; commit: string; main: string; dirty: number; login: [string | null, string | null]; interactive: [string | null, string | null]; cli: boolean; hotfix: HostFacts["hotfixes"][number]["state"]; reporters: string[] }> = {}): HostFacts => ({
 	host,
@@ -45,7 +46,8 @@ test("each kind of drift is named on the machine that has it", () => {
 
 test("unreachable, missing, old and runner machines become rows instead of failing the run", async () => {
 	const local = facts("mbp");
-	const run: Run = async (_file, args) => {
+	const run: Runner = async (argv) => {
+		const args = argv.slice(1);
 		if (args[0] === "machine") return { code: 0, stdout: JSON.stringify({ machines: [
 			{ name: "mini", state: "connected" }, { name: "imac", state: "connecting" }, { name: "omo-runner-02", state: "connected" },
 			{ name: "studio", state: "connected" }, { name: "old", state: "connected" }, { name: "slow", state: "connected" },

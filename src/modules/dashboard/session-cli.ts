@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
-import { deliverHere, deliverViaRunner, parseSessionRef, resolveRoute, herdrMachines, SEND_EXIT, sendToRef, type SendOutcome } from "./session-ref.ts";
 import { hostname } from "node:os";
+import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
+import { hcMachines } from "../../shared/process.ts";
+import { deliverHere, deliverViaRunner, parseSessionRef, resolveRoute, SEND_EXIT, sendToRef, type SendOutcome } from "./session-ref.ts";
 
 const USAGE = `usage: omo-mods session send <omo://ref> [text... | -] [--json] [--timeout SECONDS]
        omo-mods session resolve <omo://ref>
@@ -57,7 +58,7 @@ export async function sessionCommand(argv: readonly string[]): Promise<number> {
 				const [ref] = args;
 				if (!ref) throw new Error("resolve needs a Session Ref");
 				const parsed = parseSessionRef(ref);
-				const route = resolveRoute(parsed, hostname(), await herdrMachines());
+				const route = resolveRoute(parsed, hostname(), await hcMachines());
 				if ("status" in route) return report(route, json);
 				process.stdout.write(`${JSON.stringify({ ...parsed, route })}\n`);
 				return 0;

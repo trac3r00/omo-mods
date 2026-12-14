@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
 import { hcBin } from "../shared/herdr-core.ts";
+import { hcMachines, runProcess, type Runner, shortHost } from "../shared/process.ts";
 import { HOTFIXES, hotfixStatus, type HotfixState } from "./repair/hotfix.ts";
 import { locateRepairEngine } from "./repair/engine.ts";
 import { compareVersions, packageVersion } from "./status.ts";
@@ -23,21 +23,12 @@ export interface HostFacts {
 	readonly cliOnPath: boolean;
 }
 
-export type Run = (file: string, args: readonly string[], timeoutMs: number) => Promise<{ code: number; stdout: string; stderr: string }>;
-
-export const runFile: Run = (file, args, timeoutMs) => new Promise((resolve) => {
-	execFile(file, [...args], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-		const code = error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0;
-		resolve({ code, stdout: String(stdout), stderr: String(stderr) });
-	});
-});
-
 const VERSION = /\bomo\s+(\d+\.\d+\.\d+[\w.-]*)/;
 const MARK = "__omo_mods_fleet__";
 
-async function resolveOmo(run: Run, shellArgs: readonly string[]): Promise<OmoResolution> {
+async function resolveOmo(run: Runner, shellArgs: readonly string[]): Promise<OmoResolution> {
 	const shell = process.env.SHELL || "/bin/sh";
-	const r = await run(shell, [...shellArgs, `printf '${MARK}%s\\n' "$(whence -p omo 2>/dev/null || type -P omo 2>/dev/null || command -v omo)"; omo --version 2>/dev/null | head -1`], 30_000);
+	const r = await run([shell, ...shellArgs, `printf '${MARK}%s\\n' "$(whence -p omo 2>/dev/null || type -P omo 2>/dev/null || command -v omo)"; omo --version 2>/dev/null | head -1`], "", 30_000);
 	const lines = r.stdout.split("\n");
 	const at = lines.findIndex((line) => line.startsWith(MARK));
 	if (at < 0) return { path: null, version: null };
@@ -48,11 +39,11 @@ async function resolveOmo(run: Run, shellArgs: readonly string[]): Promise<OmoRe
 	return { path, version: VERSION.exec(lines.slice(at + 1).join("\n"))?.[1] ?? null };
 }
 
-async function git(run: Run, root: string, args: readonly string[]): Promise<string | null> {
-	const plain = await run("git", ["-C", root, ...args], 10_000);
+async function git(run: Runner, root: string, args: readonly string[]): Promise<string | null> {
+	const plain = await run(["git", "-C", root, ...args], "", 10_000);
 	if (plain.code === 0) return plain.stdout.trim();
 	// A checkout kept as a bare repository with its own work tree (this repo's layout) needs both named.
-	const named = await run("git", [`--git-dir=${join(root, ".git")}`, `--work-tree=${root}`, ...args], 10_000);
+	const named = await run(["git", `--git-dir=${join(root, ".git")}`, `--work-tree=${root}`, ...args], "", 10_000);
 	return named.code === 0 ? named.stdout.trim() : null;
 }
 
@@ -65,7 +56,7 @@ export function otherHerdrReporters(agentDir: string): string[] {
 	}).sort();
 }
 
-export async function collectHostFacts(run: Run = runFile, agentDir = resolveAgentDir(), root = extensionPackageRoot()): Promise<HostFacts> {
+export async function collectHostFacts(run: Runner = runProcess, agentDir = resolveAgentDir(), root = extensionPackageRoot()): Promise<HostFacts> {
 	let engineRoot: string | null = null;
 	try { engineRoot = locateRepairEngine(); } catch { engineRoot = null; }
 	const engineVersion = (() => {
@@ -80,11 +71,11 @@ export async function collectHostFacts(run: Run = runFile, agentDir = resolveAge
 		git(run, root, ["rev-parse", "--short", "HEAD"]),
 		git(run, root, ["status", "--porcelain"]),
 		git(run, root, ["rev-parse", "--short", "origin/main"]),
-		run(process.env.SHELL || "/bin/sh", ["-lc", "command -v omo-mods"], 15_000),
+		run([process.env.SHELL || "/bin/sh", "-lc", "command -v omo-mods"], "", 15_000),
 	]);
 	const hotfixes = engineRoot ? await Promise.all(HOTFIXES.map(async (hotfix) => ({ id: hotfix.id, state: (await hotfixStatus(engineRoot, hotfix)).state }))) : [];
 	return {
-		host: hostname().replace(/\.local$/i, ""),
+		host: shortHost(hostname()),
 		omoMods: { version: packageVersion(root), root, branch, commit, dirty: porcelain === null ? null : porcelain.split("\n").filter(Boolean).length, mainCommit },
 		engine: { version: engineVersion, root: engineRoot },
 		omo: { login, interactive },
@@ -131,19 +122,14 @@ export function compareFleet(rows: readonly FleetRow[]): Finding[] {
 
 const RUNNER = /^(?:omo-runner-\d+|bop-[\w-]+|bob-worker)$/;
 
-export async function collectFleet(run: Run = runFile, local: () => Promise<HostFacts> = () => collectHostFacts(run)): Promise<FleetRow[]> {
+export async function collectFleet(run: Runner = runProcess, local: () => Promise<HostFacts> = () => collectHostFacts(run)): Promise<FleetRow[]> {
 	const rows: FleetRow[] = [];
 	const self = await local();
 	rows.push({ machine: self.host, kind: "host", facts: self });
-	const listed = await run(hcBin(), ["machine", "ls", "--json"], 15_000);
-	let machines: Array<{ name: string; state?: string }> = [];
-	try {
-		const parsed = JSON.parse(listed.stdout) as { machines?: Array<{ name?: unknown; state?: unknown }> };
-		machines = (parsed.machines ?? []).filter((m): m is { name: string; state?: string } => typeof m.name === "string");
-	} catch { /* no hc here: this machine alone */ }
+	const machines = (await hcMachines(run)) ?? [];
 	const remote = await Promise.all(machines.map(async (machine): Promise<FleetRow> => {
 		if (machine.state && machine.state !== "connected") return { machine: machine.name, kind: "unreachable", detail: `hc lists it as ${machine.state}` };
-		const r = await run(hcBin(), ["exec", "--on", machine.name, "sh", "-lc", "omo-mods doctor --host-facts --json"], 90_000);
+		const r = await run([hcBin(), "exec", "--on", machine.name, "sh", "-lc", "omo-mods doctor --host-facts --json"], "", 90_000);
 		try {
 			const facts = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "") as HostFacts;
 			if (facts && typeof facts.host === "string" && facts.omoMods) return { machine: machine.name, kind: "host", facts };

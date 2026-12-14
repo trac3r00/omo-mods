@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "../src/modules/usage/util.ts";
 import { dashboardDir } from "../src/modules/dashboard/config.ts";
 import { handlePanelRequest, type MessageRequest, PanelRequests } from "../src/modules/dashboard/requests.ts";
-import { deliverHere, parseSessionRef, remoteOutcome, resolveRoute, type RunResult, sendToRef } from "../src/modules/dashboard/session-ref.ts";
+import { deliverHere, parseSessionRef, remoteOutcome, resolveRoute, sendToRef } from "../src/modules/dashboard/session-ref.ts";
+import type { RunResult } from "../src/shared/process.ts";
+import { hcBin } from "../src/shared/herdr-core.ts";
 
 const roots: string[] = [];
 const channels: PanelRequests[] = [];
@@ -90,7 +92,7 @@ test("a remote ref runs omo-mods session deliver through hc exec with the text o
 	const text = "it's $HOME `id`";
 	const outcome = await sendToRef("omo://imac/session/s1", text, { dataDir: dataDir(), localHost: "cms-mbp", machines: async () => [{ name: "imac" }], run, timeoutMs: 15_000 });
 	expect(outcome).toMatchObject({ status: "delivered", host: "imac", pane: "t5" });
-	expect(calls).toEqual([{ argv: ["hc", "exec", "--on", "imac", "-i", "sh", "-lc", 'exec omo-mods session deliver "$@"', "sh", "--json", "--timeout", "15", "s1"], input: text }]);
+	expect(calls).toEqual([{ argv: [hcBin(), "exec", "--on", "imac", "-i", "sh", "-lc", 'exec omo-mods session deliver "$@"', "sh", "--json", "--timeout", "15", "s1"], input: text }]);
 	const runner = await sendToRef("omo://imac/worker/session/s2", "x", { dataDir: dataDir(), localHost: "cms-mbp", machines: async () => [{ name: "imac" }], run, timeoutMs: 15_000 });
 	expect(runner.host).toBe("imac/worker");
 	expect(calls[1]?.argv.slice(-6)).toEqual(["--json", "--timeout", "15", "--runner", "worker", "s2"]);

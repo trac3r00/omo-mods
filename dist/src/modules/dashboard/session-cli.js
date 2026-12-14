@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
-import { deliverHere, deliverViaRunner, parseSessionRef, resolveRoute, herdrMachines, SEND_EXIT, sendToRef } from "./session-ref.js";
 import { hostname } from "node:os";
+import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { hcMachines } from "../../shared/process.js";
+import { deliverHere, deliverViaRunner, parseSessionRef, resolveRoute, SEND_EXIT, sendToRef } from "./session-ref.js";
 const USAGE = `usage: omo-mods session send <omo://ref> [text... | -] [--json] [--timeout SECONDS]
        omo-mods session resolve <omo://ref>
 Sends a message to the OmO session a Session Ref names, over the SSH/Herdr route (no OmO account relay).
@@ -62,7 +63,7 @@ export async function sessionCommand(argv) {
                 if (!ref)
                     throw new Error("resolve needs a Session Ref");
                 const parsed = parseSessionRef(ref);
-                const route = resolveRoute(parsed, hostname(), await herdrMachines());
+                const route = resolveRoute(parsed, hostname(), await hcMachines());
                 if ("status" in route)
                     return report(route, json);
                 process.stdout.write(`${JSON.stringify({ ...parsed, route })}\n`);

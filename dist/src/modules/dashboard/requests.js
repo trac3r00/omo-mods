@@ -10,6 +10,8 @@ import { parseRunnerRequest } from "./runner-requests.js";
 import { parseBotRequest } from "../bots/index.js";
 // core/defaults.js THINKING_LEVEL_OPTIONS; the public setter type checks this list.
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** Longest text a panel request (paste, message) may carry. */
+export const MAX_PANEL_TEXT = 20_000;
 function parseRequest(raw) {
     if (!isRecord(raw) || typeof raw.id !== "string" || !/^[\w:.-]{1,200}$/.test(raw.id))
         throw new Error("Request needs a safe string id (at most 200 characters)");
@@ -25,12 +27,12 @@ function parseRequest(raw) {
             return { id: raw.id, action: "thinking", level };
         }
         case "paste":
-            if (typeof raw.text !== "string" || raw.text.length > 20_000)
-                throw new Error("Paste text must be a string of at most 20000 characters");
+            if (typeof raw.text !== "string" || raw.text.length > MAX_PANEL_TEXT)
+                throw new Error(`Paste text must be a string of at most ${MAX_PANEL_TEXT} characters`);
             return { id: raw.id, action: "paste", text: raw.text };
         case "message":
-            if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > 20_000)
-                throw new Error("Message text must be a non-empty string of at most 20000 characters");
+            if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > MAX_PANEL_TEXT)
+                throw new Error(`Message text must be a non-empty string of at most ${MAX_PANEL_TEXT} characters`);
             if (raw.sessionId !== undefined && typeof raw.sessionId !== "string")
                 throw new Error("Message sessionId must be a string");
             return { id: raw.id, action: "message", text: raw.text, ...(raw.sessionId !== undefined ? { sessionId: raw.sessionId } : {}) };

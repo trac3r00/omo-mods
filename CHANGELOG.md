@@ -16,6 +16,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   non-interactive and interactive login shells run, the `omo-mods` command on the PATH, the omo-mods checkout's
   branch, commit and uncommitted changes, engine hotfixes and competing Herdr reporters. `doctor --host-facts
   --json` prints one machine's facts.
+- `omo-mods session send <omo://ref> <text|->` and the `session_send` tool deliver a message to the OmO session
+  a Session Ref names over the SSH/Herdr route the panel used (`hc exec --on <host>`, then `ssh` to a runner),
+  with no OmO account relay sign-in. Results say `delivered`, `unresolved`, `unreachable`, `not_found`,
+  `not_running` or `refused`; `omo-mods session resolve <ref>` shows the route (#68).
 
 ### Fixed
 
@@ -27,13 +31,6 @@ private npm registry; the public npm package stopped at 0.3.0.
   extensions, Herdr status and omo-mods panels, instead of the bare attach view. The new `host-session-reclaim`
   engine hotfix waits for the session's current turn to end, has the host unload it and opens it here; when the host
   refuses (another terminal is attached) it attaches as before. `OMO_MODS_HOST_ATTACH=1` keeps the attach.
-
-### Added
-
-- `omo-mods session send <omo://ref> <text|->` and the `session_send` tool deliver a message to the OmO session
-  a Session Ref names over the SSH/Herdr route the panel used (`hc exec --on <host>`, then `ssh` to a runner),
-  with no OmO account relay sign-in. Results say `delivered`, `unresolved`, `unreachable`, `not_found`,
-  `not_running` or `refused`; `omo-mods session resolve <ref>` shows the route (#68).
 
 ## [0.10.0] - 2026-12-13
 
