@@ -20,6 +20,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   a Session Ref names over the SSH/Herdr route the panel used (`hc exec --on <host>`, then `ssh` to a runner),
   with no OmO account relay sign-in. Results say `delivered`, `unresolved`, `unreachable`, `not_found`,
   `not_running` or `refused`; `omo-mods session resolve <ref>` shows the route (#68).
+- `master-prompt` skill (explicit, `$master-prompt [focus]`): runs gabriel's "the master prompt (fix any vibecoded
+  project)" on an existing project. It reads every prompt you wrote about the project, states your real intent,
+  questions the big decisions, plans a cut with before and after numbers and proves its claims; the first reply is a
+  report, and nothing is cut before you say go. The article's text ships unchanged in `references/master-prompt.md`;
+  `SKILL.md` adds only the OmO adapter. Unbenchmarked.
 
 ### Fixed
 

@@ -40,8 +40,8 @@ must then fail. Run it after changing the runner or the grading.
 `test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
 requests, or when a request has no recorded result, so a new or reworded case needs a rerun.
 
-Explicit-only skills (`claude-design`, `orchestrations`, `prompt-builder`) are never listed
-in the catalog, so there is no selection to bench; they need an executed bench.
+Explicit-only skills (`claude-design`, `master-prompt`, `orchestrations`, `prompt-builder`) are never
+listed in the catalog, so there is no selection to bench; they need an executed bench.
 
 ## Executed bench
 
