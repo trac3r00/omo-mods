@@ -55,6 +55,17 @@ export const HOTFIXES: readonly Hotfix[] = [
 			},
 		],
 	},
+	{
+		id: "host-session-reclaim",
+		summary: "omo, omo -r and omo --session open a session the multi-session host holds as a normal OmO in this terminal (extensions, Herdr status and omo-mods panels) instead of a thin attach: once the session is idle the host unloads it and this terminal takes it; if the host refuses (another terminal is attached) it attaches as before. OMO_MODS_HOST_ATTACH=1 keeps the attach",
+		dir: join("dist", "bundle", "chunks"),
+		edits: [
+			{
+				before: "if(socket!==void 0&&sessionId!==void 0)return{attach:{socket,sessionId}};",
+				after: "if(socket!==void 0&&sessionId!==void 0){if(process.env.OMO_MODS_HOST_ATTACH!==\"1\"&&await(async()=>{try{await admission.release();let{execFile}=await import(\"node:child_process\"),host=(args,ms)=>new Promise(done=>execFile(process.execPath,[process.env.OMO_MODS_HOST_CLI||process.argv[1],\"host\",\"session\",...args,\"--socket\",socket],{timeout:ms,maxBuffer:1048576},(_error,stdout)=>{try{done(JSON.parse(String(stdout).trim().split(\"\\n\").pop()))}catch{done(void 0)}}));process.stderr.write(\"omo-mods: this session is running in the multi-session host; opening it in this terminal once its current turn ends (OMO_MODS_HOST_ATTACH=1 attaches instead)\\n\");let waited=await host([\"wait\",sessionId,\"--timeout\",\"600000\"],62e4);if(!waited||![\"idle\",\"already_idle\",\"done\"].includes(waited.outcome))return!1;let unloaded=await host([\"unload\",sessionId],6e4);return unloaded?.outcome===\"unloaded\"}catch{return!1}})())return await admission.retake()?\"open\":(process.stderr.write(\"omo-mods: the host released the session but this terminal could not take it; open it again\\n\"),\"refused\");return{attach:{socket,sessionId}}}",
+			},
+		],
+	},
 ];
 
 export type HotfixState = "applied" | "pending" | "not-applicable" | "conflict";

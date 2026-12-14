@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -262,6 +262,64 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect((await applyHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("applied");
 	expect((await revertHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("pending");
 	expect(readFileSync(path, "utf8")).toBe(stock);
+});
+
+test("host-session-reclaim opens a host-held idle session here, attaches when the host refuses, and honours OMO_MODS_HOST_ATTACH", async () => {
+	const hotfix = HOTFIXES.find((entry) => entry.id === "host-session-reclaim");
+	const edit = hotfix?.edits[0];
+	if (!hotfix || !edit) throw new Error("missing hotfix");
+	const root = mkdtempSync(join(tmpdir(), "omo-host-reclaim-"));
+	roots.push(root);
+	const log = join(root, "calls.log");
+	const cli = join(root, "host.mjs");
+	// Stands in for the engine's own `host session` command: records each call and answers as the scenario says.
+	writeFileSync(cli, `import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+const scenario = process.env.RECLAIM_SCENARIO;
+if (args[2] === "wait") console.log(JSON.stringify({ action: "wait", outcome: scenario === "busy" ? "session_closed" : "already_idle" }));
+else if (args[2] === "unload") console.log(JSON.stringify({ action: "unload", outcome: scenario === "attached" ? "refused" : "unloaded" }));
+`);
+	const stock = `async function decide(socket,sessionId,admission){${edit.before}return"unpatched"}`;
+	const patched = stock.replace(edit.before, edit.after);
+	const decide = new Function(`${patched}; return decide;`)() as (socket: string, id: string, admission: { retake(): Promise<boolean>; release(): Promise<void> }) => Promise<unknown>;
+	const saved = { cli: process.env.OMO_MODS_HOST_CLI, attach: process.env.OMO_MODS_HOST_ATTACH, scenario: process.env.RECLAIM_SCENARIO };
+	const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
+	let retakes = 0;
+	let releases = 0;
+	const admission = { retake: async () => { retakes++; return true; }, release: async () => { releases++; } };
+	const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]) : []);
+	try {
+		process.env.OMO_MODS_HOST_CLI = cli;
+		delete process.env.OMO_MODS_HOST_ATTACH;
+		process.env.RECLAIM_SCENARIO = "idle";
+		expect(await decide("/h.sock", "s-1", admission)).toBe("open");
+		expect(calls()).toEqual([
+			["host", "session", "wait", "s-1", "--timeout", "600000", "--socket", "/h.sock"],
+			["host", "session", "unload", "s-1", "--socket", "/h.sock"],
+		]);
+		expect(retakes).toBe(1);
+		// The host refuses a session this process still claims, so the claim is dropped before asking it.
+		expect(releases).toBe(1);
+		rmSync(log, { force: true });
+		process.env.RECLAIM_SCENARIO = "attached";
+		expect(await decide("/h.sock", "s-2", admission)).toEqual({ attach: { socket: "/h.sock", sessionId: "s-2" } });
+		process.env.RECLAIM_SCENARIO = "busy";
+		expect(await decide("/h.sock", "s-3", admission)).toEqual({ attach: { socket: "/h.sock", sessionId: "s-3" } });
+		expect(calls().map((args) => args[2])).toEqual(["wait", "unload", "wait"]);
+		expect(await decide("/h.sock", undefined as unknown as string, admission)).toBe("unpatched");
+		rmSync(log, { force: true });
+		process.env.OMO_MODS_HOST_ATTACH = "1";
+		expect(await decide("/h.sock", "s-4", admission)).toEqual({ attach: { socket: "/h.sock", sessionId: "s-4" } });
+		expect(calls()).toEqual([]);
+		expect(retakes).toBe(1);
+		expect(releases).toBe(3);
+	} finally {
+		stderr.mockRestore();
+		for (const [key, value] of [["OMO_MODS_HOST_CLI", saved.cli], ["OMO_MODS_HOST_ATTACH", saved.attach], ["RECLAIM_SCENARIO", saved.scenario]] as const) {
+			if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	}
 });
 
 test("syntaxCheck validates staged ESM with unresolved relative imports and rejects syntax errors", async () => {

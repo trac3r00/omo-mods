@@ -10,6 +10,14 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- `omo`, `omo -r`, `omo -c` and `omo --session` open a session that OmO's multi-session host holds (one another
+  session started by messaging it while its terminal was closed) as a normal OmO in that terminal again, with its
+  extensions, Herdr status and omo-mods panels, instead of the bare attach view. The new `host-session-reclaim`
+  engine hotfix waits for the session's current turn to end, has the host unload it and opens it here; when the host
+  refuses (another terminal is attached) it attaches as before. `OMO_MODS_HOST_ATTACH=1` keeps the attach.
+
 ### Added
 
 - `omo-mods session send <omo://ref> <text|->` and the `session_send` tool deliver a message to the OmO session
