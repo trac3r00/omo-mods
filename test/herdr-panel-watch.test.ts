@@ -215,8 +215,14 @@ test("OmO hides memory history and status without hiding the session goal", asyn
 
 test("Agents submits once to its parent, opens a child and expands only its own jobs", async () => {
 	const h = host({});
+	let rendering = false;
 	const writes: { action: string; op: string; sessionId?: string; taskId?: string }[] = [];
 	const Panel = h.load<any>("omo-agents/main.js", "OmoAgents", {
+		InputState: { new: () => {
+			if (rendering) throw new Error("Herdr cannot create input state during render");
+			let value = "";
+			return { on() {}, value: () => value, set_value(next: string) { value = next; } };
+		} },
 		writeTextFile: async (_path: string, text: string) => { writes.push(JSON.parse(text)); },
 	});
 	const panel = new Panel();
@@ -224,8 +230,12 @@ test("Agents submits once to its parent, opens a child and expands only its own 
 	const found = { address: "t1", id: "t1", on: null, roster: { sessionId: "s1", subagents: [{ id: "st_child", state: "running" }] },
 		jobs: { sessionId: "s1", jobs: [{ kind: "monitor", id: "watch-42", description: "Observe build", startedAt: Date.now() }] } };
 	panel.pick = () => found;
-	panel.render(h.cx);
-	panel.draft.input.value = () => "Check build";
+	const draw = () => {
+		rendering = true;
+		try { panel.render(h.cx); } finally { rendering = false; }
+	};
+	draw();
+	panel.draft.input.set_value("Check build");
 	h.clicks.get("spawn-agent")!(null, h.cx);
 	h.clicks.get("spawn-agent")!(null, h.cx);
 	h.clicks.get("sa-st_child")!(null, h.cx);
@@ -239,7 +249,9 @@ test("Agents submits once to its parent, opens a child and expands only its own 
 	expect(h.drawn.join("\n")).toContain("watch-42");
 	found.roster.sessionId = "s2";
 	h.drawn.length = 0;
-	panel.render(h.cx);
+	draw();
+	await flush();
+	draw();
 	expect(h.drawn.join("\n")).not.toMatch(/watch-42|Observe build/);
 	expect(panel.draft.input.value()).toBe("");
 });

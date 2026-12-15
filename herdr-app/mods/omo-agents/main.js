@@ -126,6 +126,7 @@ export default class OmoAgents extends View {
     this.openRows = new Set();
     this.logs = new Set();
     this.inputs = new Map();
+    this.draft = { scope: null, input: InputState.new({ placeholder: "Describe a task for a subagent…" }) };
     this.confirm = null;
     this.outcomes = new Map();
     this.pending = new Map();
@@ -770,11 +771,23 @@ export default class OmoAgents extends View {
     });
 
     const launchKey = `spawn:${scope}`;
-    if (this.draft?.scope !== scope) this.draft = { scope, input: InputState.new({ placeholder: "Describe a task for a subagent…" }) };
+    // Herdr only permits state creation outside render. Hide a previous
+    // parent's draft until the event loop has cleared it.
+    if (this.draft.scope === null) this.draft.scope = scope;
+    if (this.draft.scope !== scope && !this.draft.resetting) {
+      this.draft.resetting = true;
+      cx.spawn(async cx => {
+        await Promise.resolve();
+        this.draft.input.set_value("");
+        this.draft.scope = null;
+        this.draft.resetting = false;
+        cx.notify();
+      });
+    }
     const draft = this.draft.input;
     const launch = (_e, cx) => {
       const text = draft.value().trim();
-      if (this.outcomes.get(launchKey)?.state === "pending") return;
+      if (this.draft.resetting || this.draft.scope !== scope || this.outcomes.get(launchKey)?.state === "pending") return;
       if (!text || text.length > 20000) {
         this.outcomes.set(launchKey, { state: "bad", text: "Enter a task of 1–20,000 characters." });
         cx.notify();
@@ -782,7 +795,7 @@ export default class OmoAgents extends View {
       }
       this.ask(found, launchKey, { action: "agent", op: "spawn", sessionId: roster.sessionId, text },
         { pending: "Starting…", ok: "Subagent started", fail: "Could not start subagent" }, cx, () => {
-          if (draft.value().trim() === text) draft.set_value("");
+          if (this.draft.scope === scope && draft.value().trim() === text) draft.set_value("");
           this.folded.delete("sub");
         });
     };
@@ -825,7 +838,7 @@ export default class OmoAgents extends View {
         .child(tile("t-bg", "BACKGROUND", hasJobs ? liveJobs : "–", t.ansi4, showJobs(null)))
         .child(tile("t-rn", "HANDOFFS", liveRunners, t.ansi6, showView("runners"))))
       .child(sessionRow)
-      .when(Boolean(roster.sessionId), el => el
+      .when(Boolean(roster.sessionId) && !this.draft.resetting, el => el
         .child(h_flex().mt(12).gap(8).items_center()
           .child(div().id(`new-task-${scope}`).flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
