@@ -455,6 +455,9 @@ export default class OmoSession extends View {
     const now = Date.now();
     const own = new Set([f?.terminal, ...inTab].filter(Boolean));
     const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const focus = own.values().next().value;
+    const switched = this.lastFocus !== focus;
+    this.lastFocus = focus;
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, terminal] = address.includes("/") ? address.split("/") : [null, address];
       // A collected job keeps its space record. The pane can since have been
@@ -485,6 +488,15 @@ export default class OmoSession extends View {
         continue;
       }
       const id = runner?.id ?? terminal, via = runner?.via ?? null;
+      // Refocus should not wait for the remote poll. Start independent reads
+      // together; cached() coalesces redraws and sameSession guards the result.
+      if (on && !via && address === focus && live) {
+        for (const kind of ["hud", "owners", "plugins"]) {
+          const file = `dashboard/${kind}/${safe(id)}.json`;
+          if (switched) this.stale.add(`file|${file}|${on}`);
+          this.readFile(file, on, cx);
+        }
+      }
       const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx, via);
       if (hud && (!live?.job || hud.sessionId === live.job.jobId) && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
         this.activeId = id;

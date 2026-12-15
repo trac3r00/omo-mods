@@ -1,12 +1,18 @@
 // Each mod runs in its own sandbox. The installer puts this module beside each consumer.
+import * as core from "herdr";
 import { exec, readTextFile, terminals, writeTextFile } from "herdr";
 
 const nativeReads = new Set();
 
-// A PowerShell alias is not an executable. Herdr's file API knows how to read
-// Windows machines; keep cat for Unix hosts (including feeds above the API's 1 MiB cap).
+// Some Herdr versions implement remote readTextFile via cat. Ask the core
+// directly for dashboard JSON, without launching a process on the runner.
 /** @param {string} path @param {string} on */
 export async function remoteText(path, on) {
+  if (typeof core !== "undefined" && typeof core.hc === "function" && path.startsWith(".omo/agent/omo-mods/dashboard/") && path.endsWith(".json")) {
+    const r = await core.hc(["file", "read", "--on", on, "--", path]);
+    if (r.code === 0) return r.stdout;
+    if (!/unrecognized subcommand|unknown command|unsupported operation|unknown method|file too large|exceeds .*limit/i.test(r.stderr)) return null;
+  }
   if (!nativeReads.has(on)) {
     try {
       const r = await exec("cat", [path], { on });

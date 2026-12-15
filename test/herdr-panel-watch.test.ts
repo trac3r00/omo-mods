@@ -93,15 +93,66 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 		get notified() { return notified; },
 		advance(ms: number) { now += ms; },
 		tick(period?: number) { for (const { ms, handler } of timers) if (period === undefined || ms === period) handler(cx); },
-		load<T>(file: string, name: string): T {
+		load<T>(file: string, name: string, overrides: Record<string, unknown> = {}): T {
 			const source = panelSource(file);
-			return runInNewContext(`${source}\n${name}`, { ...stubs }) as T;
+			return runInNewContext(`${source}\n${name}`, { ...stubs, ...overrides }) as T;
 		},
 		open: (folder: string) => watches.filter((w) => w.folder === folder && !w.settled),
 	};
 }
 
 type Host = ReturnType<typeof host>;
+
+test("remote reads use the file API, falling back only for oversized or unsupported reads", async () => {
+	const h = host();
+	const root = ".omo/agent/omo-mods/dashboard/hud";
+	const core = { hc: async (args: string[]) => {
+		expect(args.slice(0, -1)).toEqual(["file", "read", "--on", "mac", "--"]);
+		if (args.at(-1)?.endsWith("/large.json")) return { code: 1, stderr: "file too large" };
+		if (args.at(-1)?.endsWith("/old.json")) return { code: 1, stderr: "unrecognized subcommand" };
+		if (args.at(-1)?.endsWith("/private.json")) return { code: 1, stderr: "permission denied" };
+		return args.at(-1)?.endsWith("/t1.json") ? { code: 0, stdout: "native" } : { code: 3, stderr: "no file" };
+	} };
+	const exec = async (cmd: string, args: string[], { on }: { on: string }) => {
+		h.commands.push(cmd);
+		return { code: 0, stdout: `${on}/${args[0]}` };
+	};
+	const read = h.load<(path: string, on: string) => Promise<string | null>>("omo-session/main.js", "remoteText", { core, exec });
+	expect(await read(`${root}/t1.json`, "mac")).toBe("native");
+	expect(await read(`${root}/gone.json`, "mac")).toBeNull();
+	expect(await read(`${root}/private.json`, "mac")).toBeNull();
+	expect(h.commands).toEqual([]);
+	expect(await read(`${root}/large.json`, "mac")).toBe(`mac/${root}/large.json`);
+	expect(await read(`${root}/old.json`, "mac")).toBe(`mac/${root}/old.json`);
+});
+
+test("remote session starts independent reads together and refreshes on refocus without a timer", async () => {
+	const h = host();
+	const remote = { ...h.pane, app: "omo", terminal: "mac/t7", tab: "mac/tab" };
+	let focus = remote;
+	let sessionId = "first";
+	const core = { hc: async (args: string[]) => {
+		const path = args.at(-1)!;
+		h.reads.push(path);
+		return { code: 0, stdout: JSON.stringify({ sessionId: path.includes("/owners/") ? "other" : sessionId, updatedAt: Date.UTC(2026, 11, 9) }) };
+	} };
+	const Panel = h.load<any>("omo-session/main.js", "OmoSession", { core, focused: () => focus, panes: () => [remote, h.pane] });
+	const view = Object.create(Panel.prototype);
+	view.init({}, h.cx);
+	await flush();
+	view.pick(h.cx);
+	view.pick(h.cx);
+	expect(h.reads.filter(path => path.endsWith("/t7.json")).map(path => path.split("/").at(-2)).sort()).toEqual(["hud", "owners", "plugins"]);
+	await flush();
+	expect(view.pick(h.cx)).toMatchObject({ hud: { sessionId }, owner: null, plugins: { sessionId } });
+	focus = h.pane;
+	view.pick(h.cx);
+	focus = remote;
+	sessionId = "second";
+	view.pick(h.cx);
+	await flush();
+	expect(view.pick(h.cx)).toMatchObject({ hud: { sessionId }, owner: null, plugins: { sessionId } });
+});
 type Panel = { file: string; name: string; folders: string[]; props?: Record<string, unknown>; start: (h: Host) => unknown; show: (view: any, h: Host) => void; watched: string };
 
 const pickPanel = (file: string, name: string, watched = "hud"): Panel => ({
