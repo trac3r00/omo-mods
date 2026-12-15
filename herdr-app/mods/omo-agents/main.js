@@ -21,7 +21,7 @@ const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
 const OPEN_MS = 4000;
 const KIND = { monitor: ["monitor", "◉"], background: ["command", "▶"], eval: ["eval", "⌁"], dag: ["DAG", "◇"] };
-const VIEWS = [["agents", "Agents"], ["runners", "Runners"], ["automations", "Automations"]];
+const VIEWS = [["agents", "Agents"], ["runners", "Handoffs"], ["automations", "Automations"]];
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
 // Herdr's folder watch fails three ways (herdr.d.ts, watchFolder): it rejects while 64 folders already wait, an idle
@@ -398,7 +398,16 @@ export default class OmoAgents extends View {
     const dags = roster.dags ?? [];
     const subagents = allSubagents.filter((s) => !s.dagRunId || !dags.some((d) => d.id === s.dagRunId));
     const runners = roster.runners ?? [];
-    const jobs = (sameSession(found.jobs) ? found.jobs?.jobs ?? [] : []).slice().sort((a, b) => Number(a.endedAt !== undefined) - Number(b.endedAt !== undefined) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    const scope = `${address}:${roster.sessionId}`;
+    const hasJobs = Boolean(roster.sessionId && found.jobs?.sessionId === roster.sessionId && Array.isArray(found.jobs.jobs));
+    const jobs = (hasJobs ? found.jobs.jobs : []).slice().sort((a, b) => Number(a.endedAt !== undefined) - Number(b.endedAt !== undefined) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    const jobKey = j => `${scope}:${j.kind}:${j.id}`;
+    const showJobs = j => (_e, cx) => {
+      this.jobsFirst = scope;
+      this.folded.delete("bg");
+      if (j) this.openRows.add(jobKey(j));
+      showView("agents")(_e, cx);
+    };
     const nodeState = (st) => (/run|active|start/i.test(st) ? "running" : /done|complete|succe/i.test(st) ? "done" : /fail|error/i.test(st) ? "failed" : /cancel|skip/i.test(st) ? "cancelled" : "queued");
     const dagLive = (d) => !d.endedAt && !/done|complete|failed|cancel/i.test(d.state ?? "");
     const dagFraction = (d) => (typeof d.progress === "number" ? Math.min(1, Math.max(0, d.progress)) : (d.nodes ?? []).length ? d.nodes.filter((n) => nodeState(n.state) === "done").length / d.nodes.length : null);
@@ -411,7 +420,7 @@ export default class OmoAgents extends View {
     const work = [
       ...allSubagents.filter((s) => s.state === "running").map((s, i) => ({ id: `sa-${s.id ?? i}`, glyph: "◆", label: s.name || s.id, frac: fraction(s), text: s.progressLabel, open: s.id ? (_e, cx) => this.openMonitor(found, s.id, s.name, s.id, cx) : showView("agents") })),
       ...dags.filter(dagLive).map((d) => ({ id: `dag-${d.id}`, glyph: "◇", label: d.name ?? d.id, frac: dagFraction(d), text: d.progressLabel, open: showView("agents") })),
-      ...jobs.filter((j) => j.endedAt === undefined).map((j, i) => ({ id: `job-${i}`, glyph: KIND[j.kind]?.[1] ?? "·", label: j.description, frac: fraction(j), text: j.progressLabel, open: showView("agents") })),
+      ...jobs.filter((j) => j.endedAt === undefined).map((j, i) => ({ id: `job-${i}`, glyph: KIND[j.kind]?.[1] ?? "·", label: j.description, frac: fraction(j), text: j.progressLabel, open: showJobs(j) })),
       ...runners.filter((r) => r.live).map((r, i) => ({ id: `rn-${r.id ?? i}`, glyph: "⇅", label: r.name || r.id, frac: fraction(r), text: r.progressLabel, open: showView("runners") })),
     ];
     const known = work.filter((w) => w.frac !== null);
@@ -663,7 +672,9 @@ export default class OmoAgents extends View {
       });
       const body = v_flex().id("runners-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
         .child(strip)
-        .child(section("HOSTS", hosts.length ? `${reachable} reachable · ${hosts.length - reachable} ${hosts.some((h) => h.reachable === null || h.reachable === undefined) ? "unknown or down" : "down"}` : "none", "hosts"))
+        .child(h_flex().pt(12).child(button("all-runner-hosts", "All machines → Runners",
+          () => run("layout.select", { stack: "panel-body", child: "runners" }))))
+        .child(section("SESSION HOSTS", hosts.length ? `${reachable} reachable · ${hosts.length - reachable} ${hosts.some((h) => h.reachable === null || h.reachable === undefined) ? "unknown or down" : "down"}` : "none", "hosts"))
         .when(!this.folded.has("hosts"), (el) => el
           .when(hosts.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No omo-runner hosts for this session")))
           .when(hosts.length > 0, (el) => el.child(h_flex().px(2).gap(6).flex_wrap().children(hostChips))))
@@ -758,19 +769,52 @@ export default class OmoAgents extends View {
           })));
     });
 
+    const launchKey = `spawn:${scope}`;
+    if (this.draft?.scope !== scope) this.draft = { scope, input: InputState.new({ placeholder: "Describe a task for a subagent…" }) };
+    const draft = this.draft.input;
+    const launch = (_e, cx) => {
+      const text = draft.value().trim();
+      if (this.outcomes.get(launchKey)?.state === "pending") return;
+      if (!text || text.length > 20000) {
+        this.outcomes.set(launchKey, { state: "bad", text: "Enter a task of 1–20,000 characters." });
+        cx.notify();
+        return;
+      }
+      this.ask(found, launchKey, { action: "agent", op: "spawn", sessionId: roster.sessionId, text },
+        { pending: "Starting…", ok: "Subagent started", fail: "Could not start subagent" }, cx, () => {
+          if (draft.value().trim() === text) draft.set_value("");
+          this.folded.delete("sub");
+        });
+    };
     const jobRows = jobs.map((j, i) => {
       const [label, glyph] = KIND[j.kind] ?? [j.kind, "·"];
       const live = j.endedAt === undefined;
       const failed = j.ended && j.ended !== "done" && j.ended !== "exit" || (typeof j.exitCode === "number" && j.exitCode !== 0);
-      return h_flex().id(`job-${i}`).px(10).py(7).gap(10).items_center().rounded(8)
+      const key = jobKey(j);
+      const open = this.openRows.has(key);
+      const toggle = (_e, cx) => this.toggleRow(key, null, cx);
+      return v_flex().id(`job-wrap-${key}`).child(h_flex().id(`job-${i}`).px(10).py(7).gap(10).items_center().rounded(8)
+        .cursor_pointer().hover(st => st.bg(t.hover)).on_click(toggle)
+        .child(chevron(`job-chevron-${i}`, open, toggle, 0))
         .child(live ? svg(SPINNER).size(14).flex_none().text_color(t.working).spin(900)
           : div().w(14).flex_none().text_size(14).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
         .child(chip(`${glyph} ${label}`, live ? t.ansi4 : t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(live ? t.foreground : t.muted).child(j.description))
         .when(j.kind === "monitor" && typeof j.fires === "number", (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${j.fires} events`)))
         .children([meter(fraction(j), j.progressLabel, live)].filter(Boolean))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(live ? span(now - j.startedAt) : `${span(now - j.endedAt)} ago`));
+        .child(div().flex_none().text_size(12).text_color(t.dim).child(live ? span(now - j.startedAt) : `${span(now - j.endedAt)} ago`)))
+        .when(open, el => el.child(v_flex().p(10).gap(5).rounded(8).bg(t.surface).text_size(13)
+          .child(div().child(j.description))
+          .child(div().text_color(t.muted).child(`${j.id} · ${live ? j.paused ? "paused" : "running" : j.ended ?? "ended"}${typeof j.exitCode === "number" ? ` · exit ${j.exitCode}` : ""}`))
+          .child(div().text_color(t.dim).child(`Started ${clock(j.startedAt)} · ${span((j.endedAt ?? now) - j.startedAt)}${live && j.deadlineAt ? ` · deadline ${clock(j.deadlineAt)}` : ""}`))
+          .when(Boolean(j.lastFiredAt), row => row.child(div().child(`Last event ${clock(j.lastFiredAt)}`)))));
     });
+    const background = v_flex()
+      .child(section("BACKGROUND", hasJobs ? `${liveJobs} live · ${jobs.length - liveJobs} ended` : "Unavailable", "bg"))
+      .when(!this.folded.has("bg"), el => el
+        .when(!jobs.length, row => row.child(div().px(10).text_size(13).text_color(t.dim).child(hasJobs
+          ? "No monitors, commands, eval cells or DAG runs" : "Waiting for this session’s job feed. In OmO, use /tasks for subagents.")))
+        .children(jobRows));
 
     const body = v_flex().id("agents-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
       .child(strip)
@@ -778,20 +822,25 @@ export default class OmoAgents extends View {
         .child(tile("t-run", "RUNNING", running, t.working))
         .child(tile("t-sub", "SUBAGENTS", allSubagents.length, t.ansi5))
         .child(tile("t-dag", "DAGS", liveDags, t.ansi5))
-        .child(tile("t-bg", "BACKGROUND", liveJobs, t.ansi4))
-        .child(tile("t-rn", "RUNNERS", liveRunners, t.ansi6, showView("runners"))))
+        .child(tile("t-bg", "BACKGROUND", hasJobs ? liveJobs : "–", t.ansi4, showJobs(null)))
+        .child(tile("t-rn", "HANDOFFS", liveRunners, t.ansi6, showView("runners"))))
       .child(sessionRow)
+      .when(Boolean(roster.sessionId), el => el
+        .child(h_flex().mt(12).gap(8).items_center()
+          .child(div().id(`new-task-${scope}`).flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).cursor_text()
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .child(Input.new(draft).h_full().w_full().text_size(13).text_color(t.foreground)))
+          .child(button("spawn-agent", "Spawn", launch, "primary")))
+        .when(this.outcomes.has(launchKey), row => row.child(outcome(launchKey))))
+      .when(this.jobsFirst === scope, el => el.child(background))
       .child(section("SUBAGENTS", `${running} running · ${subagents.length - running} done`, "sub"))
       .when(!this.folded.has("sub"), (el) => el
         .when(subagents.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No subagents in this session yet")))
         .children(agentRows))
       .when(dags.length > 0, (el) => el.child(section("DAG RUNS", `${liveDags} running · ${dags.length - liveDags} finished`, "dag"))
         .when(!this.folded.has("dag"), (el) => el.children(dagCards)))
-      .child(section("BACKGROUND", `${liveJobs} live · ${jobs.length - liveJobs} ended`, "bg"))
-      .when(!this.folded.has("bg"), (el) => el
-        .when(jobs.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No monitors, commands, eval cells or DAG runs")))
-        .children(jobRows));
+      .when(this.jobsFirst !== scope, el => el.child(background));
 
-    return card.child(header(`${running} running · ${liveJobs} background`)).child(body);
+    return card.child(header(`${running} running · ${hasJobs ? `${liveJobs} background` : "jobs unavailable"}`)).child(body);
   }
 }

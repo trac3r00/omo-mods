@@ -213,6 +213,37 @@ test("OmO hides memory history and status without hiding the session goal", asyn
 	expect(h.drawn.join("\n")).not.toMatch(/MEMORY|mem:private|private save/);
 });
 
+test("Agents submits once to its parent, opens a child and expands only its own jobs", async () => {
+	const h = host({});
+	const writes: { action: string; op: string; sessionId?: string; taskId?: string }[] = [];
+	const Panel = h.load<any>("omo-agents/main.js", "OmoAgents", {
+		writeTextFile: async (_path: string, text: string) => { writes.push(JSON.parse(text)); },
+	});
+	const panel = new Panel();
+	panel.init({}, h.cx);
+	const found = { address: "t1", id: "t1", on: null, roster: { sessionId: "s1", subagents: [{ id: "st_child", state: "running" }] },
+		jobs: { sessionId: "s1", jobs: [{ kind: "monitor", id: "watch-42", description: "Observe build", startedAt: Date.now() }] } };
+	panel.pick = () => found;
+	panel.render(h.cx);
+	panel.draft.input.value = () => "Check build";
+	h.clicks.get("spawn-agent")!(null, h.cx);
+	h.clicks.get("spawn-agent")!(null, h.cx);
+	h.clicks.get("sa-st_child")!(null, h.cx);
+	await flush();
+	expect(writes).toMatchObject([
+		{ action: "agent", op: "spawn", sessionId: "s1", text: "Check build" },
+		{ action: "agent", op: "open", taskId: "st_child" },
+	]);
+	h.clicks.get("bg-job-0")!(null, h.cx);
+	panel.render(h.cx);
+	expect(h.drawn.join("\n")).toContain("watch-42");
+	found.roster.sessionId = "s2";
+	h.drawn.length = 0;
+	panel.render(h.cx);
+	expect(h.drawn.join("\n")).not.toMatch(/watch-42|Observe build/);
+	expect(panel.draft.input.value()).toBe("");
+});
+
 async function rereads(panel: Panel, h: Host, view: unknown, action: () => void | Promise<void>): Promise<number> {
 	const before = h.reads.filter((path) => path === panel.watched).length;
 	await action();
