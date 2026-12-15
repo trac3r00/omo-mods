@@ -36,12 +36,36 @@ async function paths() {
   return { dataDir: `${home()}/.omo/agent/omo-mods`, ...parseJson(raw) };
 }
 
-// `on`: a connected machine (files under its home), null: this one.
+// How the CLI reaches a runner (src/modules/runner/config.ts sshTarget). A runner is that name at that target: two
+// machines (or two sites with the same private range) can both have an "omo-runner-01" that are different hosts.
+const sshTarget = (r) => {
+  const host = r?.host ?? r?.ip ?? r?.name;
+  return r?.user && !r.host ? `${r.user}@${host}` : host;
+};
+const sameRunner = (a, b) => typeof a?.name === "string" && a.name === b?.name && sshTarget(a) === sshTarget(b);
+// A status from the cache counts only for the runner it was taken from; one left by a host the config has since
+// pointed elsewhere is not that runner's status.
+const statusFor = (statuses, runner) => statuses.find((s) => sameRunner(s?.runner, runner));
+// The CLI resolves a name to the first runner that has it, so a repeated name is one host.
+function configured(config) {
+  const seen = new Set();
+  return (Array.isArray(config?.runners) ? config.runners : []).filter((r) => {
+    if (typeof r?.name !== "string" || seen.has(r.name)) return false;
+    seen.add(r.name);
+    return true;
+  });
+}
+const shortName = (name) => String(name ?? "").toLowerCase().split(".")[0];
+
+// `on`: a connected machine (files under its home), null: this one. Undefined: the machine could not be read (a
+// dropped link), which says nothing about its files; null: read, and there is no such file.
 async function readData(on, dataDir, rel) {
-  const raw = on
-    ? await remoteText(`${DATA_REL}/${rel}`, on).catch(() => null)
-    : await readTextFile(`${dataDir}/${rel}`).catch(() => null);
-  return parseJson(raw);
+  try {
+    const raw = on ? await remoteText(`${DATA_REL}/${rel}`, on) : await readTextFile(`${dataDir}/${rel}`).catch(() => null);
+    return parseJson(raw);
+  } catch {
+    return undefined;
+  }
 }
 
 // The CLI probes every configured runner over ssh, rewrites the status cache and prints the statuses; it exits 1 when
@@ -95,14 +119,20 @@ export default class Runners extends View {
     return Boolean(panel && !panel.hidden && body?.active === "runners") && !windowHidden();
   }
 
+  // This computer and every connected machine Herdr lists, whatever its layout state: a machine reloading its layout
+  // keeps what was read from it, only ready ones are read or probed.
   targets() {
-    const remote = machines().filter((m) => m.name && m.layout === "ready").map((m) => m.name);
-    return [null, ...new Set(remote)];
+    return [null, ...new Set(machines().filter((m) => m.name).map((m) => m.name))];
+  }
+
+  ready(on) {
+    return on === null || machines().some((m) => m.name === on && m.layout === "ready");
   }
 
   host(on) {
     const key = on ?? "";
-    if (!this.hosts.has(key)) this.hosts.set(key, { runners: [], statuses: [], at: 0, readAt: 0, probedAt: 0 });
+    // at: when the statuses were last fresh on this clock; cacheAt: the stamp the machine put on them (its own clock).
+    if (!this.hosts.has(key)) this.hosts.set(key, { runners: [], statuses: [], at: 0, cacheAt: 0, readAt: 0, probedAt: 0 });
     return this.hosts.get(key);
   }
 
@@ -112,6 +142,7 @@ export default class Runners extends View {
     const live = this.targets();
     for (const key of [...this.hosts.keys()]) if (!live.includes(key || null)) this.hosts.delete(key);
     for (const on of live) {
+      if (!this.ready(on)) continue;
       const h = this.host(on);
       if (!this.busy(h.readingSince, LOAD_MS) && now - h.readAt >= READ_EVERY_MS) this.read(on, cx);
       else if (h.runners.length && !this.busy(h.probingSince, PROBE_MS + LOAD_MS) && now - h.at >= AUTO_MS && now - h.probedAt >= AUTO_MS) this.refresh(on, cx);
@@ -128,8 +159,13 @@ export default class Runners extends View {
     cx.spawn(async (cx) => {
       try {
         const [config, cache] = await Promise.all([readData(on, this.paths.dataDir, "config-omo-runner.json"), readData(on, this.paths.dataDir, "runner/status.json")]);
-        h.runners = Array.isArray(config?.runners) ? config.runners.filter((r) => typeof r?.name === "string") : [];
-        if (Array.isArray(cache?.statuses) && typeof cache.at === "number" && cache.at >= h.at) { h.statuses = cache.statuses; h.at = cache.at; }
+        if (config !== undefined) h.runners = configured(config);
+        // Freshness is judged on the machine's own stamps, never against this clock.
+        if (Array.isArray(cache?.statuses) && typeof cache.at === "number" && cache.at >= h.cacheAt) {
+          if (cache.at !== h.cacheAt || !h.at) h.at = on ? Date.now() : cache.at;
+          h.statuses = cache.statuses;
+          h.cacheAt = cache.at;
+        }
       } finally {
         if (h.readingSince === since) h.readingSince = null;
         h.readAt = Date.now();
@@ -147,6 +183,7 @@ export default class Runners extends View {
       try {
         h.statuses = await probe(on, this.paths);
         h.at = Date.now();
+        h.cacheAt = Math.max(h.cacheAt, ...h.statuses.map((s) => (typeof s?.checkedAt === "number" ? s.checkedAt : 0)));
         h.error = null;
       } catch (error) {
         h.error = error?.message ?? String(error);
@@ -167,12 +204,12 @@ export default class Runners extends View {
     const t = theme();
     const now = Date.now();
     const groups = this.targets().map((on) => ({ on, h: this.host(on) })).filter(({ h }) => h.runners.length > 0);
-    const all = groups.flatMap(({ h }) => h.runners.map((r) => h.statuses.find((s) => s.runner?.name === r.name)));
+    const all = groups.flatMap(({ h }) => h.runners.map((r) => statusFor(h.statuses, r)));
     const up = all.filter((s) => s?.up).length, down = all.filter((s) => s && !s.up).length;
     const probing = groups.some(({ h }) => this.busy(h.probingSince, PROBE_MS + LOAD_MS));
     const card = v_flex().id("omo-runners").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
 
-    const refreshAll = (_e, cx) => groups.forEach(({ on }) => this.refresh(on, cx));
+    const refreshAll = (_e, cx) => groups.forEach(({ on }) => this.ready(on) && this.refresh(on, cx));
     const header = h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(16).font_semibold().child("Runners"))
       .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim)
@@ -183,7 +220,7 @@ export default class Runners extends View {
         .child(probing ? "Checking…" : "Refresh")));
 
     if (groups.length === 0) {
-      const loading = this.targets().some((on) => !this.host(on).readAt);
+      const loading = this.targets().some((on) => this.ready(on) && !this.host(on).readAt);
       return card.child(header).child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
         .child(svg("mods/omo-tabs/server.svg").size(32).text_color(t.dim))
         .child(div().text_size(14.5).text_color(t.muted).child(loading ? "Looking for runners…" : "No omo-runner hosts"))
@@ -225,7 +262,7 @@ export default class Runners extends View {
           .child(div().size(8).flex_none().rounded(4).bg(color))
           .child(div().flex_none().text_size(14).font_medium().text_color(s?.up ? t.foreground : t.muted).child(r.name))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim)
-            .child(!s ? "not checked yet" : !s.up ? "unreachable" : omoVersion(s.omoVersion) ? `omo ${omoVersion(s.omoVersion)}` : "omo missing"))
+            .child(!s ? "not checked yet" : !s.up ? "unreachable" : `${omoVersion(s.omoVersion) ? `omo ${omoVersion(s.omoVersion)}` : "omo missing"}${s.hostname && shortName(s.hostname) !== shortName(r.name) ? ` · answers as ${s.hostname}` : ""}`))
           .when(live > 0, (el) => el.child(div().flex_none().px(7).h(20).flex().items_center().rounded(5).bg(t.working + "22").text_size(11.5).text_color(t.working).child(`${live} live`)))
           .when(Boolean(s), (el) => el.child(div().flex_none().text_size(11.5).text_color(stale ? t.ansi3 : t.dim).child(ago(now - s.checkedAt)))))
         .when(Boolean(s?.up), (el) => el.child(h_flex().px(12).pl(41).pb(10).gap(14).flex_wrap()
@@ -241,11 +278,11 @@ export default class Runners extends View {
     const body = v_flex().id("runners-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
       .children(groups.map(({ on, h }) => v_flex().pt(14)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(on ? `VIA ${on.toUpperCase()}` : "THIS MACHINE"))
+          .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(on ? `VIA ${on.toUpperCase()}${this.ready(on) ? "" : " (OFFLINE)"}` : "THIS MACHINE"))
           .child(div().flex_none().text_size(12).text_color(t.muted).child(`${h.runners.length} host${h.runners.length === 1 ? "" : "s"}`))
           .child(div().flex_1().h(1).bg(t.border)))
         .when(Boolean(h.error), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.ansi1).child(`Check failed: ${h.error}`)))
-        .children(h.runners.map((r) => hostCard(on, r, h.statuses.find((s) => s.runner?.name === r.name))))));
+        .children(h.runners.map((r) => hostCard(on, r, statusFor(h.statuses, r))))));
     return card.child(header).child(body);
   }
 }
