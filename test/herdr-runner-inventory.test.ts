@@ -42,6 +42,23 @@ function load(opts: { machines?: Machine[]; files?: Record<string, string | null
 	return { ...api, panel, cx, reads, execs, settle: () => Promise.all(pending.splice(0)), setMachines: (m: Machine[]) => { machines = m; } };
 }
 
+test("one container has two routes, without absorbing other clusters, SSH hosts or this Mac", () => {
+	const inventory = runInNewContext(`${panelSource("omo-runners/main.js")}\ninventory`, { View: class {} });
+	const ct = { ...runner("w1", "10.0.0.8"), vmid: 181 };
+	const local = { on: null, h: { pveHost: "a", runners: [ct], statuses: [{ ...status(ct, 10), up: false }] } };
+	const remote = { on: "hub", h: { pveHost: "a", runners: [ct, { name: "mac" }, { name: "build" }], statuses: [status(ct, 5)] } };
+	const other = { on: "second", h: { ...local.h, pveHost: "b" } };
+	const rows = inventory([local, remote, other], "mac", () => true);
+	expect(rows).toHaveLength(4);
+	expect(rows[0]).toMatchObject({ type: "Proxmox", routes: [{ on: null }, { on: "hub" }], status: { up: true } });
+	expect(rows[1].type).toBe("This computer");
+	expect(rows[2].type).toBe("SSH");
+	expect(rows[3].routes).toHaveLength(1);
+	const offline = inventory([local, remote], "mac", (on: string | null) => !on);
+	expect(offline[0].status.up).toBe(false);
+	expect(offline[0].routes[1].online).toBe(false);
+});
+
 test("a status belongs to the runner at that address, not to any runner with the same name", () => {
 	const { statusFor } = load();
 	const old = runner("omo-runner-01", "10.10.0.181");

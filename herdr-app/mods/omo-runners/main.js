@@ -57,6 +57,27 @@ function configured(config) {
 }
 const shortName = (name) => String(name ?? "").toLowerCase().split(".")[0];
 
+// Routes describe how a host was reached, not what kind of machine it is.
+function inventory(groups, localName, ready) {
+  const rows = new Map();
+  for (const { on, h } of groups) for (const r of h.runners) {
+    const status = statusFor(h.statuses, r);
+    const target = sshTarget(r).split("@").pop().toLowerCase().replace(/\.local$/, "");
+    const local = localName && target === localName && (!status?.hostname || shortName(status.hostname) === localName);
+    const type = Number.isInteger(r.vmid) ? "Proxmox" : local ? "This computer" : "SSH";
+    // Never merge on an alias or a private IP alone. Unrelated clusters can reuse CT numbers.
+    const key = JSON.stringify([type, r.name, sshTarget(r), r.ip, r.vmid, h.pveHost,
+      local || (r.ip && Number.isInteger(r.vmid)) ? null : on]);
+    if (!rows.has(key)) rows.set(key, { key, type, r, routes: [], status: null });
+    const row = rows.get(key);
+    const online = ready(on);
+    row.routes.push({ on, online, status });
+    if (online && status && (!row.status || (status.up && !row.status.up) ||
+      (status.up === row.status.up && status.checkedAt > row.status.checkedAt))) row.status = status;
+  }
+  return [...rows.values()];
+}
+
 // `on`: a connected machine (files under its home), null: this one. Undefined: the machine could not be read (a
 // dropped link), which says nothing about its files; null: read, and there is no such file.
 async function readData(on, dataDir, rel) {
@@ -106,6 +127,10 @@ export default class Runners extends View {
     // key: machine name, "" for this one. { runners, statuses, at, readAt, readingSince, probingSince, probedAt, error }
     this.hosts = new Map();
     this.open = new Set(JSON.parse(localStorage.getItem("open") ?? "[]"));
+    cx.spawn(async (cx) => {
+      const result = await exec("hostname", window()?.platform === "windows" ? [] : ["-s"]).catch(() => null);
+      if (result?.code === 0) { this.localName = shortName(result.stdout.trim()); cx.notify(); }
+    });
     cx.spawn(async (cx) => {
       this.paths = await paths();
       this.tick(cx, true);
@@ -159,7 +184,7 @@ export default class Runners extends View {
     cx.spawn(async (cx) => {
       try {
         const [config, cache] = await Promise.all([readData(on, this.paths.dataDir, "config-omo-runner.json"), readData(on, this.paths.dataDir, "runner/status.json")]);
-        if (config !== undefined) h.runners = configured(config);
+        if (config !== undefined) { h.runners = configured(config); h.pveHost = config?.pveHost; }
         // Freshness is judged on the machine's own stamps, never against this clock.
         if (Array.isArray(cache?.statuses) && typeof cache.at === "number" && cache.at >= h.cacheAt) {
           if (cache.at !== h.cacheAt || !h.at) h.at = on ? Date.now() : cache.at;
@@ -204,7 +229,8 @@ export default class Runners extends View {
     const t = theme();
     const now = Date.now();
     const groups = this.targets().map((on) => ({ on, h: this.host(on) })).filter(({ h }) => h.runners.length > 0);
-    const all = groups.flatMap(({ h }) => h.runners.map((r) => statusFor(h.statuses, r)));
+    const entries = inventory(groups, this.localName, on => this.ready(on));
+    const all = entries.map(row => row.status);
     const up = all.filter((s) => s?.up).length, down = all.filter((s) => s && !s.up).length;
     const probing = groups.some(({ h }) => this.busy(h.probingSince, PROBE_MS + LOAD_MS));
     const card = v_flex().id("omo-runners").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
@@ -247,8 +273,7 @@ export default class Runners extends View {
       .when(Boolean(s.error), (el) => el.child(div().pl(19).truncate().text_size(12).text_color(t.ansi1).child(s.error)))
       .when(!s.error && Boolean(s.last), (el) => el.child(div().pl(19).truncate().text_size(12).text_color(t.dim).child(s.last)));
 
-    const hostCard = (on, r, s) => {
-      const key = `${on ?? ""}|${r.name}`;
+    const hostCard = ({ key, r, status: s, routes }) => {
       const open = this.open.has(key);
       const color = !s ? t.dim : s.up && !s.error ? t.ansi2 : t.ansi1;
       const sessions = (s?.sessions ?? []).slice().sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
@@ -265,6 +290,10 @@ export default class Runners extends View {
             .child(!s ? "not checked yet" : !s.up ? "unreachable" : `${omoVersion(s.omoVersion) ? `omo ${omoVersion(s.omoVersion)}` : "omo missing"}${s.hostname && shortName(s.hostname) !== shortName(r.name) ? ` · answers as ${s.hostname}` : ""}`))
           .when(live > 0, (el) => el.child(div().flex_none().px(7).h(20).flex().items_center().rounded(5).bg(t.working + "22").text_size(11.5).text_color(t.working).child(`${live} live`)))
           .when(Boolean(s), (el) => el.child(div().flex_none().text_size(11.5).text_color(stale ? t.ansi3 : t.dim).child(ago(now - s.checkedAt)))))
+        .child(h_flex().px(12).pl(41).pb(8).gap(6).flex_wrap()
+          .children(routes.map(route => div().px(6).py(2).rounded(5).bg(t.raised).text_size(11)
+            .text_color(!route.online ? t.dim : route.status?.up === false ? t.ansi1 : t.muted)
+            .child(`${route.on ? `via ${route.on}` : "Local"}${!route.online ? " · offline" : route.status?.up === false ? " · down" : ""}`))))
         .when(Boolean(s?.up), (el) => el.child(h_flex().px(12).pl(41).pb(10).gap(14).flex_wrap()
           .child(stat("load", s.cores ? s.load1 / s.cores : null, `${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"}`))
           .child(stat("mem", mem, s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "?"))))
@@ -276,13 +305,13 @@ export default class Runners extends View {
     };
 
     const body = v_flex().id("runners-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
-      .children(groups.map(({ on, h }) => v_flex().pt(14)
+      .children(groups.filter(({ h }) => h.error).map(({ on, h }) => div().pt(6).text_size(12.5).text_color(t.ansi1).child(`${on ?? "Local"} check failed: ${h.error}`)))
+      .children(["This computer", "Proxmox", "SSH"].map(type => entries.filter(row => row.type === type)).filter(rows => rows.length).map(rows => v_flex().pt(14)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(on ? `VIA ${on.toUpperCase()}${this.ready(on) ? "" : " (OFFLINE)"}` : "THIS MACHINE"))
-          .child(div().flex_none().text_size(12).text_color(t.muted).child(`${h.runners.length} host${h.runners.length === 1 ? "" : "s"}`))
+          .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(rows[0].type.toUpperCase()))
+          .child(div().flex_none().text_size(12).text_color(t.muted).child(`${rows.length} host${rows.length === 1 ? "" : "s"}`))
           .child(div().flex_1().h(1).bg(t.border)))
-        .when(Boolean(h.error), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.ansi1).child(`Check failed: ${h.error}`)))
-        .children(h.runners.map((r) => hostCard(on, r, statusFor(h.statuses, r))))));
+        .children(rows.map(hostCard))));
     return card.child(header).child(body);
   }
 }
