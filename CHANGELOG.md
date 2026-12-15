@@ -10,6 +10,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `/skill:build-eval` builds a calibrated baseline for an app or skill.
+  `/skill:hillclimb` tests one change at a time against held-out cases for
+  better quality or lower cost at a specified quality floor.
+
 ## [0.10.1] - 2026-12-14
 
 ### Added
