@@ -1,6 +1,6 @@
 // OmO: the session in the focused tab: what it is doing, where (folder, branch, session id, last run, clock), its
 // model and effort (click to pick another: a scrolling list of providers that fold open to their models, each
-// opening its effort levels), context and spend, its todo list, goal, stuck-turn watchdog and memory. Reads what omo-mods publishes for each OmO terminal under
+// opening its effort levels), context and spend, its todo list, goal and stuck-turn watchdog. Reads what omo-mods publishes for each OmO terminal under
 // <data>/dashboard (hud/, owners/, plugins/) and <data>/control/watchdog/<session>.json; the session answers each
 // request in dashboard/requests/<terminal>.result.json (latest answer plus recent receipts).
 
@@ -617,12 +617,6 @@ export default class OmoSession extends View {
       : null;
     const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
-    const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
-    const memoryRepo = /mem:([\w.-]+)/.exec(memoryStatus ?? "")?.[1];
-    const saves = hud.memory?.saves ?? (memoryRepo && !on && !via ? this.cached("memlog", memoryRepo, null, async () => {
-      const r = await exec("git", ["-C", `${home()}/.omo/memory/agents/${memoryRepo}/repo`, "log", "-5", "--format=%ct%x1f%s"]);
-      return r.code === 0 ? r.stdout.split("\n").filter(Boolean).map((l) => { const [at, subject] = l.split("\u001f"); return { at: Number(at) * 1000, subject }; }) : null;
-    }, cx) : null);
     const extra = Object.entries(statuses).filter(([k]) => !HIDDEN_STATUS.has(k) && !(k === "omo-mods.guard" && !/⚠|error|fail/i.test(statuses[k])));
 
     const nowText = hud.now || "idle";
@@ -853,13 +847,6 @@ export default class OmoSession extends View {
         .child(div().flex_1().min_w(0).child(meter("wd-meter", Math.min(100, quietMin / wd.minutes * 100), wd.stalled ? t.ansi1 : quietMin / wd.minutes > 0.6 ? t.ansi3 : t.ansi2, 20))))
       .when(Boolean(wd.timer), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.dim).child(`timer: ${wd.timer.action} in ${Math.max(0, Math.ceil((wd.timer.deadline - now) / 60000))}m`))));
 
-    const memoryView = v_flex().when(Boolean(memoryStatus), (el) => el
-      .child(section("mods/workspace-chrome/archive.svg", "MEMORY", memoryStatus.replace(/^mem:[\w.-]+\s*/, "")))
-      .child(div().text_size(12.5).text_color(t.dim).font_family(mono).truncate().child(memoryRepo ?? memoryStatus))
-      .children((saves ?? []).slice(0, 5).map((s, i) => h_flex().id(`mem-${i}`).py(4).gap(10).items_start()
-        .child(div().w(64).flex_none().text_size(12).text_color(t.dim).child(ago(now - s.at)))
-        .child(div().flex_1().min_w(0).text_size(13).text_color(t.muted).child(selectable(`mem-text-${i}`, s.subject))))));
-
     const statusView = v_flex().when(extra.length > 0, (el) => el
       .child(section("mods/workspace-chrome/settings.svg", "STATUS"))
       .children(extra.map(([k, v]) => h_flex().py(4).gap(10).items_start()
@@ -874,6 +861,6 @@ export default class OmoSession extends View {
         .when(Boolean(this.pickerNote) && !receipt, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
           .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
           .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
-        .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(memoryView).child(statusView));
+        .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(statusView));
   }
 }

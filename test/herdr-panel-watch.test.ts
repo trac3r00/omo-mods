@@ -199,6 +199,20 @@ async function started(panel: Panel, options: { strandPaths?: boolean; paths?: R
 	return { h, view };
 }
 
+test("OmO hides memory history and status without hiding the session goal", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const panel = view as any;
+	panel.pick = () => ({ address: "t1", id: "t1", hud: {
+		sessionId: "s1", statuses: { memory: "mem:private" },
+		memory: { status: "mem:private", saves: [{ at: Date.now(), subject: "private save" }] },
+		goal: { objective: "Ship safely", status: "active" },
+	} });
+	h.drawn.length = 0;
+	panel.render(h.cx);
+	expect(h.drawn.join("\n")).toContain("Ship safely");
+	expect(h.drawn.join("\n")).not.toMatch(/MEMORY|mem:private|private save/);
+});
+
 async function rereads(panel: Panel, h: Host, view: unknown, action: () => void | Promise<void>): Promise<number> {
 	const before = h.reads.filter((path) => path === panel.watched).length;
 	await action();
