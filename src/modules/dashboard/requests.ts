@@ -72,10 +72,14 @@ export interface PanelActions {
 }
 
 export async function handlePanelRequest(raw: unknown, pi: Pick<ExtensionAPI, "setModel" | "setThinkingLevel"> & Partial<Pick<ExtensionAPI, "getCommands">>, ctx: {
+	sessionManager?: Pick<ExtensionContext["sessionManager"], "getSessionId">;
 	modelRegistry: Pick<ExtensionContext["modelRegistry"], "getAvailable">;
 	ui: Pick<ExtensionContext["ui"], "pasteToEditor" | "getEditorText" | "setEditorText">;
 }, actions?: PanelActions): Promise<HandlerOutcome> {
 	const request = parseRequest(raw);
+	if (isRecord(raw) && raw.sessionId !== undefined && (request.action === "mcp" || request.action === "skill" || request.action === "paste")) {
+		if (typeof raw.sessionId !== "string" || !raw.sessionId || raw.sessionId !== ctx.sessionManager?.getSessionId()) throw new Error("The plugin session has changed");
+	}
 	switch (request.action) {
 		case "model": {
 			const model = ctx.modelRegistry.getAvailable().find((model) => model.provider === request.provider && model.id === request.model);
