@@ -16,6 +16,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 - **Herdr.app:** the sidebar's **Manage machine** button opens a dialog that finds machines from your SSH config and
   known hosts, groups them by network (local, Tailscale/VPN), and connects one directly or after you edit its
   settings. The button shows how many remote machines are connected.
+- **Herdr.app:** Ctrl-click (Cmd-click on macOS) on a terminal link opens it for the clicked terminal's machine:
+  paths in the Files panel (or an editor or a read-only copy when Files is off), web links in the system browser,
+  and a remote `localhost` URL through a temporary SSH forward. See `docs/herdr-links.md`.
 
 ### Changed
 

@@ -86,10 +86,37 @@ test("terminal links accept absolute Windows paths without cwd and decode drive 
 	expect(await handleLink({ link: { kind: "file", path: "relative.ts" }, source })).toBe("pass");
 });
 
-test("web links open locally with Windows Explorer, not a macOS process on the terminal machine", async () => {
+test("terminal clicks follow the live Files switch without reopening a disabled panel", async () => {
+	const actions: unknown[] = [];
+	let panel_files = false;
+	const { handleLink } = await load("files/link", {
+		window: () => ({ platform: "macos" }), layoutOptions: () => ({ panel_files }),
+		appHome: () => "/app", home: () => "/me", readTextFile: async () => null,
+		run: (name: string) => actions.push(name), setShared: (key: string) => actions.push(key),
+		exec: async (...args: unknown[]) => {
+			if (args[0] === "/me/.bun/bin/bun") return missing;
+			actions.push(args);
+			return ok();
+		},
+	});
+	const source = { machine: null, cwd: "/work" };
+	const link = { kind: "url", raw: "omo-open:///work/A%20B.md", url: "omo-open:///work/A%20B.md" };
+	expect(await handleLink({ link: { kind: "file", raw: "A.md:3", path: "/work/A.md", line: 3 }, source })).toBe("pass");
+	expect(await handleLink({ link: { kind: "file", raw: "file:///work/A.md", path: "/work/A.md" }, source })).toBe("pass");
+	expect(actions).toEqual([]);
+	expect(await handleLink({ link, source })).toBe("handled");
+	expect(actions.splice(0)).toEqual([["open", ["/work/A B.md"]]]);
+	await expect(handleLink({ link, source: { ...source, machine: "remote" } })).rejects.toThrow(missing.stderr);
+	expect(actions).toEqual([]);
+	panel_files = true;
+	expect(await handleLink({ link, source })).toBe("handled");
+	expect(actions).toEqual(["omo.files.open", "layout.select", "layout.show"]);
+});
+
+test.each([false, true])("web links open locally with Windows Explorer regardless of Files (%s)", async panel_files => {
 	const calls: unknown[] = [];
 	const { handleLink } = await load("files/link", {
-		window: windows, exec: async (...args: unknown[]) => { calls.push(args); return ok(); },
+		window: windows, layoutOptions: () => ({ panel_files }), exec: async (...args: unknown[]) => { calls.push(args); return ok(); },
 	});
 	const url = "https://example.test/?a=1&b=2";
 	expect(await handleLink({ link: { kind: "url", url }, source: { machine: "remote" } })).toBe("handled");
