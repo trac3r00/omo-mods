@@ -50,6 +50,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Herdr.app on Windows:** the OmO, Agents, Plugins, Bots and sidebar Agents panels now treat a folder change
+  Windows reports with its `\\?\` long-path prefix like any other, so they refresh instead of keeping stale data. All
+  seven data panels now share one folder-watch module.
 - **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
   `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
   only once the whole file has arrived, and says to run `gh auth login` when none works.
