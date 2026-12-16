@@ -5,7 +5,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { processAlive } from "../herdr/runtime.js";
 import { EMPTY_BURN } from "./burn.js";
 import { DEFAULT_CONFIG } from "./types.js";
-import { readJson, writeJsonAtomic } from "./util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 export function sessionIdentityPath(dataDir, sessionId) {
     return join(dataDir, "usage", `session-${createHash("sha256").update(sessionId).digest("hex")}.json`);
 }

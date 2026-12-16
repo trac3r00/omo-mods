@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { isRecord, writeJsonAtomic } from "../modules/usage/util.js";
+import { isRecord, writeJsonAtomic } from "../shared/data.js";
 import { safeInterval } from "../shared/timers.js";
 import { iconPng, MANIFEST } from "./icon.js";
 const MAX_BODY = 256 * 1024;

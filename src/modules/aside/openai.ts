@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AssistantMessage, AssistantMessageEvent, Context, ImageContent, JsonObject, JsonValue, Message, StopReason, TextContent, Tool, ToolCall, Usage } from "@earendil-works/pi-ai";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 /**
  * The OpenAI chat-completions dialect Aside speaks to a custom provider (Aside runs pi's

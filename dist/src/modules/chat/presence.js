@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { processAlive } from "../herdr/runtime.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 export const PRESENCE_STALE_MS = 90_000;
 export class PresenceBoard {
     dir;

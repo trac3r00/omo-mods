@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { join, relative, resolve } from "node:path";
+import { catalogSkills, leftOut } from "../bench/skills/routing.ts";
+import { readGroupManifest, SKILL_GROUPS } from "../src/modules/manager/skill-groups.ts";
 
 // OmO lists a large skill catalog one line per skill and cuts each description at 160 characters, so a description
 // that fits whole keeps both its trigger and its boundary in every session prompt. Explicit-only skills are never listed.
@@ -86,13 +88,31 @@ test("a description cut by the catalog fails the contract", () => {
 	expect(contractIssues({ ...skill, explicit: true, description: "Do x. Use when invoked as $x." }, "x")).toEqual(["explicit-only description needs a `Use only as $<name>` trigger"]);
 });
 
-test("the catalog lists every bundled skill once with its invocation mode", () => {
+const manifest = readGroupManifest(ROOT);
+const groupOf = (name: string): string => SKILL_GROUPS.find((group) => manifest[group].skills.includes(name)) ?? "none";
+
+test("every bundled skill is in exactly one skill group", () => {
+	const listed = SKILL_GROUPS.flatMap((group) => manifest[group].skills);
+	expect([
+		...folders.filter((name) => listed.filter((n) => n === name).length !== 1).map((name) => `skills/groups.json must list ${name} in exactly one group`),
+		...listed.filter((name) => !folders.includes(name)).map((name) => `skills/groups.json lists ${name}, which is not a bundled skill`),
+	]).toEqual([]);
+});
+
+test("the routing bench catalog follows a skill-group choice and always keeps core", () => {
+	expect(catalogSkills(leftOut(undefined, undefined))).toEqual(folders);
+	const coreOnly = catalogSkills(leftOut(undefined, ["core"]));
+	expect(coreOnly).toEqual(manifest.core.skills.filter((name) => folders.includes(name)).sort());
+	expect(catalogSkills(leftOut("max-qa", ["operations"]))).toEqual(folders.filter((name) => name !== "max-qa" && ["core", "operations"].includes(groupOf(name))));
+});
+
+test("the catalog lists every bundled skill once with its invocation mode and group", () => {
 	const catalog = readFileSync(join(ROOT, "docs/skills.md"), "utf8");
-	const rows = [...catalog.matchAll(/^\| `[a-z0-9-]+` \| (?:auto|explicit) \|/gm)].map((m) => m[0]);
-	const want = skills.map((s) => `| \`${s.name}\` | ${s.explicit ? "explicit" : "auto"} |`);
+	const rows = [...catalog.matchAll(/^\| `[a-z0-9-]+` \| (?:auto|explicit) \| [a-z]+ \|/gm)].map((m) => m[0]);
+	const want = skills.map((s) => `| \`${s.name}\` | ${s.explicit ? "explicit" : "auto"} | ${groupOf(s.name)} |`);
 	expect([
 		...want.filter((row) => rows.filter((r) => r === row).length !== 1).map((row) => `docs/skills.md Catalog needs exactly one row ${row}`),
-		...rows.filter((row) => !want.includes(row)).map((row) => `docs/skills.md Catalog row ${row} matches no skill: fix its mode or delete it`),
+		...rows.filter((row) => !want.includes(row)).map((row) => `docs/skills.md Catalog row ${row} matches no skill: fix its mode or group, or delete it`),
 	]).toEqual([]);
 });
 

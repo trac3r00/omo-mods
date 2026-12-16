@@ -10,13 +10,11 @@ import { health } from "../../shared/health.ts";
 import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.ts";
 import { safeTimeout } from "../../shared/timers.ts";
 import { processAlive } from "../herdr/runtime.ts";
-import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { AsideRepl, asideAccountDir, asideMcpServer, bringAsideForward, ensureProvider, type McpServerEntry, pointAsideAtOmo, restoreAsideModels, type SavedModels, setAsideMcpServer } from "./aside-app.ts";
 import { asideCompat, describeCompat } from "./compat.ts";
-import { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } from "./mcp.ts";
-import { decideDream, type DreamLedger, type EngineAccess, HandoffSession, type HandoffStats } from "./handoff.ts";
-import { AssistantCache } from "./openai.ts";
-import { type ProviderServer, startProviderServer } from "./server.ts";
+import type { DreamLedger, EngineAccess, HandoffSession, HandoffStats } from "./handoff.ts";
+import type { ProviderServer } from "./server.ts";
 
 const DEFAULT_PORT = 47_951;
 const CLOSE_GRACE_MS = 30_000;
@@ -117,6 +115,8 @@ async function withRepl<T>(fn: (repl: AsideRepl) => Promise<T>): Promise<T> {
 }
 
 async function mcpCommand(words: readonly string[], ctx: ExtensionContext): Promise<string> {
+	// The MCP server code (and the chat transcript reader under it) is loaded on the first /aside mcp, not at startup.
+	const { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } = await import("./mcp.ts");
 	const dataDir = extensionDataDir(ctx.agentDir);
 	const [action = "status", ...rest] = words;
 	if (action === "install") {
@@ -206,6 +206,8 @@ export default function asideModule(pi: ExtensionAPI): void {
 		if (!health.enabled("aside")) throw new Error(`this OmO build lacks what the handoff needs (${health.all().find((c) => c.feature === "aside")?.detail}); see /mods health`);
 		starting = true;
 		try {
+			// The handoff, OpenAI translation and provider server are loaded on the first handoff, not at startup.
+			const [{ decideDream, HandoffSession }, { AssistantCache }, { startProviderServer }] = await Promise.all([import("./handoff.ts"), import("./openai.ts"), import("./server.ts")]);
 			mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 			const port = Number(process.env.OMO_ASIDE_PORT ?? DEFAULT_PORT);
 			const secret = token(dataDir);

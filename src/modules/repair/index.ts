@@ -1,15 +1,31 @@
-import { locateRepairEngine, MAINTENANCE_NOTICE, recipesCanApply, repair, repairStatus, type RepairStatus } from "./engine.ts";
+import { locateRepairEngine, MAINTENANCE_NOTICE, recipeVersions, repair, repairStatus, type RepairStatus } from "./engine.ts";
+import type { RepairRecipe } from "./types.ts";
 
-/** Engine builds with a reviewed recipe in catalog.ts. Other builds skip loading the catalog at startup. */
-export const REVIEWED_ENGINES: readonly string[] = ["2026.10.10-6", "2026.10.10-10", "2026.10.23-1", "2026.10.27-1", "2026.11.30-3", "2026.12.6", "2026.12.9"];
+/** One loader per reviewed engine build, in catalog.ts order, so startup and the repair CLI import only the builds they need. */
+const RECIPE_LOADERS: Readonly<Record<string, () => Promise<RepairRecipe>>> = {
+	"2026.10.10-6": async () => (await import("./recipes/2026.10.10-6.ts")).recipe,
+	"2026.10.10-10": async () => (await import("./recipes/2026.10.10-10.ts")).recipe,
+	"2026.10.23-1": async () => (await import("./recipes/2026.10.23-1.ts")).recipe,
+	"2026.10.27-1": async () => (await import("./recipes/2026.10.27-1.ts")).recipe,
+	"2026.11.30-3": async () => (await import("./recipes/2026.11.30-3.ts")).recipe,
+	"2026.12.6": async () => (await import("./recipes/2026.12.6.ts")).recipe,
+	"2026.12.9": async () => (await import("./recipes/2026.12.9.ts")).recipe,
+};
+
+/** Engine builds with a reviewed recipe. */
+export const REVIEWED_ENGINES: readonly string[] = Object.keys(RECIPE_LOADERS);
+
+/** The reviewed recipes this installation can use; repairStatus and repair answer with them exactly as with the full catalog. */
+export function loadRecipes(engineRoot: string, stateRoot?: string): Promise<RepairRecipe[]> {
+	return Promise.all(recipeVersions(engineRoot, stateRoot).flatMap((version) => Object.hasOwn(RECIPE_LOADERS, version) ? [RECIPE_LOADERS[version]!()] : []));
+}
 
 const startupStatuses = new Map<string, Promise<RepairStatus>>();
 
 async function readStartupStatus(engineRoot?: string): Promise<RepairStatus> {
 	try {
 		const root = engineRoot ?? locateRepairEngine();
-		const recipes = recipesCanApply(root, REVIEWED_ENGINES) ? (await import("./catalog.ts")).RECIPES : [];
-		return repairStatus({ engineRoot: root, recipes });
+		return repairStatus({ engineRoot: root, recipes: await loadRecipes(root) });
 	} catch (error) {
 		return { engineRoot: engineRoot ?? "unresolved", state: "unsupported", changed: 0, detail: error instanceof Error ? error.message : String(error) };
 	}
@@ -32,7 +48,7 @@ export async function repairCommand(argv: readonly string[]): Promise<number> {
 			|| extra.length) throw new Error(usage);
 		const engineRoot = root ?? locateRepairEngine();
 		process.stdout.write(`${MAINTENANCE_NOTICE}\n`);
-		const options = { engineRoot, recipes: (await import("./catalog.ts")).RECIPES };
+		const options = { engineRoot, recipes: await loadRecipes(engineRoot) };
 		const result = action === "status" ? repairStatus(options) : await repair(action as "apply" | "recover" | "revert", options);
 		process.stdout.write(`${result.state}: ${result.engineRoot}\nCoverage: ${result.scope ?? "unverified"}\n${result.detail}\nChanged files: ${result.changed}\n`);
 		return result.state === "unsupported" || result.state === "recovery-needed" ? 2 : 0;

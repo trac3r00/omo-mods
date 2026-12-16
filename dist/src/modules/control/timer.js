@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { color } from "../../shared/ansi.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { formatRemaining, formatWallClock } from "./duration.js";
 export function timerPath(dataDir) {
     return join(dataDir, "control", "timer.json");

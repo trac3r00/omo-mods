@@ -1,8 +1,8 @@
 import type { ExtensionCommandContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { openInBrowser } from "../../shared/open.ts";
-import { loadReviewDocument, type ReviewDocument } from "./document.ts";
-import { startReviewServer, type ReviewComment, type RunningReview } from "./server.ts";
+import type { ReviewDocument } from "./document.ts";
+import type { ReviewComment, RunningReview } from "./server.ts";
 
 export interface ReviewCommandContext {
 	readonly cwd: string;
@@ -37,6 +37,8 @@ export default function register(pi: ReviewExtensionApi, _hub: Hub): void {
 		description: "Open a local Markdown or HTML review for a project file",
 		argumentHint: "<project-file>",
 		handler: async (args, ctx) => {
+			// The document loader and the review page server are loaded on the first /review, not at startup.
+			const [{ loadReviewDocument }, { startReviewServer }] = await Promise.all([import("./document.ts"), import("./server.ts")]);
 			let document: ReviewDocument;
 			try {
 				document = loadReviewDocument(ctx.cwd, args);

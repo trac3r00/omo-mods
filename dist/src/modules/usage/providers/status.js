@@ -1,4 +1,4 @@
-import { isRecord, readJson, writeJsonAtomic } from "../util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../../shared/data.js";
 export const STATUS_PAGES = {
     claude: { title: "Claude", url: "https://status.claude.com/api/v2/summary.json", home: "https://status.claude.com" },
     openai: { title: "OpenAI", url: "https://status.openai.com/api/v2/summary.json", home: "https://status.openai.com" },

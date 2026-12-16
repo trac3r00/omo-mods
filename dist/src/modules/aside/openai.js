@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 const ROLES = new Set(["system", "developer", "user", "assistant", "tool"]);
 export function parseChatRequest(body) {
     if (!isRecord(body) || !Array.isArray(body.messages))

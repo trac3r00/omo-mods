@@ -2,7 +2,8 @@ import { pad, truncateToWidth } from "../../shared/ansi.js";
 import { consoleBudgetText } from "./api-format.js";
 import { cacheHitRate } from "./ledger.js";
 import { operational, STATUS_PAGES, statusSummary } from "./providers/status.js";
-import { formatDuration, formatMoney, formatTokens, resetCreditText } from "./util.js";
+import { formatDuration } from "../../shared/data.js";
+import { formatMoney, formatTokens, resetCreditText } from "./util.js";
 import { groupApiAccounts } from "./view.js";
 function bar(percent, width, theme) {
     const clamped = Math.max(0, Math.min(100, percent));

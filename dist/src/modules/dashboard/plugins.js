@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir } from "./config.js";
 import { THINKING_LEVELS } from "./requests.js";
 /** Never copy declaration objects: they can contain credentials, headers and process environment. */

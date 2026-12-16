@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord, num } from "../usage/util.ts";
+import { isRecord, num } from "../../shared/data.ts";
 
 export interface TaskStats {
 	costUsd?: number;

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isRecord, readJson } from "../usage/util.ts";
+import { isRecord, readJson } from "../../shared/data.ts";
 
 export interface RosterDag {
 	id: string;

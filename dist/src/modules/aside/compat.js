@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 /** The system prompts that start Aside's title calls: before 1.26, and since 1.26.1126. */
 export const TITLE_PROMPTS = ["You are a title generator", "You name conversations in the app's task list"];
 /**

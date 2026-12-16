@@ -89,6 +89,7 @@ files. Revisit the choice when evidence changes it.
 | Tests, CI or agent evaluation; measured optimization | qa-testing-ci.md; karpathy.md |
 | Research, blocked sites or browser work | research-browsing.md |
 | Other domains, desktop apps or unclear tools | situations.md, domains.md, omo-features.md |
+| Commit, PR, CI or work continuing beyond this turn | situations.md (Finish) |
 | M/L or before delegation | delegation.md, code-mode.md |
 | Blocked step | adapt.md. Change the approach, never bypass a denial. |
 | M/L, warning, blocked or irreversible action | adversarial-qa.md, audit.md |

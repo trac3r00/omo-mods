@@ -12,7 +12,7 @@ import { Ledger } from "./ledger.ts";
 import { Analytics } from "./analytics.ts";
 import { ExternalUsage } from "./external.ts";
 import { publicSnapshot } from "./insights.ts";
-import { writeJsonAtomic } from "./util.ts";
+import { writeJsonAtomic } from "../../shared/data.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter, ROUTED_PROVIDERS, type RegistryLike } from "./pool.ts";
 import { renderDashboard, type ThemeLike } from "./render.ts";
 import { UsageStore } from "./store.ts";

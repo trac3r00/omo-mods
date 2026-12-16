@@ -282,6 +282,14 @@ test.each(PANELS.map((p) => [p.file, p] as const))("%s reads everything again fo
 	for (const folder of panel.folders) expect(h.open(folder)).toHaveLength(1);
 });
 
+// Windows watchers report canonical paths: extended-length prefix, backslashes, and a parent watch without its `x/..`.
+test.each(PANELS.map((p) => [p.file, p] as const))("%s reads everything again for a Windows extended-length batch naming the watched folder", async (_file, panel) => {
+	const { h, view } = await started(panel);
+	const canonical = (folder: string) => `\\\\?\\${folder.replace(/\/[^/]+\/\.\.$/, "").replaceAll("/", "\\")}`;
+	expect(await rereads(panel, h, view, () => { for (const folder of panel.folders) h.open(folder)[0]?.resolve([canonical(folder)]); })).toBeGreaterThan(0);
+	for (const folder of panel.folders) expect(h.open(folder)).toHaveLength(1);
+});
+
 test.each(PANELS.map((p) => [p.file, p] as const))("%s re-arms a watch that heard nothing for 15 s and reads everything again", async (_file, panel) => {
 	const { h, view } = await started(panel);
 	const first = panel.folders.map((folder) => h.open(folder)[0]);

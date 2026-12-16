@@ -6,7 +6,7 @@ import { engineEntry } from "../../shared/engine.ts";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import { ROUTED_PROVIDERS } from "./pool.ts";
 import { UsageStore } from "./store.ts";
-import { isRecord } from "./util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 /** The engine's public credential store: `modify` runs under the auth.json lock, and answering undefined writes nothing. */
 interface CredentialStore {

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { isJob, type BackgroundJob } from "./jobs.ts";
 
 export interface DashboardConfig {

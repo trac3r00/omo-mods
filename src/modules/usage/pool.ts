@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import type { SlotView, SteeringAction } from "./types.ts";
-import { isRecord, safeLabel } from "./util.ts";
+import { isRecord } from "../../shared/data.ts";
+import { safeLabel } from "./util.ts";
 import { refreshClaudeToken } from "./claude-token.ts";
 import { readClaudeCliToken } from "./claude-cli-token.ts";
 

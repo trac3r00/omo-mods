@@ -1,6 +1,6 @@
 {
   "name": "omo-mods",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "private": true,
   "description": "Make complex OmO ideas and features easy to use and automate routine work through native workflows, with quota-aware routing, warm caches, live agent control, interactive feedback, and reliable upgrades for the best OmO performance.",
   "type": "module",
@@ -39,6 +39,7 @@
     "link-host": "node scripts/link-host.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
+    "release:tree": "node scripts/release-tree.mjs",
     "test": "bun test",
     "check": "bun scripts/compat.ts --check",
     "check:linked": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",

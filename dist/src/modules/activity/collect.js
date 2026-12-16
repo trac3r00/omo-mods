@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, r
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { defaultRunner, inHerdr } from "../../shared/herdr.js";
-import { isRecord, readJson } from "../usage/util.js";
+import { isRecord, readJson } from "../../shared/data.js";
 import { statsFromRecord } from "./detail.js";
 import { addWorkflowTasks } from "./workflows.js";
 const STALE_AFTER_MS = 6 * 3_600_000;

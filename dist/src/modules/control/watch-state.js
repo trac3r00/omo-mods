@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 export function watchdogStatePath(dataDir, sessionId) {
     return join(dataDir, "control", "watchdog", `${sessionId.replace(/[^\w.-]/g, "_")}.json`);
 }

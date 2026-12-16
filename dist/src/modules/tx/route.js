@@ -1,3 +1,4 @@
+import { browserBrief } from "./browser.js";
 export const THINKING = { quick: "low", standard: "medium", heavy: "high" };
 const MAX_SKILLS = 3;
 const MAX_STEPS = 5;
@@ -137,6 +138,8 @@ export function routingBrief(route) {
     }
     if (route.connectors.length)
         lines.push(`Connectors to use: ${route.connectors.join(", ")} (load deferred ones with tool_search first)`);
+    if (route.browser)
+        lines.push(browserBrief(route.browser));
     if (!lines.length)
         return "";
     return ["Routing brief from a fast router (a draft: confirm it against the code and the request, then act; drop any part that does not fit):", ...lines].join("\n");

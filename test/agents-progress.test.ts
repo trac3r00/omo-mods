@@ -7,7 +7,7 @@ import { taskFromRecord } from "../src/modules/activity/collect.ts";
 import { HandoffWatch, handoffRows, statusCachePath } from "../src/modules/runner/handoffs.ts";
 import type { SpaceRecord } from "../src/modules/runner/launch.ts";
 import { parseProbe, PROBE_SCRIPT, type RunnerStatus } from "../src/modules/runner/remote.ts";
-import { readJson } from "../src/modules/usage/util.ts";
+import { readJson } from "../src/shared/data.ts";
 
 const NOW = 1_800_000_000_000;
 const dirs: string[] = [];

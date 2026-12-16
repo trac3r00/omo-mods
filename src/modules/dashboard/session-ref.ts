@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { hcBin } from "../../shared/herdr-core.ts";
 import { hcMachines, type HcMachine, runProcess, type Runner, type RunResult, shortHost } from "../../shared/process.ts";
 import { safeInterval } from "../../shared/timers.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { configPath, findRunner, readRunnerConfig, sshTarget } from "../runner/config.ts";
 import { dashboardDir } from "./config.ts";
 import { MAX_PANEL_TEXT } from "./requests.ts";

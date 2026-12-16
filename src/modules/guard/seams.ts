@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isRecord, readJson } from "../usage/util.ts";
+import { isRecord, readJson } from "../../shared/data.ts";
 import { CONTRACT, evaluateContract, type ContractItem, type ContractResult } from "./contract.ts";
 
 export const SENPI_PACKAGE = "@code-yeongyu/senpi";

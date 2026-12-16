@@ -1,5 +1,6 @@
 import type { AccountUsage, CreditsInfo, UsageWindow, WindowKind } from "../types.ts";
-import { isRecord, num, safeLabel } from "../util.ts";
+import { isRecord, num } from "../../../shared/data.ts";
+import { safeLabel } from "../util.ts";
 import type { ResetGrant } from "../types.ts";
 
 export const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";

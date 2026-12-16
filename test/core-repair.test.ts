@@ -1,12 +1,12 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
-import { accountRoutingRepairState, recipesCanApply, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
-import { REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
-import { applyHotfix, classify, HOTFIXES, revertHotfix } from "../src/modules/repair/hotfix.ts";
+import { accountRoutingRepairState, recipeVersions, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { loadRecipes, REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
+import { applyHotfix, classify, ensureHotfixes, HOTFIXES, hotfixStatus, revertHotfix } from "../src/modules/repair/hotfix.ts";
 import { trimAutoRepairLog } from "../src/modules/repair/auto.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 import { tree } from "./repair-fixture.ts";
@@ -62,15 +62,35 @@ test("repair lifecycle preserves coverage and exact bytes across multiple files"
 	expect(tree(f.engineRoot)).toEqual(original);
 });
 
-test("startup skips the recipe catalog only when it cannot change the status", async () => {
-	expect([...REVIEWED_ENGINES].sort()).toEqual([...new Set(RECIPES.map((entry) => entry.engineVersion))].sort());
+test("each reviewed engine build loads exactly its catalog recipe", async () => {
+	expect(REVIEWED_ENGINES).toEqual(RECIPES.map((entry) => entry.engineVersion));
+	for (const reviewed of RECIPES) {
+		const f = fixture();
+		put(join(f.engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: reviewed.engineVersion }));
+		const loaded = await loadRecipes(f.engineRoot, f.stateRoot);
+		expect(loaded).toHaveLength(1);
+		expect(loaded[0]).toBe(reviewed);
+	}
+});
+
+test("lazily loaded recipes answer as the full catalog, including a journal from another engine build", async () => {
 	const f = fixture();
-	expect(recipesCanApply(f.engineRoot, [recipe.engineVersion], f.stateRoot)).toBe(true);
-	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(false);
+	expect(await loadRecipes(f.engineRoot, f.stateRoot)).toEqual([]);
 	expect(repairStatus({ ...f, recipes: [] })).toEqual(repairStatus({ ...f, recipes: RECIPES }));
-	await repair("apply", f);
-	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(true);
-	expect(recipesCanApply(join(f.root, "missing"), REVIEWED_ENGINES, f.stateRoot)).toBe(true);
+	expect(recipeVersions(join(f.root, "missing"), f.stateRoot)).toEqual([]);
+	// An OmO update during an interrupted transaction: recovery still needs the journal build's recipe.
+	const reviewed = RECIPES.at(-1)!;
+	const file = reviewed.files.find((entry) => entry.path.startsWith("dist/") && entry.beforeSha256 !== null)!;
+	const root = realpathSync(f.engineRoot);
+	mkdirSync(dirname(join(root, file.path)), { recursive: true });
+	put(join(f.stateRoot, sha(root), "journal.json"), JSON.stringify({
+		format: 1, root, engineVersion: reviewed.engineVersion, aiVersion: reviewed.aiVersion, id: randomUUID(), phase: "applying",
+		files: [{ path: file.path, before: file.beforeSha256, after: file.afterSha256, mode: 0o644 }],
+	}));
+	expect(recipeVersions(f.engineRoot, f.stateRoot)).toEqual([recipe.engineVersion, reviewed.engineVersion]);
+	const lazy = repairStatus({ ...f, recipes: await loadRecipes(f.engineRoot, f.stateRoot) });
+	expect(lazy.state).toBe("recovery-needed");
+	expect(lazy).toEqual(repairStatus({ ...f, recipes: RECIPES }));
 });
 
 test.each(["version", "dependency", "hash", "escape", "symlink", "duplicate", "output", "syntax", "state"] as const)(
@@ -262,6 +282,63 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect((await applyHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("applied");
 	expect((await revertHotfix(f.engineRoot, hotfix, { stateRoot: f.stateRoot })).state).toBe("pending");
 	expect(readFileSync(path, "utf8")).toBe(stock);
+});
+
+test("replay-history covers the install, snapshot and both codemode layouts without touching other versions", async () => {
+	const fix = HOTFIXES.find((entry) => entry.id === "replay-history");
+	if (!fix?.targets) throw new Error("missing replay-history");
+	const f = fixture();
+	expect((await hotfixStatus(f.engineRoot, fix)).state).toBe("not-applicable");
+	const engine = join(f.root, "node_modules/@code-yeongyu/senpi");
+	const agent = join(f.root, "agent");
+	const snapshot = join(agent, "runtime/build");
+	const data = join(f.root, "data");
+	const pkg = (root: string, name: string) => put(join(root, "package.json"), JSON.stringify({ name: `@code-yeongyu/${name}`, version: "2026.12.14-5" }));
+	const ai = (host: string) => join(host, "node_modules/@earendil-works/pi-ai");
+	for (const root of [engine, snapshot]) {
+		const code = root === engine ? `${engine}-codemode` : join(root, "node_modules/@code-yeongyu/senpi-codemode");
+		pkg(root, "senpi");
+		pkg(code, "senpi-codemode");
+		for (const host of [root, code]) pkg(ai(host), "senpi-ai");
+		const targets = fix.targets(root);
+		expect(targets).toHaveLength(10);
+		for (const { path, edits } of targets) {
+			// The bundle fragments are inert here; exercise the standalone replay function below.
+			put(path, `/*${edits.map((edit) => edit.before).join("\n")}*/`);
+		}
+	}
+	put(join(snapshot, "runtime-snapshot.json"), JSON.stringify({ installPackageDir: engine }));
+	const path = join(ai(`${engine}-codemode`), "dist/utils/replay-header.js");
+	const stock = `const replayMarker = "marker";
+export function replay(message) {
+    if (!message.content.some((block) => block.type === "text" && block.text.includes(replayMarker))) return message;
+    return { ...message, content: message.content.map((block) => {
+            if (block.type !== "text")
+                return block;
+            return block;
+    }) };
+}`;
+	put(path, stock);
+	const original = tree(engine);
+	const options = { stateRoot: f.stateRoot };
+	const start = async () => (await ensureHotfixes(engine, data, agent, options)).find((s) => s.id === fix.id);
+	expect((await start())?.state).toBe("applied");
+	expect((await hotfixStatus(snapshot, fix)).state).toBe("applied");
+	const { replay } = await import(path);
+	const input = { content: [{ type: "text" }, { type: "thinking" }, { type: "text", text: "ok" }] };
+	expect(replay(input).content).toEqual([{ type: "text", text: "" }, { type: "thinking", thinking: "" }, input.content[2]]);
+	expect(input.content[0]).not.toHaveProperty("text");
+	const patched = readFileSync(path, "utf8");
+	expect((await start())?.state).toBe("applied");
+	put(path, stock); // In-place update: the chunk directory timestamp does not change.
+	expect((await start())?.state).toBe("applied");
+	expect(readFileSync(path, "utf8")).toBe(patched);
+	expect((await revertHotfix(engine, fix, options)).state).toBe("pending");
+	expect(tree(engine)).toEqual(original);
+	expect(readFileSync(path, "utf8")).toBe(stock);
+	put(path, stock + stock);
+	expect((await applyHotfix(engine, fix, options)).state).toBe("conflict");
+	expect(tree(engine)).toEqual(original);
 });
 
 test("host-session-reclaim opens a host-held idle session here, attaches when the host refuses, and honours OMO_MODS_HOST_ATTACH", async () => {

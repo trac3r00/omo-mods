@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { replayTargets } from "./replay-history.js";
 const run = promisify(execFile);
 /**
  * Parses without running. Under Bun the in-process transpiler; elsewhere `node --check`, but never through a
@@ -43,6 +44,13 @@ export const HOTFIXES = [
                 after: "if(socket!==void 0&&sessionId!==void 0){if(process.env.OMO_MODS_HOST_ATTACH!==\"1\"&&await(async()=>{try{await admission.release();let{execFile}=await import(\"node:child_process\"),host=(args,ms)=>new Promise(done=>execFile(process.execPath,[process.env.OMO_MODS_HOST_CLI||process.argv[1],\"host\",\"session\",...args,\"--socket\",socket],{timeout:ms,maxBuffer:1048576},(_error,stdout)=>{try{done(JSON.parse(String(stdout).trim().split(\"\\n\").pop()))}catch{done(void 0)}}));process.stderr.write(\"omo-mods: this session is running in the multi-session host; opening it in this terminal once its current turn ends (OMO_MODS_HOST_ATTACH=1 attaches instead)\\n\");let waited=await host([\"wait\",sessionId,\"--timeout\",\"600000\"],62e4);if(!waited||![\"idle\",\"already_idle\",\"done\"].includes(waited.outcome))return!1;let unloaded=await host([\"unload\",sessionId],6e4);return unloaded?.outcome===\"unloaded\"}catch{return!1}})())return await admission.retake()?\"open\":(process.stderr.write(\"omo-mods: the host released the session but this terminal could not take it; open it again\\n\"),\"refused\");return{attach:{socket,sessionId}}}",
             },
         ],
+    },
+    {
+        id: "replay-history",
+        summary: "Keep follow-up turns, rendering and context estimates working with missing text or thinking in Senpi 2026.12.14-5",
+        dir: ".",
+        edits: [],
+        targets: replayTargets,
     },
 ];
 const count = (text, needle) => text.split(needle).length - 1;
@@ -90,17 +98,21 @@ async function scan(engineRoot, hotfix) {
     const conflicts = [];
     if (!existsSync(dir))
         return { files, conflicts };
-    const anchors = hotfix.edits.flatMap((edit) => [edit.before, edit.after]);
-    for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".js")).sort()) {
-        const path = join(dir, name);
-        const text = await readFile(path, "utf8");
-        if (!anchors.some((anchor) => text.includes(anchor)))
+    const targets = hotfix.targets?.(engineRoot) ?? readdirSync(dir).filter((entry) => entry.endsWith(".js")).sort()
+        .map((name) => ({ path: join(dir, name), edits: hotfix.edits }));
+    for (const { path, edits } of targets) {
+        if (hotfix.targets && !existsSync(path)) {
+            conflicts.push(path);
             continue;
-        const result = classify(text, hotfix.edits);
-        if (result === "conflict")
+        }
+        const text = await readFile(path, "utf8");
+        if (!hotfix.targets && !edits.some(({ before, after }) => text.includes(before) || text.includes(after)))
+            continue;
+        const result = classify(text, edits);
+        if (result === "conflict" || (!result && hotfix.targets))
             conflicts.push(path);
         else if (result)
-            files.push({ path, pending: result.pending, text });
+            files.push({ path, edits, pending: result.pending, text });
     }
     return { files, conflicts };
 }
@@ -116,8 +128,9 @@ export async function hotfixStatus(engineRoot, hotfix) {
         return { id: hotfix.id, state: "applied", detail: `applied to ${files.map((file) => basename(file.path)).join(", ")}`, files: listed };
     return { id: hotfix.id, state: "pending", detail: `to apply in ${pending.map((file) => basename(file.path)).join(", ")}`, files: listed };
 }
-function backupPath(stateRoot, engineRoot, path) {
-    return join(stateRoot, engineVersion(engineRoot), `${basename(path)}.${digest(path).slice(0, 12)}.orig`);
+function backupPath(stateRoot, engineRoot, path, hotfix) {
+    // Targeted fixes can share a bundle with an older fix. Preserve its already-patched bytes.
+    return join(stateRoot, engineVersion(engineRoot), hotfix.targets ? hotfix.id : "", `${basename(path)}.${digest(path).slice(0, 12)}.orig`);
 }
 /** Applies every pending edit. The original bytes are kept first; a result that does not parse is never installed. */
 export async function applyHotfix(engineRoot, hotfix, options = {}) {
@@ -127,7 +140,7 @@ export async function applyHotfix(engineRoot, hotfix, options = {}) {
     if (conflicts.length)
         return hotfixStatus(engineRoot, hotfix);
     for (const file of files.filter((entry) => entry.pending.length > 0)) {
-        const backup = backupPath(stateRoot, engineRoot, file.path);
+        const backup = backupPath(stateRoot, engineRoot, file.path, hotfix);
         mkdirSync(dirname(backup), { recursive: true, mode: 0o700 });
         if (!existsSync(backup))
             writeFileSync(backup, file.text, { mode: 0o600 });
@@ -155,12 +168,12 @@ export async function revertHotfix(engineRoot, hotfix, options = {}) {
     const stateRoot = options.stateRoot ?? defaultHotfixStateRoot();
     const { files } = await scan(engineRoot, hotfix);
     for (const file of files.filter((entry) => entry.pending.length === 0)) {
-        const backup = backupPath(stateRoot, engineRoot, file.path);
+        const backup = backupPath(stateRoot, engineRoot, file.path, hotfix);
         if (!existsSync(backup))
             continue;
         const original = readFileSync(backup, "utf8");
         let expected = original;
-        for (const edit of hotfix.edits)
+        for (const edit of file.edits)
             expected = expected.replace(edit.before, () => edit.after);
         if (expected !== file.text)
             continue;
@@ -221,6 +234,11 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
     const stampPath = join(dataDir, "hotfix.json");
     const targets = hotfixTargets(engineRoot, agentDir);
     const stamp = () => targets.flatMap((root) => HOTFIXES.map((hotfix) => {
+        if (hotfix.targets)
+            return `${root}/${hotfix.id}:` + hotfix.targets(root).map(({ path }) => {
+                const stat = statSync(path, { throwIfNoEntry: false });
+                return `${path}:${stat?.mtimeMs}:${stat?.size}`;
+            }).join(",");
         const dir = join(root, hotfix.dir);
         return `${root}/${hotfix.id}:${existsSync(dir) ? statSync(dir).mtimeMs : 0}`;
     })).join("|");
@@ -250,7 +268,7 @@ export async function hotfixCommand(argv, locate, agentDir) {
         const engineRoot = root ?? locate();
         const targets = hotfixTargets(engineRoot, agentDir);
         let failed = false;
-        for (const hotfix of HOTFIXES) {
+        for (const hotfix of action === "revert" ? [...HOTFIXES].reverse() : HOTFIXES) {
             const status = await forTargets(targets, hotfix, action === "apply" ? (target, fix) => applyHotfix(target, fix) : action === "revert" ? (target, fix) => revertHotfix(target, fix) : hotfixStatus);
             process.stdout.write(`${hotfix.id}: ${status.state} - ${status.detail}\n`);
             if (status.state === "conflict" || (action === "apply" && status.state === "pending"))

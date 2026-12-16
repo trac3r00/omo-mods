@@ -1,5 +1,6 @@
 import type { AccountUsage } from "./types.ts";
-import { formatDuration, formatMoney } from "./util.ts";
+import { formatDuration } from "../../shared/data.ts";
+import { formatMoney } from "./util.ts";
 
 export function consoleBudgetText(account: Pick<AccountUsage, "console">, now: number): string {
 	const budget = account.console;

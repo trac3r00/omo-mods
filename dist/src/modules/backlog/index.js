@@ -5,7 +5,7 @@ import { extensionDataDir } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
 import { takeLease } from "../herdr/runtime.js";
 import { UsageStore } from "../usage/store.js";
-import { formatDuration } from "../usage/util.js";
+import { formatDuration } from "../../shared/data.js";
 import { WorktreeRegistry, Worktrees } from "../worktrees/core.js";
 import { BacklogStore, findOpportunity, parseAdd, pickItem } from "./core.js";
 const TICK_MS = 5 * 60_000;

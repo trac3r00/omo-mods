@@ -6,6 +6,9 @@ import { extensionPackageRoot } from "../../shared/paths.ts";
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
 const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs", "omo-machines"];
 
+/** Modules in omo-session that the installer copies beside every mod file importing them (mods cannot import across folders). */
+const SHARED = ["remote.js", "watch.js"];
+
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
 const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web"), join("mods", "omo-tabs", "web.svg"), join("mods", "omo-tabs", "layout.svg")];
 
@@ -59,11 +62,12 @@ export function installAppMods(dataDir: string, options: { source?: string; targ
 		const paths = mod === "omo-quota" || mod === "omo-runners" || mod === "omo-machines" ? cli : data;
 		wanted.set(join("mods", mod, "paths.json"), Buffer.from(`${JSON.stringify(paths)}\n`));
 	}
-	const transport = wanted.get(join("mods", "omo-session", "remote.js"));
-	if (transport) {
+	for (const name of SHARED) {
+		const shared = wanted.get(join("mods", "omo-session", name));
+		if (!shared) continue;
 		for (const [file, content] of wanted) {
-			if (file.startsWith(`mods${sep}`) && file.endsWith(".js") && content.includes('from "./remote.js"')) {
-				wanted.set(join(dirname(file), "remote.js"), transport);
+			if (file.startsWith(`mods${sep}`) && file.endsWith(".js") && content.includes(`from "./${name}"`)) {
+				wanted.set(join(dirname(file), name), shared);
 			}
 		}
 	}
@@ -73,9 +77,9 @@ export function installAppMods(dataDir: string, options: { source?: string; targ
 		rmSync(join(target, path), { recursive: true, force: true });
 		written.push(path);
 	}
-	// The host hot-reloads immediately. Publish shared transport first, other helpers next, entry points last.
+	// The host hot-reloads immediately. Publish shared modules first, other helpers next, entry points last.
 	const priority = (file: string) =>
-		basename(file) === "remote.js" ? 0 : /\.(?:m?js)$/.test(file) && basename(file) !== "main.js" ? 1 : 2;
+		SHARED.includes(basename(file)) ? 0 : /\.(?:m?js)$/.test(file) && basename(file) !== "main.js" ? 1 : 2;
 	const ordered = [...wanted].sort(([a], [b]) => priority(a) - priority(b));
 	for (const [path, content] of ordered) {
 		const dest = join(target, path);

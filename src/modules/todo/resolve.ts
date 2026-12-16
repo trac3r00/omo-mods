@@ -1,4 +1,4 @@
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 import { todosFromPayload, toolFailed, type TodoPhase } from "../dashboard/log.ts";
 
 const TODO_STATE_ENTRY = "senpi.todo-state";

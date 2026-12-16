@@ -106,7 +106,8 @@ available.
 ## 3. Open the requested artifact template directly
 
 Read and follow the **installed host `browser` skill**, including its readiness check, current native
-instructions, allowed engine, login handoff, and cleanup. Use its attached signed-in browser by default.
+instructions, allowed engine, login handoff, and cleanup. Follow the user's browser choice, then the
+`Browser:` line in the TX routing brief. Otherwise use the attached signed-in browser.
 If the host explicitly selects another browser tool, use that tool's documented API; never mix its
 selectors, IDs, or sessions with another engine.
 

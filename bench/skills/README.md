@@ -43,6 +43,12 @@ bun bench/skills/routing.ts --pin cpa/claude-opus-5-5 --only max-build,max-fast,
 `bun bench/skills/routing.ts --only max-qa --drop max-qa` leaves a skill out of the catalog; its `use` cases
 must then fail. Run it after changing the runner or the grading.
 
+`--groups core,productivity` builds the catalog a user with that skill-group choice sees (core is always in;
+membership is `skills/groups.json`). Without `--only` it runs only the units of the kept groups, so it shows
+whether routing among them still holds once the other groups are gone; with `--only` naming a unit of a group
+that is off, its `use` cases must fail like a `--drop` run. Results are written only where `--out` says.
+`test/core-skills.test.ts` checks that the catalog follows the choice without calling a model.
+
 `test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
 requests, or when a request has no recorded result, so a new or reworded case needs a rerun.
 

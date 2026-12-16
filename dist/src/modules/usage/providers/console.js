@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { omoAiRoot } from "../../../shared/paths.js";
-import { isRecord, readJson, writeJsonAtomic } from "../util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../../shared/data.js";
 export const ANTHROPIC_BILLING_URL = "https://platform.claude.com/settings/billing";
 export const ANTHROPIC_KEYS_URL = "https://platform.claude.com/settings/keys";
 export const OPENCODE_GO_CONSOLE_URL = "https://opencode.ai/console/go";

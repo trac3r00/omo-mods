@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { TaskActivity, TaskState } from "./collect.ts";
-import { isRecord, readJson } from "../usage/util.ts";
+import { isRecord, readJson } from "../../shared/data.ts";
 
 /** Merge native DAG nodes, including routes that failed before a child task existed. */
 export function addWorkflowTasks(tasks: Map<string, TaskActivity>, taskDir: string, now: number): void {

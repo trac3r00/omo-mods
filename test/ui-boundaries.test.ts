@@ -7,6 +7,7 @@ import { consoleSection } from "../src/modules/console/section.ts";
 import { parseJsonc, readSetupState } from "../src/modules/console/state.ts";
 import { cancellable, decodeImage, filename, image, saveImages } from "../src/modules/media/core.ts";
 import { generateImages, parseApiImages, parseCodexImages, type GenerationRequest } from "../src/modules/media/providers.ts";
+import { type MediaContext, mediaTools } from "../src/modules/media/index.ts";
 import { configPath, normalize, readRunnerConfig, sshTarget, writeRunnerConfig } from "../src/modules/runner/config.ts";
 import { readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/modules/runner/launch.ts";
 import { parseProbe, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
@@ -76,6 +77,22 @@ test.each(["codex", "grok", "openai"] as const)("image provider %s builds the se
 	let failedCalls = 0;
 	await expect(generateImages(request(provider), async () => { failedCalls++; return new Response("private", { status: 403 }); })).rejects.toThrow("403");
 	expect(failedCalls).toBe(1);
+});
+
+test("media_generate_image saves the generated image under the project's .omo/media", async () => {
+	const cwd = box();
+	const urls: string[] = [];
+	const tool = mediaTools({ fetcher: async (url) => { urls.push(url); return new Response(completed()); } }).find(({ name }) => name === "media_generate_image");
+	const ctx = { cwd, modelRegistry: {
+		authStorage: { read: async () => ({ type: "oauth" }) },
+		modelRuntime: { getAuth: async () => ({ auth: { apiKey: "fixture-key", headers: {} } }) },
+	} } as unknown as MediaContext;
+	const result = await tool?.execute("call", { provider: "codex", prompt: "fixture", filename: "fixture" }, new AbortController().signal, () => {}, ctx as never);
+	const { paths } = result?.details as { paths: string[] };
+	expect(urls).toEqual(["https://chatgpt.com/backend-api/codex/responses"]);
+	expect(paths).toHaveLength(1);
+	expect(paths[0]?.startsWith(join(cwd, ".omo", "media"))).toBe(true);
+	expect(readFileSync(paths[0] ?? "")).toEqual(Buffer.from(PNG, "base64"));
 });
 
 test("image cancellation unblocks stalled reads on the exact abort event", async () => {

@@ -1,4 +1,4 @@
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 import { todosFromPayload, toolFailed } from "../dashboard/log.js";
 const TODO_STATE_ENTRY = "senpi.todo-state";
 /** The todo list as OmO's todo tool will see it: the latest list written on the branch. */

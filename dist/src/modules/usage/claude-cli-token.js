@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isRecord } from "./util.js";
+import { isRecord } from "../../shared/data.js";
 const reader = {
     platform: process.platform,
     now: Date.now,
