@@ -100,7 +100,8 @@ not add gratuitous screens, integrations, images, or organizational changes.
 
 Read and follow the **installed host `browser` skill**, including its readiness
 check, current native instructions, allowed engine, login handoff, and cleanup.
-Use its attached signed-in browser by default. If the host explicitly selects
+Use its attached signed-in browser by default, or the one a `Browser:` line in
+a TX routing brief or the user names. If the host explicitly selects
 another browser tool, use that tool's documented API; never mix its selectors,
 IDs, or sessions with another engine.
 

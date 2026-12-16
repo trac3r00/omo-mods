@@ -6,6 +6,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
+import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser, type BrowserInventory } from "./browser.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
 import { withTxHighlight } from "./highlight.ts";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
@@ -106,7 +107,21 @@ export function connectorsFrom(tools: readonly ToolLike[]): SkillInfo[] {
 	}));
 }
 
-export async function routeRequest(request: string, catalog: TxCatalog, classify: (prompt: string) => Promise<string | undefined>): Promise<TxRoute & { readonly fallback?: string }> {
+/**
+ * The model and the rules may pick any browser skill, and each ships its own "prefer me" default. The browser policy
+ * overrides them: other browser skills are dropped and the policy's skill, when it has one, leads.
+ */
+function withBrowser<T extends TxRoute>(route: T, request: string, catalog: TxCatalog, explicit: readonly string[], browsers?: BrowserInventory): T {
+	const browser = routeBrowser(request, browsers ?? browserInventory(catalog.skills.map((s) => s.name)), explicit);
+	if (!browser) return route;
+	const browserSkills = new Set<string>(Object.values(BROWSER_SKILLS));
+	const chosen = browser.choice && browser.choice !== "webview" ? BROWSER_SKILLS[browser.choice] : undefined;
+	const others = route.skills.filter((pick) => !browserSkills.has(pick.name));
+	const skills = explicit.length > 0 ? route.skills : [...(chosen ? [{ name: chosen, mode: null }] : []), ...others].slice(0, 3);
+	return { ...route, skills, browser };
+}
+
+export async function routeRequest(request: string, catalog: TxCatalog, classify: (prompt: string) => Promise<string | undefined>, browsers?: BrowserInventory): Promise<TxRoute & { readonly fallback?: string }> {
 	const explicit = explicitSkills(request);
 	let route: TxRoute & { fallback?: string } = ruleRoute(request, catalog);
 	try {
@@ -117,7 +132,8 @@ export async function routeRequest(request: string, catalog: TxCatalog, classify
 	} catch (error) {
 		route = { ...route, fallback: error instanceof Error ? error.message : String(error) };
 	}
-	return explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
+	const routed = explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" as const } : route;
+	return withBrowser(routed, request, catalog, explicit, browsers);
 }
 
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
@@ -136,6 +152,7 @@ const label = (route: TxRoute): string => [
 	route.tier,
 	...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
 	...(route.connectors.length ? [route.connectors.join(", ")] : []),
+	...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
 	route.via,
 ].join(" · ");
 
@@ -156,7 +173,7 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify: Classif
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), CLASSIFY_TIMEOUT_MS + 1_000);
 		const started = Date.now();
-		const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
+		const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal), browserInventory(catalog.skills.map((s) => s.name), probeBrowsers())).finally(() => clearTimeout(timer));
 		if (route.fallback) health.recordError("tx router", new Error(route.fallback));
 		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: match.request.slice(0, 500), ms: Date.now() - started, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route });
 		if (readConfig(ctx.agentDir).thinking !== false && !event.streamingBehavior) {

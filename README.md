@@ -268,6 +268,13 @@ OmO does, then hands the agent a routing brief:
   that can do it (read from the `task` tool) and whether it can run in parallel.
 - **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
   current library docs).
+- **Browser.** One policy replaces each browser skill's own "prefer me" default. A browser you name (`use ego-browser`,
+  `$aside-browser`, `Bun.WebView`) wins; "don't use Aside" or "ego-browser 말고" removes it. Otherwise Aside leads, then
+  ego-browser, the omowright `browser` skill and `Bun.WebView`, skipping any that is not installed or not running.
+  Signed-in work ("log in", "my account") stays on your own browser and, when none is usable, the brief tells the
+  agent to ask instead of using a headless one. Isolated work (scraping, a fresh profile, headless) never touches your
+  profile, and QA of a local build uses `Bun.WebView`, falling back to omowright. Prompts that are not browser work get
+  no browser line.
 - **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
   `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
   `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and

@@ -12,6 +12,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **One browser policy in TX.** The Aside, ego-browser and omowright skills each claimed to be the default browser.
+  TX now decides once: a browser you name wins, then Aside, ego-browser, omowright and `Bun.WebView` in that order,
+  skipping any that is missing or not running. Signed-in work never falls back to a headless browser (the agent
+  asks instead), isolated work never uses your profile, and local-build QA uses `Bun.WebView`. Other prompts are
+  untouched.
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for
   `ulw`; one that will not (code, paths, negations) stays plain, and `NO_COLOR` turns it off. An editor another
   extension set is kept and gets the same highlight.
