@@ -1,11 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
-import { accountRoutingRepairState, recipesCanApply, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
-import { REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
+import { accountRoutingRepairState, recipeVersions, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
+import { loadRecipes, REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
 import { applyHotfix, classify, HOTFIXES, revertHotfix } from "../src/modules/repair/hotfix.ts";
 import { trimAutoRepairLog } from "../src/modules/repair/auto.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
@@ -62,15 +62,35 @@ test("repair lifecycle preserves coverage and exact bytes across multiple files"
 	expect(tree(f.engineRoot)).toEqual(original);
 });
 
-test("startup skips the recipe catalog only when it cannot change the status", async () => {
-	expect([...REVIEWED_ENGINES].sort()).toEqual([...new Set(RECIPES.map((entry) => entry.engineVersion))].sort());
+test("each reviewed engine build loads exactly its catalog recipe", async () => {
+	expect(REVIEWED_ENGINES).toEqual(RECIPES.map((entry) => entry.engineVersion));
+	for (const reviewed of RECIPES) {
+		const f = fixture();
+		put(join(f.engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: reviewed.engineVersion }));
+		const loaded = await loadRecipes(f.engineRoot, f.stateRoot);
+		expect(loaded).toHaveLength(1);
+		expect(loaded[0]).toBe(reviewed);
+	}
+});
+
+test("lazily loaded recipes answer as the full catalog, including a journal from another engine build", async () => {
 	const f = fixture();
-	expect(recipesCanApply(f.engineRoot, [recipe.engineVersion], f.stateRoot)).toBe(true);
-	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(false);
+	expect(await loadRecipes(f.engineRoot, f.stateRoot)).toEqual([]);
 	expect(repairStatus({ ...f, recipes: [] })).toEqual(repairStatus({ ...f, recipes: RECIPES }));
-	await repair("apply", f);
-	expect(recipesCanApply(f.engineRoot, REVIEWED_ENGINES, f.stateRoot)).toBe(true);
-	expect(recipesCanApply(join(f.root, "missing"), REVIEWED_ENGINES, f.stateRoot)).toBe(true);
+	expect(recipeVersions(join(f.root, "missing"), f.stateRoot)).toEqual([]);
+	// An OmO update during an interrupted transaction: recovery still needs the journal build's recipe.
+	const reviewed = RECIPES.at(-1)!;
+	const file = reviewed.files.find((entry) => entry.path.startsWith("dist/") && entry.beforeSha256 !== null)!;
+	const root = realpathSync(f.engineRoot);
+	mkdirSync(dirname(join(root, file.path)), { recursive: true });
+	put(join(f.stateRoot, sha(root), "journal.json"), JSON.stringify({
+		format: 1, root, engineVersion: reviewed.engineVersion, aiVersion: reviewed.aiVersion, id: randomUUID(), phase: "applying",
+		files: [{ path: file.path, before: file.beforeSha256, after: file.afterSha256, mode: 0o644 }],
+	}));
+	expect(recipeVersions(f.engineRoot, f.stateRoot)).toEqual([recipe.engineVersion, reviewed.engineVersion]);
+	const lazy = repairStatus({ ...f, recipes: await loadRecipes(f.engineRoot, f.stateRoot) });
+	expect(lazy.state).toBe("recovery-needed");
+	expect(lazy).toEqual(repairStatus({ ...f, recipes: RECIPES }));
 });
 
 test.each(["version", "dependency", "hash", "escape", "symlink", "duplicate", "output", "syntax", "state"] as const)(

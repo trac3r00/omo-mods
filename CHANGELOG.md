@@ -47,6 +47,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.
   `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
   `docs/releasing.md` use the `sh` form. `| bash` keeps working.
+- **Leaner repair loading.** Session startup and `omo-mods repair` import only the reviewed recipe for the installed
+  OmO build, plus the build an unfinished repair transaction names, instead of every recipe (about 790 KB less code
+  on a reviewed install; `omo-mods repair` on an unreviewed build loads none). Status, apply, recover and revert
+  results are unchanged.
 
 ### Fixed
 
