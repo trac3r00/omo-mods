@@ -256,23 +256,34 @@ battery. The commands are there for when you want to steer.
 
 ### tx: the TX keyword, a smarter ultrawork
 
-Write `TX` anywhere in a message (`TX 로그인 버그 고쳐줘`, `QA this release TX`) and omo-mods routes it before OmO
-sees it:
+Write `TX` anywhere in a message (`TX 로그인 버그 고쳐줘`, `QA this release TX`) and omo-mods reads the request before
+OmO does, then hands the agent a routing brief:
 
-- **Right skill.** A fast model on the session's own provider, never another one (or `model` in `~/.omo/agent/omo-mods/tx.json`, as
-  `provider/id`) reads your installed skill descriptions and picks one skill and mode. When it does not answer
-  within 8 seconds, keyword rules pick instead. A skill you name yourself (`TX $max-qa …`) is kept. The message
-  becomes `$<skill> <mode> <request>`, so OmO loads the skill natively.
-- **Right tokens.** ULW attaches its full directive (about 34 KB) to every request. TX sizes the guidance to the
-  task: `quick` (a question or one-spot edit) adds a few lines, `standard` a short delivery contract, and `heavy`
-  (a new module, a migration, a cross-cutting refactor) also loads OmO's own `ultrawork` skill, so heavy work
-  keeps full ULW rigor.
-- **Right thinking.** Thinking goes to low, medium or high for the turn and returns to your level when it ends;
-  `"thinking": false` in `tx.json` turns that off.
+- **Intent.** One sentence on the outcome you want, with the scope and limits you stated ("report problems, do not
+  fix them").
+- **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
+  message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
+  (`TX $max-qa …`) wins.
+- **Subagents.** For standard and heavy work, up to five parts worth delegating, each with the cheapest OmO category
+  that can do it (read from the `task` tool) and whether it can run in parallel.
+- **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
+  current library docs).
+- **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
+  `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
+  `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and
+  returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
 
-A notice such as `TX → max-qa dft · standard · model` shows what was chosen. `TX` must be upper case and stand
-alone: `tx`, `TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it
-off for that message. Messages from other extensions and agents are never routed.
+The brief is a draft from a fast model: the agent checks it against the code and the request and drops what does not
+fit. The router tries, in order, `model` from `~/.omo/agent/omo-mods/tx.json` (`provider/id`), small models of
+the session model's family on the session's provider (Haiku for a Claude session), other small models there, then
+the session model itself; a refusal such as a quota error moves to the next, and it never leaves the session's
+provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
+with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds.
+
+A notice such as `TX → browser + max-qa · standard · model` shows the choice, and `~/.omo/agent/omo-mods/tx/last.json`
+keeps the last decision with its reason and any router failure. `TX` must be upper case and stand alone: `tx`,
+`TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it off for that message.
+Messages from other extensions and agents are never routed.
 
 ### Runtime repairs: temporary Claude and Codex fixes
 

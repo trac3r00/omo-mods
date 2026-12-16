@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -6,10 +6,13 @@ import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
-import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxRoute } from "./route.ts";
+import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
 
-const CLASSIFY_TIMEOUT_MS = 8_000;
-const FAST = /haiku|flash|mini|nano|lite|small|spark/i;
+const CLASSIFY_TIMEOUT_MS = 10_000;
+/** Small-model names as whole id parts, so "gemini" never reads as "mini". */
+const FAST = /(?:^|[-_/.])(?:haiku|flash|mini|nano|lite|small|spark)(?=$|[-_/.\d])/i;
+const GENERIC_MCP = new Set(["mcp_list_resources", "mcp_read_resource"]);
+const MAX_GROUP_TOOLS = 6;
 
 type Classify = (prompt: string, ctx: ExtensionContext, signal: AbortSignal) => Promise<string | undefined>;
 
@@ -22,41 +25,113 @@ function readConfig(agentDir: string): TxConfig {
 	} catch { return {}; }
 }
 
+const family = (id: string): string => id.split("/").pop()!.split("-")[0]!.toLowerCase();
+
 /**
- * `tx.json` `model` ("provider/id") wins; otherwise a fast model on the session's own provider, then the session model.
- * Never another provider: that could move a subscription session onto a paid API.
+ * Router models in the order they are tried: `tx.json` `model` ("provider/id"), fast models of the session model's
+ * family on its provider, other fast models on that provider, then the session model. A refusal (quota, outage) moves
+ * to the next. Never another provider: that could move a subscription session onto a paid API.
  */
-export function pickModel(ctx: Pick<ExtensionContext, "model" | "modelRegistry">, configured?: string): Model<Api> | undefined {
+export function routerModels(ctx: Pick<ExtensionContext, "model" | "modelRegistry">, configured?: string): Model<Api>[] {
 	const available = ctx.modelRegistry.getAvailable();
+	const out: Model<Api>[] = [];
+	const add = (m: Model<Api> | undefined) => { if (m && !out.some((o) => o.provider === m.provider && o.id === m.id)) out.push(m); };
 	if (configured) {
 		const [provider, ...rest] = configured.split("/");
-		const found = available.find((m) => m.provider === provider && m.id === rest.join("/"));
-		if (found) return found;
+		add(available.find((m) => m.provider === provider && m.id === rest.join("/")));
 	}
-	return available.find((m) => m.provider === ctx.model?.provider && FAST.test(m.id)) ?? ctx.model;
+	const session = ctx.model;
+	const fast = available.filter((m) => m.provider === session?.provider && FAST.test(m.id));
+	for (const m of fast) if (session && family(m.id) === family(session.id)) add(m);
+	for (const m of fast) add(m);
+	add(session);
+	return out;
 }
 
 const modelClassify: Classify = async (prompt, ctx, signal) => {
-	const model = pickModel(ctx, readConfig(ctx.agentDir).model);
-	if (!model) return undefined;
-	const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
-		messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
-	}, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 300, transport: "sse" });
-	if (result.stopReason === "error" || result.stopReason === "aborted") return undefined;
-	return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+	const models = routerModels(ctx, readConfig(ctx.agentDir).model);
+	if (models.length === 0) throw new Error("no model available for the router");
+	const refusals: string[] = [];
+	for (const model of models) {
+		if (signal.aborted) break;
+		try {
+			const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
+				messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
+			}, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 1_600, transport: "sse" });
+			if (result.stopReason !== "error" && result.stopReason !== "aborted") return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+			refusals.push(`${model.provider}/${model.id}: ${result.errorMessage?.slice(0, 160) ?? result.stopReason}`);
+		} catch (error) {
+			refusals.push(`${model.provider}/${model.id}: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`);
+		}
+	}
+	throw new Error(`no router model answered: ${refusals.join("; ") || "timed out"}`);
 };
 
-export async function routeRequest(request: string, skills: readonly SkillInfo[], classify: (prompt: string) => Promise<string | undefined>): Promise<TxRoute> {
+interface ToolLike { readonly name: string; readonly description?: string; readonly namespace?: { name: string; description?: string }; readonly searchGroup?: string; readonly exposure?: string }
+
+/** Categories as the `task` tool lists them ("- name: description" lines after "Available categories"). */
+export function categoriesFrom(tools: readonly ToolLike[]): SkillInfo[] {
+	const description = tools.find((t) => t.name === "task")?.description ?? "";
+	const start = description.indexOf("Available categories");
+	if (start < 0) return [];
+	const out: SkillInfo[] = [];
+	for (const match of description.slice(start).matchAll(/^\s*- ([a-z][\w-]*): (.+)$/gm)) out.push({ name: match[1]!, description: match[2]! });
+	return out;
+}
+
+/**
+ * MCP servers (`mcp_<server>_<tool>`, or a namespace) and deferred extension tools by search group; core tools are
+ * always there and not listed.
+ */
+export function connectorsFrom(tools: readonly ToolLike[]): SkillInfo[] {
+	const groups = new Map<string, { description: string; tools: string[] }>();
+	for (const tool of tools) {
+		if (GENERIC_MCP.has(tool.name)) continue;
+		const mcp = /^mcp_{1,2}([^_]+)_/.exec(tool.name)?.[1];
+		const key = tool.namespace?.name ?? (mcp ? `mcp_${mcp}` : tool.exposure === "search" ? tool.searchGroup : undefined);
+		if (!key) continue;
+		const group = groups.get(key) ?? { description: tool.namespace?.description ?? "", tools: [] };
+		group.tools.push(tool.name);
+		groups.set(key, group);
+	}
+	return [...groups].map(([name, g]) => ({
+		name,
+		description: `${g.description ? `${g.description} ` : ""}tools: ${g.tools.slice(0, MAX_GROUP_TOOLS).join(", ")}${g.tools.length > MAX_GROUP_TOOLS ? ", ..." : ""}`,
+	}));
+}
+
+export async function routeRequest(request: string, catalog: TxCatalog, classify: (prompt: string) => Promise<string | undefined>): Promise<TxRoute & { readonly fallback?: string }> {
 	const explicit = explicitSkills(request);
-	const fallback = ruleRoute(request, skills);
-	if (explicit.length > 0) return { ...fallback, skill: explicit[0]!, mode: null, reason: "skill named in the request", via: "explicit" };
+	let route: TxRoute & { fallback?: string } = ruleRoute(request, catalog);
 	try {
-		const raw = await classify(classifierPrompt(request, skills));
-		return (raw && parseRoute(raw, skills)) || fallback;
-	} catch {
-		return fallback;
+		const raw = await classify(classifierPrompt(request, catalog));
+		const parsed = raw ? parseRoute(raw, catalog) : undefined;
+		if (parsed) route = parsed;
+		else route = { ...route, fallback: raw ? `unreadable router reply: ${raw.slice(0, 160)}` : "empty router reply" };
+	} catch (error) {
+		route = { ...route, fallback: error instanceof Error ? error.message : String(error) };
+	}
+	return explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
+}
+
+/** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
+function recordDecision(agentDir: string, entry: Record<string, unknown>): void {
+	try {
+		const dir = join(extensionDataDir(agentDir), "tx");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "last.json"), `${JSON.stringify(entry, null, 2)}\n`);
+	} catch (error) {
+		health.recordError("tx decision record", error);
 	}
 }
+
+const label = (route: TxRoute): string => [
+	route.skills.length ? route.skills.map((s) => s.mode ? `${s.name} ${s.mode}` : s.name).join(" + ") : "no skill",
+	route.tier,
+	...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
+	...(route.connectors.length ? [route.connectors.join(", ")] : []),
+	route.via,
+].join(" · ");
 
 export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify: Classify = modelClassify): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
@@ -66,21 +141,26 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify: Classif
 		if (event.attribution === "agent" || event.text.startsWith("/")) return { action: "continue" };
 		const match = detectTx(event.text);
 		if (!match || !match.request) return { action: "continue" };
-		const skills: SkillInfo[] = pi.getCommands()
-			.filter((c) => c.source === "skill")
-			.map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" }));
+		const tools = pi.getAllTools() as readonly ToolLike[];
+		const catalog: TxCatalog = {
+			skills: pi.getCommands().filter((c) => c.source === "skill").map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" })),
+			categories: categoriesFrom(tools),
+			connectors: connectorsFrom(tools),
+		};
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), CLASSIFY_TIMEOUT_MS + 1_000);
-		const route = await routeRequest(match.request, skills, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
-		const config = readConfig(ctx.agentDir);
-		if (config.thinking !== false && !event.streamingBehavior) {
+		const started = Date.now();
+		const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
+		if (route.fallback) health.recordError("tx router", new Error(route.fallback));
+		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: match.request.slice(0, 500), ms: Date.now() - started, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route });
+		if (readConfig(ctx.agentDir).thinking !== false && !event.streamingBehavior) {
 			const level = THINKING[route.tier];
 			if (ctx.thinkingLevel !== level) {
 				restore ??= ctx.thinkingLevel as typeof restore;
 				pi.setThinkingLevel(level);
 			}
 		}
-		ctx.ui.notify(`TX → ${route.skill ?? "no skill"}${route.mode ? ` ${route.mode}` : ""} · ${route.tier} · ${route.via}`, "info");
+		ctx.ui.notify(`TX → ${label(route)}`, "info");
 		return { action: "transform", text: composeMessage(match.request, route, explicitSkills(match.request)), images: event.images };
 	});
 

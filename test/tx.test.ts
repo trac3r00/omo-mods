@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { detectTx, explicitSkills } from "../src/modules/tx/detect.ts";
-import { composeMessage, parseRoute, ruleRoute, type SkillInfo } from "../src/modules/tx/route.ts";
-import txModule, { pickModel, routeRequest } from "../src/modules/tx/index.ts";
+import { composeMessage, parseRoute, ruleRoute, type SkillInfo, type TxCatalog, type TxRoute } from "../src/modules/tx/route.ts";
+import txModule, { categoriesFrom, connectorsFrom, routeRequest, routerModels } from "../src/modules/tx/index.ts";
 
 const SKILLS: SkillInfo[] = [
 	{ name: "max-build", description: "Build and verify a finished deliverable end to end." },
@@ -10,6 +10,18 @@ const SKILLS: SkillInfo[] = [
 	{ name: "notes", description: "Look up Notion or Obsidian notes." },
 	{ name: "ultrawork", description: "The binding ultrawork directive." },
 ];
+const TOOLS = [
+	{ name: "read", description: "Read a file", exposure: "direct" },
+	{ name: "task", description: "Spawn a child.\n- category routes to the category worker. Available categories:\n  - quick: Trivial tasks\n  - deep: Deep lane for one goal\n  - visual-engineering: UI work" },
+	{ name: "mcp__notion__search", description: "Search Notion", namespace: { name: "mcp__notion", description: "Notion workspace" }, exposure: "search" },
+	{ name: "mcp__notion__fetch", description: "Fetch a page", namespace: { name: "mcp__notion", description: "Notion workspace" }, exposure: "search" },
+	{ name: "media_ocr", description: "OCR an image", exposure: "search", searchGroup: "media" },
+	{ name: "mcp_context7_query-docs", description: "Query library docs", exposure: "direct" },
+	{ name: "mcp_context7_resolve-library-id", description: "Resolve a library", exposure: "direct" },
+	{ name: "mcp_list_resources", description: "List MCP resources", exposure: "direct" },
+];
+const CATALOG: TxCatalog = { skills: SKILLS, categories: categoriesFrom(TOOLS), connectors: connectorsFrom(TOOLS) };
+const route = (r: Partial<TxRoute>): TxRoute => ({ intent: "", skills: [], tier: "standard", delegation: [], connectors: [], reason: "", via: "model", ...r });
 
 test.each([
 	["TX 로그인 버그 고쳐줘", "로그인 버그 고쳐줘"],
@@ -47,39 +59,97 @@ test("leading skill tokens the user typed are kept as explicit", () => {
 	expect(explicitSkills("check the $max-qa skill")).toEqual([]);
 });
 
+test("categories come from the task tool and connectors group MCP servers and deferred tools, not core tools", () => {
+	expect(CATALOG.categories.map((c) => c.name)).toEqual(["quick", "deep", "visual-engineering"]);
+	expect(CATALOG.connectors.map((c) => c.name)).toEqual(["mcp__notion", "media", "mcp_context7"]);
+	expect(CATALOG.connectors[2]!.description).toBe("tools: mcp_context7_query-docs, mcp_context7_resolve-library-id");
+	expect(CATALOG.connectors[0]!.description).toBe("Notion workspace tools: mcp__notion__search, mcp__notion__fetch");
+});
+
 test("rules pick specific intents before the build catch-all and size the tier", () => {
-	expect(ruleRoute("이 PR 마무리하고 커밋해줘", SKILLS)).toMatchObject({ skill: "finish-pr", tier: "standard", via: "rules" });
-	expect(ruleRoute("워크트리 정리해줘", SKILLS)).toMatchObject({ skill: "finish-pr", mode: "cleanup" });
-	expect(ruleRoute("결제 모듈 전체를 새 아키텍처로 마이그레이션해줘", SKILLS)).toMatchObject({ skill: "max-build", tier: "heavy" });
-	expect(ruleRoute("이 함수 뭐 하는 거야?", SKILLS)).toMatchObject({ skill: null, tier: "quick" });
-	expect(ruleRoute("노션에서 온보딩 문서 찾아줘", [...SKILLS].filter((s) => s.name !== "notes")).skill).not.toBe("notes");
+	expect(ruleRoute("이 PR 마무리하고 커밋해줘", CATALOG)).toMatchObject({ skills: [{ name: "finish-pr" }], tier: "standard", via: "rules" });
+	expect(ruleRoute("워크트리 정리해줘", CATALOG)).toMatchObject({ skills: [{ name: "finish-pr", mode: "cleanup" }] });
+	expect(ruleRoute("결제 모듈 전체를 새 아키텍처로 마이그레이션해줘", CATALOG)).toMatchObject({ skills: [{ name: "max-build" }], tier: "heavy" });
+	expect(ruleRoute("이 함수 뭐 하는 거야?", CATALOG)).toMatchObject({ skills: [], tier: "quick" });
+	expect(ruleRoute("노션에서 온보딩 문서 찾아줘", { skills: SKILLS.filter((s) => s.name !== "notes") }).skills).toEqual([]);
 });
 
-test("model replies are validated against the installed skills", () => {
-	expect(parseRoute('```json\n{"skill":"max-qa","mode":"dft","tier":"standard","reason":"journey QA"}\n```', SKILLS))
-		.toMatchObject({ skill: "max-qa", mode: "dft", tier: "standard", via: "model" });
-	expect(parseRoute('{"skill":"rm-rf","mode":"x","tier":"quick"}', SKILLS)).toMatchObject({ skill: null, mode: null, tier: "quick" });
-	expect(parseRoute('{"skill":"max-qa","mode":"dft; drop","tier":"standard"}', SKILLS)?.mode).toBeNull();
-	expect(parseRoute('{"skill":"max-qa","tier":"extreme"}', SKILLS)).toBeUndefined();
-	expect(parseRoute("not json", SKILLS)).toBeUndefined();
+test("a model brief is validated against what is installed", () => {
+	const parsed = parseRoute(JSON.stringify({
+		intent: "  Ship journey QA for signup  ",
+		skills: [{ name: "max-qa", mode: "dft" }, { name: "rm-rf", mode: null }, { name: "ultrawork" }, "notes", { name: "max-qa", mode: "loe" }, { name: "max-build", mode: "x; drop" }],
+		tier: "standard",
+		delegation: [{ part: "drive signup in the browser", category: "visual-engineering", parallel: true }, { part: "x", category: "made-up" }, { part: "", category: "quick" }],
+		connectors: ["mcp__notion", "mcp__evil", "mcp__notion"],
+		reason: "journey QA",
+	}), CATALOG);
+	expect(parsed).toEqual({
+		intent: "Ship journey QA for signup",
+		skills: [{ name: "max-qa", mode: "dft" }, { name: "notes", mode: null }, { name: "max-build", mode: null }],
+		tier: "standard",
+		delegation: [{ part: "drive signup in the browser", category: "visual-engineering", parallel: true }],
+		connectors: ["mcp__notion"],
+		reason: "journey QA",
+		via: "model",
+	});
+	expect(parseRoute('{"skills":[],"tier":"quick","delegation":[{"part":"a","category":"quick"}]}', CATALOG)?.delegation).toEqual([]);
+	expect(parseRoute('{"skills":[],"tier":"extreme"}', CATALOG)).toBeUndefined();
+	expect(parseRoute("not json", CATALOG)).toBeUndefined();
 });
 
-test("the composed message leads with skill tokens and loads ultrawork only for heavy work", () => {
-	const heavy = composeMessage("rewrite auth", { skill: "max-build", mode: null, tier: "heavy", reason: "", via: "model" }, []);
-	expect(heavy.startsWith("$ultrawork $max-build rewrite auth\n")).toBe(true);
-	const quick = composeMessage("what is this?", { skill: null, mode: null, tier: "quick", reason: "", via: "rules" }, []);
+test("the composed message loads every chosen skill, ultrawork first only for heavy work, then the brief", () => {
+	const heavy = composeMessage("rewrite auth", route({ tier: "heavy", intent: "Rewrite auth", skills: [{ name: "max-build", mode: null }, { name: "max-qa", mode: "dft" }], delegation: [{ part: "UI flow", category: "visual-engineering", parallel: true }], connectors: ["mcp__notion"] }), []);
+	expect(heavy.startsWith("$ultrawork $max-build $max-qa dft rewrite auth\n")).toBe(true);
+	expect(heavy).toContain("Intent: Rewrite auth");
+	expect(heavy).toContain("- UI flow -> category visual-engineering, parallel");
+	expect(heavy).toContain("Connectors to use: mcp__notion");
+	const quick = composeMessage("what is this?", route({ tier: "quick", via: "rules" }), []);
 	expect(quick.startsWith("what is this?\n")).toBe(true);
 	expect(quick).not.toContain("$ultrawork");
-	const moded = composeMessage("check signup", { skill: "max-qa", mode: "dft", tier: "standard", reason: "", via: "model" }, []);
-	expect(moded.startsWith("$max-qa dft check signup\n")).toBe(true);
-	const explicit = composeMessage("$notes find it", { skill: "notes", mode: null, tier: "quick", reason: "", via: "explicit" }, ["notes"]);
+	expect(quick).not.toContain("Routing brief");
+	const explicit = composeMessage("$notes find it", route({ tier: "quick", skills: [{ name: "notes", mode: null }], via: "explicit" }), ["notes"]);
 	expect(explicit.startsWith("$notes find it\n")).toBe(true);
 });
 
-test("routing falls back to rules when the classifier fails or answers garbage", async () => {
-	expect(await routeRequest("테스트가 너무 느려", SKILLS, async () => { throw new Error("offline"); })).toMatchObject({ via: "rules" });
-	expect(await routeRequest("QA this release", SKILLS, async () => "I think max-qa")).toMatchObject({ skill: "max-qa", via: "rules" });
-	expect(await routeRequest("$notes onboarding", SKILLS, async () => '{"skill":"max-build","tier":"heavy"}')).toMatchObject({ skill: "notes", via: "explicit" });
+test("routing falls back to rules when the classifier fails, and a skill the user named wins", async () => {
+	expect(await routeRequest("테스트가 너무 느려", CATALOG, async () => { throw new Error("offline"); })).toMatchObject({ via: "rules" });
+	expect(await routeRequest("QA this release", CATALOG, async () => "I think max-qa")).toMatchObject({ skills: [{ name: "max-qa" }], via: "rules" });
+	expect(await routeRequest("$notes onboarding", CATALOG, async () => '{"skills":[{"name":"max-build"}],"tier":"heavy","intent":"find onboarding"}'))
+		.toMatchObject({ skills: [{ name: "notes", mode: null }], tier: "heavy", intent: "find onboarding", via: "explicit" });
+});
+
+const m = (provider: string, id: string) => ({ provider, id }) as any;
+const ids = (models: any[]) => models.map((x) => `${x.provider}/${x.id}`);
+
+test("router models: same family fast model first, then other fast ones on that provider, then the session model; never another provider", () => {
+	const session = m("cpa", "claude-opus-5-5");
+	const available = [m("cpa", "agy/gemini-4-carbon"), m("cpa", "gemini-4-flash"), m("cpa", "claude-haiku-5-5"), m("anthropic", "claude-haiku-5"), m("cpa", "gpt-6-mini"), session];
+	expect(ids(routerModels({ model: session, modelRegistry: { getAvailable: () => available } as any })))
+		.toEqual(["cpa/claude-haiku-5-5", "cpa/gemini-4-flash", "cpa/gpt-6-mini", "cpa/claude-opus-5-5"]);
+	expect(ids(routerModels({ model: session, modelRegistry: { getAvailable: () => available } as any }, "anthropic/claude-haiku-5"))[0]).toBe("anthropic/claude-haiku-5");
+});
+
+test("a refused router model (quota) falls through to the next one instead of dropping to rules", async () => {
+	const { pi, ctx, handlers } = fakePi();
+	const tried: string[] = [];
+	const session = m("cpa", "claude-opus-5-5");
+	Object.assign(ctx, {
+		model: session,
+		modelRegistry: {
+			getAvailable: () => [m("cpa", "claude-haiku-5-5"), session],
+			modelRuntime: {
+				completeSimple: async (model: any) => {
+					tried.push(model.id);
+					if (model.id === "claude-haiku-5-5") return { stopReason: "error", errorMessage: "429 quota reached", content: [] };
+					return { stopReason: "stop", content: [{ type: "text", text: '{"intent":"x","skills":[{"name":"max-qa","mode":"dft"}],"tier":"standard"}' }] };
+				},
+			},
+		},
+	});
+	txModule(pi as any);
+	const result = await handlers.get("input")!({ text: "TX QA the signup flow", source: "interactive", attribution: "user" }, ctx) as { text: string };
+	expect(tried).toEqual(["claude-haiku-5-5", "claude-opus-5-5"]);
+	expect(result.text.startsWith("$max-qa dft QA the signup flow\n")).toBe(true);
 });
 
 function fakePi() {
@@ -89,23 +159,30 @@ function fakePi() {
 	const pi = {
 		on: (event: string, handler: (event: any, ctx: any) => unknown) => handlers.set(event, handler),
 		getCommands: () => SKILLS.map((s) => ({ name: `skill:${s.name}`, description: s.description, source: "skill" })).concat([{ name: "mods", description: "x", source: "extension" } as any]),
+		getAllTools: () => TOOLS,
 		setThinkingLevel: (level: string) => thinking.push(level),
 	};
 	const ctx = { agentDir: "/nonexistent-agent-dir", thinkingLevel: "medium", ui: { notify: (text: string) => notes.push(text) } };
 	return { pi, ctx, handlers, thinking, notes };
 }
 
-test("the input hook rewrites a TX message, raises thinking for heavy work and restores it after the turn", async () => {
+test("the input hook rewrites a TX message with the brief, raises thinking for heavy work and restores it after the turn", async () => {
 	const { pi, ctx, handlers, thinking, notes } = fakePi();
 	const prompts: string[] = [];
-	txModule(pi as any, undefined, async (prompt) => { prompts.push(prompt); return '{"skill":"max-build","mode":null,"tier":"heavy","reason":"new module"}'; });
+	txModule(pi as any, undefined, async (prompt) => {
+		prompts.push(prompt);
+		return JSON.stringify({ intent: "New payment module", skills: [{ name: "max-build" }], tier: "heavy", delegation: [{ part: "checkout UI", category: "visual-engineering", parallel: true }, { part: "ledger service", category: "deep", parallel: true }], connectors: ["mcp__notion"], reason: "new module" });
+	});
 	const result = await handlers.get("input")!({ text: "TX 결제 모듈 새로 설계해서 만들어줘", source: "interactive", attribution: "user" }, ctx) as { action: string; text: string };
 	expect(result.action).toBe("transform");
 	expect(result.text.startsWith("$ultrawork $max-build 결제 모듈 새로 설계해서 만들어줘\n")).toBe(true);
+	expect(result.text).toContain("- ledger service -> category deep, parallel");
 	expect(prompts[0]).toContain("- max-build:");
+	expect(prompts[0]).toContain("- visual-engineering: UI work");
+	expect(prompts[0]).toContain("- mcp__notion: Notion workspace");
 	expect(prompts[0]).not.toContain("- mods:");
 	expect(thinking).toEqual(["high"]);
-	expect(notes[0]).toBe("TX → max-build · heavy · model");
+	expect(notes[0]).toBe("TX → max-build · heavy · 2 subagent parts · mcp__notion · model");
 	await handlers.get("agent_end")!({}, ctx);
 	expect(thinking).toEqual(["high", "medium"]);
 });
@@ -121,13 +198,4 @@ test("the input hook leaves other messages and non-user sources alone", async ()
 	expect(await input({ text: "/mods TX", source: "interactive", attribution: "user" }, ctx)).toEqual({ action: "continue" });
 	expect(calls).toBe(0);
 	expect(thinking).toEqual([]);
-});
-
-test("the classifier stays on the session's provider so a subscription session never moves to a paid API", () => {
-	const m = (provider: string, id: string) => ({ provider, id }) as any;
-	const session = m("cpa", "claude-opus-5-5");
-	const registry = (models: any[]) => ({ getAvailable: () => models });
-	expect(pickModel({ model: session, modelRegistry: registry([m("anthropic", "claude-haiku-5"), m("cpa", "claude-haiku-5")]) as any })).toMatchObject({ provider: "cpa", id: "claude-haiku-5" });
-	expect(pickModel({ model: session, modelRegistry: registry([m("anthropic", "claude-haiku-5"), session]) as any })).toBe(session);
-	expect(pickModel({ model: session, modelRegistry: registry([m("openai", "gpt-mini"), session]) as any }, "openai/gpt-mini")).toMatchObject({ provider: "openai" });
 });

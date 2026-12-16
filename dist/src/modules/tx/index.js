@@ -1,11 +1,14 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
-const CLASSIFY_TIMEOUT_MS = 8_000;
-const FAST = /haiku|flash|mini|nano|lite|small|spark/i;
+const CLASSIFY_TIMEOUT_MS = 10_000;
+/** Small-model names as whole id parts, so "gemini" never reads as "mini". */
+const FAST = /(?:^|[-_/.])(?:haiku|flash|mini|nano|lite|small|spark)(?=$|[-_/.\d])/i;
+const GENERIC_MCP = new Set(["mcp_list_resources", "mcp_read_resource"]);
+const MAX_GROUP_TOOLS = 6;
 function readConfig(agentDir) {
     try {
         const raw = JSON.parse(readFileSync(join(extensionDataDir(agentDir), "tx.json"), "utf8"));
@@ -15,44 +18,120 @@ function readConfig(agentDir) {
         return {};
     }
 }
+const family = (id) => id.split("/").pop().split("-")[0].toLowerCase();
 /**
- * `tx.json` `model` ("provider/id") wins; otherwise a fast model on the session's own provider, then the session model.
- * Never another provider: that could move a subscription session onto a paid API.
+ * Router models in the order they are tried: `tx.json` `model` ("provider/id"), fast models of the session model's
+ * family on its provider, other fast models on that provider, then the session model. A refusal (quota, outage) moves
+ * to the next. Never another provider: that could move a subscription session onto a paid API.
  */
-export function pickModel(ctx, configured) {
+export function routerModels(ctx, configured) {
     const available = ctx.modelRegistry.getAvailable();
+    const out = [];
+    const add = (m) => { if (m && !out.some((o) => o.provider === m.provider && o.id === m.id))
+        out.push(m); };
     if (configured) {
         const [provider, ...rest] = configured.split("/");
-        const found = available.find((m) => m.provider === provider && m.id === rest.join("/"));
-        if (found)
-            return found;
+        add(available.find((m) => m.provider === provider && m.id === rest.join("/")));
     }
-    return available.find((m) => m.provider === ctx.model?.provider && FAST.test(m.id)) ?? ctx.model;
+    const session = ctx.model;
+    const fast = available.filter((m) => m.provider === session?.provider && FAST.test(m.id));
+    for (const m of fast)
+        if (session && family(m.id) === family(session.id))
+            add(m);
+    for (const m of fast)
+        add(m);
+    add(session);
+    return out;
 }
 const modelClassify = async (prompt, ctx, signal) => {
-    const model = pickModel(ctx, readConfig(ctx.agentDir).model);
-    if (!model)
-        return undefined;
-    const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
-        messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
-    }, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 300, transport: "sse" });
-    if (result.stopReason === "error" || result.stopReason === "aborted")
-        return undefined;
-    return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
-};
-export async function routeRequest(request, skills, classify) {
-    const explicit = explicitSkills(request);
-    const fallback = ruleRoute(request, skills);
-    if (explicit.length > 0)
-        return { ...fallback, skill: explicit[0], mode: null, reason: "skill named in the request", via: "explicit" };
-    try {
-        const raw = await classify(classifierPrompt(request, skills));
-        return (raw && parseRoute(raw, skills)) || fallback;
+    const models = routerModels(ctx, readConfig(ctx.agentDir).model);
+    if (models.length === 0)
+        throw new Error("no model available for the router");
+    const refusals = [];
+    for (const model of models) {
+        if (signal.aborted)
+            break;
+        try {
+            const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
+                messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
+            }, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 1_600, transport: "sse" });
+            if (result.stopReason !== "error" && result.stopReason !== "aborted")
+                return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+            refusals.push(`${model.provider}/${model.id}: ${result.errorMessage?.slice(0, 160) ?? result.stopReason}`);
+        }
+        catch (error) {
+            refusals.push(`${model.provider}/${model.id}: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`);
+        }
     }
-    catch {
-        return fallback;
+    throw new Error(`no router model answered: ${refusals.join("; ") || "timed out"}`);
+};
+/** Categories as the `task` tool lists them ("- name: description" lines after "Available categories"). */
+export function categoriesFrom(tools) {
+    const description = tools.find((t) => t.name === "task")?.description ?? "";
+    const start = description.indexOf("Available categories");
+    if (start < 0)
+        return [];
+    const out = [];
+    for (const match of description.slice(start).matchAll(/^\s*- ([a-z][\w-]*): (.+)$/gm))
+        out.push({ name: match[1], description: match[2] });
+    return out;
+}
+/**
+ * MCP servers (`mcp_<server>_<tool>`, or a namespace) and deferred extension tools by search group; core tools are
+ * always there and not listed.
+ */
+export function connectorsFrom(tools) {
+    const groups = new Map();
+    for (const tool of tools) {
+        if (GENERIC_MCP.has(tool.name))
+            continue;
+        const mcp = /^mcp_{1,2}([^_]+)_/.exec(tool.name)?.[1];
+        const key = tool.namespace?.name ?? (mcp ? `mcp_${mcp}` : tool.exposure === "search" ? tool.searchGroup : undefined);
+        if (!key)
+            continue;
+        const group = groups.get(key) ?? { description: tool.namespace?.description ?? "", tools: [] };
+        group.tools.push(tool.name);
+        groups.set(key, group);
+    }
+    return [...groups].map(([name, g]) => ({
+        name,
+        description: `${g.description ? `${g.description} ` : ""}tools: ${g.tools.slice(0, MAX_GROUP_TOOLS).join(", ")}${g.tools.length > MAX_GROUP_TOOLS ? ", ..." : ""}`,
+    }));
+}
+export async function routeRequest(request, catalog, classify) {
+    const explicit = explicitSkills(request);
+    let route = ruleRoute(request, catalog);
+    try {
+        const raw = await classify(classifierPrompt(request, catalog));
+        const parsed = raw ? parseRoute(raw, catalog) : undefined;
+        if (parsed)
+            route = parsed;
+        else
+            route = { ...route, fallback: raw ? `unreadable router reply: ${raw.slice(0, 160)}` : "empty router reply" };
+    }
+    catch (error) {
+        route = { ...route, fallback: error instanceof Error ? error.message : String(error) };
+    }
+    return explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
+}
+/** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
+function recordDecision(agentDir, entry) {
+    try {
+        const dir = join(extensionDataDir(agentDir), "tx");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "last.json"), `${JSON.stringify(entry, null, 2)}\n`);
+    }
+    catch (error) {
+        health.recordError("tx decision record", error);
     }
 }
+const label = (route) => [
+    route.skills.length ? route.skills.map((s) => s.mode ? `${s.name} ${s.mode}` : s.name).join(" + ") : "no skill",
+    route.tier,
+    ...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
+    ...(route.connectors.length ? [route.connectors.join(", ")] : []),
+    route.via,
+].join(" · ");
 export default function txModule(pi, _hub, classify = modelClassify) {
     let restore;
     pi.on("input", async (event, ctx) => {
@@ -63,21 +142,27 @@ export default function txModule(pi, _hub, classify = modelClassify) {
         const match = detectTx(event.text);
         if (!match || !match.request)
             return { action: "continue" };
-        const skills = pi.getCommands()
-            .filter((c) => c.source === "skill")
-            .map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" }));
+        const tools = pi.getAllTools();
+        const catalog = {
+            skills: pi.getCommands().filter((c) => c.source === "skill").map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" })),
+            categories: categoriesFrom(tools),
+            connectors: connectorsFrom(tools),
+        };
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), CLASSIFY_TIMEOUT_MS + 1_000);
-        const route = await routeRequest(match.request, skills, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
-        const config = readConfig(ctx.agentDir);
-        if (config.thinking !== false && !event.streamingBehavior) {
+        const started = Date.now();
+        const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
+        if (route.fallback)
+            health.recordError("tx router", new Error(route.fallback));
+        recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: match.request.slice(0, 500), ms: Date.now() - started, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route });
+        if (readConfig(ctx.agentDir).thinking !== false && !event.streamingBehavior) {
             const level = THINKING[route.tier];
             if (ctx.thinkingLevel !== level) {
                 restore ??= ctx.thinkingLevel;
                 pi.setThinkingLevel(level);
             }
         }
-        ctx.ui.notify(`TX → ${route.skill ?? "no skill"}${route.mode ? ` ${route.mode}` : ""} · ${route.tier} · ${route.via}`, "info");
+        ctx.ui.notify(`TX → ${label(route)}`, "info");
         return { action: "transform", text: composeMessage(match.request, route, explicitSkills(match.request)), images: event.images };
     });
     pi.on("agent_end", () => {
