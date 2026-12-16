@@ -10,6 +10,14 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Changed
+
+- **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
+  `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh`
+  installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.
+  `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
+  `docs/releasing.md` use the `sh` form. `| bash` keeps working.
+
 ## [0.10.1] - 2026-12-14
 
 ### Added

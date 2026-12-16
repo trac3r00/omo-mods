@@ -43,21 +43,29 @@ caches, not more background model calls.
 
 ## Install
 
-One script, no npm:
+One line, no npm (POSIX `sh`, so it works the same under sh, dash, bash and zsh):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
+```
+
+Then check it:
+
+```sh
 omo-mods status             # version, OmO registration, update check, OmO and repair state
 ```
+
+Options pass through the pipe with `sh -s --`, for example
+`curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref v0.10.0`.
 
 The repository is private for now, so the raw URL needs a token. Either run it
 through `gh` (signed in with `gh auth login`):
 
 ```sh
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 ```
 
-or clone it yourself and run `bash install.sh` from the checkout (`--repo
+or clone it yourself and run `sh install.sh` from the checkout (`--repo
 <path>` installs from a local clone). The script clones into
 `~/.omo/mods/omo-mods`, installs its one runtime dependency, puts an `omo-mods`
 command in `~/.local/bin`, and runs `omo-mods setup --replace`: OmO loads this
@@ -107,7 +115,7 @@ OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the sta
 2. Unregister it and remove the command (`omo-mods status` prints the registered path):
 
    ```sh
-   bash ~/.omo/mods/omo-mods/install.sh --uninstall
+   sh ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
    The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
