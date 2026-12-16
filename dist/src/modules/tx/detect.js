@@ -1,0 +1,47 @@
+/**
+ * Finds the TX keyword in a user message. TX is matched only as a standalone, upper-case word outside code and
+ * links, so a `tx` variable, `TX_ID`, `TXT` or a URL never arms it, and "don't use TX" / "TX 쓰지 마" turns it off.
+ */
+/** Code fences, inline code, and links: TX inside them is data, not the keyword. */
+const MASKS = [/```[\s\S]*?(?:```|$)/g, /~~~[\s\S]*?(?:~~~|$)/g, /`[^`\n]*`/g, /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, /\S+\/\S*TX\S*/g];
+const KEYWORD = /(?<![\p{L}\p{N}_$@./\\-])TX(?![\p{L}\p{N}_/\\-])/gu;
+/** English negations right before TX ("don't use TX", "without TX", "no TX"). */
+const BEFORE = /\b(?:do\s+not|don['’]t|dont|never|without|no|not|skip|avoid|instead\s+of)\s+(?:(?:use|using|run|apply|the|a)\s+)*$/i;
+/** Korean negations right after TX ("TX 쓰지 마", "TX 없이", "TX 말고", "TX 빼고"). */
+const AFTER = /^\s*(?:는|은|를|을)?\s*(?:쓰지|사용하지|적용하지|켜지)\s*(?:마|말|않)|^\s*(?:없이|말고|빼고|제외)/u;
+function mask(text) {
+    let out = text;
+    for (const pattern of MASKS)
+        out = out.replace(pattern, (m) => " ".repeat(m.length));
+    return out;
+}
+export function detectTx(text) {
+    const masked = mask(text);
+    const live = [];
+    for (const match of masked.matchAll(KEYWORD)) {
+        const at = match.index ?? 0;
+        const before = masked.slice(Math.max(0, at - 40), at);
+        const after = masked.slice(at + 2, at + 24);
+        if (BEFORE.test(before) || AFTER.test(after))
+            return undefined;
+        live.push(at);
+    }
+    if (live.length === 0)
+        return undefined;
+    let request = text;
+    for (const at of [...live].reverse())
+        request = request.slice(0, at) + request.slice(at + 2).replace(/^[:,]/, "");
+    request = request.replace(/[ \t]{2,}/g, " ").replace(/^[\s,:;-]+|[\s,:;-]+$/g, "");
+    return { request, count: live.length };
+}
+/** Leading `$skill` / `/skill:name` tokens the user already typed; TX keeps them instead of choosing. */
+export function explicitSkills(request) {
+    const names = [];
+    const pattern = /^\s*(?:\/skill:|\$(?:skill:)?)([A-Za-z][\w:-]*)/;
+    let rest = request;
+    for (let match = pattern.exec(rest); match; match = pattern.exec(rest)) {
+        names.push(match[1]);
+        rest = rest.slice(match[0].length);
+    }
+    return names;
+}

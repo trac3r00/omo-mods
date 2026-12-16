@@ -254,6 +254,26 @@ battery. The commands are there for when you want to steer.
 
 ## Modules
 
+### tx: the TX keyword, a smarter ultrawork
+
+Write `TX` anywhere in a message (`TX 로그인 버그 고쳐줘`, `QA this release TX`) and omo-mods routes it before OmO
+sees it:
+
+- **Right skill.** A fast model on the session's own provider, never another one (or `model` in `~/.omo/agent/omo-mods/tx.json`, as
+  `provider/id`) reads your installed skill descriptions and picks one skill and mode. When it does not answer
+  within 8 seconds, keyword rules pick instead. A skill you name yourself (`TX $max-qa …`) is kept. The message
+  becomes `$<skill> <mode> <request>`, so OmO loads the skill natively.
+- **Right tokens.** ULW attaches its full directive (about 34 KB) to every request. TX sizes the guidance to the
+  task: `quick` (a question or one-spot edit) adds a few lines, `standard` a short delivery contract, and `heavy`
+  (a new module, a migration, a cross-cutting refactor) also loads OmO's own `ultrawork` skill, so heavy work
+  keeps full ULW rigor.
+- **Right thinking.** Thinking goes to low, medium or high for the turn and returns to your level when it ends;
+  `"thinking": false` in `tx.json` turns that off.
+
+A notice such as `TX → max-qa dft · standard · model` shows what was chosen. `TX` must be upper case and stand
+alone: `tx`, `TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it
+off for that message. Messages from other extensions and agents are never routed.
+
 ### Runtime repairs: temporary Claude and Codex fixes
 
 **Updating OmO:** close OmO, then in a terminal run

@@ -12,6 +12,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **TX keyword (`tx` module), a smarter ultrawork.** Write `TX` anywhere in a message and omo-mods picks the
+  installed skill and mode for it (a fast model on the session's own provider, with keyword rules as the fallback)
+  and sends `$<skill> <mode> <request>`, so OmO loads the skill natively. Guidance is sized to the task instead of
+  ULW's fixed 33 KB directive: `quick` adds 144 bytes, `standard` 541 bytes, and `heavy` loads OmO's own `ultrawork`
+  skill as well. Thinking goes to low, medium or high for the turn and is restored afterwards. `TX` must be upper
+  case and stand alone; code, paths, links, `tx`, `TX_ID` and negations ("TX 쓰지 마", "without TX") never arm it.
 - **Herdr.app:** `omo-main` now includes Sidebar button, Space marks, and Helpers in Settings › Look, plus a switch for each of the eight right-panel tabs. Hiding the active tab selects the first visible tab or closes the panel if none remain.
 - **Herdr.app:** the sidebar's **Manage machine** button opens a dialog that finds machines from your SSH config and
   known hosts, groups them by network (local, Tailscale/VPN), and connects one directly or after you edit its
