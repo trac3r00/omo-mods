@@ -119,7 +119,7 @@ const [
 	import("../src/modules/herdr/freeze.ts"), import("../src/modules/herdr/index.ts"),
 	import("../src/modules/herdr/runtime.ts"), import("../src/modules/usage/analytics.ts"),
 	import("../src/modules/usage/external.ts"), import("../src/modules/usage/insights.ts"),
-	import("../src/modules/usage/util.ts"), import("../src/shared/open.ts"), import("../src/shared/paths.ts"),
+	import("../src/shared/data.ts"), import("../src/shared/open.ts"), import("../src/shared/paths.ts"),
 	import("../src/modules/dashboard/teardown.ts"),
 ]);
 

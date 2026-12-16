@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import { errorText } from "../usage/util.js";
+import { errorText } from "../../shared/data.js";
 import { collectCompletion, encodeStream, parseChatRequest } from "./openai.js";
 const MAX_BODY = 64 * 1024 * 1024;
 function send(res, status, body) {

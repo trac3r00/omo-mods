@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { omoAiRoot } from "../../../shared/paths.ts";
 import type { ConsoleBudget } from "../types.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../../shared/data.ts";
 
 export const ANTHROPIC_BILLING_URL = "https://platform.claude.com/settings/billing";
 export const ANTHROPIC_KEYS_URL = "https://platform.claude.com/settings/keys";

@@ -1,5 +1,5 @@
 import type { AccountUsage } from "../types.ts";
-import { isRecord, num } from "../util.ts";
+import { isRecord, num } from "../../../shared/data.ts";
 
 type UsageResult = Omit<AccountUsage, "provider" | "account" | "label" | "source" | "fetchedAt">;
 

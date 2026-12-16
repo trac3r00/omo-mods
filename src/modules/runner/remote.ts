@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { shellQuote } from "../../shared/shell.ts";
-import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { type RunnerEntry, remoteHome, sshTarget } from "./config.ts";
 
 export interface Exec {

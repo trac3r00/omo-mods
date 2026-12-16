@@ -30,7 +30,7 @@ import { refreshOmoVersionInfo } from "../../shared/version.ts";
 
 const STATUS_REFRESH_MS = 5 * 60_000;
 import { apiSpend, capBreach, isApiProvider } from "./insights.ts";
-import { readJson } from "./util.ts";
+import { readJson } from "../../shared/data.ts";
 
 // One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
 const openGatewayNoticePrices = createPriceCache({ ttlMs: 60_000 });

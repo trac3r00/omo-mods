@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 import { fixTodoInput, latestTodos } from "./resolve.ts";
 
 const TARGETED_OPS = new Set(["start", "done", "drop", "rm", "append"]);

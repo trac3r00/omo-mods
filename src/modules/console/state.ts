@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enabledModules, readModulesConfig } from "../../shared/modules-config.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 export interface SetupState {
 	paths: { omoConfig: string; settings: string; auth: string; models: string };
 	defaults: { provider?: string; model?: string; thinking?: string };

@@ -1,5 +1,5 @@
 import { color, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
-import { formatDuration } from "../usage/util.ts";
+import { formatDuration } from "../../shared/data.ts";
 import type { ActivitySnapshot, TaskActivity, TaskState } from "./collect.ts";
 
 const c = color;

@@ -2,7 +2,7 @@ import type { ExtensionContext } from "@code-yeongyu/senpi";
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 export type McpConfig =
 	| { type: "stdio"; command: string; args?: string[]; env?: Record<string, string> }

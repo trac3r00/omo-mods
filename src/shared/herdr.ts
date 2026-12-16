@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { isRecord, readJson, writeJsonAtomic } from "../modules/usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "./data.ts";
 import { coreRunner, inHerdrCore, inLegacyHerdr } from "./herdr-core.ts";
 import { socketSend } from "./herdr-socket.ts";
 

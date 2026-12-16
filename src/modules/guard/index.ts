@@ -10,7 +10,7 @@ import { hcBin, inHerdrCore } from "../../shared/herdr-core.ts";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.ts";
 import { PoolAdapter, type RegistryLike } from "../usage/pool.ts";
-import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { startupRepairStatus } from "../repair/index.ts";
 import { ensureHotfixes } from "../repair/hotfix.ts";
 import type { RepairStatus } from "../repair/engine.ts";

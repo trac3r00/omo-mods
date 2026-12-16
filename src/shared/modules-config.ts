@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../modules/usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "./data.ts";
 
 export type ModuleProfile = "full" | "lite";
 

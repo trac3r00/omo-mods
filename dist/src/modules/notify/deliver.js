@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 export const DEFAULT_PUSH = ["blocked", "done", "paused", "stopped", "stall", "freeze", "incident", "cap", "backlog", "test"];
 export const DEFAULT_NOTIFY = { push: DEFAULT_PUSH, hooks: {}, doneAfterSeconds: 120 };
 export function readNotifyConfig(path) {

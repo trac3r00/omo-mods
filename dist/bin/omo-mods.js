@@ -119,7 +119,7 @@ async function dashboardMain() {
         import("../src/modules/herdr/freeze.js"), import("../src/modules/herdr/index.js"),
         import("../src/modules/herdr/runtime.js"), import("../src/modules/usage/analytics.js"),
         import("../src/modules/usage/external.js"), import("../src/modules/usage/insights.js"),
-        import("../src/modules/usage/util.js"), import("../src/shared/open.js"), import("../src/shared/paths.js"),
+        import("../src/shared/data.js"), import("../src/shared/open.js"), import("../src/shared/paths.js"),
         import("../src/modules/dashboard/teardown.js"),
     ]);
     function printHelp() {

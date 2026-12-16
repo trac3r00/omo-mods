@@ -9,7 +9,7 @@ import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.ts";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
-import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { DEFAULT_STALL, parseStallArgs, type StallConfig, StallWatch } from "./stall.ts";
 import { writeWatchdogState } from "./watch-state.ts";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.ts";

@@ -7,7 +7,7 @@ import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.js";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
 import { safeInterval, safeTimeout } from "../../shared/timers.js";
-import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { DEFAULT_STALL, parseStallArgs, StallWatch } from "./stall.js";
 import { writeWatchdogState } from "./watch-state.js";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.js";

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../modules/usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "./data.js";
 /** What `lite` keeps: account routing, the Herdr dashboard, the console and the safety fixes; `/mods modules on <id>` adds others. */
 export const LITE_MODULES = ["guard", "usage", "model-blacklist", "daybreak", "dashboard", "herdr", "todo", "handoff", "artifacts", "console"];
 const DEFAULTS = { profile: "full", enabled: [], disabled: [] };

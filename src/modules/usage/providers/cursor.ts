@@ -1,5 +1,5 @@
 import type { AccountUsage, CreditsInfo, UsageWindow, WindowKind } from "../types.ts";
-import { isRecord, num } from "../util.ts";
+import { isRecord, num } from "../../../shared/data.ts";
 
 export const CURSOR_PROVIDER = "cursor";
 export const CURSOR_USAGE_URL = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";

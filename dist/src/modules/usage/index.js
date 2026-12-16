@@ -25,7 +25,7 @@ import { registerServerErrorPause } from "./server-pause.js";
 import { refreshOmoVersionInfo } from "../../shared/version.js";
 const STATUS_REFRESH_MS = 5 * 60_000;
 import { apiSpend, capBreach, isApiProvider } from "./insights.js";
-import { readJson } from "./util.js";
+import { readJson } from "../../shared/data.js";
 // One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
 const openGatewayNoticePrices = createPriceCache({ ttlMs: 60_000 });
 const WINDOW_BANNER = "opengateway-window";

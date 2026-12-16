@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmS
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { extensionDataDir, omoAiRoot } from "../../shared/paths.js";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dirSize, findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.js";
 import { importSkills, inspectSkillSource, installBundledSkills } from "./skill-import.js";
 export { parseFrontmatter };

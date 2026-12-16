@@ -1,4 +1,4 @@
-import { isRecord, readJson, writeJsonAtomic } from "../util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../../shared/data.ts";
 
 export type StatusPage = "claude" | "openai";
 

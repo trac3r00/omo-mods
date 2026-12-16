@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { shellQuote } from "../../shared/shell.js";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { remoteHome, sshTarget } from "./config.js";
 // Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
 export const defaultExec = (argv, options = {}) => {

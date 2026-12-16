@@ -1,4 +1,5 @@
-import { formatDuration, formatMoney } from "./util.js";
+import { formatDuration } from "../../shared/data.js";
+import { formatMoney } from "./util.js";
 export function consoleBudgetText(account, now) {
     const budget = account.console;
     if (!budget)

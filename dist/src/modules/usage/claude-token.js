@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { engineEntryCandidates } from "../../shared/engine.js";
-import { isRecord } from "./util.js";
+import { isRecord } from "../../shared/data.js";
 /** Refresh under the native auth lock: refresh grants are single-use across sessions. */
 export async function refreshClaudeToken(store, slotName) {
     const updated = await store.modify("anthropic-subscription", async (current) => {

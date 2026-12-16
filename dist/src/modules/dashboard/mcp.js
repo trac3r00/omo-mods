@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 function stringMap(raw) {
     if (!isRecord(raw) || Object.values(raw).some((value) => typeof value !== "string"))
         throw new Error("MCP environment and headers must contain string values");

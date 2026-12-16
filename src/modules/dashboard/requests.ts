@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { guarded, safeInterval } from "../../shared/timers.ts";
-import { isRecord, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir } from "./config.ts";
 import { parseMcpRequest, type McpRequest } from "./mcp.ts";
 import { parseAgentRequest, type AgentRequest } from "./agent-requests.ts";

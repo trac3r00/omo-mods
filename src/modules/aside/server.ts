@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { errorText } from "../usage/util.ts";
+import { errorText } from "../../shared/data.ts";
 import { type ChatRequest, collectCompletion, encodeStream, parseChatRequest } from "./openai.ts";
 
 export type Responder = (request: ChatRequest, signal: AbortSignal) => AsyncIterable<AssistantMessageEvent>;

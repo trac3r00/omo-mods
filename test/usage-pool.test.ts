@@ -10,7 +10,7 @@ import { EMPTY_BURN, neededPercent, noteRunStart, noteUsageReading } from "../sr
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
 import { accountChoices } from "../src/modules/usage/account-choices.ts";
 import type { AccountUsage, SlotView, SteeringAction } from "../src/modules/usage/types.ts";
-import { isRecord } from "../src/modules/usage/util.ts";
+import { isRecord } from "../src/shared/data.ts";
 
 const NOW = 1_800_000_000_000;
 const CODEX = "chatgpt-subscription";

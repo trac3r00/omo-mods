@@ -1,4 +1,4 @@
-import { isRecord, num } from "../util.js";
+import { isRecord, num } from "../../../shared/data.js";
 import { consoleBudgetFor, readConsoleCache, openCodePlanFor } from "./console.js";
 import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.js";
 import { readOpenGatewayBalance } from "./opengateway.js";

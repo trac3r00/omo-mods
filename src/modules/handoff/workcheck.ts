@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { ExtensionContext } from "@code-yeongyu/senpi";
 import { readGoalHud } from "../dashboard/hud.ts";
 import { applyEntry, emptyView, hitRate, toolFailed } from "../dashboard/log.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 const EDITS = new Set(["apply_patch", "edit", "write"]);
 const CHECK = /^(?:(?:bun|npm|pnpm|yarn) (?:run )?(?:test|check|typecheck|lint)|cargo (?:test|check)|go test|(?:python3? -m )?pytest|node --test|tsc --noEmit)(?= |$)/;

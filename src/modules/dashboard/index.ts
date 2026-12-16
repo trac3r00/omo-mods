@@ -14,7 +14,7 @@ import { closeSessionPanes, pruneStaleDashboardData, restartSessionPanes } from 
 import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.ts";
 import { clearResume, type DashboardConfig, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.ts";
 import { followGoalHud, type HudSnapshot, readGoalHud, readSessionAccount, writeHud } from "./hud.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 import { SessionLogFollower, todosFromPayload } from "./log.ts";
 import { readWatchdogState } from "../control/watch-state.ts";
 import { nowLine } from "./now.ts";

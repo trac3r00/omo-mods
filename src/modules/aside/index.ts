@@ -10,7 +10,7 @@ import { health } from "../../shared/health.ts";
 import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.ts";
 import { safeTimeout } from "../../shared/timers.ts";
 import { processAlive } from "../herdr/runtime.ts";
-import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { AsideRepl, asideAccountDir, asideMcpServer, bringAsideForward, ensureProvider, type McpServerEntry, pointAsideAtOmo, restoreAsideModels, type SavedModels, setAsideMcpServer } from "./aside-app.ts";
 import { asideCompat, describeCompat } from "./compat.ts";
 import { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } from "./mcp.ts";

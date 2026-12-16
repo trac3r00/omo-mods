@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { readGoalHud } from "../dashboard/hud.js";
 import { applyEntry, emptyView, hitRate, toolFailed } from "../dashboard/log.js";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 const EDITS = new Set(["apply_patch", "edit", "write"]);
 const CHECK = /^(?:(?:bun|npm|pnpm|yarn) (?:run )?(?:test|check|typecheck|lint)|cargo (?:test|check)|go test|(?:python3? -m )?pytest|node --test|tsc --noEmit)(?= |$)/;
 function label(text, limit = 96) {

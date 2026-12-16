@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { extensionDataDir } from "../../shared/paths.js";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 import { LearningStore } from "./store.js";
 const USAGE = "/learn [review | outcome <pass|fail> <tool-result-entry-id> | <exact output excerpt> | <task> | <lesson> | acknowledge <id> | dismiss <id>] (record is also accepted)";
 const REVIEW_LIMIT = 10;

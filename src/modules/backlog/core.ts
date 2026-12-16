@@ -1,6 +1,6 @@
 import { forecastAccount, type HistoryRow } from "../usage/forecast.ts";
 import type { AccountUsage } from "../usage/types.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface BacklogItem {
 	id: string;

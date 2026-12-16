@@ -7,7 +7,7 @@ import { health } from "../../shared/health.js";
 import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.js";
 import { safeTimeout } from "../../shared/timers.js";
 import { processAlive } from "../herdr/runtime.js";
-import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { AsideRepl, asideAccountDir, asideMcpServer, bringAsideForward, ensureProvider, pointAsideAtOmo, restoreAsideModels, setAsideMcpServer } from "./aside-app.js";
 import { asideCompat, describeCompat } from "./compat.js";
 import { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } from "./mcp.js";

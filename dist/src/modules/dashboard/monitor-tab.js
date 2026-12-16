@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { defaultCoreExec, parseAppLs } from "../../shared/herdr-core.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir } from "./config.js";
 import { agentLabel } from "./render.js";
 export function nativeAgentTabs(owner, exec = defaultCoreExec, dataDir) {

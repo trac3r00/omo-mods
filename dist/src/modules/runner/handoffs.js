@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { configPath, readRunnerConfig } from "./config.js";
 import { jobDirectory } from "./jobs.js";
 import { listPanes, readSpaces, spacesPath } from "./launch.js";

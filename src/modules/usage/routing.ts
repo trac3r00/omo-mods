@@ -4,7 +4,7 @@ import { drainOrder, headroomPercent, orderedSlots, planRouting } from "./policy
 import { ROUTED_PROVIDERS, type PoolAdapter } from "./pool.ts";
 import type { UsageStore } from "./store.ts";
 import type { OwnedBlock, SteeringReport } from "./types.ts";
-import { errorText } from "./util.ts";
+import { errorText } from "../../shared/data.ts";
 
 export interface RoutingDeps {
 	store: UsageStore;

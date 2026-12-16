@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { dashboardDir } from "./config.ts";
 import { sessionIdentityPath } from "../usage/store.ts";

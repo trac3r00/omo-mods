@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extensionStateDir, omoAiRoot } from "../../../shared/paths.ts";
 import type { AccountUsage } from "../types.ts";
-import { isRecord } from "../util.ts";
+import { isRecord } from "../../../shared/data.ts";
 
 export const OPENGATEWAY_BILLING_URL = "https://opengateway.ai/billing";
 export const OPENGATEWAY_LOGIN_URL = "https://opengateway.ai/login";

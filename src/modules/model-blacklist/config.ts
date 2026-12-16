@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { isRecord, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, writeJsonAtomic } from "../../shared/data.ts";
 
 export type ModelBlacklistConfig = { readonly models: readonly string[] };
 

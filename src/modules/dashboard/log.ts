@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { trackTool } from "../activity/detail.ts";
-import { isRecord, num } from "../usage/util.ts";
+import { isRecord, num } from "../../shared/data.ts";
 import { jobKey } from "./jobs.ts";
 import type { ToolResultEvent } from "@code-yeongyu/senpi";
 

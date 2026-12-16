@@ -1,4 +1,5 @@
-import { isRecord, num, safeLabel } from "../util.js";
+import { isRecord, num } from "../../../shared/data.js";
+import { safeLabel } from "../util.js";
 export const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const CLAUDE_VERSION = "2.1.280";
 export function parseAnthropicResetGrants(body) {

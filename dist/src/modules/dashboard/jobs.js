@@ -1,4 +1,4 @@
-import { isRecord, num, readJson } from "../usage/util.js";
+import { isRecord, num, readJson } from "../../shared/data.js";
 import { jobsPath, writeSnapshot } from "./config.js";
 /**
  * OmO's cross-package liveness events. The literals are duplicated on purpose, as OmO's own packages

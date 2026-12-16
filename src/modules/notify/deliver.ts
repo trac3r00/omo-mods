@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Alert, AlertKind } from "../../shared/alerts.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface NtfyTarget {
 	server: string;

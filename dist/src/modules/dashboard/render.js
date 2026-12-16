@@ -1,5 +1,6 @@
 import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
-import { formatDuration, formatMoney, formatTokens } from "../usage/util.js";
+import { formatDuration } from "../../shared/data.js";
+import { formatMoney, formatTokens } from "../usage/util.js";
 import { hitRate, todoProgress } from "./log.js";
 import { jobFailed, jobGlyph } from "./jobs.js";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
