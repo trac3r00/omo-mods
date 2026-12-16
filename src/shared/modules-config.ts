@@ -40,6 +40,23 @@ export function enabledModules(all: readonly string[], config: ModulesConfig, en
 	return new Set([...base, ...config.enabled.filter((id) => all.includes(id))].filter((id) => !off.has(id)));
 }
 
+/** What one enabled module did when this session loaded it; a module that is not enabled has no entry. */
+export type ModuleRuntime = { state: "running" } | { state: "failed"; stage: "import" | "init" | "startup"; message: string };
+
+/**
+ * One `/mods modules list` row per module: the runtime state this session actually reached, plus what a reload will
+ * change once the config says otherwise. A failure is shown on one line so a message cannot add rows.
+ */
+export function moduleRows(ids: readonly string[], desired: ReadonlySet<string>, runtime: ReadonlyMap<string, ModuleRuntime>): string[] {
+	return ids.map((id) => {
+		const now = runtime.get(id);
+		const want = desired.has(id);
+		if (now?.state === "failed") return `${id}: failed at ${now.stage}: ${now.message.replace(/\s+/g, " ")}${want ? "" : "; off after reload"}`;
+		if (now) return `${id}: on${want ? "" : ", off after reload"}`;
+		return `${id}: off${want ? ", on after reload" : ""}`;
+	});
+}
+
 /** Applies `/mods modules lite|full|on <id>|off <id>`; returns the new config, or throws with the usage. */
 export function changeModules(config: ModulesConfig, words: readonly string[], all: readonly string[]): ModulesConfig {
 	const [verb, id] = words;

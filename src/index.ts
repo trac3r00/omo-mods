@@ -2,7 +2,8 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub, HubSection } from "./hub/hub.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
 import { health } from "./shared/health.ts";
-import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
+import { errorText } from "./modules/usage/util.ts";
+import { changeModules, enabledModules, type ModuleRuntime, moduleRows, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
 import { isEarly } from "./shared/early-start.ts";
 import { refreshOmoVersionInfo } from "./shared/version.ts";
@@ -16,12 +17,19 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	const moduleIds = MODULE_INFO.map(({ id }) => id);
 	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
 	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
+	// What this session actually reached per module, for /mods modules list. Only a failure is ever overwritten.
+	const runtime = new Map<string, ModuleRuntime>();
+	const fail = (id: string, stage: "import" | "init" | "startup", error: unknown): void => {
+		health.recordError(`module ${id}`, error);
+		runtime.set(id, { state: "failed", stage, message: errorText(error) });
+	};
 	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
 		try {
 			const module = await MODULE_LOADERS[id]?.(enabled);
 			if (module) loaded.set(id, module.default);
+			else fail(id, "import", "no loader registered");
 		} catch (error) {
-			health.recordError(`module ${id}`, error);
+			fail(id, "import", error);
 		}
 	}));
 
@@ -68,6 +76,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	// long event-loop block. Each module's handler first yields a macrotask, letting input and rendering run in between.
 	// Handlers marked early() (the dashboard's pane start) run first, so panes do not wait for every other module.
 	type Handler = (...args: unknown[]) => unknown;
+	type Start = { id: string; handler: Handler; options?: unknown };
 	// Handler options (e.g. `{ previewSafe: true }`) must reach OmO: it skips its prompt-cache prewarm while any
 	// before_agent_start handler looks preview-unsafe.
 	const hostOn = pi.on.bind(pi) as unknown as (event: string, handler: Handler, options?: unknown) => void;
@@ -86,12 +95,12 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			return ignoreStale(error);
 		}
 	}, options);
-	const starts: { handler: Handler; options?: unknown }[] = [];
-	const modulePi = new Proxy(pi, {
+	const starts: Start[] = [];
+	const modulePi = (id: string): ExtensionAPI => new Proxy(pi, {
 		get(target, key) {
 			if (key === "on") {
 				return (event: string, handler: Handler, options?: unknown) => {
-					if (event === "session_start") starts.push({ handler, options });
+					if (event === "session_start") starts.push({ id, handler, options });
 					else on(event, handler, options);
 				};
 			}
@@ -102,15 +111,23 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	// One module that cannot start (an OmO update moved what it needs) must not take every other module down with it.
 	for (const { id } of MODULE_INFO) {
 		try {
-			await loaded.get(id)?.(modulePi, hub);
+			const init = loaded.get(id);
+			if (!init) continue;
+			await init(modulePi(id), hub);
+			runtime.set(id, { state: "running" });
 		} catch (error) {
-			health.recordError(`module ${id}`, error);
+			fail(id, "init", error);
 		}
 	}
-	for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
+	for (const { id, handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
 		on("session_start", async (...args: unknown[]) => {
 			await new Promise<void>((resolve) => setImmediate(resolve));
-			return handler(...args);
+			try {
+				return await handler(...args);
+			} catch (error) {
+				if (error instanceof Error && error.name === "StaleExtensionContextError") throw error;
+				fail(id, "startup", error);
+			}
 		}, options);
 	}
 	if (enabled.has("dashboard")) {
@@ -134,7 +151,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 					if (words.length === 1 || words[1] === "list") {
 						const desired = enabledModules(moduleIds, config);
 						const differs = desired.size !== enabled.size || [...desired].some((id) => !enabled.has(id));
-						const rows = MODULE_INFO.map(({ id }) => `${id}: ${desired.has(id) ? "on" : "off"}`);
+						const rows = moduleRows(moduleIds, desired, runtime);
 						return ctx.ui.notify(`Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, "info");
 					}
 					const updated = changeModules(config, words.slice(1), moduleIds);

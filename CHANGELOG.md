@@ -10,6 +10,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- `/mods modules list` shows what each module is doing in this session, not only what the config asks for: `on`, `off`,
+  `failed at import|init|startup` with a one-line message (tokens and keys redacted), and `on, off after reload` or
+  `off, on after reload` once the config differs. A module whose session start fails is recorded instead of failing the
+  handler for OmO, and the other modules keep running.
+
 ### Added
 
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for

@@ -24,6 +24,21 @@ export function enabledModules(all, config, envDisable = process.env.OMO_MODS_DI
     const base = config.profile === "lite" ? all.filter((id) => LITE_MODULES.includes(id)) : all;
     return new Set([...base, ...config.enabled.filter((id) => all.includes(id))].filter((id) => !off.has(id)));
 }
+/**
+ * One `/mods modules list` row per module: the runtime state this session actually reached, plus what a reload will
+ * change once the config says otherwise. A failure is shown on one line so a message cannot add rows.
+ */
+export function moduleRows(ids, desired, runtime) {
+    return ids.map((id) => {
+        const now = runtime.get(id);
+        const want = desired.has(id);
+        if (now?.state === "failed")
+            return `${id}: failed at ${now.stage}: ${now.message.replace(/\s+/g, " ")}${want ? "" : "; off after reload"}`;
+        if (now)
+            return `${id}: on${want ? "" : ", off after reload"}`;
+        return `${id}: off${want ? ", on after reload" : ""}`;
+    });
+}
 /** Applies `/mods modules lite|full|on <id>|off <id>`; returns the new config, or throws with the usage. */
 export function changeModules(config, words, all) {
     const [verb, id] = words;

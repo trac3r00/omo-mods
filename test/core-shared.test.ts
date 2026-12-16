@@ -8,6 +8,7 @@ import { effectivePriority, forecastAccount, type HistoryRow } from "../src/modu
 import { drainOrder, planRouting, type RoutingInput } from "../src/modules/usage/policy.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import omoMods, { MODULES } from "../src/index.ts";
+import { MODULE_LOADERS } from "../src/modules/registry.ts";
 import { early, isEarly } from "../src/shared/early-start.ts";
 import { engineEntryCandidates } from "../src/shared/engine.ts";
 import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
@@ -240,6 +241,73 @@ test("a module that fails to register leaves the other modules and /mods working
 	}
 	expect(events).toContain("before_agent_start");
 	expect(commands).toContain("mods");
+});
+
+test("/mods modules list reports what each module is doing now, not only what the config asks for", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-core-runtime-"));
+	roots.push(agentDir);
+	mkdirSync(join(agentDir, "omo-mods"));
+	const configPath = join(agentDir, "omo-mods/modules.json");
+	const startOnly = ["handoff", "todo", "notify", "artifacts", "daybreak", "tx", "guard"];
+	const writeConfig = (on: string[]) => writeFileSync(configPath, JSON.stringify({ profile: "full", enabled: [], disabled: MODULES.map(({ id }) => id).filter((id) => !on.includes(id)) }));
+	writeConfig(startOnly);
+	const saved = { agent: process.env.OMO_CODING_AGENT_DIR, disable: process.env.OMO_MODS_DISABLE };
+	process.env.OMO_CODING_AGENT_DIR = agentDir;
+	delete process.env.OMO_MODS_DISABLE;
+	const loaders = MODULE_LOADERS as Record<string, unknown>;
+	const original = Object.fromEntries(["todo", "notify", "artifacts", "daybreak", "tx", "guard"].map((id) => [id, loaders[id]]));
+	const secret = "sk-proj-abcdef1234567890XYZ";
+	loaders.todo = async () => { throw new Error(`cannot import ${secret}`); };
+	loaders.notify = async () => ({ default: () => { throw new Error("token=hunter2hunter2 rejected"); } });
+	loaders.artifacts = async () => ({ default: (pi: { on: (event: string, handler: () => void) => void }) => pi.on("session_start", () => { throw new Error("socket closed\nat Bearer abc.def.ghi"); }) });
+	for (const id of ["daybreak", "tx", "guard"]) loaders[id] = async () => ({ default: () => undefined });
+	const handlers: Record<string, (event: unknown, ctx: unknown) => unknown> = {};
+	const startHandlers: ((event: unknown, ctx: unknown) => unknown)[] = [];
+	const notices: { text: string; level: string }[] = [];
+	try {
+		await omoMods({
+			on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => { if (name === "session_start") startHandlers.push(handler); },
+			registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => unknown }) => { handlers[name] = command.handler as never; },
+			registerProvider: () => undefined,
+			events: { on: () => () => undefined },
+		} as never);
+		const ctx = { agentDir, cwd: agentDir, ui: { notify: (text: string, level: string) => notices.push({ text, level }) } };
+		const list = async (): Promise<Map<string, string>> => {
+			notices.length = 0;
+			await handlers.mods?.("modules list", ctx);
+			return new Map((notices[0]?.text ?? "").split("\n").filter((row) => row.includes(": ")).map((row) => [row.slice(0, row.indexOf(": ")), row.slice(row.indexOf(": ") + 2)]));
+		};
+		let rows = await list();
+		expect(rows.get("todo")).toStartWith("failed at import");
+		expect(rows.get("notify")).toStartWith("failed at init");
+		expect(rows.get("artifacts")).toBe("on");
+		expect(rows.get("handoff")).toBe("on");
+		expect(rows.get("media")).toBe("off");
+		for (const start of startHandlers.slice(1)) await start({}, ctx);
+		rows = await list();
+		expect(rows.get("artifacts")).toStartWith("failed at startup");
+		expect(rows.get("handoff")).toBe("on");
+		expect(rows.get("daybreak")).toBe("on");
+		const shown = notices[0]?.text ?? "";
+		expect(shown).not.toContain(secret);
+		expect(shown).not.toContain("hunter2");
+		expect(shown).not.toContain("abc.def.ghi");
+		expect(shown).not.toContain("reload to apply");
+
+		writeConfig(["handoff", "media", "todo", "notify", "artifacts", "tx", "guard"]);
+		rows = await list();
+		expect(rows.get("daybreak")).toBe("on, off after reload");
+		expect(rows.get("media")).toBe("off, on after reload");
+		expect(rows.get("handoff")).toBe("on");
+		expect(rows.get("todo")).toStartWith("failed at import");
+		expect(notices[0]?.text).toContain("reload to apply");
+	} finally {
+		for (const [id, loader] of Object.entries(original)) loaders[id] = loader;
+		for (const [key, value] of [["OMO_CODING_AGENT_DIR", saved.agent], ["OMO_MODS_DISABLE", saved.disable]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
 });
 
 test.each(["nested", "hoisted"] as const)("paths resolve %s engines from the owning package", (layout) => {
