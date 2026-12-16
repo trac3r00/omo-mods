@@ -10,6 +10,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- `/mods modules on|off` takes several module ids at once (`/mods modules off usage dashboard`); before, every id
+  after the first was silently ignored. An unknown id now rejects the whole change and names the id.
+
 ### Added
 
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for

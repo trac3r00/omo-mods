@@ -173,6 +173,21 @@ test("registry and module configuration agree and honor explicit disable precede
 	expect(() => changeModules(config, ["on", "invalid"], ids)).toThrow();
 });
 
+test("module on/off applies every listed id, or none when one is unknown", () => {
+	const ids = MODULE_INFO.map((entry) => entry.id);
+	const lite = changeModules({ profile: "full", enabled: [], disabled: [] }, ["lite"], ids);
+	const off = changeModules(lite, ["off", "usage", "dashboard"], ids);
+	expect(enabledModules(ids, off, "")).not.toContain("usage");
+	expect(enabledModules(ids, off, "")).not.toContain("dashboard");
+	const on = changeModules(off, ["on", "usage", "chat"], ids);
+	expect(enabledModules(ids, on, "")).toContain("usage");
+	expect(enabledModules(ids, on, "")).toContain("chat");
+	expect(enabledModules(ids, on, "")).not.toContain("dashboard");
+	expect(() => changeModules(lite, ["off", "usage", "nope"], ids)).toThrow(/unknown module: nope/);
+	expect(() => changeModules(lite, ["off"], ids)).toThrow(/usage/);
+	expect(() => changeModules(lite, ["lite", "usage"], ids)).toThrow(/usage/);
+});
+
 test("worktree registry resolves durable identities without a live Git checkout", () => {
 	const f = fixture();
 	const registry = new WorktreeRegistry(f.root);

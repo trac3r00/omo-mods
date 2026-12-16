@@ -24,15 +24,23 @@ export function enabledModules(all, config, envDisable = process.env.OMO_MODS_DI
     const base = config.profile === "lite" ? all.filter((id) => LITE_MODULES.includes(id)) : all;
     return new Set([...base, ...config.enabled.filter((id) => all.includes(id))].filter((id) => !off.has(id)));
 }
-/** Applies `/mods modules lite|full|on <id>|off <id>`; returns the new config, or throws with the usage. */
+/**
+ * Applies `/mods modules lite|full|on <id>...|off <id>...`; returns the new config, or throws with the usage.
+ * Every id must be known: one unknown id rejects the whole change so nothing is applied halfway.
+ */
 export function changeModules(config, words, all) {
-    const [verb, id] = words;
-    if ((verb === "lite" || verb === "full") && id === undefined)
+    const [verb, ...ids] = words;
+    const usage = `usage: /mods modules [list|lite|full|on <id>...|off <id>...]; ids: ${all.join(", ")}`;
+    if ((verb === "lite" || verb === "full") && ids.length === 0)
         return { profile: verb, enabled: [], disabled: [] };
-    if ((verb === "on" || verb === "off") && id && all.includes(id)) {
-        const enabled = config.enabled.filter((x) => x !== id);
-        const disabled = config.disabled.filter((x) => x !== id);
-        return verb === "on" ? { ...config, enabled: [...enabled, id], disabled } : { ...config, enabled, disabled: [...disabled, id] };
+    if ((verb === "on" || verb === "off") && ids.length > 0) {
+        const unknown = ids.filter((id) => !all.includes(id));
+        if (unknown.length)
+            throw new Error(`unknown module${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}; ${usage}`);
+        const targets = new Set(ids);
+        const enabled = config.enabled.filter((x) => !targets.has(x));
+        const disabled = config.disabled.filter((x) => !targets.has(x));
+        return verb === "on" ? { ...config, enabled: [...enabled, ...targets], disabled } : { ...config, enabled, disabled: [...disabled, ...targets] };
     }
-    throw new Error(`usage: /mods modules [list|lite|full|on <id>|off <id>]; ids: ${all.join(", ")}`);
+    throw new Error(usage);
 }
