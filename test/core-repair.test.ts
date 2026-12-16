@@ -264,6 +264,44 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect(readFileSync(path, "utf8")).toBe(stock);
 });
 
+test("late MCP registration cannot cancel a paused turn or stale its summary", async () => {
+	const f = fixture();
+	const path = join(f.engineRoot, "dist/bundle/chunks/session-worker.js");
+	const stock = `export function refresh(names) {
+		const activeToolNamesChanged = names.join() !== this.tools.join();
+		this.tools = names;
+		activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&(this.abortCompaction(),this._incrementMessageRevision());
+	}`;
+	put(path, stock);
+	const fix = HOTFIXES.find((entry) => entry.id === "compaction-tool-refresh");
+	if (!fix) throw new Error("missing compaction hotfix");
+	await applyHotfix(f.engineRoot, fix, { stateRoot: f.stateRoot });
+	const { refresh } = await import(path);
+	for (const owner of ["_compactionAbortController", "_autoCompactionAbortController"]) {
+		const controller = new AbortController();
+		const session = {
+			[owner]: controller,
+			tools: ["eval"],
+			revision: 42,
+			abortCompaction: () => controller.abort(),
+			_incrementMessageRevision() { this.revision++; },
+		};
+		// MCP registers the tool and then restores the original active set.
+		refresh.call(session, ["eval", "late"]);
+		expect(session.tools).toEqual(["eval", "late"]);
+		refresh.call(session, ["eval"]);
+		expect(controller.signal.aborted).toBe(false);
+		expect(session.revision).toBe(42);
+		session.abortCompaction();
+		expect(controller.signal.aborted).toBe(true);
+		Reflect.deleteProperty(session, owner);
+		refresh.call(session, ["eval", "next"]);
+		expect(session.revision).toBe(43);
+	}
+	await revertHotfix(f.engineRoot, fix, { stateRoot: f.stateRoot });
+	expect(readFileSync(path, "utf8")).toBe(stock);
+});
+
 test("host-session-reclaim opens a host-held idle session here, attaches when the host refuses, and honours OMO_MODS_HOST_ATTACH", async () => {
 	const hotfix = HOTFIXES.find((entry) => entry.id === "host-session-reclaim");
 	const edit = hotfix?.edits[0];

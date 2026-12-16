@@ -54,6 +54,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Compaction interrupted by MCP discovery.** Late tool registration no longer cancels an in-flight
+  summary or leaves the paused turn waiting for a manual `/compact`. Explicit stops, model switches
+  and transcript changes still invalidate the summary.
+
 - **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
   `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
   only once the whole file has arrived, and says to run `gh auth login` when none works.

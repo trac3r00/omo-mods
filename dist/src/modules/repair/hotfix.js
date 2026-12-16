@@ -23,6 +23,19 @@ export async function parseCheck(path) {
 }
 export const HOTFIXES = [
     {
+        id: "compaction-tool-refresh",
+        summary: "Keep a running summary and its continuation when late MCP registration refreshes the active tools",
+        dir: join("dist", "bundle", "chunks"),
+        edits: [
+            {
+                // Tool registration changes neither the transcript nor its model. During compaction
+                // even a revision bump alone rejects the summary. Keep idle snapshot invalidation.
+                before: "activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&(this.abortCompaction(),this._incrementMessageRevision())",
+                after: "activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&this._compactionAbortController===void 0&&this._autoCompactionAbortController===void 0&&(this.abortCompaction(),this._incrementMessageRevision())",
+            },
+        ],
+    },
+    {
         id: "mcp-schema-cache",
         summary: "MCP catalog cache read no longer compiles every cached tool schema at startup (fixes a 10-20 s TUI freeze with large MCP catalogs); tools are still checked when offered and validated when called",
         dir: join("dist", "bundle", "chunks"),
