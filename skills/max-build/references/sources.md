@@ -2,8 +2,9 @@
 
 ## Built from (self-contained core)
 
-- `prompt-builder` 1.2.1: Q's work prompt, copied verbatim into SKILL.md, plus
-  its OmO adapter. Provenance: posted by Q (김연규, OmO's creator) in the OmO
+- `prompt-builder` 1.2.1 (now the `prompt` mode, [prompt-builder.md](prompt-builder.md);
+  sources in [prompt-builder-sources.md](prompt-builder-sources.md)): Q's work
+  prompt, copied verbatim into SKILL.md, plus its OmO adapter. Provenance: posted by Q (김연규, OmO's creator) in the OmO
   Korean KakaoTalk room on 2026-10-02 and 2026-10-04 as the prompt he actually
   uses ("제가 실제로 쓰는프롬프트임", "이거 최고임").
 - `fdd` 0.1.3: oracle grounding, calibration, generator families, budgets,

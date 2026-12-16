@@ -1,24 +1,13 @@
----
-name: prompt-builder
-description: "Wrap a task in Q's work prompt: explore, ideal state, QA, quick tasks, goal, mass ulw. Use only as $prompt-builder TASK. Not for a plain loop (ulw-loop)."
-compatibility: "Instruction-only. Uses the host's own explore/librarian agents, quick category, goal, mass-ulw and ulw-loop workflow; no credentials, scripts, or runtime patch."
-disable-model-invocation: true
-metadata:
-  version: "1.2.1"
-  source: "Q's prompt as posted in the OmO Korean community on 2026-10-02 and 2026-10-04; see references/sources.md"
-  evaluation: "unbenchmarked; the wording is Q's verbatim, the outcome is not measured"
----
-
-# Prompt Builder
+# Prompt mode (`$max-build prompt <task>`)
 
 The user writes only the task. This skill supplies the rest: the work prompt
 Q (김연규, OmO's creator) posted as the one he actually uses ("제가 실제로
 쓰는프롬프트임", "이거 최고임"). Provenance and an English gloss are in
-[references/sources.md](references/sources.md).
+[prompt-builder-sources.md](prompt-builder-sources.md).
 
 ## Read the request
 
-- The text the user typed after `$prompt-builder` (the `<user-request>` block)
+- The text the user typed after `$max-build prompt` (the `<user-request>` block)
   is TASK. The built-in prompt below applies to TASK and nothing else.
 - TASK's requested output, exclusions and authorization bound every step.
   "Report only" means reading and reporting, not editing files or implementing
@@ -130,7 +119,7 @@ mechanisms rather than inventing commands or claiming they ran.
   improvements unless the user explicitly requests a skill change; when they
   do, make only the scoped revision and verify it.
 - This is heavy by design. Q calls ulw the long-running button and says mass
-  ulw can run for days. The user chose it by invoking this skill, so do not
+  ulw can run for days. The user chose it by invoking this mode, so do not
   downgrade silently; for a one-line question, say it will be heavy and proceed.
   An adaptive or lightweight mode would be a separate, explicitly selected
   contract, not an exception silently added to this entry point.
@@ -146,4 +135,4 @@ preserving the historical prompt and heavy opt-in behavior. These are
 instruction-level safeguards, not runtime enforcement or measured improvements.
 Recheck preview behavior, report-only scope, real-surface completion and worker
 recovery after changing this adapter or its host mechanisms. Provenance and
-the limits of the supporting reports are recorded in references/sources.md.
+the limits of the supporting reports are recorded in prompt-builder-sources.md.

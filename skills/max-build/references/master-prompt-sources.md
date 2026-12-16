@@ -21,7 +21,7 @@ The "10x" is his expectation; nothing here measures it.
 
 ## The copy
 
-[master-prompt.md](master-prompt.md) was copied on 2026-12-14 from the live
+[master-prompt-article.md](master-prompt-article.md) was copied on 2026-12-14 from the live
 article page (not an archive snapshot), read without a login. Two fetches in
 that session gave the same text, and the saved file matched the page's text
 character for character once whitespace was removed (15,807 characters).
@@ -51,7 +51,7 @@ been measured: no benchmark or A/B run backs this skill.
 
 ## Local adapter, 2026-12-14
 
-Everything in SKILL.md outside the quotations is this package's adapter for
+Everything in master-prompt.md outside the quotations is this package's adapter for
 OmO, not the author's text: which host tool serves a step, and where standing
 instructions, the kept-capability check, the go-ahead and authorization
 limits apply. The adapter is unbenchmarked too.

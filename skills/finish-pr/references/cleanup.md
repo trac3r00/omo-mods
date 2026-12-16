@@ -1,18 +1,9 @@
----
-name: cleanup-worktrees
-description: "Inventory Git worktrees and local branches, then remove only exact approved targets. Use for explicit worktree or branch cleanup. Not for PRs (finish-pr)."
-compatibility: "Instruction-only; requires Git and optionally the Herdr CLI. Read-only inventory is the default; every removal needs explicit approval for exact targets."
-metadata:
-  version: "1.1.0"
-  status: "unbenchmarked"
----
-
-# Cleanup Worktrees
+# Cleanup mode (`$finish-pr cleanup`)
 
 Inventory local worktrees and propose exact candidates without disturbing work.
 Use for explicit local branch/worktree cleanup, including `~/.herdr/worktrees`.
-This skill authorizes only skill instructions, never cleanup itself. Do not
-continue cleanup automatically after another task such as finish-pr.
+These instructions authorize no cleanup themselves. Do not continue cleanup
+automatically after a publish run of finish-pr.
 
 ## Dependencies and invocation
 
@@ -27,15 +18,13 @@ Git documentation: https://git-scm.com/docs/git-worktree and
 https://git-scm.com/docs/git-branch. Verify installed Herdr syntax with
 `herdr --help` and relevant group help; never probe mutating commands.
 
-Invoke with `/skill:cleanup-worktrees` or `$cleanup-worktrees`. After changing
-the skill file, reload skills using the host's supported reload command.
-Maintenance trigger: recheck Git and Herdr syntax and representative scenarios
+Invoke with `$finish-pr cleanup`. Maintenance trigger: recheck Git and Herdr syntax and representative scenarios
 after host/tool upgrades or any change to removal procedure.
 
 ## 1. Establish scope and authoritative inventory
 
 1. Determine whether the user explicitly requested cleanup. If not, stop after
-   explaining that creation or use of this skill grants no deletion authority.
+   explaining that creating or loading this mode grants no deletion authority.
 2. Establish the requested repository from the user's current checkout:
    `GIT_MASTER=1 git rev-parse --show-toplevel`,
    `GIT_MASTER=1 git rev-parse --git-common-dir`,
@@ -101,7 +90,7 @@ Before any mutation, present a dry-run table with one row per exact target:
 
 Include retained and blocked targets, not only candidates. Ask for explicit
 approval for the exact paths and operations in the table unless the user has
-already authorized those exact removals. Skill creation, a broad cleanup
+already authorized those exact removals. Mode creation, a broad cleanup
 request, or approval of a different target is not approval. Do not delete
 anything while approval is pending.
 

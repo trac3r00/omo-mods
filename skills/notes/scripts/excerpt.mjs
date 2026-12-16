@@ -2,7 +2,7 @@
 import { lstat, open, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { inventory } from "./inventory.mjs";
 
 export async function excerpt({ app, vault, path, offset = 0 } = {}) {
@@ -36,8 +36,7 @@ export async function excerpt({ app, vault, path, offset = 0 } = {}) {
   }
 }
 
-const invokedPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
-if (invokedPath === await realpath(fileURLToPath(import.meta.url))) {
+if (await isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const options = {};
   let invalid = false;

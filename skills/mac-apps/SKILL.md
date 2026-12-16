@@ -1,12 +1,12 @@
 ---
 name: mac-apps
-description: "Script Mac apps: Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls, iPhone Mirroring. Use for those apps. Not for Office (moffice)."
-when_to_use: "Use when the user explicitly asks to inspect or change one of these Mac apps. Reads are safe; changes act on real apps, files and devices, so run them only on an explicit request."
+description: "Script Mac apps (Notes, Mail, Finder, Home, Spotify, calls), capture screenshots, check Mac health. Use for those. Not for Office (moffice)."
+when_to_use: "Use when the user explicitly asks to inspect or change one of these Mac apps, to capture a macOS screenshot, or to check Mac health. Reads are safe; changes act on real apps, files and devices, so run them only on an explicit request."
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   agentskills:
-    tags: [macos, apple, applescript, accessibility, finder, home, spotify, facetime, iphone]
+    tags: [macos, apple, applescript, accessibility, finder, home, spotify, facetime, iphone, screenshot, sysops]
 ---
 
 # mac-apps
@@ -27,6 +27,8 @@ with `python3`; `--json` is a top-level flag and goes before the subcommand.
 | Spotify desktop playback, position, Spotify volume, shuffle/repeat, search, URIs | [spotify.md](references/spotify.md) | `scripts/spotify.py` |
 | Phone and FaceTime: preview/open call URLs, call state, hang up, mute, recents | [phone-facetime.md](references/phone-facetime.md) | `scripts/phone_facetime.py` |
 | iPhone Mirroring: state, screenshots, View menu, app launch; taps go through OpenCUA | [iphone-mirroring.md](references/iphone-mirroring.md) | `scripts/iphone_mirroring.py` |
+| Screenshot of a window, screen or region as a PNG (visual evidence, desktop state) | [screenshots.md](references/screenshots.md) | `scripts/appshot.py` |
+| Point-in-time Mac health: disk, memory, load, top CPU, zombies; preflight before heavy jobs | [health.md](references/health.md) | `scripts/sys_health.py` |
 
 Read only the reference for the app the request names, and follow it as the whole procedure.
 A request spanning two apps reads both.
@@ -43,4 +45,4 @@ A request spanning two apps reads both.
 - Never place a call, toggle a device or send input only to test the helper.
 - When a helper cannot reach a control, report that; for UI the helpers do not cover, use the
   OpenCUA skill (`opencua`) rather than writing new input scripts.
-- Office documents are `moffice`; screenshots as evidence are `appshot`; Mac health is `sys-health`.
+- Office documents are `moffice`. UI judgment of a screenshot is `visual-qa`; process inventory is `herdr`.

@@ -1,6 +1,6 @@
 # omo-mods custom skills
 
-The 26 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
+The 19 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
 `~/.agents/skills`, where `/skills` lists them as **Custom**. OmO's own skills (`browser`,
 `github`, `git`, `ulw-*`, `review-work`, `visual-qa`, ...) are not part of this list.
 
@@ -8,9 +8,14 @@ The 26 skills omo-mods bundles for OmO, under `skills/`. The installer copies th
   what each one is not for.
 - **Benches:** [bench/skills/README.md](../bench/skills/README.md) explains how routing and
   results are measured.
+- **Merge data:** [skill-merge-2026-12.md](skill-merge-2026-12.md) compares the 26-skill set
+  with this one.
+- **Choosing for you:** write `TX` in a message and the `tx` module picks the skill, mode and
+  depth (README, "tx: the TX keyword").
 
 **Mode:** *auto* means OmO may choose the skill from an ordinary request. *explicit* means it runs
-only when you type `$<skill>`.
+only when you type `$<skill>`. A skill's modes are the first word after its name, for example
+`$max-build prompt <task>`.
 
 **Bench:** *routing* means [routing-cases.json](../bench/skills/routing-cases.json) checks that
 requests reach the skill. *executed* means `bench/skills/exec/` grades the work done with it. A
@@ -20,28 +25,25 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `max-build` | 2.7.0 | auto | Builds and verifies a finished deliverable end to end. `$max-build <task>` adds Q's full work prompt; `preview` only prints it. | routing |
-| `max-qa` | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). Replaces `$qa`. | routing + executed (all 5 modes) |
+| `max-build` | 2.8.0 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
+| `max-qa` | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
 | `max-test` | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
 | `max-fast` | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
 
-## Prompts, planning and project context
+## Planning, delegation and project context
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `prompt-builder` | 1.2.1 | explicit | Wraps a task in Q's work prompt (explore, ideal state, QA, quick tasks, goal, mass ulw) and runs it; `preview` only prints it. | - |
-| `master-prompt` | 1.1.0 | explicit | Runs gabriel's master prompt on an existing project: it recovers your intent from every agent's sessions, questions the big decisions, plans a cut and proves it. The first reply is a report. | - |
-| `orchestrations` | 1.0.0 | explicit | Big-model sessions (Astra, Fable, Mythos) only plan and judge. Child OmO sessions in Herdr panes, tabs, child tasks or runners do every job. | executed |
+| `orchestrations` | 1.1.0 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
+| `watcher` | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
 | `reorient` | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
 | `init` | 1.0.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (all 4 modes) |
 
-## Agents, sessions, Herdr and runners
+## Agents, sessions and Herdr
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `watcher` | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
-| `herdr` | 1.3.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes (the former `session-finder`). | routing |
-| `omo-runner` | 1.3.0 | auto | Runs heavy work on remote OmO runners: dispatch, result collection and pool setup. | routing |
+| `herdr` | 1.3.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes. | routing |
 | `session-continuity` | 1.0.0 | auto | Opens an OmO desktop thread in a CLI, or creates, lists and resumes Herdr task checkouts. | routing |
 | `optimize-omo-config` | 1.1.0 | auto | Inventories real model access and drafts evidence-backed OmO routing proposals. | routing |
 
@@ -49,26 +51,22 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `finish-pr` | 0.2.2 | auto | Commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. | routing |
-| `cleanup-worktrees` | 1.1.0 | auto | Lists Git worktrees and local branches, then removes only the targets you approve. | routing |
+| `finish-pr` | 0.3.0 | auto | Commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. Mode `cleanup` removes only the worktrees and branches you approve (formerly `cleanup-worktrees`). | routing |
 
 ## Mac, apps and messaging
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `mac-apps` | 1.0.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring, with one reference per app. | routing |
+| `mac-apps` | 1.1.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
 | `moffice` | 1.1.3 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files via AppleScript. | routing |
 | `messenger` | 1.0.0 | auto | Reads and replies on Slack, Discord and KakaoTalk; sends only after your approval. | routing |
-| `appshot` | 1.0.5 | auto | Captures a macOS window, screen or region as a PNG. | routing |
-| `sys-health` | 1.0.4 | auto | Shows point-in-time Mac health: disk, memory, load, top CPU and zombies. | routing |
 | `claude-design` | 0.3.0 | explicit | Creates or revises Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. | - |
 
 ## Knowledge, credentials and explaining
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `notion` | 1.1.0 | auto | Answers questions from a configured Notion workspace via MCP or API. | routing |
-| `obsidian-vault` | 1.1.0 | auto | Answers questions from the configured Obsidian vault. | routing |
+| `notes` | 1.0.0 | auto | Answers from a configured Notion workspace (`notion` mode) or Obsidian vault (`obsidian` mode). Formerly `notion` and `obsidian-vault`. | routing |
 | `vaultwarden` | 1.1.0 | auto | Unlocks a Vaultwarden or Bitwarden vault with `bw` and signs in with a saved login. | routing |
 | `eli5` | 1.1.1 | auto | Explains a topic, code or an error for a named audience (age, grade, role, family). | routing |
 
@@ -78,18 +76,16 @@ All skills were written for omo-mods except the following:
 
 - `eli5` is vendored unchanged from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5)
   (MIT, see `skills/eli5/LICENSE`). Only its frontmatter description was shortened.
-- `master-prompt` ships gabriel's article text unchanged in `references/master-prompt.md`.
-  `SKILL.md` is the omo-mods adapter.
-- `prompt-builder` ships Q's work prompt unchanged in a fenced block. The skill around it is
-  omo-mods'.
+- `max-build` master mode ships gabriel's article text unchanged in
+  `references/master-prompt-article.md`.
+- `max-build` ships Q's work prompt unchanged in a fenced block, both in `SKILL.md` and in
+  `references/prompt-builder.md`; a test keeps the two byte-identical.
 
 ## Gaps
 
-- `claude-design`, `master-prompt` and `prompt-builder` have no bench, which breaks the rule that
-  every skill has one. As explicit-only skills they are outside the routing bench, and they have
-  no executed bench either.
+- `claude-design` has no bench. As an explicit-only skill it is outside the routing bench, and it
+  has no executed bench either.
 - Only `max-*`, `init` and `orchestrations` have executed benches. Every other skill is covered
-  for routing only.
+  for routing only; the `max-build` prompt and master modes have no executed bench.
 
-Retired and merged skills, such as `pro-review`, `qa`, `session-finder` and the former Apple
-skills, are listed in [skills.md](skills.md#retired-and-merged-skills-2026-12-13).
+Retired and merged skills are listed in [skills.md](skills.md#merged-skills-2026-12-16).

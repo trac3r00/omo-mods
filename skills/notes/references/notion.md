@@ -1,13 +1,6 @@
----
-name: notion
-description: "Look up answers in a configured Notion workspace via MCP or API. Use only for a requested Notion lookup with proven access. Not for Obsidian (obsidian-vault)."
-metadata:
-  version: "1.1.0"
----
+# Notion mode
 
-# Notion knowledge
-
-Invoke `$notion` or `/skill:notion` for a relevant question. A Notion app, a public Notion page, or this skill's presence is **not** evidence that this OmO session can access a workspace. No automatic imports, workspace crawling, token discovery, OAuth setup, or config writes.
+Reached through the `notes` skill in `notion` mode (`$notes` or `/skill:notes`) for a relevant question. A Notion app, a public Notion page, or this skill's presence is **not** evidence that this OmO session can access a workspace. No automatic imports, workspace crawling, token discovery, OAuth setup, or config writes.
 
 ## Access gate and smallest read
 

@@ -1,24 +1,4 @@
 {
-	"appshot": {
-		"use": [
-			"take a screenshot of the Safari window and save it as a PNG",
-			"지금 화면 캡처해서 증거로 남겨줘"
-		],
-		"avoid": [
-			"does this settings page look right? judge the spacing and contrast",
-			"what's on my iPhone's screen right now?"
-		]
-	},
-	"cleanup-worktrees": {
-		"use": [
-			"delete the stale git worktrees and merged local branches in this repo",
-			"안 쓰는 워크트리랑 브랜치 정리해줘"
-		],
-		"avoid": [
-			"commit this work and open a PR",
-			"create a new worktree for the billing fix"
-		]
-	},
 	"eli5": {
 		"use": [
 			"explain what a mutex is to my 10-year-old",
@@ -32,11 +12,13 @@
 	"finish-pr": {
 		"use": [
 			"wrap this up: commit the work and open a PR",
-			"작업 끝났어, PR 올리고 체크 통과하는지 봐줘"
+			"작업 끝났어, PR 올리고 체크 통과하는지 봐줘",
+			"delete the stale git worktrees and merged local branches in this repo",
+			"안 쓰는 워크트리랑 브랜치 정리해줘"
 		],
 		"avoid": [
-			"remove the old worktrees for merged branches",
-			"review this diff for bugs before I push"
+			"review this diff for bugs before I push",
+			"create a new worktree for the billing fix"
 		]
 	},
 	"herdr": {
@@ -121,13 +103,19 @@
 			"call 010-1234-5678 from my Mac",
 			"지금 통화 중이야? 끊어줘",
 			"what's on my iPhone's screen right now?",
-			"아이폰 미러링으로 설정 앱 열어줘"
+			"아이폰 미러링으로 설정 앱 열어줘",
+			"take a screenshot of the Safari window and save it as a PNG",
+			"지금 화면 캡처해서 증거로 남겨줘",
+			"my Mac feels sluggish; check disk, memory and what's eating the CPU",
+			"큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘",
+			"take a screenshot of the Xcode window",
+			"is my Mac running out of memory?"
 		],
 		"avoid": [
 			"open budget.xlsx and add a totals row",
-			"take a screenshot of the Xcode window",
-			"is my Mac running out of memory?",
-			"카톡 새 메시지 확인해줘"
+			"카톡 새 메시지 확인해줘",
+			"does this settings page look right? judge the spacing and contrast",
+			"list the running Codex agent processes"
 		]
 	},
 	"max-build": {
@@ -159,6 +147,67 @@
 		"avoid": [
 			"turn every bug we fixed into a property test",
 			"clean up this module a bit"
+		]
+	},
+	"max-qa": {
+		"use": [
+			"저장 화면 QA만 해줘. 새로고침 후에도 값이 남는지 확인하고 코드는 바꾸지 마",
+			"dogfood the packaged CLI the way a brand-new user would",
+			"audit your last answer for invented facts and order drift"
+		],
+		"avoid": [
+			"build me a settings page for the app",
+			"fuzz our JSON parser until an invariant breaks"
+		]
+	},
+	"max-qa/anti-bs": {
+		"use": [
+			"audit your last answer for invented facts and order drift",
+			"방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘"
+		],
+		"avoid": [
+			"review this pull request's code",
+			"what is the latest Node.js LTS version?"
+		]
+	},
+	"max-qa/checklist": {
+		"use": [
+			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
+		],
+		"avoid": [
+			"audit your last answer for invented facts",
+			"write the acceptance criteria before we start the export feature"
+		]
+	},
+	"max-qa/dft": {
+		"use": [
+			"dogfood the packaged CLI release as a brand-new user would",
+			"릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘"
+		],
+		"avoid": [
+			"review this diff for code quality",
+			"fuzz the config parser"
+		]
+	},
+	"max-qa/loe": {
+		"use": [
+			"write the acceptance criteria before we start the export feature",
+			"이 작업 완료 기준이 뭔지 먼저 정의해줘"
+		],
+		"avoid": [
+			"break this feature down into an implementation plan with tasks",
+			"audit your last answer for fabricated claims"
+		]
+	},
+	"max-qa/preflight": {
+		"use": [
+			"create our pre-live gate script for the invoice-export milestone",
+			"배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘"
+		],
+		"avoid": [
+			"review the code in this PR",
+			"define what done means for this task"
 		]
 	},
 	"max-test": {
@@ -227,34 +276,16 @@
 			"move the files selected in Finder to the Trash"
 		]
 	},
-	"notion": {
+	"notes": {
 		"use": [
 			"look up our onboarding checklist in Notion",
-			"노션에서 Q3 로드맵 페이지 찾아서 요약해줘"
-		],
-		"avoid": [
-			"search my Obsidian vault for notes on rate limiting",
-			"jot this down somewhere so I remember it"
-		]
-	},
-	"obsidian-vault": {
-		"use": [
+			"노션에서 Q3 로드맵 페이지 찾아서 요약해줘",
 			"search my Obsidian vault for what I wrote about rate limiting",
 			"옵시디언에서 지난달 회의록 찾아줘"
 		],
 		"avoid": [
-			"find the Q3 roadmap page in Notion",
+			"jot this down somewhere so I remember it",
 			"take a note that the deploy is at 3pm"
-		]
-	},
-	"omo-runner": {
-		"use": [
-			"this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
-			"원격 러너 풀 세팅해줘"
-		],
-		"avoid": [
-			"keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
-			"which model should each category use? optimize my routing"
 		]
 	},
 	"optimize-omo-config": {
@@ -267,65 +298,14 @@
 			"set up remote runners for long jobs"
 		]
 	},
-	"max-qa": {
+	"orchestrations": {
 		"use": [
-			"저장 화면 QA만 해줘. 새로고침 후에도 값이 남는지 확인하고 코드는 바꾸지 마",
-			"dogfood the packaged CLI the way a brand-new user would",
-			"audit your last answer for invented facts and order drift"
+			"this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
+			"원격 러너 풀 세팅해줘"
 		],
 		"avoid": [
-			"build me a settings page for the app",
-			"fuzz our JSON parser until an invariant breaks"
-		]
-	},
-	"max-qa/anti-bs": {
-		"use": [
-			"audit your last answer for invented facts and order drift",
-			"방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘"
-		],
-		"avoid": [
-			"review this pull request's code",
-			"what is the latest Node.js LTS version?"
-		]
-	},
-	"max-qa/checklist": {
-		"use": [
-			"define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
-			"이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘"
-		],
-		"avoid": [
-			"audit your last answer for invented facts",
-			"write the acceptance criteria before we start the export feature"
-		]
-	},
-	"max-qa/dft": {
-		"use": [
-			"dogfood the packaged CLI release as a brand-new user would",
-			"릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘"
-		],
-		"avoid": [
-			"review this diff for code quality",
-			"fuzz the config parser"
-		]
-	},
-	"max-qa/loe": {
-		"use": [
-			"write the acceptance criteria before we start the export feature",
-			"이 작업 완료 기준이 뭔지 먼저 정의해줘"
-		],
-		"avoid": [
-			"break this feature down into an implementation plan with tasks",
-			"audit your last answer for fabricated claims"
-		]
-	},
-	"max-qa/preflight": {
-		"use": [
-			"create our pre-live gate script for the invoice-export milestone",
-			"배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘"
-		],
-		"avoid": [
-			"review the code in this PR",
-			"define what done means for this task"
+			"keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
+			"which model should each category use? optimize my routing"
 		]
 	},
 	"reorient": {
@@ -349,16 +329,6 @@
 			"find the past session where we debugged the websocket leak",
 			"which Claude and Codex processes are running right now?",
 			"reopen my last session in this same directory"
-		]
-	},
-	"sys-health": {
-		"use": [
-			"my Mac feels sluggish; check disk, memory and what's eating the CPU",
-			"큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘"
-		],
-		"avoid": [
-			"list the running Codex agent processes",
-			"open the Battery pane in System Settings"
 		]
 	},
 	"vaultwarden": {

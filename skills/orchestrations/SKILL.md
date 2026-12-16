@@ -1,12 +1,17 @@
 ---
 name: orchestrations
-description: "Plan on a big model (Astra, Fable, Mythos) and hand every job to child OmO sessions in a Herdr pane, a new tab, a child task, or a runner shown in Herdr when this computer is busy, then verify their reports. Use only as $orchestrations <task>."
-version: 1.0.0
+description: "Plan jobs for child OmO sessions and runners. Use for $orchestrations <task> or runner dispatch, collection, setup. Not for supervising while away (watcher)."
+version: 1.1.0
 license: MIT
-disable-model-invocation: true
 ---
 
 # Orchestrations
+
+Two entry points. Planning (sections 1-6) runs only when the user writes `$orchestrations <task>`. Remote
+runner work on its own (dispatch, result collection, pool setup, status, resume) follows
+[references/runners.md](references/runners.md); read it before touching a runner, and for pool setup also
+[references/setup.md](references/setup.md). The example pool config is
+`config-omo-runner.example.json` in this folder.
 
 The big model is the planner and the judge, never the worker. It reads only what it needs to plan, writes
 one brief per job, starts a cheaper child OmO session for each job, waits for the reports, checks them

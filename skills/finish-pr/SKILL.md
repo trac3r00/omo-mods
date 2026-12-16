@@ -1,9 +1,9 @@
 ---
 name: finish-pr
-description: "Commit scoped work, open or update a labeled PR, verify checks on its exact head. Use when asked to finish or PR work. Not for cleanup (cleanup-worktrees)."
+description: "Open a labeled PR and verify its head checks, or clean approved worktrees. Use when asked to finish a PR or clean worktrees. Not for history search (git)."
 compatibility: "Instruction-only. Requires repository tools and GitHub CLI access for publication and CI monitoring."
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
   status: "unbenchmarked"
 ---
 
@@ -11,7 +11,8 @@ metadata:
 
 Finish an implementation for developer review: preserve the intended change,
 publish it under the user's authority, and report CI evidence bound to the
-current pull request head. Trigger after implementation when asked to finish,
+current pull request head. A `cleanup` mode (below) covers worktree and branch
+cleanup. Trigger after implementation when asked to finish,
 ship, commit, or make a PR. A review-only request is not publication authority.
 Authoring a skill is not publication authority for the work it describes.
 
@@ -22,6 +23,15 @@ not as permission to deploy or merge. Without the relevant request,
 inspect and prepare an exact commit and PR payload, then ask before committing
 or publishing. Never infer authority to merge, dispatch a workflow, or expand
 scope. Do not weaken tests or report unverified checks as passing.
+
+## Cleanup mode (`$finish-pr cleanup`)
+
+Trigger: an explicit request to clean up local Git worktrees or branches
+(including `~/.herdr/worktrees`). Follow
+[references/cleanup.md](references/cleanup.md): read-only inventory first, a
+dry-run table of exact targets, and removal only of exact targets the user
+approved, with a recheck right before each one. Publishing a PR never
+authorizes cleanup. The core.bare rule in section 1 applies there too.
 
 ## 1. Establish repository state
 

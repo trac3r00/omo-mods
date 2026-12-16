@@ -107,11 +107,11 @@ test("max-build's read map names every reference it ships and no other", () => {
 	]).toEqual([]);
 });
 
-test("max-build embeds Q's prompt byte for byte from prompt-builder", () => {
-	const block = (name: string) => /```text\n(결정을[\s\S]*?)```/.exec(readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8"))?.[1];
-	const source = block("prompt-builder");
+test("max-build embeds Q's prompt byte for byte from its prompt mode", () => {
+	const block = (path: string) => /```text\n(결정을[\s\S]*?)```/.exec(readFileSync(join(ROOT, "skills/max-build", path), "utf8"))?.[1];
+	const source = block("references/prompt-builder.md");
 	expect(source).toBeString();
-	expect(block("max-build") === source ? [] : ["skills/max-build/SKILL.md: Q's prompt differs from skills/prompt-builder/SKILL.md; copy prompt-builder's ```text block back verbatim"]).toEqual([]);
+	expect(block("SKILL.md") === source ? [] : ["skills/max-build/SKILL.md: Q's prompt differs from references/prompt-builder.md; copy that ```text block back verbatim"]).toEqual([]);
 });
 
 // Explicit-only skills are never listed in the catalog, so there is no selection to bench for them.

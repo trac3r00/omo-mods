@@ -12,6 +12,14 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **TX keyword (`tx` module), a smarter ultrawork.** Write `TX` anywhere in a message and omo-mods reads it first
+  and gives the agent a routing brief: the intent, up to three installed skills (loaded natively as `$skill` tokens),
+  a delegation draft with OmO categories for standard and heavy work, and the MCP servers or tool groups to use. Guidance
+  is sized to the task instead of ULW's fixed 33 KB directive: `quick` adds 144 bytes, `standard` 541 bytes, and
+  `heavy` also loads OmO's own `ultrawork` skill. Thinking is set for the turn and restored afterwards. The router
+  is a small model on the session's own provider with refusal fallback down to the session model, then keyword rules;
+  `tx/last.json` records each decision. `TX` must be upper case and stand alone; code, paths, links, `tx`, `TX_ID`
+  and negations ("TX 쓰지 마", "without TX") never arm it.
 - **Herdr.app:** `omo-main` now includes Sidebar button, Space marks, and Helpers in Settings › Look, plus a switch for each of the eight right-panel tabs. Hiding the active tab selects the first visible tab or closes the panel if none remain.
 - **Herdr.app:** the sidebar's **Manage machine** button opens a dialog that finds machines from your SSH config and
   known hosts, groups them by network (local, Tailscale/VPN), and connects one directly or after you edit its
@@ -22,6 +30,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Bundled skills: 26 → 19.** `prompt-builder` and `master-prompt` became `max-build` modes (`prompt`,
+  `master`); `notion` and `obsidian-vault` became `notes`; `appshot` and `sys-health` moved into `mac-apps`;
+  `omo-runner` moved into `orchestrations` (runner work now selects it automatically; planning stays
+  `$orchestrations`); `cleanup-worktrees` became `finish-pr` cleanup mode. Q's prompt and gabriel's article text are
+  byte-identical. Unedited installed copies of the old skills go to the restorable skill trash on the next session;
+  edited ones are kept and reported. Data: `docs/skill-merge-2026-12.md`.
 - **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
   `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh`
   installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.

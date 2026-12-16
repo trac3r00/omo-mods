@@ -10,8 +10,8 @@ test("bundled helper CLIs execute through file and directory symlinks", (t) => {
   const root = mkdtempSync(join(tmpdir(), "skill-entrypoints-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cases = [
-    ["../../notion/scripts/read.mjs", ["--query", "fixture"], 1, "no_credential"],
-    ["../../obsidian-vault/scripts/inventory.mjs", ["--app", join(root, "missing")], 0, "app_absent"],
+    ["../../notes/scripts/read.mjs", ["--query", "fixture"], 1, "no_credential"],
+    ["../../notes/scripts/inventory.mjs", ["--app", join(root, "missing")], 0, "app_absent"],
     ["../scripts/plan.mjs", [], 2, "invalid-input"],
   ];
   for (const [relative, args, code, status] of cases) {
