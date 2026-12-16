@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { coreRunner, inHerdrCore } from "../../shared/herdr-core.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 const run = promisify(execFile);
 

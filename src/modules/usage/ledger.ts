@@ -1,7 +1,8 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { TokenAggregate } from "./types.ts";
-import { isRecord, localDay, num, readJson, writeJsonAtomic } from "./util.ts";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.ts";
+import { localDay } from "./util.ts";
 
 type DayBuckets = Record<string, Record<string, TokenAggregate>>;
 

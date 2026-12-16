@@ -5,7 +5,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { EMPTY_BURN, type BurnState } from "./burn.ts";
 import { DEFAULT_CONFIG, type AccountUsage, type ModelInfo, type OwnedBlock, type Snapshot, type UsageConfig } from "./types.ts";
-import { readJson, writeJsonAtomic } from "./util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface RoutingState {
 	/**

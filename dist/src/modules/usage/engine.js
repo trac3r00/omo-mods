@@ -8,7 +8,7 @@ import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.js";
 import { CPA_PROVIDER, cpaHub, readCpaUsage } from "./providers/cpa.js";
 import { OpenGatewayBalanceError } from "./providers/opengateway.js";
 import { routeProviders } from "./routing.js";
-import { errorText, readJson, writeJsonAtomic } from "./util.js";
+import { errorText, readJson, writeJsonAtomic } from "../../shared/data.js";
 const FETCH_TIMEOUT_MS = 8_000;
 /** A refresh still running past this is treated as hung; the next poll abandons it and reads again. */
 const REFRESH_DEADLINE_MS = 120_000;

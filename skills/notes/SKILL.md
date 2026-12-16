@@ -7,13 +7,29 @@ metadata:
 
 # Notes lookup
 
-Two modes, one rule: a named, proven source is evidence; an installed app, a public page, or this skill's presence is not. Pick the mode from the user's request, then read that mode's reference in full and follow it.
+Verify access to the requested workspace or vault. An installed app or a
+public page does not establish access.
 
 | Mode | Source | Reference |
 | --- | --- | --- |
-| `notion` | A configured Notion workspace, via the official MCP or the read-only API helper | `references/notion.md` |
-| `obsidian` | A configured Obsidian vault, via the CLI or the bounded local helpers | `references/obsidian.md` |
+| `notion` | Notion workspace via the official MCP or read-only API helper | [notion.md](references/notion.md) |
+| `obsidian` | Obsidian vault via the CLI or bounded local helpers | [obsidian.md](references/obsidian.md) |
 
-If the request names neither source, or the source is ambiguous, ask which one before reading anything (during unattended `watcher` work, record a pending plain-text item instead). Never fall back from one mode to the other without the user naming it.
+## Pick the mode or stop
 
-`<skill-dir>` in the references is this skill's directory. Helpers live in `scripts/` (`read.mjs` for Notion; `inventory.mjs` and `excerpt.mjs` for Obsidian; `is-main.mjs` is their shared entry-point guard). Tests live in `test/` and run with `node --test test/`.
+- The request names Notion or Obsidian: read that mode's reference in full and follow it.
+- It names neither, or the source is ambiguous: ask which one before reading anything. During unattended
+  `watcher` work, record a pending plain-text item instead.
+- Never fall back from one mode to the other without the user naming it.
+
+## What counts as an answer
+
+A lookup is done when each claim rests on text you actually read from the named source, cited the way the
+mode's reference says. Search hits, titles, candidate paths and nonempty files are leads, not proof. When
+the text you read doesn't support the question, say that instead of filling in from recollection.
+
+## Files
+
+`<skill-dir>` in the references is this skill's directory. Helpers live in `scripts/`: `read.mjs` for
+Notion; `inventory.mjs` and `excerpt.mjs` for Obsidian; `is-main.mjs` is their shared entry-point guard.
+Tests live in `test/` and run with `node --test test/`.

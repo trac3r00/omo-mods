@@ -7,9 +7,10 @@ every bundled skill with its version, mode, bench and origin, see
 
 ## What a skill costs
 
-OmO puts every skill's frontmatter `description` into every session prompt.
-The body loads only when the skill is invoked, and files under `references/`
-load only when the body points at one.
+OmO advertises the `description` of eligible automatic skills. Explicit-only
+skills stay out of the catalog. Keep automatic descriptions within 160 characters
+so the compact catalog retains the trigger and the neighboring skill. The body
+and linked procedures cost context only when loaded.
 
 ## Routing rules
 
@@ -34,7 +35,8 @@ load only when the body points at one.
 
 ## Routing clusters
 
-All four Max skills are available for normal requests and explicit calls.
+`max-build`, `max-test`, `max-fast` and `max-qa` accept normal requests and
+explicit calls. `max-eval` requires explicit invocation.
 Describe the result; no mode name is required. Selection is a model decision,
 not a command hook. For example, “build search and verify it after reload”
 is one build with a journey check, not two independent jobs. If speed is also
@@ -56,8 +58,8 @@ Similar-sounding skills, and the line between them:
 | Knowledge lookup | `notes` (`notion` or `obsidian` mode) | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
-| Build representative cases, calibrate a grader and measure a baseline | `build-eval` (explicit) | test suites (`max-test`), measurement audits (native `eval-integrity`) |
-| Tune one change at a time against an existing eval with held-out checks | `hillclimb` (explicit) | designing the eval (`build-eval`), general speed work (`max-fast`) |
+| Build representative cases, calibrate a grader and measure a baseline | `$max-eval build` | test suites (`max-test`), measurement audits (native `eval-integrity`) |
+| Improve a measured outcome with held-out checks | `$max-eval tune` requires an existing calibrated evaluation; `$max-eval <goal>` can build one first | general speed work (`max-fast`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `max-test` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
 | Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
@@ -66,37 +68,66 @@ Similar-sounding skills, and the line between them:
 | Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer | `max-qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
-| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt; `$max-build prompt <task>` runs Q's prompt alone) | a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
+| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt; `$max-build prompt <task>` runs Q's prompt alone; a commit, PR or CI order finishes through `finish-pr`, work outliving the turn hands off to `watcher` or `orchestrations`, per `references/situations.md`) | a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
 | Rework an existing project from the user's own past prompts in every agent: real intent, questioned decisions, a simpler project, proof | `max-build` master mode (`$max-build master [focus]`; gabriel's prompt verbatim plus an OmO adapter) | a new task (`max-build` prompt mode), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
+
+## Skill groups
+
+Every bundled skill belongs to exactly one group in
+[`skills/groups.json`](../skills/groups.json); the Catalog below shows which.
+All groups are installed by default, so nothing changes until a user opts out.
+
+| Group | Skills |
+| --- | --- |
+| `core` (always on) | build, test, QA, speed, PRs, project docs and context |
+| `operations` | Herdr, runners and child sessions, unattended supervision, model routing |
+| `productivity` | Mac apps, Office, chat, notes, saved logins, plain-language explanations |
+| `specialized` | explicit-only evaluation, hillclimbing and Claude artifact workflows |
+
+`/skills groups` shows the choice; `/skills groups off <group>`, `on <group>`,
+`only <group,...>` and `all` change it and sync at once (`/reload` applies the
+change to the running session). The choice lives in the omo-mods data
+directory (`manager/skill-groups.json`). Its effect on discovery and routing is
+real: an unedited bundled copy in a group that is off moves to the `/skills`
+disabled folder, so OmO, `$` completion and the TX router no longer see it,
+and turning the group back on moves that same copy back (then updates it as
+usual). Nothing is deleted. An edited copy stays active and is reported,
+because the user owns the edit; a skill the user disabled by hand stays
+disabled in either direction; a same-named skill of the user's is never
+touched. The specialized group includes both `build` and `tune` in `$max-eval`.
+
+When a skill's procedure hands off to a skill in another group, it names the
+fallback for when that group is off (for example max-build's
+`references/situations.md` Finish table).
 
 ## Catalog
 
 Each skill's routing line is the `description` in its `skills/<name>/SKILL.md`
-frontmatter; `explicit` means `disable-model-invocation: true`.
+frontmatter; `explicit` means `disable-model-invocation: true`. The group
+column matches `skills/groups.json`.
 
-| Skill | Invocation |
-| --- | --- |
-| `build-eval` | explicit |
-| `claude-design` | explicit |
-| `eli5` | auto |
-| `finish-pr` | auto |
-| `herdr` | auto |
-| `hillclimb` | explicit |
-| `init` | auto |
-| `mac-apps` | auto |
-| `max-build` | auto |
-| `max-fast` | auto |
-| `max-qa` | auto |
-| `max-test` | auto |
-| `messenger` | auto |
-| `moffice` | auto |
-| `notes` | auto |
-| `optimize-omo-config` | auto |
-| `orchestrations` | auto |
-| `reorient` | auto |
-| `session-continuity` | auto |
-| `vaultwarden` | auto |
-| `watcher` | auto |
+| Skill | Invocation | Group |
+| --- | --- | --- |
+| `claude-design` | explicit | specialized |
+| `eli5` | auto | productivity |
+| `finish-pr` | auto | core |
+| `herdr` | auto | operations |
+| `init` | auto | core |
+| `mac-apps` | auto | productivity |
+| `max-build` | auto | core |
+| `max-eval` | explicit | specialized |
+| `max-fast` | auto | core |
+| `max-qa` | auto | core |
+| `max-test` | auto | core |
+| `messenger` | auto | productivity |
+| `moffice` | auto | productivity |
+| `notes` | auto | productivity |
+| `optimize-omo-config` | auto | operations |
+| `orchestrations` | auto | operations |
+| `reorient` | auto | core |
+| `session-continuity` | auto | operations |
+| `vaultwarden` | auto | productivity |
+| `watcher` | auto | operations |
 
 ## Relationship to init-deep
 
@@ -154,6 +185,9 @@ link here rather than re-listing the skills.
 
 ## Merged skills (2026-12-16)
 
+- `build-eval` and `hillclimb` → `max-eval`. Replace `$build-eval <task>` with
+  `$max-eval build <task>` and `$hillclimb <goal>` with `$max-eval tune <goal>`.
+  No aliases are installed. The combined workflow uses one versioned evaluation.
 - `prompt-builder` → `max-build` prompt mode (`$max-build prompt [preview] <task>`); Q's prompt stays
   byte-identical in `references/prompt-builder.md`.
 - `master-prompt` → `max-build` master mode (`$max-build master [focus]`); gabriel's article text is unchanged
@@ -169,13 +203,29 @@ The data behind this merge is in [skill-merge-2026-12.md](skill-merge-2026-12.md
 
 ## Add or change a skill
 
-1. Keep the body procedural: input, inspection, default action, evidence,
-   failure path, stop boundary.
+1. Find two similar requests that should lead to different actions. Identify
+   the observation that separates them. Put it before the first command that
+   changes state. For example, “check the release” uses the existing product;
+   “build a release check” produces a script.
 2. Move detail over about 8 KiB into `references/`; link each with when to read
    it. Add `assets/` only for a reusable template, `scripts/` only for
    deterministic work, and `test/` for anything executable.
 3. `bun test test/core-skills.test.ts` names the fix for each failure;
    `bench/skills/README.md` explains the routing and executed benches.
+
+### What belongs in code
+
+For “the sidebar forgot my selection”, first check whether the saved ID
+changed. That distinguishes a failed write from a later overwrite. The skill
+teaches the agent how to choose that observation. The application owns the
+selection rule. A regression test selects an item, reopens the app and checks
+the same ID, plus the default on a clean launch. A comment telling the next
+agent to remember the selection cannot catch either failure.
+
+This distinction comes from Lauren Tan's [talk on agent-facing code](https://www.youtube.com/watch?v=O_zcc6Xl12g&t=129s)
+and [pstack's guidance on encoding corrections](https://github.com/cursor/plugins/tree/main/pstack/skills/principle-encode-lessons-in-structure).
+Use the project's APIs and checks for repeatable constraints. Leave the
+judgment call, its evidence and the stop condition in the skill.
 
 ## Verify
 
@@ -186,7 +236,7 @@ bun bench/skills/exec/run.ts calibrate   # executed-bench graders can still fail
 
 ## Maintenance
 
-Recheck this page when a skill is added, renamed, made explicit-only, or split
+Recheck this page when a skill is added, renamed, regrouped, made explicit-only, or split
 into references, and after an OmO update changes skill discovery. The installed
 binary's `/skills` output is authoritative for what actually loads; a file on
 disk can be shadowed by a custom copy in `~/.agents/skills`.
@@ -199,3 +249,9 @@ Retirement is automatic too: when a bundled skill disappears from this package,
 an unedited installed copy moves to the restorable `/skills` trash, while an
 edited copy is kept as user-owned and reported once. A copy in the OmO user root
 (`~/.omo/agent/skills`) is user-owned and never updated by the installer.
+
+`omo-mods skills health` reports what the installer will not fix for you, without changing a file: copies
+hidden by an earlier root (with both versions; a hidden copy newer than the active one is a problem) and
+descriptions whose `Not for (...)` boundary or `$skill` token names a skill that is not installed, such as a
+retired `session-finder`. Native skills are reported but never edited; the suggested fix depends on whether the
+copy is native, an unedited bundled copy (`omo-mods update`), an edited bundled copy, or yours.

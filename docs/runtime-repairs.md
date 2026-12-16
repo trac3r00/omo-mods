@@ -123,8 +123,8 @@ upstream-fixed. Already repaired files are left alone.
   `@code-yeongyu/senpi-tui@2026.10.10-6`. The same repairs as 5.1.21, ported
   onto the new build.
 
-The catalog retains the newest two reviewed OmO releases. An install repaired
-with an older recipe that has since been removed is reported as unsupported;
+[compatibility.md](compatibility.md) lists every reviewed build. An install repaired
+with a recipe that has since been removed is reported as unsupported;
 restore it by reinstalling OmO with a reviewed version, for example
 `omo-mods upgrade 5.1.28`.
 

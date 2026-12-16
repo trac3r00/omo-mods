@@ -1,6 +1,7 @@
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.js";
 import { health } from "./shared/health.js";
-import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
+import { errorText } from "./shared/data.js";
+import { changeModules, enabledModules, loadModulesConfig, moduleRows, rememberModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.js";
 import { isEarly } from "./shared/early-start.js";
 import { refreshOmoVersionInfo } from "./shared/version.js";
@@ -9,16 +10,35 @@ const TABS = ["chat", "usage", "skills", "activity", "setup"];
 export default async function omoMods(pi) {
     const dataDir = extensionDataDir(resolveAgentDir());
     const moduleIds = MODULE_INFO.map(({ id }) => id);
-    const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
+    const modules = loadModulesConfig(dataDir);
+    if (modules.source === "file") {
+        try {
+            rememberModulesConfig(dataDir, modules.config);
+        }
+        catch (error) {
+            health.recordError("modules.json backup", error);
+        }
+    }
+    if (modules.problem)
+        health.recordError("modules.json", modules.problem);
+    const enabled = enabledModules(moduleIds, modules.config);
     const loaded = new Map();
+    // What this session actually reached per module, for /mods modules list. Only a failure is ever overwritten.
+    const runtime = new Map();
+    const fail = (id, stage, error) => {
+        health.recordError(`module ${id}`, error);
+        runtime.set(id, { state: "failed", stage, message: errorText(error) });
+    };
     await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
         try {
             const module = await MODULE_LOADERS[id]?.(enabled);
             if (module)
                 loaded.set(id, module.default);
+            else
+                fail(id, "import", "no loader registered");
         }
         catch (error) {
-            health.recordError(`module ${id}`, error);
+            fail(id, "import", error);
         }
     }));
     let hubInstance;
@@ -57,6 +77,8 @@ export default async function omoMods(pi) {
     };
     pi.on("session_start", async (_event, ctx) => {
         hub.configure(extensionDataDir(ctx.agentDir));
+        if (modules.problem && ctx.hasUI)
+            ctx.ui.notify(modules.problem, "warning");
         void refreshOmoVersionInfo().catch(() => undefined);
     });
     pi.on("session_shutdown", async () => {
@@ -83,12 +105,12 @@ export default async function omoMods(pi) {
         }
     }, options);
     const starts = [];
-    const modulePi = new Proxy(pi, {
+    const modulePi = (id) => new Proxy(pi, {
         get(target, key) {
             if (key === "on") {
                 return (event, handler, options) => {
                     if (event === "session_start")
-                        starts.push({ handler, options });
+                        starts.push({ id, handler, options });
                     else
                         on(event, handler, options);
                 };
@@ -100,16 +122,27 @@ export default async function omoMods(pi) {
     // One module that cannot start (an OmO update moved what it needs) must not take every other module down with it.
     for (const { id } of MODULE_INFO) {
         try {
-            await loaded.get(id)?.(modulePi, hub);
+            const init = loaded.get(id);
+            if (!init)
+                continue;
+            await init(modulePi(id), hub);
+            runtime.set(id, { state: "running" });
         }
         catch (error) {
-            health.recordError(`module ${id}`, error);
+            fail(id, "init", error);
         }
     }
-    for (const { handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
+    for (const { id, handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
         on("session_start", async (...args) => {
             await new Promise((resolve) => setImmediate(resolve));
-            return handler(...args);
+            try {
+                return await handler(...args);
+            }
+            catch (error) {
+                if (error instanceof Error && error.name === "StaleExtensionContextError")
+                    throw error;
+                fail(id, "startup", error);
+            }
         }, options);
     }
     if (enabled.has("dashboard")) {
@@ -129,16 +162,16 @@ export default async function omoMods(pi) {
             const words = args.trim().split(/\s+/).filter(Boolean);
             if (words[0] === "modules") {
                 try {
-                    const config = readModulesConfig(dataDir);
+                    const { config, problem } = loadModulesConfig(dataDir);
                     if (words.length === 1 || words[1] === "list") {
                         const desired = enabledModules(moduleIds, config);
                         const differs = desired.size !== enabled.size || [...desired].some((id) => !enabled.has(id));
-                        const rows = MODULE_INFO.map(({ id }) => `${id}: ${desired.has(id) ? "on" : "off"}`);
-                        return ctx.ui.notify(`Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, "info");
+                        const rows = moduleRows(moduleIds, desired, runtime);
+                        return ctx.ui.notify(`${problem ? `${problem}\n` : ""}Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, problem ? "warning" : "info");
                     }
                     const updated = changeModules(config, words.slice(1), moduleIds);
-                    writeModulesConfig(dataDir, updated);
-                    return ctx.ui.notify("Saved. /mods reload to apply.", "info");
+                    const backup = writeModulesConfig(dataDir, updated);
+                    return ctx.ui.notify(`Saved. /mods reload to apply.${backup ? `\nThe broken modules.json was kept as ${backup}.` : ""}`, "info");
                 }
                 catch (error) {
                     return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

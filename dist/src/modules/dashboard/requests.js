@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { guarded, safeInterval } from "../../shared/timers.js";
-import { isRecord, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir } from "./config.js";
 import { parseMcpRequest } from "./mcp.js";
 import { parseAgentRequest } from "./agent-requests.js";

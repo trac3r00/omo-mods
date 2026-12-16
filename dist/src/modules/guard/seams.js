@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isRecord, readJson } from "../usage/util.js";
+import { isRecord, readJson } from "../../shared/data.js";
 import { CONTRACT, evaluateContract } from "./contract.js";
 export const SENPI_PACKAGE = "@code-yeongyu/senpi";
 /** The engine-internal seams of the contract; the contract in ./contract.ts is the single source. */

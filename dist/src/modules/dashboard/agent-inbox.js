@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, writeJsonAtomic } from "../../shared/data.js";
 export function inboxDir(dataDir, ownerPane) {
     return join(dataDir, "dashboard", "inbox", ownerPane.replace(/[^\w.-]/g, "_"));
 }

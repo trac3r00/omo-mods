@@ -1,28 +1,21 @@
----
-name: build-eval
-description: "Build and calibrate an app or skill evaluation. Use only as $build-eval <task>. Not for tuning (hillclimb) or auditing claims (eval-integrity)."
-disable-model-invocation: true
-metadata:
-  version: "1.0.0"
-  status: "unbenchmarked"
-  source: "https://claude.dev/blog/automating-eval-design-and-hillclimbing/ — Eval design and Build-eval"
----
-
 # Build a reproducible evaluation
 
-`/skill:build-eval route support emails to the right queue` should leave the
-project with a runnable evaluation and a measured baseline, not just a plan.
-Use the project's language, runner and existing model access. Do not tune the
-application. At each review, show the artifact and wait for explicit approval;
-on edits, regenerate the affected preview before proceeding.
+Deliver a runnable evaluation and measured baseline using the project's
+language, runner and existing model access. Leave the application unchanged.
+Show the inputs and grader results at their respective reviews. Wait for
+explicit approval at each. If either changes, regenerate the affected preview
+and seek approval again before running it.
 
 ## Define what counts
 
-Trace a real request from input to observable outcome. Identify the population,
-important slices, primary metric, unacceptable failures, and smallest useful
-change with the user. For routing, measure correct destinations, not whether
-the reply mentions a queue. For skill selection include requests that must
-**not** trigger it. Decide how ambiguous inputs should be handled up front.
+Trace one request to the system that records the outcome. For
+`/skill:max-eval build route support emails to the right queue`, inspect the
+destination in the test inbox. A reply naming the correct queue with the
+message filed elsewhere must fail. For skills, distinguish selection,
+invocation and task success. Include requests that should not trigger.
+
+Agree with the user on the population, slices, primary metric, unacceptable
+failures, smallest useful change and treatment of ambiguous inputs.
 
 ## Review the inputs
 
@@ -36,8 +29,10 @@ the reply mentions a queue. For skill selection include requests that must
 3. Assign stable IDs and group near duplicates, templates and related sessions.
    Keep expected outcomes in a separate scorer-only store. Each requirement
    must be inferable from the task or the application's documented contract.
-4. Generate a local, offline review page with **every** sanitized input,
+4. Have the evaluator generate a local, offline review page with **every** sanitized input,
    source category and tags. Escape untrusted content; no remote assets.
+   Show it to the user, not the optimizer. Keep the page and raw inputs
+   outside the optimizer's context and workspace.
    Ask whether the mix and boundaries are right. Stop for input approval.
 
 ## Calibrate before scaling
@@ -56,7 +51,8 @@ repair the task or grader and replay the sample. Stop for grader approval.
 
 ## Run and hand off
 
-- Freeze case and grader versions, configuration, seeds and aggregation rules.
+- Freeze case and grader versions, configuration, seeds and aggregation rules
+  with the lock procedure in [Max Eval](../SKILL.md#freeze-the-evaluation).
   Show cases × repeats × configurations, judge calls, estimated time and cost.
   Confirm the run fits the authorized budget before launching it.
 - Drive the real entry point in a clean sandbox per trial. Substitute isolated

@@ -1,11 +1,8 @@
-# Code Mode request model: the rules
+# Batch work between decisions
 
 SKILL.md carries the core rules and the turn budget for every run. Read this
 file at size M/L, before spawning, or when a step repeats. These rules keep
 requests, turns and tokens down without skipping any proof.
-
-A request is one model turn; every top-level tool call costs one. Spend them
-only where judgment sits between calls.
 
 - **One step, one cell.** Independent reads, greps, probes, diagnostics and
   status checks go in one cell through `parallel(...)`. Chain calls inside the
@@ -13,18 +10,15 @@ only where judgment sits between calls.
   judgment sits between calls or an action needs approval.
 - **Read in the wave.** Read files with `read()` inside the wave cell, not with
   separate `read` calls; take only the line ranges the decision needs.
-- **Edit and check in one cell.** Once the change is decided, apply it with
-  `tool.edit`/`tool.write` inside a cell that then runs diagnostics and the
-  focused tests and prints a digest. The cell checks each edit's result in code
-  and stops on the first failure, so nothing runs blind. Separate edits only
-  when the next one depends on judging the last one's output.
-- **Bookkeeping rides along.** Todo updates (`tool.todo`), ledger appends and
-  notes go inside the cell that does the work, never as their own request.
+- **Edit serially.** Use the host's editing tool (`apply_patch` in OmO).
+  Inspect its result before running dependent checks. Keep tools that require
+  direct calls, including `todo`, outside `eval`. Update progress alongside
+  the work it records.
 - **Canonical cells.** recon, build, fix, report + panel, apply (SKILL.md
   Phases 4 and 6). Split a cell only where an output must be judged.
-- **Fall back inside the cell.** A call that can fail for a host reason (a
-  model quota, a missing tool) tries its next option in the same cell with
-  `try`/`catch`, so the failure never costs a turn.
+- **Recover by cause.** For a missing tool or quota limit, try an authorized
+  equivalent. A denial is final. If a write times out, inspect its target
+  before retrying.
 - **Verify in one pass.** Run each ladder rung that is ready in one cell:
   diagnostics, tests, property run, grader or render metrics.
 - **Look only when looking decides.** For UI, measure layout, overflow, names
@@ -48,9 +42,5 @@ only where judgment sits between calls.
   the tool, prove it reproduces that unit, run it on the rest. A script beats a
   fan-out of workers hand-applying the same change.
 - **Wait by subscription** (task completion, `tool.monitor`); never sleep-poll.
-- **Read once;** re-read a file only right before editing it, in the same cell
-  as the edit.
-- **Hooks still apply.** Batching never bypasses permission rules or approvals.
-- **Slow cells:** when `eval` accepts `on_timeout`, pass `"error"` on the build and
-  panel cells in an interactive session so a slow cell blocks instead of
-  detaching into an extra turn.
+- Reuse observations while their inputs are unchanged. A detached cell is
+  still running. Wait for its completion event instead of launching it again.

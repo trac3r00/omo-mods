@@ -2,18 +2,24 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmS
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { extensionDataDir, omoAiRoot } from "../../shared/paths.ts";
-import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dirSize, findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.ts";
+import { normalizeGroups, type SkillGroup } from "./skill-groups.ts";
 import { importSkills, inspectSkillSource, installBundledSkills, type ImportOptions } from "./skill-import.ts";
 
 export { parseFrontmatter };
 export type SkillOrigin = "default" | "conditional" | "custom" | "user" | "project";
 
-/** `hash` is the tree hash of what a bundled install or update put on disk; it proves the copy is unedited. */
+/**
+ * `hash` is the tree hash of what a bundled install or update put on disk; it proves the copy is unedited.
+ * `parked` marks a bundled copy moved to the disabled folder because its group was turned off; the record stays
+ * keyed by the live path so turning the group back on restores exactly that copy.
+ */
 export interface ProvenanceEntry {
 	source: string;
 	importedAt: number;
 	hash?: string;
+	parked?: boolean;
 }
 
 export interface SkillRoot {
@@ -87,6 +93,20 @@ export class SkillManager {
 		writeJsonAtomic(this.importsPath(), entries);
 	}
 
+	private groupsPath(): string {
+		return join(this.dataDir, "skill-groups.json");
+	}
+
+	groupChoice(): SkillGroup[] | null {
+		return normalizeGroups(readJson<{ groups?: unknown }>(this.groupsPath(), {}).groups);
+	}
+
+	setGroupChoice(choice: SkillGroup[] | null): void {
+		const groups = normalizeGroups(choice);
+		if (groups) writeJsonAtomic(this.groupsPath(), { groups });
+		else rmSync(this.groupsPath(), { force: true });
+	}
+
 	installBundled(): string[] {
 		return installBundledSkills(this).installed;
 	}
@@ -99,7 +119,7 @@ export class SkillManager {
 		return importSkills(this, source, this.cwd, options);
 	}
 
-	private disabledDir(origin: SkillOrigin): string {
+	disabledDir(origin: SkillOrigin): string {
 		return join(this.dataDir, "disabled", origin);
 	}
 

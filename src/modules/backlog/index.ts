@@ -7,7 +7,7 @@ import { extensionDataDir } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { takeLease } from "../herdr/runtime.ts";
 import { UsageStore } from "../usage/store.ts";
-import { formatDuration } from "../usage/util.ts";
+import { formatDuration } from "../../shared/data.ts";
 import { WorktreeRegistry, Worktrees } from "../worktrees/core.ts";
 import { BacklogStore, type BacklogItem, findOpportunity, type Opportunity, parseAdd, pickItem } from "./core.ts";
 

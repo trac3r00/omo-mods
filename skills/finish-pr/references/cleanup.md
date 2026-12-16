@@ -8,8 +8,8 @@ automatically after a publish run of finish-pr.
 ## Dependencies and invocation
 
 Requires Git. When Herdr is present, load the `herdr` skill and use its
-read-only workspace, pane, process, and agent discovery. Load the `git-master`
-skill where available before any Git operation. Prefix every Git command and
+read-only workspace, pane, process, and agent discovery. Load the host's `git`
+skill (`git-master` on older hosts) before Git operations. Prefix every Git command and
 example below with `GIT_MASTER=1` (for example, `GIT_MASTER=1 git ...`). In a checkout whose
 `git config core.bare` is `true`, use `git --git-dir=.git --work-tree=.` in
 place of plain `git` and never change `core.bare`; `worktree list` and

@@ -5,7 +5,7 @@ import { safeTimeout } from "../../shared/timers.js";
 import { RESUME_NUDGE } from "../control/pause-gate.js";
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "./classify.js";
 import { operational, STATUS_PAGES, StatusCache, statusPageFor, statusSummary } from "./providers/status.js";
-import { isRecord } from "./util.js";
+import { isRecord } from "../../shared/data.js";
 const INCIDENT_RECHECK_MS = 60_000;
 /**
  * Rewrites an outage-class failure so OmO neither retries it nor falls back to another

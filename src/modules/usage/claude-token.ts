@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { OAuthAuth } from "@earendil-works/pi-ai";
 import { engineEntryCandidates } from "../../shared/engine.ts";
-import { isRecord } from "./util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 interface AuthStore {
 	modify(provider: string, fn: (current: unknown) => Promise<unknown>): Promise<unknown>;

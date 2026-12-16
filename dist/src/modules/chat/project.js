@@ -1,4 +1,4 @@
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 const TOOL_TEXT_LIMIT = 1_500;
 function blocks(content) {
     if (typeof content === "string")

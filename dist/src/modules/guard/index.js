@@ -8,7 +8,7 @@ import { hcBin, inHerdrCore } from "../../shared/herdr-core.js";
 import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.js";
 import { PoolAdapter } from "../usage/pool.js";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { startupRepairStatus } from "../repair/index.js";
 import { ensureHotfixes } from "../repair/hotfix.js";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair } from "../repair/auto.js";

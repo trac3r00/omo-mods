@@ -6,8 +6,8 @@
 
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
-[![release](https://img.shields.io/badge/release-0.10.1-2e7d32)](CHANGELOG.md)
-[![OmO](https://img.shields.io/badge/OmO-5.1.28%20%7C%205.1.24-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![release](https://img.shields.io/badge/release-0.11.0-2e7d32)](CHANGELOG.md)
+[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.106-6b4fbb)](docs/compatibility.md)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -75,8 +75,9 @@ and the mods are live: status line, `/mods`, `/usage` and the rest.
 
 Options: `--ref <branch|tag>`, `--dir <path>`, `--repo <owner/name|url|path>`,
 `--uninstall` (or `OMO_MODS_REF`, `OMO_MODS_DIR`, `OMO_MODS_REPO`,
-`OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO 5.1.28 (or
-5.1.24); newer builds run under the guard, which switches off only what changed.
+`OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO; the builds it is
+tested and repaired on are listed in [docs/compatibility.md](docs/compatibility.md), and any other build runs
+under the guard, which switches off only what changed.
 
 From a checkout you develop in: `omo install ./path/to/omo-mods`; `omo-mods
 setup` tells you if another copy is still registered.
@@ -187,14 +188,14 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 
 | Command | What it does |
 | --- | --- |
-| `/mods [tab]` | Opens the console in your browser (tabs: chat, usage, skills, activity, setup); `/mods health` lists engine checks and background errors; `/mods update` updates and reloads; `/mods modules [list\|lite\|full\|on <id>\|off <id>]` chooses which modules load |
+| `/mods [tab]` | Opens the console in your browser (tabs: chat, usage, skills, activity, setup); `/mods health` lists engine checks and background errors; `/mods update` updates and reloads; `/mods modules [list\|lite\|full\|on <id>\|off <id>]` chooses which modules load; `list` shows each module's state in this session (on, off, failed at import/init/startup) and what a reload will change |
 | `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. `/usage opengateway login` sets up its isolated balance-monitor profile; `/usage opengateway status` shows each scheduled model's live discount and next change (local time), `prices [filter]` lists live prices, and `proxy` reports the local price gate; the background watch posts one notice per window change listing every scheduled model that changed, red while any is off its deepest scheduled discount (the peak window), and a selected scheduled OpenGateway model keeps a `PEAK PRICE` (red) or `DEEP DISCOUNT` (green) line above the editor. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
 | `/notify` | Phone push through ntfy or Pushover, plus shell hooks per event; `/notify ntfy <topic>`, `pushover <user> <token>`, `events <list>`, `hook <event> <command>`, `test` |
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
 | `/backlog` | Tasks that start by themselves as `/parallel` agents when subscription quota would reset unused; `/backlog add [--model p/m] <task>`, `run <n>`, `remove <n>`, `auto on\|off [min%]` |
 | `/parallel <task>` | Starts an OmO agent on its own branch in a new git worktree and Herdr workspace; `/parallel list`, `review <n>`, `feedback <n> <msg>`, `merge <n>`, `discard <n>` |
 | `/herdr` | Herdr window health; `/herdr doctor` checks the window now (herdr-core health under Herdr.app), `/herdr freeze recover\|notify\|off` sets the freeze watchdog (terminal herdr only) |
-| `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>` |
+| `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>`; `/skills groups [all \| only <group,...> \| on <group> \| off <group>]` chooses which bundled skill groups are installed |
 | `/activity` | Explicitly opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity web` |
 | `/workcheck` | Read-only resume brief: session goal, pending questions, open todos, last direct check, token split and live context. Included with `handoff` in full and lite. No model call or automatic retry. |
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
@@ -224,6 +225,7 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods --version` | Print this extension's version |
 | `omo-mods status [--json] [--offline]` | Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention |
 | `omo-mods doctor [--json] [--offline] [--engine-root PATH]` | Read-only local registration, repair and engine-contract checks, including unreviewed OmO builds |
+| `omo-mods skills health [--json]` | Read-only skill check: which copy of each skill is active and which are shadowed (with versions), and descriptions that route to a skill that is not installed (for example a retired `session-finder`); each finding names the owner (native, bundled, edited bundled, yours) and the fix that owner can make; exit 1 on a problem |
 | `omo-mods doctor --fleet [--json]` | Compare OmO, omo-mods, hotfixes, `omo` on the PATH and Herdr reporters across every machine `hc` reaches; exit 1 on drift |
 | `omo-mods setup [--replace]` | Register this copy with OmO (install.sh runs it); `--replace` unregisters other copies (files are kept) |
 | `omo-mods export-setup [-o FILE] [--with-credentials]` | Pack this machine's OmO setup (models and roles, settings, providers, MCP servers, custom skills) into a `.tar.gz` with secrets redacted; `--with-credentials` adds `auth.json` |
@@ -268,6 +270,13 @@ OmO does, then hands the agent a routing brief:
   that can do it (read from the `task` tool) and whether it can run in parallel.
 - **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
   current library docs).
+- **Browser.** One policy replaces each browser skill's own "prefer me" default. A browser you name (`use ego-browser`,
+  `$aside-browser`, `Bun.WebView`) wins; "don't use Aside" or "ego-browser 말고" removes it. Otherwise Aside leads, then
+  ego-browser, the omowright `browser` skill and `Bun.WebView`, skipping any that is not installed or not running.
+  Signed-in work ("log in", "my account") stays on your own browser and, when none is usable, the brief tells the
+  agent to ask instead of using a headless one. Isolated work (scraping, a fresh profile, headless) never touches your
+  profile, and QA of a local build uses `Bun.WebView`, falling back to omowright. Prompts that are not browser work get
+  no browser line.
 - **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
   `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
   `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and
@@ -306,11 +315,10 @@ background services itself once no window is left), installs with the package
 manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
-accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.1.28 and 5.1.24. The catalog retains the newest two reviewed OmO releases;
-an install repaired with an older, removed recipe is reported unsupported and
-is restored by reinstalling a reviewed version, for example
-`omo-mods upgrade 5.1.28`. From 5.1.16 the skill cap is OmO's own
+accounts and this extension's registration are untouched. Reviewed builds are
+listed in [docs/compatibility.md](docs/compatibility.md); an install repaired
+with a recipe that was since removed is reported unsupported and is restored by
+reinstalling a reviewed version, for example `omo-mods upgrade 5.1.28`. From 5.1.16 the skill cap is OmO's own
 `maxSkillExpansionsPerPrompt` setting (default 5), so the repair no longer raises it.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
@@ -514,6 +522,8 @@ select a native provider instead of a previously managed API model.
 
 Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
 
+The selection lives in `modules.json` in the omo-mods data folder. If that file cannot be read or is not a valid selection, omo-mods warns at session start and loads the last selection that loaded or saved cleanly (`modules.last-good.json`), or the `lite` set when there is none. The broken file is left alone; the next `/mods modules` change moves it to `modules.json.broken-<time>` before saving.
+
 ### activity: background work, live
 
 `/activity` opens a control room beside you in [Herdr](https://herdr.dev) showing:
@@ -666,6 +676,7 @@ below are a short tour; `/skills` shows what is actually installed and which cop
 - `max-qa`: ask “QA this release” to try real journeys and report problems, not change the product. Ask to fix the gaps too for a checked repair loop. Acceptance criteria, release gate scripts and claim audits use the same entry point. `$max-qa` replaces `$qa`.
 - `max-fast`: optimize speed or size. Measure the same workload before and after and reject gains that break behavior, including cancellation and recovery.
 - `max-test`: run the requested tests, write regressions, fuzz inputs or rebuild slow test loops. Running tests alone does not authorize edits. New tests must detect the fault they target.
+- `max-eval` (explicit only): `$max-eval reduce cost per resolved ticket without losing accuracy` builds or reuses an evaluation, freezes its scoring inputs and tests one change at a time. Use `$max-eval build <task>` for a baseline without edits to the product, or `$max-eval tune <goal>` to require an existing evaluation. These replace `$build-eval` and `$hillclimb`. A new evaluation pauses for input and grader approval. Model runs require an approved budget.
 - `init`: one skill for four kinds of project-writing work, each its own mode: `rules` (create or update a repo's root Rules.md of DO/MUST rule records grounded in project docs), `readme` (create or refresh a README from the repo's code, manifests and commands), `readme-overhaul` (overhaul the root README from file-cited explore evidence with an `ultrabrain` review gate) and `skill` (author or revise Agent Skill packages from reports, docs and workflows). Use `$init <mode> <task>` or `/skill:init <mode> <task>`; with no mode named it picks the one whose trigger matches and reads only that mode's procedure.
 - `notes`: answer from an already-authorized Notion connection (`notion` mode) or an installed Obsidian vault (`obsidian` mode) with bounded, attributable excerpts. App presence, search titles and credentials alone do not prove usable content, and a vault is never modified to test access.
 - `vaultwarden`: unlock a Vaultwarden (or Bitwarden) vault through the official `bw` CLI and use its saved usernames, passwords and TOTP codes to sign in to sites and tools. After a one-time `setup` in the user's terminal (API key and master password, proven and then kept in the macOS Keychain), `ensure` logs in and unlocks again by itself whenever the CLI is locked, logged out or expired, and parallel agents share one unlock. Secrets are filled from code, piped, or copied with a clipboard clear, never printed or put on a command line; a login is refused for a site its saved URIs do not cover. Read-only: it never edits vault items.
@@ -673,6 +684,8 @@ below are a short tour; `/skills` shows what is actually installed and which cop
 - `mac-apps`: one entry point for the Mac's own apps, each with a stdlib Python helper and its own reference: Notes, Reminders, Calendar, Mail, Contacts, Photos, Shortcuts and Maps (AppleScript); Finder selection, listings, tags and gated Trash/eject; System Settings panes, appearance, volume and gated Wi-Fi power; Home rooms, accessory state, scenes and toggles (Accessibility API; locks, doors and garage doors refused unless explicitly allowed); the TV app's library and player; Spotify playback, volume, shuffle/repeat and search; Phone/FaceTime call URLs (opened only after explicit confirmation, never placed for testing), call state and recents; and iPhone Mirroring state, screenshots and navigation (needs Accessibility and Screen Recording permission).
 - `moffice`: Microsoft Word, Excel and PowerPoint through their AppleScript dictionaries. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
 They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. When a bundled skill is retired, an unedited copy moves to the restorable `/skills` trash; an edited copy is kept, becomes user-owned, and is reported once. The Skills tab shows installed copies as *imported* from `omo-mods (bundled)`.
+
+The bundled skills come in four groups: **core** (build, test, QA, speed, PRs, project docs; always on), **operations** (Herdr, runners, supervision, model routing), **productivity** (Mac apps, Office, chat, notes, logins, ELI5) and **specialized** (explicit-only eval, hillclimb and Claude artifact workflows). Every group is installed unless you opt out: `/skills groups off productivity` takes that group's unedited copies out of OmO's skill list (they move to the `/skills` disabled folder, nothing is deleted) and `/skills groups on productivity` puts the same copies back. Edited copies stay active, and skills you disabled yourself stay off. The group of each skill is in [docs/skills.md](docs/skills.md#skill-groups).
 
 ### Left to OmO itself
 

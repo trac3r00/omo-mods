@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { loadEngine } from "../../shared/engine.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
+import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { withTxHighlight } from "./highlight.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
@@ -102,7 +103,21 @@ export function connectorsFrom(tools) {
         description: `${g.description ? `${g.description} ` : ""}tools: ${g.tools.slice(0, MAX_GROUP_TOOLS).join(", ")}${g.tools.length > MAX_GROUP_TOOLS ? ", ..." : ""}`,
     }));
 }
-export async function routeRequest(request, catalog, classify) {
+/**
+ * The model and the rules may pick any browser skill, and each ships its own "prefer me" default. The browser policy
+ * overrides them: other browser skills are dropped and the policy's skill, when it has one, leads.
+ */
+function withBrowser(route, request, catalog, explicit, browsers) {
+    const browser = routeBrowser(request, browsers ?? browserInventory(catalog.skills.map((s) => s.name)), explicit);
+    if (!browser)
+        return route;
+    const browserSkills = new Set(Object.values(BROWSER_SKILLS));
+    const chosen = browser.choice && browser.choice !== "webview" ? BROWSER_SKILLS[browser.choice] : undefined;
+    const others = route.skills.filter((pick) => !browserSkills.has(pick.name));
+    const skills = explicit.length > 0 ? route.skills : [...(chosen ? [{ name: chosen, mode: null }] : []), ...others].slice(0, 3);
+    return { ...route, skills, browser };
+}
+export async function routeRequest(request, catalog, classify, browsers) {
     const explicit = explicitSkills(request);
     let route = ruleRoute(request, catalog);
     try {
@@ -116,7 +131,8 @@ export async function routeRequest(request, catalog, classify) {
     catch (error) {
         route = { ...route, fallback: error instanceof Error ? error.message : String(error) };
     }
-    return explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
+    const routed = explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
+    return withBrowser(routed, request, catalog, explicit, browsers);
 }
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir, entry) {
@@ -134,6 +150,7 @@ const label = (route) => [
     route.tier,
     ...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
     ...(route.connectors.length ? [route.connectors.join(", ")] : []),
+    ...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
     route.via,
 ].join(" · ");
 export default function txModule(pi, _hub, classify = modelClassify) {
@@ -155,7 +172,7 @@ export default function txModule(pi, _hub, classify = modelClassify) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), CLASSIFY_TIMEOUT_MS + 1_000);
         const started = Date.now();
-        const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal)).finally(() => clearTimeout(timer));
+        const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal), browserInventory(catalog.skills.map((s) => s.name), probeBrowsers())).finally(() => clearTimeout(timer));
         if (route.fallback)
             health.recordError("tx router", new Error(route.fallback));
         recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: match.request.slice(0, 500), ms: Date.now() - started, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route });

@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.js";
-import { isRecord, safeLabel } from "./util.js";
+import { isRecord } from "../../shared/data.js";
+import { safeLabel } from "./util.js";
 import { refreshClaudeToken } from "./claude-token.js";
 import { readClaudeCliToken } from "./claude-cli-token.js";
 export const CODEX_PROVIDER = "chatgpt-subscription";

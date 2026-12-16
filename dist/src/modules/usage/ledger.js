@@ -1,6 +1,7 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { isRecord, localDay, num, readJson, writeJsonAtomic } from "./util.js";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { localDay } from "./util.js";
 /** A session file untouched for this long no longer grows, so its dedup keys are dead weight. */
 export const KEY_PRUNE_AGE_MS = 30 * 86_400_000;
 export function emptyAggregate() {

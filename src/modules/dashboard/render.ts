@@ -1,6 +1,7 @@
 import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
 import type { TaskActivity, TaskState } from "../activity/collect.ts";
-import { formatDuration, formatMoney, formatTokens } from "../usage/util.ts";
+import { formatDuration } from "../../shared/data.ts";
+import { formatMoney, formatTokens } from "../usage/util.ts";
 import { type FeedItem, hitRate, type SessionView, todoProgress } from "./log.ts";
 import { type BackgroundJob, type JobKind, jobFailed, jobGlyph } from "./jobs.ts";
 

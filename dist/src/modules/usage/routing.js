@@ -2,7 +2,7 @@ import { tightestUsed } from "./burn.js";
 import { effectivePriority } from "./forecast.js";
 import { drainOrder, headroomPercent, orderedSlots, planRouting } from "./policy.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
-import { errorText } from "./util.js";
+import { errorText } from "../../shared/data.js";
 const NATIVE_REASON = "first usable account in the account order";
 /**
  * Applies blocks every time; moves the pin only when `allowPinChange` (a new-work

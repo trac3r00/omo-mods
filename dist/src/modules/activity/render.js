@@ -1,5 +1,5 @@
 import { color, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
-import { formatDuration } from "../usage/util.js";
+import { formatDuration } from "../../shared/data.js";
 const c = color;
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 function taskIcon(state, frame) {

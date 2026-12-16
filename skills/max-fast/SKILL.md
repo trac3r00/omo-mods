@@ -2,40 +2,39 @@
 name: max-fast
 description: "Speed up code or shrink it without breaking behavior. Use for latency, throughput or deleting half the code. Not for slow tests or CI (max-test)."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   status: "1.0 speed benchmark only; new selection behavior not yet compared"
 ---
 
 # max-fast
 
-One entry point for order-of-magnitude work on a codebase: "make this 100x
-faster", "delete half of this without breaking anything". It aims an order of
-magnitude past the ask, locks behavior first, and accepts only a result that a
-script measured.
+Find the operation the user waits for. Measure from their action to the
+usable result. For “search is slow”, trace the query through retrieval,
+ranking and rendering. Time to first response can improve while time to
+the correct results gets worse. Use the profiler to locate the cost, then
+check the same query, result IDs and ordering at the original endpoint.
 
-## Pick a mode
+- **Diagnosis only:** report the workload, baseline and measured bottleneck.
+  Stop before editing. If attribution is uncertain, say what remains unknown.
+- **Speed or size change:** follow [stretch](stretch/MODE.md) for plain
+  requests, `$max-fast [stretch] <task>` and `/skill:max-fast`. For size,
+  identify the paths and unit to count before choosing what to remove.
+  Keep the user's target separate from the stretch experiment.
+- **Different goal:** slow tests or CI belong to `max-test`, safety checks
+  to `max-qa` or `max-test`, unmeasured cleanup to `refactor`.
 
-| Mode | What it does and when | Procedure |
-| --- | --- | --- |
-| stretch | Raise speed (10x-100x) or cut size (half the lines, files, deps) under locked tests and the measure gate. Use for any big speed or deletion ask. Not for a minimal patch or slow CI (max-test). | [stretch/MODE.md](stretch/MODE.md) |
+Before edits, record a baseline and lock the visible behavior, including
+effects and recovery. Use the project's domain tools and tests. If a change
+skips required work, reject it even when the median improves.
 
-Speed and deletion share one mode: both run the same lock, contract, gate and
-report, and the mode's axis table picks the target and proof bar.
+Run [measure.mjs](scripts/measure.mjs) from the same project and machine
+before and after. `<skill-dir>` is the max-fast folder. For timing and
+line counts use the mode's capture commands, then:
 
-## Run a mode
+```sh
+node <skill-dir>/scripts/measure.mjs compare before.json after.json --min-gain <target> --invariant "<locked tests>"
+```
 
-- Explicit form: `$max-fast <mode> <task>` or `/skill:max-fast <mode> <task>`.
-- For plain requests and `$max-fast <task>`, identify the costly user operation
-  and what must not change. Select the available profiler, domain skills and
-  correctness tests that observe that operation. Slow tests/CI go to `max-test`.
-  For diagnosis only, report a measured baseline and bottleneck without editing.
-  For safety alone with no performance goal, use `max-qa` or `max-test` instead.
-- Otherwise run `stretch` without asking for a mode. Keep the user's target
-  distinct from a more ambitious experiment. Never trade correctness for speed.
-- Read only the chosen MODE.md and follow it as the whole procedure.
-- `<skill-dir>` is this folder; relative links in a mode file resolve from that
-  mode's own folder.
-- The gate is [scripts/measure.mjs](scripts/measure.mjs); its tests are in
-  `test/`.
-
-For optimization, finish when `node <skill-dir>/scripts/measure.mjs compare before.json after.json --min-gain <target> --invariant "<locked tests>"` exits 0, or report the measured ceiling with that command's failing verdict.
+Add `--higher` for throughput. Report the verdict, before and after values,
+noise and invariant result. A failed comparison is not a win. Distinguish
+an invalid measurement from a missed target or a demonstrated limit.

@@ -3,7 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { readTranscript } from "../chat/bridge.js";
 import { PresenceBoard } from "../chat/presence.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 /**
  * A read-only MCP server for Aside's own agent: it lists OmO sessions in folders the user shared
  * and reads what was said in them. It never starts a turn, sends a prompt, or runs a tool, and it

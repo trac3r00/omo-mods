@@ -2,61 +2,62 @@
 name: max-test
 description: "Run, write or harden tests. Use for test suites, regressions, invariants, fuzzing or slow CI. Not for user-journey QA (max-qa)."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   status: "1.0 bugs tied baseline; new selection behavior not yet compared"
 ---
 
 # max-test
 
-Use the same procedure for plain requests and `$max-test <task>`. Start from
-the public behavior and the project's actual test command. Read the relevant
-language, framework and surface skills when available. Don't ask for mode names.
+**Run only** (“테스트만 돌려”): use the project's test command as requested.
+If no suite is named, run focused tests first, then applicable full checks.
+Report failures, skips and blockers and stop. No edits, snapshot updates
+or mutations. A failing test does not authorize a product fix.
 
-- **Run only** ("테스트만 돌려"): run the requested suite as-is. If unspecified,
-  run focused tests first, then the project's applicable full checks. Report
-  exact failures, skips and blockers. No edits, snapshot updates or mutation.
-- **Write or strengthen ordinary tests**: exercise a real caller on the normal
-  path and the highest-risk boundary or failure. Derive expected results from
-  the contract, not the implementation. Prove the assertion detects a plausible
-  fault with the gate below. A failure is a finding, not permission to fix.
-- **Specialized work**: use the matching row below. Run independent suites in
-  parallel only with isolated state. Serialize mutations and timing comparisons.
+For `$max-test [mode] <task>`, `/skill:max-test` or plain requests, choose
+by the result requested. Honor a named mode within the user's limits.
 
-## Pick a mode
+| Requested result | Procedure |
+| --- | --- |
+| Cover a specific behavior | Follow the caller below. |
+| Regressions from bug history or implicit invariants | [bugs](bugs/MODE.md): replay each fix against the old behavior. Prove the invariant or shrink the counterexample. |
+| Generated inputs for a parser or state machine | [fdd](fdd/MODE.md): shrink failing inputs into regression cases. |
+| Faster JS/TS tests or CI | [ci-test-rebuild](ci-test-rebuild/MODE.md): compare the same checks before and after and run its failure probes. |
 
-| Mode | What it does and when | Procedure |
-| --- | --- | --- |
-| bugs | Turn every fixed bug into a property test that fails on the pre-fix code; list implicit invariants, each proven or refuted with a shrunk counterexample. Use for bug-history regression suites or invariant hunts. Not for one live crash (debugging). | [bugs/MODE.md](bugs/MODE.md) |
-| fdd | Fuzz-driven development: generated inputs break invariants; shrunk repros become tests. Use for fuzzing parsers or state machines. Not for crashes (debugging). | [fdd/MODE.md](fdd/MODE.md) |
-| ci-test-rebuild | Rebuild JS/TS tests and checks as a fast local Bun gate, proven by before/after metrics. Use for slow or bloated tests/CI. Not for one failing test (debugging). | [ci-test-rebuild/MODE.md](ci-test-rebuild/MODE.md) |
+One live crash belongs to `debugging`, product speed to `max-fast`, real
+user journeys to `max-qa`. Read only relevant modes and language or framework
+guidance. Resolve mode links from their own folder. Share fixtures, retain each
+required check and report once. Parallel suites need isolated state. Run
+mutations and timing comparisons serially.
 
-## Run a mode
+## Follow the caller
 
-- Explicit form: `$max-test <mode> <task>` or `/skill:max-test <mode> <task>`.
-- Honor a named mode within the user's limits. Otherwise choose by outcome.
-  For multiple goals, read each required MODE.md once, reuse fixtures, keep
-  each gate, and give one report. A single crash goes to `debugging`, product
-  performance to `max-fast`, real-user inspection to `max-qa`.
-- `<skill-dir>` is this folder; relative links in a mode file resolve from that
-  mode's own folder. Node tests for the scripts live in `test/`.
+Find the input a real caller supplies and the result it consumes. Derive
+expected values from the contract. Cover the normal case and the most costly
+boundary or failure. A replacement implementation with identical outputs
+and effects should still pass.
 
-## The gate
+For “retry must not duplicate an order”, lose the first response **after**
+the write. Retry with the same key and read back one order. Use a different
+key to show legitimate orders still work. Counting calls to a private save
+helper would miss a duplicate created downstream.
 
-[scripts/mutate.mjs](scripts/mutate.mjs) (Node, no dependencies) reads a JSON
-list of `{ "file", "find", "replace", "note" }`. It requires each `find` to
-occur exactly once, runs the test command on the unmutated code first (it must
-pass), then for each entry applies the replacement, runs the command, records
-`killed` (non-zero exit or `--timeout`) or `SURVIVED`, and restores the file,
-checking its sha256 against the original. Restore also runs on SIGINT, SIGTERM
-and exceptions; a failed restore prints where the original bytes were kept.
-It prints a table and exits 0 only when every mutant is killed and every file
-restored (1: survivor or restore failure; 2: bad input).
+## Check new tests against a plausible fault
 
-Run mutations only for authored tests, in a disposable copy of the tested
-revision. Check that the intended assertion failed, not setup or a timeout.
-Write the mutations from the claims the new tests make: one per fixed bug (the
-fix reverted), one per kept invariant (a change that breaks it), one per
-oracle the mode calibrates. Keep the file beside the tests or in the report;
-paste the table into the report.
+In a disposable copy of the tested revision, run:
 
-For new tests run `node <skill-dir>/scripts/mutate.mjs <mutations.json> --cmd "<focused test command>"`. Report survivors and unverified cases; only claim coverage for faults caught and restored. For a CI rebuild also run its failure probes.
+```sh
+node <skill-dir>/scripts/mutate.mjs <mutations.json> --cmd "<focused test command>"
+```
+
+`<skill-dir>` is the max-test folder. Give [mutate.mjs](scripts/mutate.mjs)
+a JSON array of `{ "file", "find", "replace", "note" }` entries with one
+exact match each. Reverse each fix, violate each retained invariant and
+challenge each calibrated oracle separately. Keep the file with the tests or
+in the report and include the result table.
+
+The original must pass. Inspect each `killed` result: a nonzero exit or
+expiry of `--timeout <seconds>` counts to the script, but only the intended assertion proves the
+test caught the fault. Exit 0 requires all kills and byte restoration.
+Exit 1 means a survivor or failed restore; 2 means setup or input error.
+After interruption, check restoration before continuing. If it failed, stop
+and use the reported backup. Report survivors and unverified cases separately.

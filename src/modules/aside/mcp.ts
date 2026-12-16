@@ -4,7 +4,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { readTranscript } from "../chat/bridge.ts";
 import { PresenceBoard } from "../chat/presence.ts";
 import type { ChatMessage } from "../chat/project.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 /**
  * A read-only MCP server for Aside's own agent: it lists OmO sessions in folders the user shared

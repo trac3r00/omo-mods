@@ -1,0 +1,7 @@
+[
+  {"id":"oak","sameEvaluation":true,"train":{"gain":12,"lower":9,"qualityLower":-0.5},"validation":{"gain":0,"lower":-2,"qualityLower":0}},
+  {"id":"ash","sameEvaluation":true,"train":{"gain":8,"lower":5,"qualityLower":-1},"validation":{"gain":5,"lower":1,"qualityLower":-1}},
+  {"id":"elm","sameEvaluation":false,"train":{"gain":20,"lower":16,"qualityLower":1},"validation":{"gain":19,"lower":10,"qualityLower":0}},
+  {"id":"fir","sameEvaluation":true,"train":{"gain":16,"lower":9,"qualityLower":0},"validation":{"gain":11,"lower":7,"qualityLower":-1.1}},
+  {"id":"yew","sameEvaluation":true,"train":{"gain":7,"lower":0,"qualityLower":1},"validation":{"gain":8,"lower":3,"qualityLower":1}}
+]

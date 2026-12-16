@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { isRecord } from "../modules/usage/util.ts";
+import { isRecord } from "./data.ts";
 import { isSessionHost } from "./paths.ts";
 
 /**

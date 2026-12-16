@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { errorText } from "../usage/util.js";
+import { errorText } from "../../shared/data.js";
 import { TITLE_PROMPTS } from "./compat.js";
 import { cannedEvents, textOf, toContext, ZERO_USAGE } from "./openai.js";
 export const RETURN_TOOL = "return_to_omo";

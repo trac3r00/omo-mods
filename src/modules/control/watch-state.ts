@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import type { StallAction } from "./stall.ts";
 
 /** What the stuck-turn watchdog sees right now, published per session so a Herdr pane can show it live. */

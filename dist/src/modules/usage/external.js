@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { dayKey } from "./analytics.js";
-import { isRecord, num, readJson, writeJsonAtomic } from "./util.js";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.js";
 export function emptyTokens() {
     return { sessions: 0, requests: 0, input: 0, cached: 0, output: 0, total: 0 };
 }

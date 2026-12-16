@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isAlertKind } from "../../shared/alerts.js";
 import { extensionDataDir } from "../../shared/paths.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 const MAX_SUGGESTIONS = 20;
 const MAX_SEEN = 64;
 export function companionStatePath(agentDir, sessionId) {

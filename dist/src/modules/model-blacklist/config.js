@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { isRecord, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, writeJsonAtomic } from "../../shared/data.js";
 export class ModelBlacklistConfigError extends Error {
     constructor(message) {
         super(message);

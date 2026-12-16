@@ -1,5 +1,5 @@
 import { createConnection } from "node:net";
-import { isRecord } from "../modules/usage/util.js";
+import { isRecord } from "./data.js";
 let requestCounter = 0;
 /**
  * One request over Herdr's API socket. Resolves to the `result` object, or undefined on any

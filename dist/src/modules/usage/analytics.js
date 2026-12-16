@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { KEY_PRUNE_AGE_MS } from "./ledger.js";
-import { isRecord, num, readJson, writeJsonAtomic } from "./util.js";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.js";
 export function emptyPerf() {
     return { requests: 0, errors: 0, aborted: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, inputCost: 0, cacheReadCost: 0, timedRequests: 0, timedMs: 0, timedOutput: 0 };
 }

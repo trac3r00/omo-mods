@@ -7,7 +7,7 @@ import { RESUME_NUDGE } from "../control/pause-gate.ts";
 import { classifyFailure, pausedErrorMessage, TURN_RETRY_SUPPRESSION_PREFIX } from "./classify.ts";
 import { operational, STATUS_PAGES, StatusCache, type StatusPage, statusPageFor, statusSummary } from "./providers/status.ts";
 import type { UsageRuntime } from "./runtime.ts";
-import { isRecord } from "./util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 const INCIDENT_RECHECK_MS = 60_000;
 

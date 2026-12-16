@@ -1,5 +1,6 @@
 import type { AccountUsage, CreditsInfo, ModelAvailability, UsageWindow, WindowKind } from "../types.ts";
-import { isRecord, num, safeLabel } from "../util.ts";
+import { isRecord, num } from "../../../shared/data.ts";
+import { safeLabel } from "../util.ts";
 
 export const WHAM_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 

@@ -38,6 +38,9 @@ reports a second registered copy.
 Recipes in `src/modules/repair/recipes/` are generated, never hand-edited: use
 `scripts/recipe-amend.ts` and qualify the result as `test/repair-recipes/REPORT.md` describes.
 Hand-edited hashes break in-place upgrades for installations repaired by an earlier recipe.
+Register a recipe in both `src/modules/repair/catalog.ts` (the full catalog for tooling, status and upgrade) and the
+`RECIPE_LOADERS` map in `src/modules/repair/index.ts` (startup and `omo-mods repair` load one build at a time);
+`test/core-repair.test.ts` fails when the two disagree.
 
 ## Releases
 

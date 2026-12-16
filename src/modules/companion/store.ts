@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isAlertKind, type Alert } from "../../shared/alerts.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface Suggestion {
 	readonly id: string;

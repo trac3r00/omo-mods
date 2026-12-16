@@ -2,7 +2,7 @@ import { basename, join } from "node:path";
 import { ALERT_KINDS, emitAlert, isAlertKind, onAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
-import { formatDuration, isRecord } from "../usage/util.js";
+import { formatDuration, isRecord } from "../../shared/data.js";
 import { DEFAULT_PUSH, Dedupe, maskTopic, readNotifyConfig, runHook, sendNtfy, sendPushover, writeNotifyConfig } from "./deliver.js";
 export function notifyConfigPath(agentDir) {
     return join(extensionDataDir(agentDir), "notify", "config.json");

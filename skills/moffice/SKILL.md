@@ -12,10 +12,14 @@ metadata:
 
 # Microsoft Office
 
-Run `python3 scripts/moffice.py` from this skill's directory (or with its
-absolute path). Append `--json` anywhere on the command line to receive JSON on
-success. Exit-1 errors always print `{"error": "..."}` on stdout; exit-2 errors
-print plain `error: ...` text on stderr.
+Run `python3 scripts/moffice.py` from this skill's directory (or with its absolute path). Append `--json`
+anywhere on the command line to get JSON on success.
+
+Resolve the exact file and, for Excel, sheet and range. Ask if two files fit.
+Write, create or export only when requested. Keep copies of important files.
+After an edit, reopen the file and check the affected content. Word can report
+`replaced` even when the text did not match. For an export, open the resulting
+PDF at the requested path and check its contents.
 
 ## Commands
 
@@ -37,48 +41,46 @@ python3 scripts/moffice.py powerpoint add-slide FILE.pptx --title "Two" --body "
 python3 scripts/moffice.py powerpoint export-pdf FILE.pptx OUT.pdf
 ```
 
-Excel `read` defaults to the used range and returns a 2D `values` array plus
-the actual sheet name; numbers come back as floats (`1` reads as `1.0`) and
-empty cells as `null`. Word `read` returns the text with `\n` between
-paragraphs; `replace` is exact and case-sensitive.
-`write` starts at the specified cell and creates a missing workbook; the
-`--values` argument is a rectangular JSON array of strings, finite numbers,
-booleans, or null. PowerPoint `read` returns the text of every text-bearing
-shape on each slide, in shape order.
+- Excel `read` defaults to the used range and returns a 2D `values` array plus the actual sheet name.
+  Numbers come back as floats (`1` reads as `1.0`) and empty cells as `null`.
+- Excel `write` starts at the given cell and creates a missing workbook. `--values` is a rectangular JSON
+  array of strings, finite numbers, booleans, or null.
+- Word `read` returns the text with `\n` between paragraphs. `replace` is exact and case-sensitive.
+  `create --title` puts the title as a visible Heading 1 first line and sets the document's Title
+  property. `append` adds a new paragraph at the end, so existing formatting is kept.
+- PowerPoint `read` returns the text of every text-bearing shape on each slide, in shape order.
 
-## Boundaries and exit codes
+## Exit codes
 
-- macOS only. The helper uses `/usr/bin/osascript`, Python's standard library,
-  and the Office AppleScript dictionaries; no Office file-format packages or
-  Accessibility keystrokes are needed.
-- Each file operation refuses a document with the same name already open in
-  its app; this is deliberately conservative when files in different folders
-  share a name. It closes only the document it opened, without prompting.
-  An app already running is never quit; one launched by the helper is quit.
-- The requested source must exist except for `excel new`, `excel write`, and
-  `word`/`powerpoint create`. New documents must not overwrite existing files.
-  Keep copies of important files before using editing commands.
-- Office never touches your folders directly: each command copies the file into
-  a private folder inside Office's shared container
-  (`~/Library/Group Containers/UBF8T346G9.Office/omo-moffice/`), works on the
-  copy, and only after success replaces or creates the real file with one
-  rename. That container needs no sandbox **Grant File Access** prompt, so the
-  prompt does not appear for files anywhere on disk. The private folder is
-  always removed, also after a failure; a failed edit leaves the original as it was.
-- macOS can still ask once for Automation permission. A denial (`-1743`) is
-  reported as denied; a call that does not answer within 30 seconds (`-1712` or a
-  hang) is reported as "did not respond", and an app the helper launched is
-  asked to quit. If it cannot quit (a dialog is open), the error says so.
-  Resolve Automation under System Settings > Privacy & Security > Automation >
-  your terminal app > Microsoft Office app. This skill never clicks a dialog;
-  the person resolves it. See [Office AppleScript notes](references/applescript.md).
-- For clicks, typing, or window control this helper does not cover, use the
-  `opencua` skill (OpenCUA, formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use
-  OmO's native computer-use.
-- `word create --title` puts the title as a visible Heading 1 first line (and
-  sets the document's Title property). `word append` inserts a new paragraph at
-  the end, so existing formatting is kept.
-- Exit `0`: success. Exit `1`: document, input-data, or Office-level failure,
-  with a JSON `error` on stdout even without `--json`. Exit `2`: invalid
-  command/options, unsupported platform, or missing Office app (stderr text).
-- Done when the command exits `0`; report the returned result.
+| Exit | Meaning | Output |
+| --- | --- | --- |
+| `0` | Success; report the returned result | JSON with `--json` |
+| `1` | Document, input-data, or Office-level failure | `{"error": "..."}` on stdout, even without `--json` |
+| `2` | Invalid command/options, unsupported platform, or missing Office app | plain `error: ...` on stderr |
+
+## Stop conditions
+
+- **Same-name document open**: each file operation refuses a document whose name is already open in its
+  app, even when the files sit in different folders. Ask the user to close it; don't touch other open
+  documents.
+- **Existing target**: the source must exist except for `excel new`, `excel write`, and `word`/`powerpoint
+  create`. New documents never overwrite existing files.
+- **Automation denied (`-1743`)**: reported as denied. The user resolves it under System Settings > Privacy
+  & Security > Automation > your terminal app > Microsoft Office app.
+- **Did not respond (`-1712` or a hang past 30 seconds)**: an app the helper launched is asked to quit. If
+  it can't quit because a dialog is open, the error says so. This skill never clicks a dialog; the person
+  resolves it. See [Office AppleScript notes](references/applescript.md).
+- **UI the helper doesn't cover** (clicks, typing, window control): use the `opencua` skill (OpenCUA,
+  formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use OmO's native computer-use.
+
+## How files stay safe
+
+- macOS only. The helper uses `/usr/bin/osascript`, Python's standard library and the Office AppleScript
+  dictionaries; no Office file-format packages or Accessibility keystrokes.
+- Office never touches your folders directly. Each command copies the file into a private folder inside
+  Office's shared container (`~/Library/Group Containers/UBF8T346G9.Office/omo-moffice/`), works on the
+  copy, and only after success replaces or creates the real file with one rename. That container needs no
+  sandbox **Grant File Access** prompt, so the prompt doesn't appear for files anywhere on disk. The
+  private folder is always removed, also after a failure, and a failed edit leaves the original as it was.
+- The helper closes only the document it opened, without prompting. An app already running is never quit;
+  one the helper launched is quit. macOS can still ask once for Automation permission.

@@ -107,22 +107,24 @@ test("a local checkout does not replace Herdr's generated types and editor setti
 	for (const name of ["gpui-kit.d.ts", "jsconfig.json"]) expect(readFileSync(join(target, panel, name), "utf8")).toBe("host");
 });
 
-test("every installed panel can resolve its own transport before its entry point reloads", () => {
+test.each(["remote.js", "watch.js"])("every installed panel can resolve its own %s before its entry point reloads", (name) => {
 	const { target } = fixture();
 	const written = installAppMods("/data", { target });
-	const helper = join("mods", "omo-session", "remote.js");
-	const transport = readFileSync(join(target, helper), "utf8");
+	const shared = readFileSync(join(target, "mods", "omo-session", name), "utf8");
 	const dashboard = written.indexOf(join("mods", "omo-session", "dashboard.js"));
 	expect(dashboard).toBeGreaterThanOrEqual(0);
 	expect(dashboard).toBeLessThan(written.indexOf(join("mods", "omo-session", "main.js")));
 	const machinesHelper = written.indexOf(join("mods", "omo-machines", "machines.js"));
 	expect(machinesHelper).toBeGreaterThanOrEqual(0);
 	expect(machinesHelper).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
-	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes('from "./remote.js"'));
+	const machinesStore = written.indexOf(join("mods", "omo-machines", "store.js"));
+	expect(machinesStore).toBeGreaterThanOrEqual(0);
+	expect(machinesStore).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
+	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes(`from "./${name}"`));
 	expect(users.length).toBeGreaterThan(1);
 	for (const file of users) {
-		const copy = join(dirname(file), "remote.js");
-		expect(readFileSync(join(target, copy), "utf8")).toBe(transport);
+		const copy = join(dirname(file), name);
+		expect(readFileSync(join(target, copy), "utf8")).toBe(shared);
 		expect(written.indexOf(copy)).toBeLessThan(written.indexOf(file));
 	}
 	expect(installAppMods("/data", { target })).toEqual([]);

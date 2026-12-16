@@ -1,5 +1,5 @@
 import { createConnection } from "node:net";
-import { isRecord } from "../modules/usage/util.ts";
+import { isRecord } from "./data.ts";
 
 export type HerdrResponse = Record<string, unknown>;
 export type HerdrSend = (method: string, params: Record<string, unknown>) => Promise<HerdrResponse | undefined>;

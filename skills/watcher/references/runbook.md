@@ -102,7 +102,8 @@ credential, stop that branch and continue elsewhere.
 
 ## Port or resource conflict
 
-Use `sys-health` before blaming code. Do not kill a process that belongs to
+Check host resources with the `mac-apps` health procedure on macOS before
+blaming code. Do not kill a process that belongs to
 another session or the user; record the conflict and choose a different port or
 runner for watcher-owned work.
 

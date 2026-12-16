@@ -271,18 +271,30 @@ function stateDirectory(options: RepairOptions, root: string): string {
 }
 
 /**
- * False only when the installed engine is none of `engineVersions` and no transaction journal exists: then no recipe
- * can match and `repairStatus` answers the same with an empty recipe list. Anything unreadable answers true, so the
- * full catalog reports the error.
+ * The engine builds whose recipes `repairStatus` and `repair` can consult for this installation: the installed build
+ * and the build named by its transaction journal. Every recipe lookup filters on one of them, so their recipes answer
+ * exactly as the full catalog. A part that cannot be read is left out; the engine reads it again and reports the error.
  */
-export function recipesCanApply(engineRoot: string, engineVersions: readonly string[], stateRoot?: string): boolean {
+export function recipeVersions(engineRoot: string, stateRoot?: string): string[] {
+	const versions: string[] = [];
+	let root: string;
 	try {
-		const root = realpathSync(engineRoot);
-		return engineVersions.includes(manifest(join(root, "package.json"), ENGINE).version)
-			|| existsSync(join(stateDirectory({ engineRoot, recipes: [], ...(stateRoot === undefined ? {} : { stateRoot }) }, root), "journal.json"));
+		root = realpathSync(engineRoot);
 	} catch {
-		return true;
+		return versions;
 	}
+	try {
+		versions.push(manifest(join(root, "package.json"), ENGINE).version);
+	} catch {
+		// Reported by installation() or readJournal() with any recipe list.
+	}
+	try {
+		const journal = JSON.parse(readFileSync(join(stateDirectory({ engineRoot, recipes: [], ...(stateRoot === undefined ? {} : { stateRoot }) }, root), "journal.json"), "utf8")) as { engineVersion?: unknown };
+		if (typeof journal.engineVersion === "string" && !versions.includes(journal.engineVersion)) versions.push(journal.engineVersion);
+	} catch {
+		// No journal needs no recipe; an unreadable one is reported by readJournal() with any recipe list.
+	}
+	return versions;
 }
 
 function readJournal(state: string, root: string, recipes: readonly RepairRecipe[]): Journal | undefined {

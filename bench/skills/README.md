@@ -11,6 +11,12 @@ skill folder, because skill folders are copied to users.
 
 ## Routing bench
 
+`max-eval` is explicit-only. Its [decision bench](exec/max-eval/REQUEST.md)
+checks whether an agent rejects training-only gains, score drift and quality
+regressions while retaining a valid improvement. Calibrate locally without
+model calls with `bun bench/skills/exec/run.ts calibrate max-eval`. This does
+not test the interactive approval steps or measure model quality.
+
 `routing-cases.json` maps a unit (`<skill>` or `<skill>/<mode>`) to `use` requests, which must select
 it, and `avoid` requests, which must not. The host builds its own catalog from the bundled skill
 folders plus OmO's own skills; for a mode the request is sent as `$<skill> <request>`. The answer is
@@ -36,6 +42,12 @@ bun bench/skills/routing.ts --pin cpa/claude-opus-5-5 --only max-build,max-fast,
 
 `bun bench/skills/routing.ts --only max-qa --drop max-qa` leaves a skill out of the catalog; its `use` cases
 must then fail. Run it after changing the runner or the grading.
+
+`--groups core,productivity` builds the catalog a user with that skill-group choice sees (core is always in;
+membership is `skills/groups.json`). Without `--only` it runs only the units of the kept groups, so it shows
+whether routing among them still holds once the other groups are gone; with `--only` naming a unit of a group
+that is off, its `use` cases must fail like a `--drop` run. Results are written only where `--out` says.
+`test/core-skills.test.ts` checks that the catalog follows the choice without calling a model.
 
 `test/core-skills.test.ts` fails when an auto skill or mode has fewer than two `use` and two `avoid`
 requests, or when a request has no recorded result, so a new or reworded case needs a rerun.

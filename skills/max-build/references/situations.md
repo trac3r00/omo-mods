@@ -30,6 +30,21 @@ and always honor standing choices in memory or agreements.
 | Long, multi-phase or overnight | L | [embedded-playbooks.md](embedded-playbooks.md) #6 (`ulw-loop` + `mass-ulw` + `dag-library`) | per-phase checks, ledger receipts, clean teardown | plan file, ledger |
 | Security, auth, payments, migrations | M-L, one-way door | [embedded-playbooks.md](embedded-playbooks.md) #1, #5, #6 (adversarial critique + gate review) | adversarial pass with runs, rollback verified | migration notes, rollback steps |
 
+## Finish and hand off
+
+The run ends in one of these skills when its trigger holds. Each owns its own
+rules: pass it what it needs and follow its procedure; never restate it here.
+
+| Trigger | Hand to | What to pass |
+| --- | --- | --- |
+| TASK orders a commit, PR or CI check | `finish-pr` (after Phase 6, on the verified head) | the scope paths, the report's checks, the head SHA |
+| Work must continue while the user is away | `watcher` | the goal, ledger path and stop condition |
+| Independent jobs for child sessions or runners | `orchestrations` | one brief per job and its acceptance check |
+
+If the skill is not in the live catalog (its skill group is off), use the
+embedded fallback ([embedded-playbooks.md](embedded-playbooks.md) #7 for Git,
+#6 for long runs) and name the missing skill under Open.
+
 ## Computer use and apps
 
 Pick the most structured surface that can do the job, in order:

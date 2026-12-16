@@ -1,4 +1,4 @@
-import { isRecord, num, readJson } from "../usage/util.ts";
+import { isRecord, num, readJson } from "../../shared/data.ts";
 import { jobsPath, writeSnapshot } from "./config.ts";
 
 /**

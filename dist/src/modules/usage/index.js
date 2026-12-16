@@ -25,7 +25,7 @@ import { registerServerErrorPause } from "./server-pause.js";
 import { refreshOmoVersionInfo } from "../../shared/version.js";
 const STATUS_REFRESH_MS = 5 * 60_000;
 import { apiSpend, capBreach, isApiProvider } from "./insights.js";
-import { readJson } from "./util.js";
+import { readJson } from "../../shared/data.js";
 // One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
 const openGatewayNoticePrices = createPriceCache({ ttlMs: 60_000 });
 const WINDOW_BANNER = "opengateway-window";
@@ -130,8 +130,9 @@ export default function usageModule(pi, hub) {
     });
     const rt = new UsageRuntime();
     const run = createUsageActions(rt);
-    // Per session: the API switch omo-mods made, so it can switch back once subscription quota returns.
-    const apiFallback = new ApiFallbackRouter((model) => pi.setModel(model));
+    // Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
+    // setSessionModel, not setModel: an automatic switch must not become the global default model.
+    const apiFallback = new ApiFallbackRouter((model) => pi.setSessionModel(model));
     pi.on("model_select", (_event, ctx) => apiFallback.noteModelSelected(ctx.sessionManager.getSessionId()));
     function followSubscriptionQuota(ctx, store) {
         return apiFallback.follow({

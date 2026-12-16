@@ -1,3 +1,5 @@
+import { browserBrief, type BrowserDecision } from "./browser.ts";
+
 export type TxTier = "quick" | "standard" | "heavy";
 
 export interface SkillInfo {
@@ -22,6 +24,7 @@ export interface TxRoute {
 	readonly connectors: readonly string[];
 	readonly reason: string;
 	readonly via: "model" | "rules" | "explicit";
+	readonly browser?: BrowserDecision;
 }
 
 export const THINKING: Record<TxTier, "low" | "medium" | "high"> = { quick: "low", standard: "medium", heavy: "high" };
@@ -162,6 +165,7 @@ export function routingBrief(route: TxRoute): string {
 		for (const step of route.delegation) lines.push(`- ${step.part} -> category ${step.category}${step.parallel ? ", parallel" : ""}`);
 	}
 	if (route.connectors.length) lines.push(`Connectors to use: ${route.connectors.join(", ")} (load deferred ones with tool_search first)`);
+	if (route.browser) lines.push(browserBrief(route.browser));
 	if (!lines.length) return "";
 	return ["Routing brief from a fast router (a draft: confirm it against the code and the request, then act; drop any part that does not fit):", ...lines].join("\n");
 }

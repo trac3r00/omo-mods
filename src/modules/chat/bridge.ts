@@ -6,7 +6,7 @@ import type { RpcClient } from "@code-yeongyu/senpi";
 import type { Engine } from "../../shared/engine.ts";
 import { omoCommand } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 import { type Inbox, type PresenceBoard } from "./presence.ts";
 import { type ChatEvent, type ChatMessage, type Dialog, imageFromDataUrl, type PaletteEntry, projectCommands, projectEvent, projectMessage, projectMessages } from "./project.ts";
 

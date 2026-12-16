@@ -1,6 +1,6 @@
 import { statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir } from "./config.ts";
 import { type AgentEvent, todoProgress, type TodoPhase } from "./log.ts";
 import { agentLabel, type SubagentView } from "./render.ts";

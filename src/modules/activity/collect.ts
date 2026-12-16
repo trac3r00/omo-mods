@@ -3,7 +3,7 @@ import { closeSync, type Dirent, existsSync, openSync, readdirSync, readFileSync
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { defaultRunner, inHerdr } from "../../shared/herdr.ts";
-import { isRecord, readJson } from "../usage/util.ts";
+import { isRecord, readJson } from "../../shared/data.ts";
 import { type SessionLocator, statsFromRecord, type TaskLive, type TaskStats } from "./detail.ts";
 import { addWorkflowTasks } from "./workflows.ts";
 

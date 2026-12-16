@@ -3,7 +3,8 @@ import { consoleBudgetText } from "./api-format.ts";
 import { cacheHitRate } from "./ledger.ts";
 import { operational, STATUS_PAGES, statusSummary } from "./providers/status.ts";
 import type { AccountUsage, UsageWindow } from "./types.ts";
-import { formatDuration, formatMoney, formatTokens, resetCreditText } from "./util.ts";
+import { formatDuration } from "../../shared/data.ts";
+import { formatMoney, formatTokens, resetCreditText } from "./util.ts";
 import { groupApiAccounts, type AccountView, type ApiAccount, type DashboardState, type ProviderView } from "./view.ts";
 
 export type Color = "accent" | "border" | "borderAccent" | "borderMuted" | "success" | "error" | "warning" | "muted" | "dim" | "text";

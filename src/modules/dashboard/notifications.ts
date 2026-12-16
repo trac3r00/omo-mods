@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir } from "./config.ts";
 import type { RosterDag } from "./dags.ts";
 import { type BackgroundJob, jobFailed } from "./jobs.ts";

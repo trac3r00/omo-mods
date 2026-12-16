@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { hcBin } from "../../shared/herdr-core.js";
 import { hcMachines, runProcess, shortHost } from "../../shared/process.js";
 import { safeInterval } from "../../shared/timers.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { configPath, findRunner, readRunnerConfig, sshTarget } from "../runner/config.js";
 import { dashboardDir } from "./config.js";
 import { MAX_PANEL_TEXT } from "./requests.js";

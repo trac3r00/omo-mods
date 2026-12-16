@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { dayKey } from "./analytics.ts";
-import { isRecord, num, readJson, writeJsonAtomic } from "./util.ts";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface ToolTokens {
 	sessions: number;

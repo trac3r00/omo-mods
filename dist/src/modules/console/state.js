@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enabledModules, readModulesConfig } from "../../shared/modules-config.js";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 /** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
 export function parseJsonc(text) {
     let out = "";

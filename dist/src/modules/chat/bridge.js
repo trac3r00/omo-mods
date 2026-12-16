@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { omoCommand } from "../../shared/paths.js";
 import { safeInterval } from "../../shared/timers.js";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 import {} from "./presence.js";
 import { imageFromDataUrl, projectCommands, projectEvent, projectMessage, projectMessages } from "./project.js";
 const run = promisify(execFile);

@@ -16,7 +16,16 @@ assets, or tested helpers needed by that procedure. Preserve existing user
 files. Create one coherent skill by default, not one skill per report section.
 Split only when tasks have independent triggers, outputs, and stop conditions.
 
-## 1. Define the task before writing instructions
+## 1. Locate the decision the agent gets wrong
+
+Start with one real request and the closest request that needs a different
+action. Trace both until they diverge. Use the names a user can see to find
+the command, file, control or state owner that decides the result. Check a
+working example against the current implementation before recommending it.
+
+For example, “check this release” and “build a release check” can name the
+same project. The first needs observations. The second needs a reusable
+script. Put that distinction before any command that writes a file.
 
 Inspect existing skills and project conventions to avoid duplicates. Establish:
 
@@ -33,12 +42,13 @@ Choose the appropriate home for each piece of information:
 | Frequently needed repository fact | Canonical project documentation |
 | Changing factual lookup | Versioned reference or retrieval |
 | Deterministic transformation | Existing tool, or a justified tested helper |
-| Constraint that must always hold | Host policy, hook, or executable gate |
+| Constraint that must always hold | Owning API, type, test, lint rule, host policy or executable gate |
 | Conditional, repeatable procedure | Skill |
 
-An explicit request to create a skill authorizes drafting it, not declaring it
-effective. If no baseline can be run, record that gap and continue with a
-clearly unbenchmarked package.
+If a helper already enforces a rule, tell the agent when to invoke it, what
+its result proves and how to recover. Don't maintain a second implementation
+in prose. If the fix belongs outside the authorized scope, flag it instead.
+Keep the package unbenchmarked until a comparison supports a stronger claim.
 
 ## 2. Extract an evidence packet
 
@@ -76,10 +86,11 @@ description at 160 characters, so for OmO keep the whole description within 160:
 what it does, a `Use when`/`Use for`/`Use only` trigger, then a `Not for`
 boundary naming the neighbor skill. Host-specific fields are optional, not portable controls.
 
-Organize the body as inputs, decisions, actions, checks, recovery, and reporting.
-Choose one default path and state the condition for each exception. Make
-completion observable. Prefer a specific invariant over "be thorough" or
-"never make mistakes."
+Write in decision order. Give the default action, the observation that changes
+it, and the point to stop. Put a permission check before the action it guards.
+For a plausible false success, name the independent readback that would expose
+it. Keep examples that resolve ambiguity. Remove rationale that merely repeats
+the command, an earlier paragraph or a check the tool already performs.
 
 Keep the core comfortably below the specification's organizational guidance
 of 500 lines and approximately 5,000 tokens; those are not performance targets.

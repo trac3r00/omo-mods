@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { shellQuote } from "../../shared/shell.ts";
-import { readJson, writeJsonAtomic } from "../usage/util.ts";
+import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { type RunnerEntry, remoteHome, sshTarget } from "./config.ts";
 
 export interface Exec {
@@ -103,7 +103,20 @@ const home = os.homedir();
 const sessionsRoot = path.join(home, ".omo", "agent", "sessions");
 const sh = (c) => { try { return cp.execSync(c, { encoding: "utf8", timeout: 5000 }); } catch { return ""; } };
 const mac = process.platform === "darwin";
-const load1 = mac ? os.loadavg()[0] : Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+// /proc/loadavg can include other guests on an LXC host. Sample this runner's busy cores instead.
+const cpuUsec = () => {
+  try { return Number(/^usage_usec (\d+)$/m.exec(fs.readFileSync("/sys/fs/cgroup/cpu.stat", "utf8"))?.[1]); }
+  catch { return NaN; }
+};
+const busyCores = () => {
+  const before = cpuUsec(), start = process.hrtime.bigint();
+  if (!Number.isFinite(before)) return NaN;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  const delta = cpuUsec() - before;
+  return delta < 0 ? NaN : delta / (Number(process.hrtime.bigint() - start) / 1000);
+};
+const busy = mac ? NaN : busyCores();
+const load1 = Number.isFinite(busy) ? Math.round(busy * 10) / 10 : os.loadavg()[0];
 const mem = mac ? "" : fs.readFileSync("/proc/meminfo", "utf8");
 const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
 const omoVersion = sh(home + "/.bun/bin/omo --version").trim().split("\n")[0];

@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { KEY_PRUNE_AGE_MS } from "./ledger.ts";
-import { isRecord, num, readJson, writeJsonAtomic } from "./util.ts";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export interface PerfAggregate {
 	requests: number;
