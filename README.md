@@ -198,6 +198,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/activity` | Explicitly opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity web` |
 | `/workcheck` | Read-only resume brief: session goal, pending questions, open todos, last direct check, token split and live context. Included with `handoff` in full and lite. No model call or automatic retry. |
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
+| (eval-errors) | Marks failed eval runs as tool errors in the session record. A cell that handles a failed command and completes still succeeds. |
 | `/dashboard` | Subagent tabs: `status`, `subagents on\|off`, `subagents max N`, `mouse on\|off`, `close`; Herdr.app's native OmO, Quota and Agents panels replace dashboard panes |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
@@ -512,7 +513,7 @@ select a native provider instead of a previously managed API model.
 
 ### Module profiles: lighter inside OmO
 
-Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
+Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, eval-errors, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
 
 ### activity: background work, live
 

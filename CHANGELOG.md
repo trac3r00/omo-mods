@@ -54,6 +54,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Eval error reporting.** Uncaught cell errors now mark the tool result as failed, including invalid
+  monitor calls. Checking a failed command inside a successful cell does not turn the cell into a failure.
 - **Compaction interrupted by MCP discovery.** Late tool registration no longer cancels an in-flight
   summary or leaves the paused turn waiting for a manual `/compact`. Explicit stops, model switches
   and transcript changes still invalidate the summary.
