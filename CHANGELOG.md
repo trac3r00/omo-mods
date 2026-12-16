@@ -14,6 +14,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - Intelligence v7 revises Claude, Codex/Astra and Gemini Neon guidance for follow-ups,
   tool results and verification. Explicit Codex model IDs now support `codex.md`.
+- TX can use recent turns or the active session branch across compaction. Set `context`
+  to `auto`, `recent`, `full` or `off` in `tx.json`.
 
 ### Fixed
 

@@ -283,10 +283,28 @@ OmO does, then hands the agent a routing brief:
   `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and
   returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
 
+**Session context.** `TX continue`, `TX ㄱㄱ` and references to earlier work can use the current branch before
+compaction. The original request still goes to OmO; the history is input to the router, not a second copy in your
+message. A bare continuation can reuse the last substantive user request even when the router is offline.
+Set `context` in `~/.omo/agent/omo-mods/tx.json`:
+
+| Value | Conversation sent to the router |
+| --- | --- |
+| `auto` (default) | Recent turns for normal requests; full branch for continuations or references to earlier work |
+| `recent` | Up to six recent messages and 3,200 characters |
+| `full` | Read the active branch, keeping the opening goal and newest messages on overflow (64 messages, 12,000 characters) |
+| `off` | Current request only |
+
+TX takes up to 1,200 characters of user or assistant text per message. It excludes sibling branches, tool results,
+thinking blocks, expanded skill instructions and old TX briefs. Common credential patterns are masked, not a guarantee
+that text is anonymous. Use `off` for sensitive conversations. An explicitly configured router on a different
+provider gets no history. If history is missing or the branch changes during the read, TX uses the current request.
+With history, `last.json` records the turn count and structured choices instead of the classifier's free-form text.
+
 The brief is a draft from a fast model: the agent checks it against the code and the request and drops what does not
 fit. The router tries, in order, `model` from `~/.omo/agent/omo-mods/tx.json` (`provider/id`), small models of
 the session model's family on the session's provider (Haiku for a Claude session), other small models there, then
-the session model itself; a refusal such as a quota error moves to the next, and it never leaves the session's
+the session model itself; a refusal such as a quota error moves to the next. Automatic fallback stays on the session's
 provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
 with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds.
 

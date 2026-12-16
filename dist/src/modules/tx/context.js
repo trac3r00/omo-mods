@@ -1,0 +1,77 @@
+import { isRecord, redactSecrets } from "../../shared/data.js";
+// Inherit a task for an unqualified continuation, never for a standalone new request.
+const CONTINUE = /^(?:please\s+)?(?:continue|resume|proceed|go ahead|do (?:it|that)|implement (?:it|that|the plan)|finish (?:it|that)|keep going|yes|ㄱㄱ|계속(?:해줘|해)?|이어서(?:\s*해줘)?|진행(?:해줘|해)?|그대로\s*해줘|해줘|응|ㅇㅇ)[\s.!?]*$/i;
+const REFERENCE = /\b(?:earlier|previous|above|so far|this (?:session|conversation)|whole (?:session|conversation)|same (?:thing|fix|approach))\b|이전|아까|앞에서|위에서|지금까지|전체\s*(?:대화|세션)/i;
+export function continuation(request) {
+    return CONTINUE.test(request.replace(/^(?:(?:\$|\/skill:)[\w:-]+\s+)+/, "").trim());
+}
+export function routingSubject(request, history) {
+    if (!continuation(request))
+        return request;
+    return history.findLast(turn => turn.role === "user" && !continuation(turn.text))?.text ?? request;
+}
+function conversationTurn(entry) {
+    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message))
+        return;
+    const { role, content } = entry.message;
+    if (role !== "user" && role !== "assistant")
+        return;
+    if (entry.inputSource && entry.inputSource !== "interactive" && entry.inputSource !== "rpc")
+        return;
+    const raw = typeof content === "string" ? content : Array.isArray(content)
+        ? content.filter(isRecord).filter(p => p.type === "text" && typeof p.text === "string").map(p => p.text).join("\n") : "";
+    // Senpi stores expanded skills on the user turn. Never send the skill body or replay TX's own brief.
+    const end = raw.lastIndexOf("</skill-instruction>");
+    const body = end < 0 ? raw : raw.slice(end + "</skill-instruction>".length);
+    const request = /<user-request>([\s\S]*?)<\/user-request>/.exec(body)?.[1] ?? (end < 0 ? raw : "");
+    const clean = request.split("<tx-mode ", 1)[0]?.replace(/\s+/g, " ").trim();
+    if (!clean || /<(?:system-reminder|recalled-memory|skill-instruction|environment_context|omo-senpi-task)\b/.test(clean))
+        return;
+    return { role, text: redactSecrets(clean).slice(0, 1200) };
+}
+/** Keep the opening goal and latest turns on overflow. Only the active path, never sibling branches. */
+function selectTurns(entries, full) {
+    let start = 0;
+    const turns = [];
+    let remaining = full ? 12000 : 3200;
+    if (full) {
+        for (const [index, entry] of entries.entries()) {
+            const first = conversationTurn(entry);
+            if (first?.role !== "user")
+                continue;
+            start = index + 1;
+            turns.push(first);
+            remaining -= first.text.length;
+            break;
+        }
+    }
+    const recent = [];
+    for (let i = entries.length - 1; i >= start && remaining > 0 && recent.length < (full ? 63 : 6); i--) {
+        const turn = conversationTurn(entries[i]);
+        if (!turn)
+            continue;
+        recent.push({ role: turn.role, text: turn.text.slice(0, remaining) });
+        remaining -= turn.text.length;
+    }
+    return turns.concat(recent.reverse());
+}
+export async function sessionHistory(manager, mode, request) {
+    if (!manager || mode === "off")
+        return [];
+    const full = mode === "full" || (mode === "auto" && (continuation(request) || REFERENCE.test(request)));
+    const options = { signal: AbortSignal.timeout(1000) };
+    try {
+        const session = manager.getSessionId?.();
+        const leaf = manager.getLeafId?.();
+        const entries = full && manager.getFullBranch ? await manager.getFullBranch(leaf ?? undefined, options) : await manager.getBranch(leaf ?? undefined, options);
+        if (session !== manager.getSessionId?.() || leaf !== manager.getLeafId?.())
+            return [];
+        return selectTurns(entries, full);
+    }
+    catch (error) {
+        // A closed, unavailable or timed-out session must not block the user's input.
+        if (error instanceof Error)
+            return [];
+        throw error;
+    }
+}

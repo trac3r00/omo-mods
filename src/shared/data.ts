@@ -43,9 +43,12 @@ export function formatDuration(ms: number): string {
 
 export function errorText(error: unknown): string {
 	const message = error instanceof Error ? error.message : String(error);
+	return redactSecrets(message).slice(0, 200);
+}
+
+export function redactSecrets(message: string): string {
 	return message
 		.replace(/(Bearer\s+)\S+/gi, "$1<redacted>")
 		.replace(/\b((?:api[_-]?key|token|secret|password|passwd|authorization)["']?\s*[=:]\s*)\S+/gi, "$1<redacted>")
-		.replace(/\b(?:sk|pk|ghp|gho|ghs|xox[abprs])[-_][A-Za-z0-9_-]{12,}/g, "<redacted>")
-		.slice(0, 200);
+		.replace(/\b(?:sk|pk|ghp|gho|ghs|xox[abprs])[-_][A-Za-z0-9_-]{12,}/g, "<redacted>");
 }

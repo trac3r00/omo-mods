@@ -1,9 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readJson, redactSecrets } from "../../shared/data.js";
 import { loadEngine } from "../../shared/engine.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
+import { routingSubject, sessionHistory } from "./context.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { withTxHighlight } from "./highlight.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
@@ -15,13 +17,14 @@ const MAX_GROUP_TOOLS = 6;
 /** Marks the editor factory TX installed, so a second session_start wraps the original editor, not TX's own. */
 const OURS = Symbol("tx.editor"), WRAPS = Symbol("tx.wraps");
 function readConfig(agentDir) {
-    try {
-        const raw = JSON.parse(readFileSync(join(extensionDataDir(agentDir), "tx.json"), "utf8"));
-        return typeof raw === "object" && raw !== null ? raw : {};
-    }
-    catch {
-        return {};
-    }
+    const raw = readJson(join(extensionDataDir(agentDir), "tx.json"), {});
+    const config = isRecord(raw) ? raw : {};
+    const mode = config.context;
+    return {
+        model: typeof config.model === "string" ? config.model : undefined,
+        thinking: config.thinking !== false,
+        context: mode === "off" || mode === "full" || mode === "recent" ? mode : "auto",
+    };
 }
 const family = (id) => id.split("/").pop().split("-")[0].toLowerCase();
 /**
@@ -48,8 +51,8 @@ export function routerModels(ctx, configured) {
     add(session);
     return out;
 }
-const modelClassify = async (prompt, ctx, signal) => {
-    const models = routerModels(ctx, readConfig(ctx.agentDir).model);
+const modelClassify = (configured) => async (prompt, ctx, signal) => {
+    const models = routerModels(ctx, configured);
     if (models.length === 0)
         throw new Error("no model available for the router");
     const refusals = [];
@@ -117,22 +120,24 @@ function withBrowser(route, request, catalog, explicit, browsers) {
     const skills = explicit.length > 0 ? route.skills : [...(chosen ? [{ name: chosen, mode: null }] : []), ...others].slice(0, 3);
     return { ...route, skills, browser };
 }
-export async function routeRequest(request, catalog, classify, browsers) {
+export async function routeRequest(input, catalog, classify, browsers) {
+    const { request, history } = typeof input === "string" ? { request: input, history: [] } : input;
+    const subject = routingSubject(request, history);
     const explicit = explicitSkills(request);
-    let route = ruleRoute(request, catalog);
+    let route = ruleRoute(subject, catalog);
     try {
-        const raw = await classify(classifierPrompt(request, catalog));
+        const raw = await classify(classifierPrompt(request, catalog, history));
         const parsed = raw ? parseRoute(raw, catalog) : undefined;
         if (parsed)
             route = parsed;
         else
-            route = { ...route, fallback: raw ? `unreadable router reply: ${raw.slice(0, 160)}` : "empty router reply" };
+            route = { ...route, fallback: raw ? "unreadable router reply" : "empty router reply" };
     }
     catch (error) {
-        route = { ...route, fallback: error instanceof Error ? error.message : String(error) };
+        route = { ...route, fallback: history.length ? "router unavailable" : redactSecrets(error instanceof Error ? error.message : String(error)) };
     }
     const routed = explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
-    return withBrowser(routed, request, catalog, explicit, browsers);
+    return withBrowser(routed, subject, catalog, explicit, browsers);
 }
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir, entry) {
@@ -153,7 +158,7 @@ const label = (route) => [
     ...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
     route.via,
 ].join(" · ");
-export default function txModule(pi, _hub, classify = modelClassify) {
+export default function txModule(pi, _hub, classify) {
     let restore;
     pi.on("input", async (event, ctx) => {
         if (event.source !== "interactive" && event.source !== "rpc")
@@ -169,14 +174,21 @@ export default function txModule(pi, _hub, classify = modelClassify) {
             categories: categoriesFrom(tools),
             connectors: connectorsFrom(tools),
         };
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), CLASSIFY_TIMEOUT_MS + 1_000);
         const started = Date.now();
-        const route = await routeRequest(match.request, catalog, (prompt) => classify(prompt, ctx, controller.signal), browserInventory(catalog.skills.map((s) => s.name), probeBrowsers())).finally(() => clearTimeout(timer));
+        const config = readConfig(ctx.agentDir);
+        const router = classify ?? modelClassify(config.model);
+        const signal = AbortSignal.timeout(CLASSIFY_TIMEOUT_MS + 1_000);
+        // An explicitly configured router may use a different provider. Don't send it prior turns.
+        const external = config.model && config.model.split("/")[0] !== ctx.model?.provider;
+        const history = external ? [] : await sessionHistory(ctx.sessionManager, config.context, match.request);
+        const route = await routeRequest({ request: match.request, history }, catalog, prompt => router(prompt, ctx, signal), browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
         if (route.fallback)
             health.recordError("tx router", new Error(route.fallback));
-        recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: match.request.slice(0, 500), ms: Date.now() - started, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route });
-        if (readConfig(ctx.agentDir).thinking !== false && !event.streamingBehavior) {
+        // Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
+        const decision = history.length ? { ...route, intent: "", reason: route.via, delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
+        recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(match.request).slice(0, 500), ms: Date.now() - started,
+            historyTurns: history.length, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route: decision });
+        if (config.thinking && !event.streamingBehavior) {
             const level = THINKING[route.tier];
             if (ctx.thinkingLevel !== level) {
                 restore ??= ctx.thinkingLevel;
