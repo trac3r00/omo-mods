@@ -519,7 +519,9 @@ Click **Background** or a running job chip for details. Only work published by t
 
 **Windows:** use the same `omo-main` layout. The installer honors `HERDR_APP_HOME`, then `XDG_CONFIG_HOME`, otherwise `%USERPROFILE%\.config\herdr-app`. It looks for `hc.exe` or `herdr-core.exe` and `herdr-app.exe` on `Path` and in the per-user Programs folders. Set `HC_BIN_PATH`, `HERDR_APP_BIN_PATH` or `BUN_INSTALL` for nonstandard installs. Use `omo-mods herdr install` rather than copying individual mods: the installer also puts the shared remote transport in each mod's sandbox. A remote Windows machine needs Bun on `Path` and an OmO session running the dashboard extension to publish details and accept requests. Without the extension, only Herdr's live terminal report is available.
 
-The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading). Settings › Look › Pane gaps works on omo-main too.
+The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading).
+
+In **Settings › Look › omo-main**, adjust **Pane gaps**, choose whether the **Sidebar button** folds to a rail or hides the sidebar, set **Space marks** to colors or letters, and choose whether **Helpers** start shown or folded. You can also show or hide each right-panel tab independently: **Files**, **Changes**, **Git**, **OmO**, **Quota**, **Agents**, **Runners**, and **Plugins**.
 
 Switch layouts with:
 

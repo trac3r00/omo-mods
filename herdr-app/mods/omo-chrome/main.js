@@ -2,7 +2,7 @@
 // Herdr's workspace-chrome scaled to 1.2x rhythm, with the brand row centered on macOS's window buttons at any zoom.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, settings, spaces, agents } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, layoutOptions, settings, spaces, agents } from "herdr";
 
 const FILTER_KEY = "omo-sidebar.filter";
 
@@ -18,13 +18,19 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
+// A hidden sidebar is restored from omo-tabs; a rail can expand itself.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
+  const collapsed = width < 160;
+  if (!collapsed) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 330) : window()?.platform === "macos" ? 76 : 44 });
+  setShared("sidebar.collapsed", !collapsed);
+  if (!collapsed && layoutOptions().sidebar_button === "hide") {
+    run("layout.hide", { id: "sidebar" });
+    run("layout.show", { id: "sheet-left-margin" });
+    return;
+  }
+  run("layout.resize", { id: "sidebar", px: collapsed ? (shared("sidebar.width") ?? 330) : window()?.platform === "macos" ? 76 : 44 });
 }
 
 // The window buttons in this mod's px. The layout's `traffic_lights` [x, y] are window px (not
@@ -267,7 +273,7 @@ export default class OmoChrome extends View {
             "sidebar-toggle",
             svg("mods/omo-chrome/sidebar.svg").size(15),
             toggleSidebar,
-            collapsed ? "Expand sidebar" : "Collapse sidebar to rail",
+            collapsed ? "Expand sidebar" : layoutOptions().sidebar_button === "hide" ? "Hide sidebar" : "Collapse sidebar to rail",
           ),
         ),
       );

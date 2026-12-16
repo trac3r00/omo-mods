@@ -1,8 +1,19 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, appHome, exec, home, readTextFile, watchFolder } from "herdr";
+import { spaces, panes, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, appHome, exec, home, readTextFile, watchFolder } from "herdr";
 
 const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+
+const PANELS = [
+  ["files", "Files", "mods/files/file.svg"],
+  ["changes", "Changes", "mods/changes/changes.svg"],
+  ["git", "Git", "mods/workspace-chrome/git-branch.svg"],
+  ["omo", "OmO", "mods/omo-tabs/list-checks.svg"],
+  ["quota", "Quota", "mods/omo-tabs/gauge.svg"],
+  ["omo-agents", "Agents", "mods/omo-tabs/bot.svg"],
+  ["runners", "Runners", "mods/omo-tabs/server.svg"],
+  ["plugins", "Plugins", "mods/omo-tabs/puzzle.svg"],
+];
 
 // An OmO session's `render` tool writes <data>/render/<terminal>/current.json. A view newer than the last one handled
 // opens an omo-render pane to the right of that terminal (once; later views reuse it), and focus goes back to
@@ -90,6 +101,11 @@ function find(node, id) {
   return null;
 }
 
+function showSidebar() {
+  run("layout.show", { id: "sidebar" });
+  run("layout.hide", { id: "sheet-left-margin" });
+}
+
 export default class Tabs extends View {
   init(_props, cx) {
     this.renderPanes = new RenderPanes(cx);
@@ -98,6 +114,26 @@ export default class Tabs extends View {
     this.omoPanes = new Set();
     /** @type {{ key: string, ready: boolean } | null} */
     this.runnerProbe = null;
+  }
+
+  /** @param {{hidden?: boolean, size?: {px?: number}} | null} sidebar @param {string | boolean} mode */
+  syncSidebar(sidebar, mode) {
+    const previous = this.sidebarMode;
+    this.sidebarMode = mode;
+    if (!sidebar) return;
+    const width = sidebar.size?.px ?? 330;
+    // Convert an existing fold when the setting changes, not a user's narrow drag.
+    if (mode === "hide" && width < 160 && (previous === "rail" || sidebar.hidden)) {
+      if (!sidebar.hidden) {
+        run("layout.hide", { id: "sidebar" });
+        run("layout.show", { id: "sheet-left-margin" });
+      }
+      run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 330 });
+    } else if (mode === "rail" && previous === "hide" && sidebar.hidden) {
+      if (width >= 160) setShared("sidebar.width", width);
+      run("layout.resize", { id: "sidebar", px: window()?.platform === "macos" ? 76 : 44 });
+      showSidebar();
+    }
   }
 
   // The launching machine, not the runner, records the terminal and space in its own namespace.
@@ -156,27 +192,32 @@ export default class Tabs extends View {
   // The side panel is remembered per space: switching shows that space's choice
   // (closed if it never had one), and opening or closing it records it.
   syncPanel(space, panel, body, enabled) {
-    if (!space || !panel) return;
+    if (!panel) return;
     const now = panel.hidden ? null : body?.active ?? null;
-    if (space.id !== this.space) {
+    let want = now && !enabled.includes(now) ? enabled[0] ?? null : now;
+    if (space && space.id !== this.space) {
       const first = this.space === undefined;
       this.space = space.id; this.pending = null;
       if (!(first && !(space.id in this.panels))) {
-        const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
-        if (want !== now) {
-          this.pending = { want, until: Date.now() + 1000 };
-          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
-          else run("layout.hide", { id: "panel" });
-          return;
-        }
+        const stored = this.panels[space.id] ?? null;
+        want = enabled.includes(stored) ? stored : null;
       }
     }
     // Until the restore lands (or something else won), the old state isn't a choice.
     if (this.pending) {
-      if (this.pending.want !== now && Date.now() < this.pending.until) return;
+      const pending = this.pending.want;
+      if (pending !== now && (pending === null || enabled.includes(pending)) && Date.now() < this.pending.until) return;
       this.pending = null;
     }
-    if (this.panels[space.id] === now) return;
+    if (want !== now) {
+      this.pending = { want, until: Date.now() + 1000 };
+      if (want) {
+        run("layout.select", { stack: "panel-body", child: want });
+        if (panel.hidden) run("layout.show", { id: "panel" });
+      } else run("layout.hide", { id: "panel" });
+      return;
+    }
+    if (!space || this.panels[space.id] === now) return;
     this.panels[space.id] = now;
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
@@ -208,14 +249,21 @@ export default class Tabs extends View {
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
+    const options = layoutOptions();
+    this.syncSidebar(sidebar, options.sidebar_button ?? "rail");
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "git", "omo", "quota", "omo-agents", "runners", "plugins"];
+    const workspace = shared("workspace.panels");
+    const visible = PANELS.filter(([id]) => {
+      if ((id === "files" || id === "changes") && Array.isArray(workspace) && !workspace.includes(id)) return false;
+      return options[id === "omo-agents" ? "panel_agents" : `panel_${id}`] !== false;
+    });
+    const enabled = visible.map(([id]) => id);
     this.syncPanel(space, panel, body, enabled);
-    this.revealOmo(space, shown, panel, body, cx);
+    if (enabled.includes("omo")) this.revealOmo(space, shown, panel, body, cx);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -229,16 +277,13 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
+      .when(sidebar?.hidden, el => el.child(button("restore-sidebar", svg("mods/omo-chrome/sidebar.svg").size(15), () => {
+        setShared("sidebar.collapsed", false);
+        showSidebar();
+      }).tooltip("Show sidebar")))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-      .child(panelButton("git", "Git", "mods/workspace-chrome/git-branch.svg"))
-      .child(panelButton("omo", "OmO", "mods/omo-tabs/list-checks.svg"))
-      .child(panelButton("quota", "Quota", "mods/omo-tabs/gauge.svg"))
-      .child(panelButton("omo-agents", "Agents", "mods/omo-tabs/bot.svg"))
-      .child(panelButton("runners", "Runners", "mods/omo-tabs/server.svg"))
-      .child(panelButton("plugins", "Plugins", "mods/omo-tabs/puzzle.svg"))
+      .children(visible.map(([id, label, icon]) => panelButton(id, label, icon)))
       .when(window()?.buttons, el => el.child(button("minimize", "−", () => run("window.minimize")))
         .child(button("maximize", "□", () => run("window.maximize")))
         .child(button("close-window", svg("mods/pane/close.svg").size(13), () => run("window.close"))));

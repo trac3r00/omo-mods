@@ -10,6 +10,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- **Herdr.app:** `omo-main` now includes Sidebar button, Space marks, and Helpers in Settings › Look, plus a switch for each of the eight right-panel tabs. Hiding the active tab selects the first visible tab or closes the panel if none remain.
+
 ### Changed
 
 - **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
