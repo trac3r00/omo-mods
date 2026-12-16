@@ -6,8 +6,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, watchFolder, window, writeTextFile } from "herdr";
-import { liveSession, remoteText, sendPanelRequest } from "./remote.js";
+import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, watchFolder, window, writeTextFile } from "herdr";
+import { liveSession, panelFocus, remoteNotice, remoteText, sendPanelRequest } from "./remote.js";
 import { runnerProbe } from "./dashboard.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
@@ -449,12 +449,9 @@ export default class OmoSession extends View {
 
   pick(cx) {
     if (!this.dir) return null;
-    const f = focused();
-    const all = panes();
-    const inTab = all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const { f, all, address: current, own, monitorTab } = panelFocus();
     const now = Date.now();
-    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
-    const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const owners = () => (monitorTab ? monitorOwners(monitorTab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     const focus = own.values().next().value;
     const switched = this.lastFocus !== focus;
     this.lastFocus = focus;
@@ -464,11 +461,11 @@ export default class OmoSession extends View {
       // reused by a local OmO, or by its restored shell after the next reboot.
       const pane = all.find(p => p.terminal === address);
       const live = list !== owners && liveSession(address, pane, rel => this.readFile(rel, on, cx));
-      const local = !live?.report?.ssh && (pane?.app === "omo" || pane?.program?.key === "omo");
+      const local = !live?.report?.ssh && (live || pane?.app === "omo" || pane?.program?.key === "omo");
       const runner = list === owners || local ? null : this.runnerOf(on, terminal, f?.space, cx);
       // A kept terminal can return as a shell. Its cached HUD isn't proof that
       // OmO is still running; never inject input or automatically replay a command.
-      if (address === f?.terminal && pane?.program?.shell && !pane.app && !pane.status) {
+      if (address === current && !live && pane?.program?.shell && !pane.app && !pane.status) {
         const saved = this.readFile(`dashboard/resume/${safe(terminal)}.json`, on, cx);
         if (saved?.terminal === terminal && (!runner || saved.updatedAt > runner.openedAt)
           && typeof saved.sessionId === "string" && saved.sessionId && absolute(saved.sessionFile) && saved.sessionFile.endsWith(".jsonl")
@@ -484,8 +481,7 @@ export default class OmoSession extends View {
       if (live?.job && (!runner || runner.job || runner.via !== live.source.via)) return this.directSession(address, on, live, cx);
       if (runner?.job) return { address, on, ...runner, report: live?.report };
       if (!runner && live?.report?.ssh) {
-        if (pane.app === "omo" || pane.program?.key === "omo") return { address, on, id: terminal, report: live.report };
-        continue;
+        return { address, on, id: terminal, report: live.report };
       }
       const id = runner?.id ?? terminal, via = runner?.via ?? null;
       // Refocus should not wait for the remote poll. Start independent reads
@@ -504,9 +500,7 @@ export default class OmoSession extends View {
         return { address, on, via, runnerName: runner?.runnerName, id, hud, job: null, owner: sameSession(this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via)), plugins: sameSession(this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via)) };
       }
       if (live?.job) return this.directSession(address, on, live, cx);
-      if (live?.report && this.cache.has(`file|dashboard/hud/${safe(id)}.json|${via ? `${on ?? ""}>${via}` : on ?? ""}`)) {
-        return { address, on, id, report: live.report };
-      }
+      if (live?.report) return { address, on, id, report: live.report, loading: hud === undefined };
     }
     return null;
   }
@@ -531,6 +525,8 @@ export default class OmoSession extends View {
           ? found.loading ? "Connecting to OmO…" : "Could not verify the active OmO session on the runner."
           : report.ssh
           ? "SSH session · No matching runner snapshot. Refresh Runners on the launching machine."
+          : found.loading ? "Reading the OmO dashboard…"
+          : found.on ? remoteNotice(address, "dashboard")
           : "Live terminal status only. This session has not published its OmO dashboard.")));
     }
     if (found?.resume) {

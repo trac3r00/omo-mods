@@ -9,8 +9,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { appHome, focused, home, machines, nextCommand, panes, readTextFile, settings, terminals, theme, watchFolder, window } from "herdr";
-import { remoteText, sendPanelRequest, liveSession } from "./remote.js";
+import { appHome, home, machines, nextCommand, panes, readTextFile, settings, terminals, theme, watchFolder, window } from "herdr";
+import { remoteText, sendPanelRequest, liveSession, panelFocus, remoteNotice } from "./remote.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -280,11 +280,8 @@ export default class OmoPlugins extends View {
 
   pick(cx) {
     if (!this.dir) return null;
-    const f = focused();
-    const all = panes();
-    const inTab = all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
-    const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const { all, own, monitorTab } = panelFocus();
+    const owners = () => (monitorTab ? monitorOwners(monitorTab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const live = liveSession(address, all.find(p => p.terminal === address), rel => this.read(rel, on, cx));
@@ -434,6 +431,7 @@ export default class OmoPlugins extends View {
         .when(Boolean(message), el => el.child(div().child(message)))
         .child(div().text_size(13).text_color(t.dim).child(report.ssh
           ? "SSH provides status only. The launcher cannot list remote skills or manage the remote session’s MCP servers."
+          : found.on ? remoteNotice(address, "plugin snapshot")
           : "No plugin snapshot is available. Skills and MCP controls require an OmO session publishing its plugins through omo-mods.")));
     }
     // In the MCP view the strip ends with + (open the add form) or × (close it).

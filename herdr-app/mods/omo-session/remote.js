@@ -1,6 +1,39 @@
 // Each mod runs in its own sandbox. The installer puts this module beside each consumer.
 import * as core from "herdr";
-import { exec, readTextFile, terminals, writeTextFile } from "herdr";
+import { exec, focused, panes, readTextFile, spaces, terminals, writeTextFile } from "herdr";
+
+/** @param {string | null | undefined} address */
+const machineOf = address => address?.includes("/") ? address.split("/")[0] : null;
+
+// Layout/overlay terminals and terminal.show replacements keep the underlying
+// window's tab and space. Neither is a fallback source for those terminals.
+/** @param {string | null} pin */
+export function panelFocus(pin = null) {
+  const f = focused(), all = panes();
+  const address = pin || f?.shown || f?.terminal;
+  const on = machineOf(address || f?.tab);
+  const own = new Set(address ? [address] : []);
+  const isolated = pin || f?.shown || f?.pane === null;
+  if (f && !isolated) {
+    for (const p of all) if (p.tab === f.tab && p.terminal && machineOf(p.terminal) === on) own.add(p.terminal);
+  }
+  return { f, all, address, own, monitorTab: !isolated && !on ? f?.tab : null };
+}
+
+export function workspaceLocation() {
+  const f = focused(), space = spaces().find(s => f?.space ? s.id === f.space : s.active);
+  const address = f?.shown || f?.terminal;
+  const pane = address ? panes().find(p => p.terminal === address) : f?.pane ? panes().find(p => p.pane === f.pane) : null;
+  const on = address ? machineOf(address) : space?.machine || machineOf(f?.space);
+  const cwd = pane?.cwd || (f?.shown ? terminals().find(t => t.address === address)?.cwd : f?.cwd);
+  return { cwd: cwd || (on === (space?.machine ?? null) ? space?.folder : undefined), on, space: space?.id };
+}
+
+/** @param {string} address @param {string} data */
+export function remoteNotice(address, data) {
+  const machine = machineOf(address);
+  return `No ${data} available from ${address}. Check that omo-mods is installed and enabled on ${machine}, then start a new OmO session there.`;
+}
 
 const nativeReads = new Set();
 
@@ -59,13 +92,12 @@ export async function sendPanelRequest(folder, body, on) {
 // project name, the latest session, or a substring of a different transcript.
 /** @param {string} address @param {import("herdr").PaneInfo | undefined} pane @param {(path: string) => any} read */
 export function liveSession(address, pane, read) {
-  if (!pane || typeof terminals !== "function") return null;
-  const term = terminals().find(t => t.address === address);
-  const app = term?.report?.app ?? pane.app ?? pane.program?.key;
+  const term = typeof terminals === "function" ? terminals().find(t => t.address === address) : null;
+  const app = term?.report?.app ?? pane?.app ?? pane?.program?.key;
   const argv = term?.foreground?.argv?.length ? term.foreground.argv : term?.argv;
   const ssh = Array.isArray(argv) && /(^|[\\/])ssh(?:\.exe)?$/i.test(argv[0]);
   if (app !== "omo" && !ssh) return null;
-  const report = { status: pane.status ?? term?.status, message: term?.report?.msg, cwd: pane.cwd, ssh };
+  const report = { status: pane?.status ?? term?.status, message: term?.report?.msg, cwd: pane?.cwd ?? term?.cwd, ssh };
   if (!ssh) return { report };
   const command = argv.at(-1);
   const session = typeof command === "string" && /(?:^|\s)--session(?:=|\s+)(?:'([^']+)'|"([^"]+)"|([^\s'"]+))(?=\s|$)/.exec(command);

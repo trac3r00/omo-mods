@@ -89,7 +89,7 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 		write_to_clipboard: () => {},
 	};
 	return {
-		files, reads, watches, sleeps, drawn, cx, commands, clicks, launches, pane,
+		files, reads, watches, sleeps, drawn, cx, commands, clicks, launches, pane, stubs,
 		get notified() { return notified; },
 		advance(ms: number) { now += ms; },
 		tick(period?: number) { for (const { ms, handler } of timers) if (period === undefined || ms === period) handler(cx); },
@@ -335,6 +335,73 @@ test.each(PANELS.filter(p => /^(omo-(session|agents|plugins|bots|sidebar-agents)
 	}
 	expect(h.notified - marked).toBe(1);
 	expect(await rereads(panel, h, view, () => {})).toBe(1);
+});
+
+const remotePanels = PANELS.filter(p => /^omo-(session|agents|plugins|quota)\//.test(p.file)).map(p => [p.file, p] as const);
+
+test.each(remotePanels)("%s identifies a live iMac with no publisher and recovers when its dashboard appears", async (_file, panel) => {
+	const h = host();
+	const remote = { space: "imac/sp", tab: "imac/tab", pane: "imac/p5", terminal: "imac/t5", app: "omo", status: "working", cwd: "/Users/remote" };
+	let connected = false, published = false;
+	const reads: string[] = [];
+	const snapshot = (name: string) => JSON.stringify({
+		sessionId: name, updatedAt: Date.UTC(2026, 11, 9), provider: "test", account: { provider: "test", name },
+		statuses: {}, subagents: [], skills: [], mcp: [], prompts: [],
+	});
+	h.files.set(`${ROOT}/dashboard/hud/t1.json`, snapshot("local"));
+	h.stubs.focused = () => connected ? remote : h.pane;
+	h.stubs.panes = () => [h.pane, remote];
+	h.stubs.terminals = () => [{ address: remote.terminal, foreground: { argv: ["bun", "cli.js"] }, report: { app: "omo" } }];
+	h.stubs.exec = async (cmd: string, args: string[], options?: { on?: string }) => {
+		if (cmd === "cat") {
+			reads.push(`${options?.on}:${args[0]}`);
+			if (published && options?.on === "imac" && /^\.omo\/agent\/omo-mods\/dashboard\/\w+\/t5\.json$/.test(args[0] ?? "")) {
+				return { code: 0, stdout: snapshot("remote"), stderr: "" };
+			}
+		}
+		return { code: 1, stdout: "", stderr: "not found" };
+	};
+	const view = panel.start(h) as { render(cx: Host["cx"]): void; pick(cx: Host["cx"]): unknown };
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	connected = true;
+	const first = view.pick(h.cx);
+	if (panel.name !== "OmoQuota") expect(first).toMatchObject({ address: "imac/t5", report: { status: "working" } });
+	await flush();
+	h.drawn.length = 0;
+	view.render(h.cx);
+	const text = h.drawn.join(" ");
+	expect(text).toContain("imac/t5");
+	expect(text).toContain("omo-mods");
+	expect(text).not.toContain("local · this session");
+	expect(reads).toContain(`imac:.omo/agent/omo-mods/dashboard/${panel.name === "OmoPlugins" ? "plugins" : "hud"}/t5.json`);
+
+	published = true;
+	h.advance(5000);
+	h.tick(3000);
+	h.tick(5000);
+	view.pick(h.cx);
+	await flush();
+	const result = view.pick(h.cx);
+	expect(result).toMatchObject(panel.name === "OmoQuota" ? { on: "imac", name: "remote" }
+		: { on: "imac", id: "t5", [panel.name === "OmoPlugins" ? "plugins" : "hud"]: { sessionId: "remote" } });
+});
+
+test.each(remotePanels)("%s never borrows the underlying local tab for a remote layout terminal", async (_file, panel) => {
+	const h = host();
+	const address = "192.168.100.84/t5";
+	const focus = { tab: "tab", space: "sp", pane: null, terminal: address, cwd: "/work" };
+	h.stubs.focused = () => focus;
+	h.stubs.terminals = () => [{ address, report: { app: "omo", msg: "On iMac" }, status: "working", cwd: focus.cwd }];
+	h.files.set(`${ROOT}/dashboard/hud/t1.json`, JSON.stringify({ updatedAt: Date.UTC(2026, 11, 9), provider: "test", account: { provider: "test", name: "local" } }));
+	const view = panel.start(h) as { pick(cx: Host["cx"]): unknown };
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	const found = view.pick(h.cx);
+	if (panel.name === "OmoQuota") expect(found).toBeNull();
+	else expect(found).toMatchObject({ address, on: "192.168.100.84", report: { message: "On iMac", status: "working" } });
 });
 
 test("a runner space recorded after the first draw appears on the next remote tick, without a dashboard file", async () => {

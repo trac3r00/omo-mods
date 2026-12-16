@@ -8,8 +8,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { appHome, focused, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
-import { remoteText, sendPanelRequest, liveSession } from "./remote.js";
+import { appHome, home, nextCommand, panes, props, readTextFile, run, settings, theme, watchFolder, window } from "herdr";
+import { remoteText, sendPanelRequest, liveSession, panelFocus, remoteNotice } from "./remote.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -193,11 +193,8 @@ export default class OmoAgents extends View {
 
   pick(cx) {
     if (!this.dir) return null;
-    const f = focused();
-    const all = panes();
-    const inTab = this.pin ? [] : all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    const own = new Set([this.pin ?? f?.terminal, ...inTab].filter(Boolean));
-    const owners = () => (f && !this.pin ? monitorOwners(f.tab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const { all, own, monitorTab } = panelFocus(this.pin);
+    const owners = () => (monitorTab ? monitorOwners(monitorTab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const live = liveSession(address, all.find(p => p.terminal === address), rel => this.read(rel, on, cx));
@@ -347,6 +344,7 @@ export default class OmoAgents extends View {
         .when(Boolean(message), el => el.child(div().child(message)))
         .child(div().text_size(13).text_color(t.dim).child(report.ssh
           ? "SSH provides status only. The launcher cannot list or control the remote session’s agents or automations."
+          : found.on ? remoteNotice(address, "agent roster")
           : "No agent roster is available. Agent controls require an OmO session publishing its roster through omo-mods.")));
     }
     const sameSession = (doc) => doc && (!doc.sessionId || !roster?.sessionId || doc.sessionId === roster.sessionId);

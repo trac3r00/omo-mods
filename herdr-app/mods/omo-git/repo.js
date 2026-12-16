@@ -1,7 +1,8 @@
 // Which repository the panel shows, and how to run git in it: the focused pane's folder (or `props.folder`
 // for a pane), on its machine; a checkout whose config says core.bare=true keeps its files beside .git, so
 // git needs the work tree named on every call (`pre`).
-import { exec, focused, panes, props, spaces } from "herdr";
+import { exec, props } from "herdr";
+import { workspaceLocation } from "./remote.js";
 
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
@@ -22,10 +23,7 @@ export function inside(path, root) {
 export function location() {
   const p = props();
   if (typeof p?.folder === "string") return { cwd: p.folder, on: p.on ?? null };
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((x) => x.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  return workspaceLocation();
 }
 
 export const git = (args, cwd, on) => exec("git", args, { cwd, on }).then((r) => (r.code === 0 ? r.stdout : null), () => null);

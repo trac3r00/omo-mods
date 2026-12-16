@@ -22,6 +22,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - **Usage:** a CLIProxyAPI login whose usage endpoint answers HTTP 429 is not asked again for 30 minutes (longer when
   `Retry-After` says so), and while a login cannot be read it keeps its last good reading, marked with the error.
+- **Herdr.app:** Right panels now follow the remote terminal shown over a local tab. OmO shows live status while its dashboard loads. If the remote session publishes no dashboard, OmO, Agents, Plugins and Quota explain what is missing and where to enable omo-mods.
 
 ## [0.10.1] - 2026-12-14
 

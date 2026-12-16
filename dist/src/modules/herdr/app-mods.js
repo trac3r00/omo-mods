@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, posix, relative, win32 } from "node:path";
+import { basename, dirname, join, posix, relative, sep, win32 } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.js";
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
 const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs"];
@@ -58,10 +58,9 @@ export function installAppMods(dataDir, options = {}) {
     }
     const transport = wanted.get(join("mods", "omo-session", "remote.js"));
     if (transport) {
-        for (const mod of READS_DATA) {
-            const dir = join("mods", mod);
-            if (["main.js", "session.js"].some(file => wanted.get(join(dir, file))?.includes('from "./remote.js"'))) {
-                wanted.set(join(dir, "remote.js"), transport);
+        for (const [file, content] of wanted) {
+            if (file.startsWith(`mods${sep}`) && file.endsWith(".js") && content.includes('from "./remote.js"')) {
+                wanted.set(join(dirname(file), "remote.js"), transport);
             }
         }
     }
@@ -72,8 +71,8 @@ export function installAppMods(dataDir, options = {}) {
         rmSync(join(target, path), { recursive: true, force: true });
         written.push(path);
     }
-    // The host hot-reloads immediately. Publish imports before any consumer.
-    const priority = (file) => ["remote.js", "dashboard.js"].includes(basename(file)) ? 0 : 1;
+    // The host hot-reloads immediately. Publish shared transport first, other helpers next, entry points last.
+    const priority = (file) => basename(file) === "remote.js" ? 0 : /\.(?:m?js)$/.test(file) && basename(file) !== "main.js" ? 1 : 2;
     const ordered = [...wanted].sort(([a], [b]) => priority(a) - priority(b));
     for (const [path, content] of ordered) {
         const dest = join(target, path);

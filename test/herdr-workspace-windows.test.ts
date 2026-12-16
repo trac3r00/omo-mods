@@ -6,6 +6,9 @@ import { runInNewContext } from "node:vm";
 async function load(file: string, host: object = {}, ui: object = {}) {
 	const result = await Bun.build({
 		entrypoints: [join(import.meta.dir, "../herdr-app/mods", `omo-${file}.js`)],
+		plugins: [{ name: "herdr-shared-transport", setup(build) {
+			build.onResolve({ filter: /^\.\/remote\.js$/ }, () => ({ path: join(import.meta.dir, "../herdr-app/mods/omo-session/remote.js") }));
+		} }],
 		external: ["herdr", "gpui-kit", "gpui-base"], format: "cjs", target: "node",
 	});
 	const output = result.outputs[0];
@@ -33,6 +36,31 @@ function context() {
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
 const missing = { code: 1, stdout: "", stderr: "not found" };
 const windows = () => ({ platform: "windows" });
+
+test.each(["git", "files", "changes"])("%s reads the shown remote terminal's folder on its machine, not the underlying local pane", async mod => {
+	const local = { pane: "p1", tab: "tab", terminal: "t1", cwd: "/local" };
+	const remote = { pane: "imac/p5", tab: "imac/tab", terminal: "imac/t5", cwd: "/remote" };
+	const focus = { ...local, shown: null as string | null };
+	const calls: { cwd: string; on: string | null }[] = [];
+	const { default: Panel } = await load(`${mod}/main`, {
+		focused: () => focus, panes: () => [local, remote], props: () => ({}), window: () => ({ platform: "macos" }),
+		spaces: () => [{ active: true, machine: null, folder: local.cwd }],
+		exec: async (cmd: string, args: string[], opts: { cwd: string; on: string | null }) => {
+			if (cmd === "sh") return ok();
+			if (args.includes("--show-toplevel")) calls.push(opts);
+			return missing;
+		},
+	});
+	const view = new Panel(), cx = context();
+	view.saved = new Map();
+	view.input = { set_value() {} };
+	view.refresh(cx);
+	await cx.drain();
+	focus.shown = remote.terminal;
+	view.refresh(cx);
+	await cx.drain();
+	expect(calls).toEqual([{ cwd: "/local", on: null }, { cwd: "/remote", on: "imac" }]);
+});
 
 test("Files resolves drive URIs, relative backslashes and UNC parents without escaping the share", async () => {
 	const paths = await load("files/paths");
