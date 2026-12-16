@@ -7,7 +7,7 @@
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-0.10.1-2e7d32)](CHANGELOG.md)
-[![OmO](https://img.shields.io/badge/OmO-5.1.28%20%7C%205.1.24-6b4fbb)](https://github.com/code-yeongyu/oh-my-openagent)
+[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.106-6b4fbb)](docs/compatibility.md)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -75,8 +75,9 @@ and the mods are live: status line, `/mods`, `/usage` and the rest.
 
 Options: `--ref <branch|tag>`, `--dir <path>`, `--repo <owner/name|url|path>`,
 `--uninstall` (or `OMO_MODS_REF`, `OMO_MODS_DIR`, `OMO_MODS_REPO`,
-`OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO 5.1.28 (or
-5.1.24); newer builds run under the guard, which switches off only what changed.
+`OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO; the builds it is
+tested and repaired on are listed in [docs/compatibility.md](docs/compatibility.md), and any other build runs
+under the guard, which switches off only what changed.
 
 From a checkout you develop in: `omo install ./path/to/omo-mods`; `omo-mods
 setup` tells you if another copy is still registered.
@@ -306,11 +307,10 @@ background services itself once no window is left), installs with the package
 manager that owns your `omo` (`bun add -g omo-ai@<version>` for OmO's official
 bun install, `npm i -g omo-ai@<version>` into the same prefix for an npm one),
 re-applies the repairs and tells you when to start OmO again. Your settings,
-accounts and this extension's registration are untouched. Reviewed builds:
-OmO 5.1.28 and 5.1.24. The catalog retains the newest two reviewed OmO releases;
-an install repaired with an older, removed recipe is reported unsupported and
-is restored by reinstalling a reviewed version, for example
-`omo-mods upgrade 5.1.28`. From 5.1.16 the skill cap is OmO's own
+accounts and this extension's registration are untouched. Reviewed builds are
+listed in [docs/compatibility.md](docs/compatibility.md); an install repaired
+with a recipe that was since removed is reported unsupported and is restored by
+reinstalling a reviewed version, for example `omo-mods upgrade 5.1.28`. From 5.1.16 the skill cap is OmO's own
 `maxSkillExpansionsPerPrompt` setting (default 5), so the repair no longer raises it.
 On macOS it temporarily unloads supervising user LaunchAgents while stopping background services and restores them after the repair; an unknown supervisor must be stopped manually before retrying.
 
