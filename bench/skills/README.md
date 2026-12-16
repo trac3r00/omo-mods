@@ -11,6 +11,12 @@ skill folder, because skill folders are copied to users.
 
 ## Routing bench
 
+`max-eval` is explicit-only. Its [decision bench](exec/max-eval/REQUEST.md)
+checks whether an agent rejects training-only gains, score drift and quality
+regressions while retaining a valid improvement. Calibrate locally without
+model calls with `bun bench/skills/exec/run.ts calibrate max-eval`. This does
+not test the interactive approval steps or measure model quality.
+
 `routing-cases.json` maps a unit (`<skill>` or `<skill>/<mode>`) to `use` requests, which must select
 it, and `avoid` requests, which must not. The host builds its own catalog from the bundled skill
 folders plus OmO's own skills; for a mode the request is sent as `$<skill> <request>`. The answer is

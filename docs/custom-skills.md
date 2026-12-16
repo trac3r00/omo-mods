@@ -1,6 +1,6 @@
 # omo-mods custom skills
 
-The 21 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
+The 20 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
 `~/.agents/skills`, where `/skills` lists them as **Custom**. OmO's own skills (`browser`,
 `github`, `git`, `ulw-*`, `review-work`, `visual-qa`, ...) are not part of this list.
 
@@ -29,8 +29,7 @@ dash means the skill has no bench yet.
 | [`max-qa`](../skills/max-qa/SKILL.md) | 2.1.0 | auto | Inspects by default. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release script), `checklist` (gaps and authorized repairs), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
 | [`max-test`](../skills/max-test/SKILL.md) | 1.2.0 | auto | Runs existing tests without edits or checks new tests against realistic faults. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
 | [`max-fast`](../skills/max-fast/SKILL.md) | 1.2.0 | auto | Measures the operation the user cares about. Diagnosis stops at the bottleneck. Mode `stretch` compares speed or size changes against locked behavior. | routing + executed (`stretch`) |
-| [`build-eval`](../skills/build-eval/SKILL.md) | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
-| [`hillclimb`](../skills/hillclimb/SKILL.md) | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
+| [`max-eval`](../skills/max-eval/SKILL.md) | 1.2.0 | explicit | `build` measures a baseline, `tune` improves against an existing evaluation, and an improvement goal combines them. [Offline evaluator](../skills/max-eval/references/protocol.md) checks split leakage, budgets, paired gains and sealed confirmation. | executed bench available (decision only) |
 
 ## Planning, delegation and project context
 
@@ -80,15 +79,15 @@ All skills were written for omo-mods except the following:
   (MIT, see `skills/eli5/LICENSE`). Only its frontmatter description was shortened.
 - `max-build` master mode ships gabriel's article text unchanged in
   `references/master-prompt-article.md`.
-- `build-eval` and `hillclimb` adapt Anthropic's eval design and hillclimbing workflow
-  (sources in each `SKILL.md` frontmatter).
+- `max-eval` adapts Anthropic's eval design and hillclimbing workflow
+  (source in its `SKILL.md` frontmatter).
 - `max-build` ships Q's work prompt unchanged in a fenced block, both in `SKILL.md` and in
   `references/prompt-builder.md`; a test keeps the two byte-identical.
 
 ## Gaps
 
-- `claude-design`, `build-eval` and `hillclimb` have no bench. As explicit-only skills they are outside
-  the routing bench, and they have no executed bench either.
+- `claude-design` and `max-eval` are explicit-only and outside the routing bench.
+  `claude-design` has no executed bench. `max-eval` has no end-to-end performance comparison.
 - Only `max-*`, `init` and `orchestrations` have executed benches. Every other skill is covered
   for routing only; the `max-build` prompt and master modes have no executed bench.
 
