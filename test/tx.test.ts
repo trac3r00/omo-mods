@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { detectTx, explicitSkills } from "../src/modules/tx/detect.ts";
+import { detectTx, explicitSkills, findTxSpans } from "../src/modules/tx/detect.ts";
+import { withTxHighlight } from "../src/modules/tx/highlight.ts";
 import { composeMessage, parseRoute, ruleRoute, type SkillInfo, type TxCatalog, type TxRoute } from "../src/modules/tx/route.ts";
 import txModule, { categoriesFrom, connectorsFrom, routeRequest, routerModels } from "../src/modules/tx/index.ts";
 
@@ -198,4 +199,46 @@ test("the input hook leaves other messages and non-user sources alone", async ()
 	expect(await input({ text: "/mods TX", source: "interactive", attribution: "user" }, ctx)).toEqual({ action: "continue" });
 	expect(calls).toBe(0);
 	expect(thinking).toEqual([]);
+});
+
+test("the editor rainbow marks exactly the TX that arms the message, merged with OmO's own keyword runs", () => {
+	expect(findTxSpans("fix it TX")).toEqual([{ start: 7, end: 9 }]);
+	expect(findTxSpans("TX 쓰지 마")).toEqual([]);
+	expect(findTxSpans("`const TX = 1` and TX_ID in tx")).toEqual([]);
+	const styled: string[] = [];
+	const theme = withTxHighlight({ keywordHighlight: { find: (text: string) => [...text.matchAll(/ulw/g)].map((m) => ({ start: m.index!, end: m.index! + 3 })), style: (text: string, index: number, length: number) => { styled.push(`${text}@${index}/${length}`); return text; } } });
+	expect(theme.keywordHighlight!.find("ulw TX ship it")).toEqual([{ start: 0, end: 3 }, { start: 4, end: 6 }]);
+	expect(theme.keywordHighlight!.find("plain text")).toEqual([]);
+	theme.keywordHighlight!.style("T", 0, 2);
+	expect(styled).toEqual(["T@0/2"]);
+	const plain = { keywordHighlight: undefined };
+	expect(withTxHighlight(plain)).toBe(plain);
+});
+
+test("session start swaps in an editor with the TX rainbow, keeping an editor another extension set, and skips headless runs", async () => {
+	const { pi, ctx, handlers } = fakePi();
+	txModule(pi as any, undefined, async () => undefined);
+	let factory: ((tui: any, theme: any, keys: any) => any) | undefined;
+	const seen: any[] = [];
+	const previous = (_tui: any, theme: any) => { seen.push(theme); return { kind: "previous" }; };
+	Object.assign(ctx, { hasUI: true, ui: { ...ctx.ui, getEditorComponent: () => previous, setEditorComponent: (f: any) => { factory = f; } } });
+	await handlers.get("session_start")!({}, ctx);
+	const base = { borderColor: (s: string) => s, keywordHighlight: { find: () => [], style: (s: string) => s } };
+	expect(factory!({}, base, {})).toEqual({ kind: "previous" });
+	expect(seen[0].keywordHighlight.find("go TX")).toEqual([{ start: 3, end: 5 }]);
+	expect(seen[0].borderColor).toBe(base.borderColor);
+	let oursCalls = 0;
+	const ours = factory!;
+	const spy = Object.assign((...args: any[]) => { oursCalls++; return (ours as any)(...args); }, ours);
+	Object.assign(ctx, { ui: { ...ctx.ui, getEditorComponent: () => spy, setEditorComponent: (f: any) => { factory = f; } } });
+	await handlers.get("session_start")!({}, ctx);
+	seen.length = 0;
+	factory!({}, base, {});
+	expect(oursCalls).toBe(0);
+	expect(seen).toHaveLength(1);
+	expect(seen[0].keywordHighlight.find("go TX")).toEqual([{ start: 3, end: 5 }]);
+	let set = false;
+	Object.assign(ctx, { hasUI: false, ui: { ...ctx.ui, setEditorComponent: () => { set = true; } } });
+	await handlers.get("session_start")!({}, ctx);
+	expect(set).toBe(false);
 });

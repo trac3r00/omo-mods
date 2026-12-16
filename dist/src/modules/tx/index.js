@@ -1,14 +1,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadEngine } from "../../shared/engine.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { detectTx, explicitSkills } from "./detect.js";
+import { withTxHighlight } from "./highlight.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
 const CLASSIFY_TIMEOUT_MS = 10_000;
 /** Small-model names as whole id parts, so "gemini" never reads as "mini". */
 const FAST = /(?:^|[-_/.])(?:haiku|flash|mini|nano|lite|small|spark)(?=$|[-_/.\d])/i;
 const GENERIC_MCP = new Set(["mcp_list_resources", "mcp_read_resource"]);
 const MAX_GROUP_TOOLS = 6;
+/** Marks the editor factory TX installed, so a second session_start wraps the original editor, not TX's own. */
+const OURS = Symbol("tx.editor"), WRAPS = Symbol("tx.wraps");
 function readConfig(agentDir) {
     try {
         const raw = JSON.parse(readFileSync(join(extensionDataDir(agentDir), "tx.json"), "utf8"));
@@ -164,6 +168,27 @@ export default function txModule(pi, _hub, classify = modelClassify) {
         }
         ctx.ui.notify(`TX → ${label(route)}`, "info");
         return { action: "transform", text: composeMessage(match.request, route, explicitSkills(match.request)), images: event.images };
+    });
+    // Draw a live TX in the same rainbow OmO uses for ulw. A custom editor another extension set first is kept: it
+    // gets the wrapped theme. The host carries padding, autocomplete, actions and the draft over to the new editor.
+    pi.on("session_start", async (_event, ctx) => {
+        if (!ctx.hasUI)
+            return;
+        try {
+            const current = ctx.ui.getEditorComponent();
+            const previous = current?.[WRAPS] ?? (current?.[OURS] ? undefined : current);
+            const { CustomEditor } = await loadEngine();
+            const factory = (tui, theme, keybindings) => {
+                const highlighted = withTxHighlight(theme);
+                return previous ? previous(tui, highlighted, keybindings) : new CustomEditor(tui, highlighted, keybindings, { embedWorkingStatus: true });
+            };
+            factory[OURS] = true;
+            factory[WRAPS] = previous;
+            ctx.ui.setEditorComponent(factory);
+        }
+        catch (error) {
+            health.recordError("tx keyword highlight", error);
+        }
     });
     pi.on("agent_end", () => {
         if (restore === undefined)

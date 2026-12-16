@@ -15,7 +15,8 @@ function mask(text) {
         out = out.replace(pattern, (m) => " ".repeat(m.length));
     return out;
 }
-export function detectTx(text) {
+/** Offsets of every TX that arms the message; none when the message has no TX or negates it anywhere. */
+export function findTxSpans(text) {
     const masked = mask(text);
     const live = [];
     for (const match of masked.matchAll(KEYWORD)) {
@@ -23,9 +24,13 @@ export function detectTx(text) {
         const before = masked.slice(Math.max(0, at - 40), at);
         const after = masked.slice(at + 2, at + 24);
         if (BEFORE.test(before) || AFTER.test(after))
-            return undefined;
-        live.push(at);
+            return [];
+        live.push({ start: at, end: at + 2 });
     }
+    return live;
+}
+export function detectTx(text) {
+    const live = findTxSpans(text).map((span) => span.start);
     if (live.length === 0)
         return undefined;
     let request = text;

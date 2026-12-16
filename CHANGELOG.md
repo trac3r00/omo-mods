@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for
+  `ulw`; one that will not (code, paths, negations) stays plain, and `NO_COLOR` turns it off. An editor another
+  extension set is kept and gets the same highlight.
 - `/skill:build-eval` builds a calibrated baseline for an app or skill.
   `/skill:hillclimb` tests one change at a time against held-out cases for
   better quality or lower cost at a specified quality floor.
