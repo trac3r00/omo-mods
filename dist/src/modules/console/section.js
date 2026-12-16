@@ -13,8 +13,8 @@ export function consoleSection(deps) {
                 case "modules": {
                     const words = Array.isArray(body.words) ? body.words.filter((w) => typeof w === "string") : [];
                     const ids = deps.moduleInfo().map((m) => m.id);
-                    writeModulesConfig(deps.dataDir, changeModules(readModulesConfig(deps.dataDir), words, ids));
-                    return { state: await state(), note: "Reload OmO (/mods reload) to apply" };
+                    const backup = writeModulesConfig(deps.dataDir, changeModules(readModulesConfig(deps.dataDir), words, ids));
+                    return { state: await state(), note: `Reload OmO (/mods reload) to apply${backup ? `; the broken modules.json was kept as ${backup}` : ""}` };
                 }
                 case "export-setup": {
                     const withCredentials = body.withCredentials === true;

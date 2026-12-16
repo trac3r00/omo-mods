@@ -514,6 +514,8 @@ select a native provider instead of a previously managed API model.
 
 Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
 
+The selection lives in `modules.json` in the omo-mods data folder. If that file cannot be read or is not a valid selection, omo-mods warns at session start and loads the last selection that loaded or saved cleanly (`modules.last-good.json`), or the `lite` set when there is none. The broken file is left alone; the next `/mods modules` change moves it to `modules.json.broken-<time>` before saving.
+
 ### activity: background work, live
 
 `/activity` opens a control room beside you in [Herdr](https://herdr.dev) showing:

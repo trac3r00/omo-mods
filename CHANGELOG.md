@@ -50,6 +50,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **A broken `modules.json` no longer loads every module or gets overwritten.** A truncated, invalid or unreadable
+  file used to load the full set silently, and the next `/mods modules` change replaced it. omo-mods now warns at
+  session start, loads the last working selection (or `lite` when there is none), and moves the broken file to
+  `modules.json.broken-<time>` before the next save. A missing file still means the full default.
 - **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
   `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
   only once the whole file has arrived, and says to run `gh auth login` when none works.

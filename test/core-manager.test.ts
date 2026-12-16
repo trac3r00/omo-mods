@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
@@ -8,7 +8,7 @@ import * as bundled from "../src/modules/manager/skill-import.ts";
 import { parseFrontmatter, SkillManager } from "../src/modules/manager/skills.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import { parseShortstat, slugify, WorktreeRegistry } from "../src/modules/worktrees/core.ts";
-import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "../src/shared/modules-config.ts";
+import { changeModules, enabledModules, loadModulesConfig, modulesConfigPath, readModulesConfig, writeModulesConfig } from "../src/shared/modules-config.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -171,6 +171,65 @@ test("registry and module configuration agree and honor explicit disable precede
 	writeModulesConfig(f.root, config);
 	expect(readModulesConfig(f.root)).toEqual(config);
 	expect(() => changeModules(config, ["on", "invalid"], ids)).toThrow();
+});
+
+test("a missing modules.json means the full default; a valid hand-written one loads as written and becomes the last good copy", () => {
+	const f = fixture();
+	expect(loadModulesConfig(f.root)).toEqual({ config: { profile: "full", enabled: [], disabled: [] }, source: "default" });
+	expect(readdirSync(f.root)).not.toContain("modules.json");
+	writeFileSync(modulesConfigPath(f.root), JSON.stringify({ profile: "lite", disabled: ["usage", "retired-module"] }));
+	const written = { profile: "lite" as const, enabled: [], disabled: ["usage", "retired-module"] };
+	expect(loadModulesConfig(f.root)).toEqual({ config: written, source: "file" });
+	const updated = changeModules(written, ["on", "chat"], ["chat", "usage"]);
+	expect(writeModulesConfig(f.root, updated)).toBeUndefined();
+	expect(loadModulesConfig(f.root)).toEqual({ config: updated, source: "file" });
+	writeFileSync(modulesConfigPath(f.root), "{");
+	expect(loadModulesConfig(f.root)).toMatchObject({ config: updated, source: "last-good" });
+});
+
+test.each([
+	["truncated JSON", "{\"profile\":\"full\",\"disabled\":[\"usage\"", "is not valid JSON"],
+	["an empty file", "", "is not valid JSON"],
+	["a JSON array", "[]", "is not a JSON object"],
+	["an unknown profile", JSON.stringify({ profile: "lit" }), "has profile \"lit\""],
+	["a list that is not ids", JSON.stringify({ disabled: "usage" }), "has \"disabled\" that is not a list"],
+	["a non-string id", JSON.stringify({ enabled: ["chat", 7] }), "has \"enabled\" that is not a list"],
+	["an unreadable path", undefined, "cannot be read"],
+])("%s in modules.json falls back to the last good copy, else to lite, and a save keeps the broken file", (_label, content, reason) => {
+	const f = fixture();
+	const path = modulesConfigPath(f.root);
+	const corrupt = () => content === undefined ? mkdirSync(path) : writeFileSync(path, content);
+	corrupt();
+	const safe = loadModulesConfig(f.root);
+	expect(safe).toMatchObject({ config: { profile: "lite", enabled: [], disabled: [] }, source: "safe" });
+	expect(safe.problem).toContain(`${path} ${reason}`);
+
+	const backup = writeModulesConfig(f.root, changeModules(safe.config, ["on", "chat"], ["chat"]), 1234);
+	expect(backup).toBe(`${path}.broken-1234`);
+	if (content === undefined) expect(readdirSync(backup as string)).toEqual([]);
+	else expect(readFileSync(backup as string, "utf8")).toBe(content);
+	const saved = { profile: "lite" as const, enabled: ["chat"], disabled: [] };
+	expect(loadModulesConfig(f.root)).toEqual({ config: saved, source: "file" });
+
+	rmSync(path);
+	corrupt();
+	expect(loadModulesConfig(f.root)).toMatchObject({ config: saved, source: "last-good", problem: expect.stringContaining(reason) });
+});
+
+test("a broken last good copy still leaves lite, and a save that cannot move the broken file aside changes nothing", () => {
+	const f = fixture();
+	const path = modulesConfigPath(f.root);
+	writeFileSync(join(f.root, "modules.last-good.json"), "not json");
+	writeFileSync(path, "{oops");
+	expect(loadModulesConfig(f.root)).toMatchObject({ config: { profile: "lite" }, source: "safe" });
+	chmodSync(f.root, 0o500);
+	try {
+		expect(() => writeModulesConfig(f.root, { profile: "full", enabled: [], disabled: [] })).toThrow(/EACCES|EPERM/);
+	} finally {
+		chmodSync(f.root, 0o700);
+	}
+	expect(readFileSync(path, "utf8")).toBe("{oops");
+	expect(readdirSync(f.root).filter((name) => name.startsWith("modules")).sort()).toEqual(["modules.json", "modules.last-good.json"]);
 });
 
 test("worktree registry resolves durable identities without a live Git checkout", () => {

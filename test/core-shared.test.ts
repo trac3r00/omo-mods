@@ -9,6 +9,8 @@ import { drainOrder, planRouting, type RoutingInput } from "../src/modules/usage
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import omoMods, { MODULES } from "../src/index.ts";
 import { early, isEarly } from "../src/shared/early-start.ts";
+import { health } from "../src/shared/health.ts";
+import { writeModulesConfig } from "../src/shared/modules-config.ts";
 import { engineEntryCandidates } from "../src/shared/engine.ts";
 import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
 import { onBeforeAgentStart } from "../src/shared/preview.ts";
@@ -187,6 +189,30 @@ test("module loader forwards handler options such as previewSafe to the host", a
 		else process.env.OMO_CODING_AGENT_DIR = saved;
 	}
 	expect(registrations.filter(({ name }) => name === "before_agent_start")).toEqual(Array(4).fill({ name: "before_agent_start", options: { previewSafe: true } }));
+});
+
+test("startup with a broken modules.json loads the last working selection and records the problem", async () => {
+	const agentDir = mkdtempSync(join(tmpdir(), "omo-core-modules-"));
+	roots.push(agentDir);
+	const dataDir = join(agentDir, "omo-mods");
+	mkdirSync(dataDir);
+	const disabled = MODULES.map(({ id }) => id).filter((id) => id !== "gemini");
+	writeModulesConfig(dataDir, { profile: "full", enabled: [], disabled });
+	writeFileSync(join(dataDir, "modules.json"), "{\"profile\":\"full\",");
+	const saved = process.env.OMO_CODING_AGENT_DIR;
+	process.env.OMO_CODING_AGENT_DIR = agentDir;
+	const registrations: string[] = [];
+	health.reset();
+	try {
+		await omoMods({ on: (name: string) => registrations.push(name), registerCommand: () => undefined } as never);
+	} finally {
+		if (saved === undefined) delete process.env.OMO_CODING_AGENT_DIR;
+		else process.env.OMO_CODING_AGENT_DIR = saved;
+	}
+	// Only gemini's before_agent_start: the full default would have registered every module's handlers.
+	expect(registrations.filter((name) => name === "before_agent_start")).toHaveLength(1);
+	expect(health.recentErrors().find(({ scope }) => scope === "modules.json")?.message).toContain("is not valid JSON");
+	health.reset();
 });
 
 test("a module handler that meets a ctx retired by /reload finishes quietly; other errors still reach OmO", async () => {

@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub, HubSection } from "./hub/hub.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "./modules/registry.ts";
 import { health } from "./shared/health.ts";
-import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
+import { changeModules, enabledModules, loadModulesConfig, rememberModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
 import { isEarly } from "./shared/early-start.ts";
 import { refreshOmoVersionInfo } from "./shared/version.ts";
@@ -14,7 +14,16 @@ const TABS = ["chat", "usage", "skills", "activity", "setup"];
 export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	const dataDir = extensionDataDir(resolveAgentDir());
 	const moduleIds = MODULE_INFO.map(({ id }) => id);
-	const enabled = enabledModules(moduleIds, readModulesConfig(dataDir));
+	const modules = loadModulesConfig(dataDir);
+	if (modules.source === "file") {
+		try {
+			rememberModulesConfig(dataDir, modules.config);
+		} catch (error) {
+			health.recordError("modules.json backup", error);
+		}
+	}
+	if (modules.problem) health.recordError("modules.json", modules.problem);
+	const enabled = enabledModules(moduleIds, modules.config);
 	const loaded = new Map<string, (pi: ExtensionAPI, hub: Hub) => void | Promise<void>>();
 	await Promise.all(MODULE_INFO.filter(({ id }) => enabled.has(id)).map(async ({ id }) => {
 		try {
@@ -58,6 +67,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 	} as unknown as Hub;
 	pi.on("session_start", async (_event, ctx) => {
 		hub.configure(extensionDataDir(ctx.agentDir));
+		if (modules.problem && ctx.hasUI) ctx.ui.notify(modules.problem, "warning");
 		void refreshOmoVersionInfo().catch(() => undefined);
 	});
 	pi.on("session_shutdown", async () => {
@@ -130,16 +140,16 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			const words = args.trim().split(/\s+/).filter(Boolean);
 			if (words[0] === "modules") {
 				try {
-					const config = readModulesConfig(dataDir);
+					const { config, problem } = loadModulesConfig(dataDir);
 					if (words.length === 1 || words[1] === "list") {
 						const desired = enabledModules(moduleIds, config);
 						const differs = desired.size !== enabled.size || [...desired].some((id) => !enabled.has(id));
 						const rows = MODULE_INFO.map(({ id }) => `${id}: ${desired.has(id) ? "on" : "off"}`);
-						return ctx.ui.notify(`Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, "info");
+						return ctx.ui.notify(`${problem ? `${problem}\n` : ""}Profile: ${config.profile}\n${rows.join("\n")}${differs ? "\n(reload to apply)" : ""}`, problem ? "warning" : "info");
 					}
 					const updated = changeModules(config, words.slice(1), moduleIds);
-					writeModulesConfig(dataDir, updated);
-					return ctx.ui.notify("Saved. /mods reload to apply.", "info");
+					const backup = writeModulesConfig(dataDir, updated);
+					return ctx.ui.notify(`Saved. /mods reload to apply.${backup ? `\nThe broken modules.json was kept as ${backup}.` : ""}`, "info");
 				} catch (error) {
 					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 				}
