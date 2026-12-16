@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { appHome, hc, exec, home, readTextFile, theme, props, closeOverlay, run, updates } from "herdr";
+import { exec, theme, props, closeOverlay, run, updates } from "herdr";
 import {
   buildAddCommand,
   candidateNetwork,
@@ -8,53 +8,27 @@ import {
   hostSubtitle,
   isRebuilt,
   machineStatus,
-  mergeCandidates,
-  needsInteractiveAuth,
   olderCore,
-  parseKnownHosts,
-  parseSshConfig,
   shellArg,
   splitMachines,
-  validateTarget,
 } from "./machines.js";
+import { MachineStore } from "./store.js";
 
 const I = (name) => `mods/workspace-chrome/${name}.svg`;
 const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-async function expandGlob(pattern) {
-  const glob = /^[a-z]:/i.test(pattern) ? pattern.replace(/\\/g, "/") : pattern;
-  const r = await exec("sh", ["-c", 'IFS=; for p in "$@"; do for f in $p; do [ -f "$f" ] && printf "%s\\n" "$f"; done; done', "sh", glob]).catch(() => null);
-  return (r?.stdout ?? "").split("\n").filter(Boolean);
-}
-
-async function loadPaths() {
-  const raw = await readTextFile(`${appHome()}/mods/omo-machines/paths.json`).catch(() => null);
-  try {
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
 export default class OmoMachines extends View {
   init(_props, cx) {
-    this.hosts = null;
-    this.knownEntries = new Map();
-    this.added = null;
-    this.loadError = null;
-    this.probeResults = null;
-    this.connectedNetworks = {};
-    this.hiddenConnectedIds = new Set();
-    this.dedupedIds = new Set();
-    this.probing = false;
-    this.probeError = null;
+    this.store = new MachineStore({
+      clearTyped: (target) => {
+        if (this.typed.trim() === target) {
+          this.typedInput.set_value("");
+          this.typed = "";
+        }
+      },
+    });
     this.netFilter = "all";
     this.showAll = false;
-    this.addState = {};
-    this.pending = new Map();
-    this.busy = {};
-    this.results = {};
-    this.failedReconnects = {};
     this.edit = null;
     this.customOpen = false;
     this.customSpec = {
@@ -72,11 +46,8 @@ export default class OmoMachines extends View {
       via: "",
       install: false,
     };
-    this.notice = null;
-    this.macs = {};
     this.openedMac = {};
     this.copied = null;
-    this.refreshing = false;
     this.filter = "";
     this.typed = "";
     this.focusedInput = "filter";
@@ -95,7 +66,7 @@ export default class OmoMachines extends View {
       this.typed = this.typedInput.value();
       cx.notify();
     });
-    this.typedInput.on("submit", (_e, cx) => this.add(this.typed, cx));
+    this.typedInput.on("submit", (_e, cx) => this.store.add(this.typed, cx));
     this.typedInput.on("focus", (_e, cx) => { this.focusedInput = "typed"; cx.notify(); });
     this.typedInput.on("blur", (_e, cx) => { if (this.focusedInput === "typed") this.focusedInput = null; cx.notify(); });
 
@@ -130,122 +101,11 @@ export default class OmoMachines extends View {
     this.filterInput.focus();
 
     cx.spawn(async (cx) => {
-      await this.loadAll(cx);
+      await this.store.loadAll(cx);
       cx.notify();
     });
 
-    cx.timer.every(3000, (cx) => {
-      if (this.refreshing) return;
-      this.refreshing = true;
-      cx.spawn(async (cx) => {
-        try {
-          await this.refreshMachines();
-          cx.notify();
-        } finally {
-          this.refreshing = false;
-        }
-      });
-    });
-  }
-
-  async loadAll(cx) {
-    this.refreshing = true;
-    try {
-      const [configText, knownText] = await Promise.all([
-        readTextFile(`${home()}/.ssh/config`).catch(() => null),
-        readTextFile(`${home()}/.ssh/known_hosts`).catch(() => null),
-        this.refreshMachines(),
-      ]);
-      this.hosts = await parseSshConfig(
-        configText,
-        (f) => readTextFile(f).catch(() => null),
-        expandGlob,
-        home(),
-      );
-      this.knownEntries = parseKnownHosts(knownText).entries;
-      cx?.notify();
-      await this.runProbe();
-    } finally {
-      this.refreshing = false;
-    }
-  }
-
-  async runProbe() {
-    if (this.probing) return;
-    this.probing = true;
-    this.probeError = null;
-    try {
-      const candidates = mergeCandidates(this.hosts ?? [], this.knownEntries, this.added ?? []);
-      if (candidates.length === 0 && !(this.added ?? []).length) {
-        this.probeResults = {};
-        this.connectedNetworks = {};
-        this.hiddenConnectedIds = new Set();
-        this.dedupedIds = new Set();
-        return;
-      }
-      const p = await loadPaths();
-      const bunBin = p.bunPath || `${home()}/.bun/bin/bun`;
-      const probeScript = `${appHome()}/mods/omo-machines/probe.mjs`;
-      const payload = JSON.stringify({
-        home: home(),
-        connected: this.added ?? [],
-        knownHostsPath: `${home()}/.ssh/known_hosts`,
-        sshConfigPath: `${home()}/.ssh/config`,
-      });
-      const r = await exec(bunBin, [probeScript, payload], { timeout: 10000 }).catch(() => null);
-      if (r?.code === 0 && r.stdout) {
-        const parsed = JSON.parse(r.stdout);
-        this.probeResults = parsed.results ?? {};
-        this.connectedNetworks = parsed.connectedNetworks ?? {};
-        this.hiddenConnectedIds = new Set(parsed.hiddenConnectedIds ?? []);
-        this.dedupedIds = new Set(parsed.dedupedIds ?? []);
-      } else {
-        this.probeError = "Local reachability scan unavailable.";
-        this.probeResults = null;
-      }
-    } catch {
-      this.probeError = "Local reachability scan failed.";
-      this.probeResults = null;
-    } finally {
-      this.probing = false;
-    }
-  }
-
-  async refreshMachines() {
-    try {
-      const r = await hc(["machine", "ls", "--json"]);
-      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "Couldn't read machines.").trim());
-      const list = JSON.parse(r.stdout).machines;
-      if (!Array.isArray(list)) throw new Error("Couldn't read machines.");
-      this.added = list.filter((m) => !m.temporary);
-      this.loadError = null;
-    } catch (e) {
-      this.loadError = String(e?.message ?? e);
-      if (this.added === null) this.added = [];
-    }
-    for (const [target, stateKey] of [...this.pending.entries()]) {
-      const found = (this.added ?? []).find((m) => m.target === target || m.name === target || m.host === target);
-      if (!found) continue;
-      this.pending.delete(target);
-      delete this.addState[stateKey];
-      delete this.addState[target];
-      if (this.typed.trim() === target) {
-        this.typedInput.set_value("");
-        this.typed = "";
-      }
-      await this.checkMac(target);
-    }
-    for (const name of Object.keys(this.failedReconnects)) {
-      if ((this.added ?? []).some((m) => m.name === name)) delete this.failedReconnects[name];
-    }
-  }
-
-  async checkMac(target) {
-    const m = (this.added ?? []).find((x) => x.target === target || x.name === target || x.host === target);
-    if (!m) return;
-    const r = await exec("sh", ["-c", 'uname; command -v herdr-core || echo "$HOME/.local/bin/herdr-core"'], { on: m.name }).catch(() => null);
-    const [os, core] = (r?.stdout ?? "").trim().split("\n");
-    if (os === "Darwin") this.macs[m.name] = { name: m.name, core: core || "~/.local/bin/herdr-core" };
+    cx.timer.every(3000, (cx) => this.store.poll(cx));
   }
 
   openCustomComposer(candidate, cx) {
@@ -270,7 +130,7 @@ export default class OmoMachines extends View {
       via: "",
       install: false,
     };
-    delete this.addState.__custom__;
+    delete this.store.addState.__custom__;
     this.cUserInput.set_value(user);
     this.cHostInput.set_value(host);
     this.cPortInput.set_value(port);
@@ -284,14 +144,14 @@ export default class OmoMachines extends View {
 
   closeCustomComposer(cx) {
     this.customOpen = false;
-    delete this.addState.__custom__;
+    delete this.store.addState.__custom__;
     this.handle.focus();
     cx.notify();
   }
 
   startCandidateConnect(candidate, cx) {
     if (candidate.hasExplicitUser) {
-      this.add(formatConnectTarget(candidate), cx, candidate.id);
+      this.store.add(formatConnectTarget(candidate), cx, candidate.id);
       return;
     }
     this.openCustomComposer(candidate, cx);
@@ -300,160 +160,22 @@ export default class OmoMachines extends View {
   submitCustom(cx) {
     const built = buildAddCommand(this.customSpec);
     if (!built.ok) {
-      this.addState.__custom__ = built.error;
+      this.store.addState.__custom__ = built.error;
       cx.notify();
       return;
     }
-    this.runAddCommand(built.args, built.target, built.command, "__custom__", cx, true);
-  }
-
-  add(rawTarget, cx, stateKey = null) {
-    const checked = validateTarget(rawTarget);
-    const key = stateKey ?? (checked.ok ? checked.target : String(rawTarget ?? "").trim());
-    if (!checked.ok) {
-      if (key) {
-        this.addState[key] = checked.error;
-        cx.notify();
-      }
-      return;
-    }
-    const target = checked.target;
-    const args = ["machine", "add", target];
-    const cmd = `hc machine add ${shellArg(target)}`;
-    this.runAddCommand(args, target, cmd, key, cx, false);
-  }
-
-  runAddCommand(displayArgs, target, displayCommand, key, cx, closeComposerOnSuccess) {
-    if (this.addState[key] === "adding") return;
-    this.pending.delete(target);
-    this.notice = null;
-    this.addState[key] = "adding";
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const r = await hc([...displayArgs, "--json"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
-      let why = null;
-      if (r.code !== 0) {
-        try {
-          why = JSON.parse(r.stdout || r.stderr).error ?? { message: (r.stderr || r.stdout).trim() };
-        } catch {
-          why = { message: (r.stderr || r.stdout || "No response from host.").trim() };
-        }
-      } else if (/^\s*(Add a machine|Usage:)/i.test(r.stdout ?? "")) {
-        why = { message: "Invalid target." };
-      }
-      if (!why) {
-        delete this.addState[key];
-        if (this.typed.trim() === target) {
-          this.typedInput.set_value("");
-          this.typed = "";
-        }
-        if (closeComposerOnSuccess) this.customOpen = false;
-        this.notice = { ok: true, message: `Connected ${this.customSpec.name?.trim() && closeComposerOnSuccess ? this.customSpec.name.trim() : target}.` };
-        await this.refreshMachines();
-        await this.checkMac(target);
-        cx.notify();
-        await this.runProbe();
-      } else {
-        if (needsInteractiveAuth(why)) {
-          this.pending.set(target, key);
-          this.addState[key] = {
-            text: `Needs terminal auth or herdr-core setup. Run \`${displayCommand}\` in a terminal.`,
-            command: displayCommand,
-          };
-        } else {
-          this.addState[key] = why.message || "Connection failed.";
-        }
-        await this.refreshMachines();
-      }
-      cx.notify();
+    this.store.runAddCommand(built.args, built.target, built.command, "__custom__", cx, {
+      name: () => this.customSpec.name?.trim(),
+      close: () => { this.customOpen = false; },
     });
   }
 
   machineAction(machine, action, cx, name) {
-    if (this.busy[machine]) return;
-    if (action === "rename" && (!name?.trim() || name.trim() === machine)) return;
-    this.busy[machine] = action;
-    delete this.results[machine];
+    if (!this.store.beginAction(machine, action, name)) return;
     this.edit = null;
     this.handle.focus();
     cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const args = ["machine", action, machine];
-        if (action === "rename") args.push(name.trim());
-        const r = await hc(args);
-        let payload = null;
-        try { payload = JSON.parse(r.stdout || r.stderr); } catch {}
-        if (r.code !== 0) throw new Error(payload?.error?.message || (r.stderr || r.stdout || "Command failed.").trim());
-        const message =
-          action === "update"
-            ? `Updated ${machine}${payload?.version ? ` to hc ${payload.version}` : ""}; terminals kept running.`
-            : action === "rename"
-              ? `Renamed ${machine} to ${name.trim()}.`
-              : `Removed ${machine}; terminals keep running there.`;
-        if (action === "update") this.results[machine] = { message, ok: true };
-        else this.notice = { ok: true, message };
-      } catch (e) {
-        this.results[machine] = { message: String(e?.message ?? e), ok: false };
-      } finally {
-        delete this.busy[machine];
-      }
-      await this.refreshMachines();
-      if (action === "rm") {
-        this.hiddenConnectedIds = new Set();
-        cx.notify();
-        await this.runProbe();
-      }
-      cx.notify();
-    });
-  }
-
-  reconnect(machine, cx, opts = {}) {
-    const name = machine.name;
-    if (this.busy[name]) return;
-    this.busy[name] = "reconnect";
-    delete this.results[name];
-    cx.notify();
-    const displayArgs = ["machine", "add"];
-    if (machine.via) displayArgs.push("--via", machine.target);
-    else displayArgs.push(machine.target);
-    if (machine.name) displayArgs.push("--name", machine.name);
-    if (machine.session) displayArgs.push("--session", machine.session);
-    const command = `hc ${displayArgs.map(shellArg).join(" ")}`;
-    cx.spawn(async (cx) => {
-      let removed = Boolean(opts.skipRemove);
-      try {
-        if (!removed) {
-          const rm = await hc(["machine", "rm", name]);
-          if (rm.code !== 0) throw { message: (rm.stderr || rm.stdout || "Could not remove stale entry.").trim() };
-          removed = true;
-        }
-        const add = await hc([...displayArgs, "--json"]);
-        if (add.code !== 0) {
-          let why = null;
-          try { why = JSON.parse(add.stdout || add.stderr).error; } catch {}
-          throw why ?? { message: (add.stderr || add.stdout || "Reconnect failed.").trim() };
-        }
-        delete this.failedReconnects[name];
-        this.results[name] = { message: `Reconnected ${name}.`, ok: true };
-        this.notice = { ok: true, message: `Reconnected ${name}.` };
-      } catch (e) {
-        const why = typeof e === "object" && e !== null ? e : { message: String(e) };
-        const detail = String(why.message ?? e);
-        const interactive = needsInteractiveAuth(why);
-        const prefix = removed ? `${name} was removed, but reconnect failed` : `Reconnect ${name} failed`;
-        const message = `${prefix}: ${detail}`;
-        this.results[name] = { message, ok: false };
-        this.notice = { ok: false, message };
-        if (removed) {
-          this.failedReconnects[name] = { machine, name, command, removed, interactive, error: detail };
-        }
-      } finally {
-        delete this.busy[name];
-      }
-      await this.refreshMachines();
-      cx.notify();
-    });
+    this.store.runAction(machine, action, cx, name);
   }
 
   copy(text, cx) {
@@ -599,7 +321,7 @@ export default class OmoMachines extends View {
   }
 
   failedReconnectCard(t, f) {
-    const busy = Boolean(this.busy[f.name]);
+    const busy = Boolean(this.store.busy[f.name]);
     return v_flex()
       .id(`om-failed-reconnect-${f.name}`)
       .flex_none()
@@ -625,7 +347,7 @@ export default class OmoMachines extends View {
           .items_center()
           .child(
             this.chipBtn(t, `om-reconnect-retry-${f.name}`, busy ? "Retrying…" : "Retry", (_e, cx) => {
-              if (!busy) this.reconnect(f.machine, cx, { skipRemove: f.removed });
+              if (!busy) this.store.reconnect(f.machine, cx, { skipRemove: f.removed });
             }, { tone: "accent" }),
           )
           .child(
@@ -633,7 +355,7 @@ export default class OmoMachines extends View {
           )
           .child(
             this.chipBtn(t, `om-reconnect-dismiss-${f.name}`, "Dismiss", (_e, cx) => {
-              delete this.failedReconnects[f.name];
+              delete this.store.failedReconnects[f.name];
               cx.notify();
             }),
           ),
@@ -679,13 +401,13 @@ export default class OmoMachines extends View {
   configuredRow(t, m, localVersion) {
     const status = machineStatus(m);
     const dotColor = status.tone === "done" ? t.done : status.tone === "working" ? t.working : t.blocked;
-    const busy = this.busy[m.name];
+    const busy = this.store.busy[m.name];
     const edit = this.edit?.machine === m.name ? this.edit : null;
-    const result = this.results[m.name];
+    const result = this.store.results[m.name];
     const rebuilt = isRebuilt(m);
     const needsUpdate = olderCore(m.version, localVersion);
     const sub = [m.target, m.version ? `hc ${m.version}` : null].filter(Boolean).join(" · ");
-    const net = this.connectedNetworks[m.name] ?? null;
+    const net = this.store.connectedNetworks[m.name] ?? null;
 
     const controls = h_flex().gap(4).items_center().flex_none();
     if (busy) {
@@ -714,7 +436,7 @@ export default class OmoMachines extends View {
       }
       if (rebuilt) {
         controls.child(
-          this.chipBtn(t, `om-reconnect-${m.name}`, "Reconnect", (_e, cx) => this.reconnect(m, cx), {
+          this.chipBtn(t, `om-reconnect-${m.name}`, "Reconnect", (_e, cx) => this.store.reconnect(m, cx), {
             tone: "accent",
             tip: "Core was replaced; remove stale entry and reconnect",
           }),
@@ -848,8 +570,8 @@ export default class OmoMachines extends View {
       const cmd = `sudo loginctl enable-linger -- ${shellArg(m.logout_linger_user ?? "<user>")}`;
       row.child(this.commandStrip(t, `om-linger-copy-${m.name}`, "Agents stop on disconnect — run once on host:", cmd));
     }
-    if (this.macs[m.name]) {
-      row.child(this.macCard(t, this.macs[m.name]));
+    if (this.store.macs[m.name]) {
+      row.child(this.macCard(t, this.store.macs[m.name]));
     }
     if (result) {
       row.child(div().text_size(11.5).text_color(result.ok ? t.done : t.blocked).child(result.message));
@@ -859,7 +581,7 @@ export default class OmoMachines extends View {
   }
 
   addMessage(t, stateKey, fallbackTarget) {
-    const raw = this.addState[stateKey];
+    const raw = this.store.addState[stateKey];
     const text = typeof raw === "object" && raw !== null ? raw.text : String(raw);
     const command = typeof raw === "object" && raw !== null ? raw.command : `hc machine add ${shellArg(fallbackTarget)}`;
     const html = `<span>${escapeHtml(text)}</span>`;
@@ -886,7 +608,7 @@ export default class OmoMachines extends View {
   }
 
   candidateRow(t, c, probe, muted = false) {
-    const st = this.addState[c.id];
+    const st = this.store.addState[c.id];
     const adding = st === "adding";
     const isMismatch = probe?.status === "mismatch";
     const dotColor =
@@ -980,7 +702,7 @@ export default class OmoMachines extends View {
   }
 
   customComposer(t) {
-    const busy = this.addState.__custom__ === "adding";
+    const busy = this.store.addState.__custom__ === "adding";
     const preview = buildAddCommand(this.customSpec);
     const fieldBox = (input, key, flexProps) => {
       const box = div()
@@ -1086,7 +808,7 @@ export default class OmoMachines extends View {
               .child(busy ? "Connecting…" : "Connect"),
           ),
       )
-      .when(Boolean(this.addState.__custom__ && this.addState.__custom__ !== "adding"), (el) =>
+      .when(Boolean(this.store.addState.__custom__ && this.store.addState.__custom__ !== "adding"), (el) =>
         el.child(this.addMessage(t, "__custom__", this.customSpec.host || "machine")),
       );
   }
@@ -1094,16 +816,16 @@ export default class OmoMachines extends View {
   render() {
     const t = theme();
     const localVersion = updates()?.core?.version ?? null;
-    const { configured, available, other, mismatched, groups, counts } = splitMachines(this.added ?? [], this.hosts ?? [], this.filter, {
-      knownEntries: this.knownEntries,
-      probeResults: this.probeResults,
-      hiddenConnectedIds: this.hiddenConnectedIds,
-      dedupedIds: this.dedupedIds,
+    const { configured, available, other, mismatched, groups, counts } = splitMachines(this.store.added ?? [], this.store.hosts ?? [], this.filter, {
+      knownEntries: this.store.knownEntries,
+      probeResults: this.store.probeResults,
+      hiddenConnectedIds: this.store.hiddenConnectedIds,
+      dedupedIds: this.store.dedupedIds,
       netFilter: this.netFilter,
     });
     const q = this.filter.trim().toLowerCase();
     const showLocal = !q || "this computer local".includes(q);
-    const failedReconnects = Object.values(this.failedReconnects);
+    const failedReconnects = Object.values(this.store.failedReconnects);
     const showingOther = this.showAll || Boolean(q && available.length === 0 && other.length > 0);
     const matchCount = configured.length + available.length + (showingOther ? other.length : 0) + (showLocal ? 1 : 0);
     const typedTarget = this.typed.trim();
@@ -1170,9 +892,9 @@ export default class OmoMachines extends View {
               )
               .child(div().text_size(10.5).font_semibold().text_color(t.muted).child(g.label))
               .child(div().text_size(10).text_color(t.dim).child(String(g.items.length))),
-            ...g.items.map((c) => this.candidateRow(t, c, this.probeResults?.[c.id], false)),
+            ...g.items.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], false)),
           ])
-        : available.map((c) => this.candidateRow(t, c, this.probeResults?.[c.id], false));
+        : available.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], false));
 
     return v_flex()
       .id("omo-machines")
@@ -1192,7 +914,7 @@ export default class OmoMachines extends View {
           .child(svg(I("server")).size(16).flex_none().text_color(t.accent))
           .child(div().text_size(15).font_semibold().text_color(t.foreground).flex_none().child("Manage machine"))
           .child(pill(counts.connectedCount > 0 ? t.done : t.dim, connectedSummary))
-          .child(pill(this.probing ? t.working : counts.totalAvailable > 0 ? t.accent : t.dim, this.probing ? "Scanning…" : `${counts.totalAvailable} detected`))
+          .child(pill(this.store.probing ? t.working : counts.totalAvailable > 0 ? t.accent : t.dim, this.store.probing ? "Scanning…" : `${counts.totalAvailable} detected`))
           .when(counts.totalMismatched > 0, (el) =>
             el.child(
               pill(t.blocked, `${counts.totalMismatched} mismatched hidden`, "warn").tooltip(
@@ -1219,14 +941,14 @@ export default class OmoMachines extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => {
-                if (this.refreshing || this.probing) return;
+                if (this.store.refreshing || this.store.probing) return;
                 cx.spawn(async (cx) => {
-                  await this.loadAll(cx);
+                  await this.store.loadAll(cx);
                   cx.notify();
                 });
               })
-              .when(this.refreshing || this.probing, (el) => el.child(svg(I("spinner")).size(11).text_color(t.working).spin(900)))
-              .child(this.refreshing || this.probing ? "Scanning…" : "Rescan"),
+              .when(this.store.refreshing || this.store.probing, (el) => el.child(svg(I("spinner")).size(11).text_color(t.working).spin(900)))
+              .child(this.store.refreshing || this.store.probing ? "Scanning…" : "Rescan"),
           )
           .child(
             div()
@@ -1320,7 +1042,7 @@ export default class OmoMachines extends View {
                   .gap(5)
                   .overflow_y_scroll()
                   .when(showLocal, (el) => el.child(this.localRow(t, localVersion)))
-                  .when(this.added === null && !this.loadError, (el) =>
+                  .when(this.store.added === null && !this.store.loadError, (el) =>
                     el.child(
                       h_flex()
                         .px(8)
@@ -1331,7 +1053,7 @@ export default class OmoMachines extends View {
                         .child(div().text_size(12).text_color(t.dim).child("Reading machines…")),
                     ),
                   )
-                  .when(Boolean(this.loadError), (el) =>
+                  .when(Boolean(this.store.loadError), (el) =>
                     el.child(
                       h_flex()
                         .px(8)
@@ -1340,13 +1062,13 @@ export default class OmoMachines extends View {
                         .rounded(6)
                         .bg(t.blocked + "14")
                         .items_center()
-                        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.loadError))
-                        .child(this.chipBtn(t, "om-retry", "Retry", (_e, cx) => cx.spawn(async (cx) => { await this.refreshMachines(); cx.notify(); }))),
+                        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.store.loadError))
+                        .child(this.chipBtn(t, "om-retry", "Retry", (_e, cx) => cx.spawn(async (cx) => { await this.store.refreshMachines(); cx.notify(); }))),
                     ),
                   )
                   .children(failedReconnects.map((f) => this.failedReconnectCard(t, f)))
                   .children(configured.map((m) => this.configuredRow(t, m, localVersion)))
-                  .when(this.added !== null && configured.length === 0 && failedReconnects.length === 0 && !this.loadError && !(q && showLocal), (el) =>
+                  .when(this.store.added !== null && configured.length === 0 && failedReconnects.length === 0 && !this.store.loadError && !(q && showLocal), (el) =>
                     el.child(
                       div()
                         .px(8)
@@ -1402,7 +1124,7 @@ export default class OmoMachines extends View {
                     ),
                   )
                   .when(counts.totalOther === 0, (el) =>
-                    el.child(div().text_size(11).text_color(t.dim).child(this.probing ? "Verifying host keys…" : "SSH aliases & history")),
+                    el.child(div().text_size(11).text_color(t.dim).child(this.store.probing ? "Verifying host keys…" : "SSH aliases & history")),
                   ),
               )
               .child(
@@ -1428,7 +1150,7 @@ export default class OmoMachines extends View {
                   .p(6)
                   .gap(2)
                   .overflow_y_scroll()
-                  .when(this.hosts === null || (this.probing && this.probeResults === null), (el) =>
+                  .when(this.store.hosts === null || (this.store.probing && this.store.probeResults === null), (el) =>
                     el.child(
                       h_flex()
                         .px(8)
@@ -1439,11 +1161,11 @@ export default class OmoMachines extends View {
                         .child(div().text_size(12).text_color(t.dim).child("Detecting reachable hosts & verifying SSH keys…")),
                     ),
                   )
-                  .when(Boolean(this.probeError), (el) =>
-                    el.child(div().px(8).py(4).text_size(11).text_color(t.working).child(`${this.probeError} Showing unprobed SSH aliases.`)),
+                  .when(Boolean(this.store.probeError), (el) =>
+                    el.child(div().px(8).py(4).text_size(11).text_color(t.working).child(`${this.store.probeError} Showing unprobed SSH aliases.`)),
                   )
                   .children(groupedRows)
-                  .when(this.hosts !== null && !this.probing && available.length === 0 && !showingOther, (el) =>
+                  .when(this.store.hosts !== null && !this.store.probing && available.length === 0 && !showingOther, (el) =>
                     el.child(
                       div()
                         .px(8)
@@ -1473,7 +1195,7 @@ export default class OmoMachines extends View {
                           .text_color(t.dim)
                           .child(`Offline or unverified on this network (${other.length})`),
                       )
-                      .children(other.map((c) => this.candidateRow(t, c, this.probeResults?.[c.id], true))),
+                      .children(other.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], true))),
                   )
                   .when(this.showAll && mismatched.length > 0, (el) =>
                     el
@@ -1487,7 +1209,7 @@ export default class OmoMachines extends View {
                           .text_color(t.blocked)
                           .child(`Blocked — host key mismatch (${mismatched.length})`),
                       )
-                      .children(mismatched.map((c) => this.candidateRow(t, c, this.probeResults?.[c.id], true))),
+                      .children(mismatched.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], true))),
                   ),
               ),
           ),
@@ -1527,8 +1249,8 @@ export default class OmoMachines extends View {
                   .font_medium()
                   .when(!typedTarget, (el) => el.opacity(0.4))
                   .cursor_pointer()
-                  .on_click((_e, cx) => this.add(this.typed, cx))
-                  .child(this.addState[typedTarget] === "adding" ? "Connecting…" : "Connect"),
+                  .on_click((_e, cx) => this.store.add(this.typed, cx))
+                  .child(this.store.addState[typedTarget] === "adding" ? "Connecting…" : "Connect"),
               )
               .child(
                 div()
@@ -1578,18 +1300,18 @@ export default class OmoMachines extends View {
                   .child("Settings"),
               ),
           )
-          .when(Boolean(typedTarget && this.addState[typedTarget] && this.addState[typedTarget] !== "adding"), (el) =>
+          .when(Boolean(typedTarget && this.store.addState[typedTarget] && this.store.addState[typedTarget] !== "adding"), (el) =>
             el.child(this.addMessage(t, typedTarget, typedTarget)),
           )
-          .when(Boolean(this.notice), (el) =>
+          .when(Boolean(this.store.notice), (el) =>
             el.child(
               h_flex()
                 .px(8)
                 .py(4)
                 .rounded(6)
-                .bg((this.notice.ok ? t.done : t.blocked) + "14")
+                .bg((this.store.notice.ok ? t.done : t.blocked) + "14")
                 .items_center()
-                .child(div().flex_1().text_size(11.5).text_color(this.notice.ok ? t.done : t.blocked).child(this.notice.message)),
+                .child(div().flex_1().text_size(11.5).text_color(this.store.notice.ok ? t.done : t.blocked).child(this.store.notice.message)),
             ),
           ),
       );

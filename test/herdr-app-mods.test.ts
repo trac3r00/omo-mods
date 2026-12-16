@@ -118,6 +118,9 @@ test("every installed panel can resolve its own transport before its entry point
 	const machinesHelper = written.indexOf(join("mods", "omo-machines", "machines.js"));
 	expect(machinesHelper).toBeGreaterThanOrEqual(0);
 	expect(machinesHelper).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
+	const machinesStore = written.indexOf(join("mods", "omo-machines", "store.js"));
+	expect(machinesStore).toBeGreaterThanOrEqual(0);
+	expect(machinesStore).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
 	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes('from "./remote.js"'));
 	expect(users.length).toBeGreaterThan(1);
 	for (const file of users) {
