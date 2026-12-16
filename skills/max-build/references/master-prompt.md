@@ -1,32 +1,21 @@
----
-name: master-prompt
-description: "Run gabriel's master prompt on an existing project: recover the real intent from your prompts in every agent, question the big decisions, cut the project down, prove it works. Use only as $master-prompt [FOCUS]. Not for a new task (prompt-builder) or a recap alone (reorient)."
-compatibility: "Instruction-only. Uses the host's session search (coding-agent-sessions), memory, research and child-task tools; no credentials, scripts, or runtime patch."
-disable-model-invocation: true
-metadata:
-  version: "1.1.0"
-  source: "gabriel (@gabriel1), 'the master prompt (fix any vibecoded project)', X article posted 2026-12-09; see references/sources.md"
-  evaluation: "unbenchmarked; the wording is the author's verbatim, the outcome is not measured"
----
-
-# Master Prompt
+# Master mode (`$max-build master [FOCUS]`)
 
 The user names a project. This skill supplies the rest: the prompt gabriel
 (@gabriel1) published as "the master prompt (fix any vibecoded project)". It
 is one pass over work that already exists: find what the user really wants
 from everything they typed about it, question the big decisions, cut the
 project down, and prove the result. Where the text comes from and what is
-unverified about it: [references/sources.md](references/sources.md).
+unverified about it: [master-prompt-sources.md](master-prompt-sources.md).
 
 ## Read the request
 
-- The text the user typed after `$master-prompt` (the `<user-request>` block)
+- The text the user typed after `$max-build master` (the `<user-request>` block)
   is FOCUS: the project, or the part of it, to work on. With no FOCUS, it is
   the project in the current working directory. If that directory holds no
   project, ask which project in one line and stop.
 - FOCUS's exclusions and requested output bound every step. "Report only"
   ends after the first report.
-- Read [references/master-prompt.md](references/master-prompt.md) whole
+- Read [master-prompt-article.md](master-prompt-article.md) whole
   before anything else, then follow it as the user's own words about FOCUS.
   That file is the procedure. Nothing below replaces a line of it.
 - The author asks that it not be run as a checklist ("every time i give you a
@@ -117,7 +106,7 @@ sessions.
   first green result. It does not override a stop condition, a budget, or
   the user saying stop.
 - **Heavy by design.** Reading every transcript and researching the field is
-  expensive. The user chose that by invoking this skill, so do not shrink it
+  expensive. The user chose that by invoking this mode, so do not shrink it
   silently; for a small project, say it will be heavy and proceed.
 
 ## Done
@@ -134,6 +123,6 @@ Version 1.1.0 reads the prompts from every agent product, not only this
 host's sessions, and makes the report name what was not read. The adapter is
 unbenchmarked: no run has compared a project
 after this skill with the same project worked on without it. Recheck
-[references/master-prompt.md](references/master-prompt.md) against the
+[master-prompt-article.md](master-prompt-article.md) against the
 article when the author revises it; never edit its wording here. Recheck the
 tool names in these notes after a host upgrade.

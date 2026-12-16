@@ -30,6 +30,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Bundled skills: 26 → 19.** `prompt-builder` and `master-prompt` became `max-build` modes (`prompt`,
+  `master`); `notion` and `obsidian-vault` became `notes`; `appshot` and `sys-health` moved into `mac-apps`;
+  `omo-runner` moved into `orchestrations` (runner work now selects it automatically; planning stays
+  `$orchestrations`); `cleanup-worktrees` became `finish-pr` cleanup mode. Q's prompt and gabriel's article text are
+  byte-identical. Unedited installed copies of the old skills go to the restorable skill trash on the next session;
+  edited ones are kept and reported. Data: `docs/skill-merge-2026-12.md`.
 - **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
   `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh`
   installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.

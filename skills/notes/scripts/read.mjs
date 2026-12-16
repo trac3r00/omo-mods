@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Minimal read-only Notion REST fallback. Node >=24; no packages or disk writes.
-import { realpath } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const API = "https://api.notion.com";
 const VERSION = "2026-03-11";
@@ -103,8 +102,7 @@ export async function readNotion({ query, page, block, token, base = API } = {})
   }
 }
 
-const invokedPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
-if (invokedPath === await realpath(fileURLToPath(import.meta.url))) {
+if (await isMain(import.meta.url)) {
   const [flag, value, ...extra] = process.argv.slice(2);
   const option = ({ "--query": "query", "--page": "page", "--block": "block" })[flag];
   const response = extra.length || !option || !value

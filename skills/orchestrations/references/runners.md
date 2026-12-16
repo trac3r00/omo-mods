@@ -1,16 +1,4 @@
----
-name: omo-runner
-description: "Orchestrate remote OmO runners. Use for heavy work, parallel dispatch, result collection or pool setup. Not for unattended supervision (watcher)."
-when_to_use: "Plan or offload long jobs, split independent work across runners, inspect the pool, resume a session, collect results or configure hosts."
-version: 1.3.0
-license: MIT
-metadata:
-  version: "1.3.0"
-  agentskills:
-    tags: [offload, remote, proxmox, herdr, workflow, infra]
----
-
-# omo-runner
+# Runners
 
 Keep the plan, permissions, integration and final verdict on the coordinating machine.
 Workers get one bounded job each. A dry run ends with the assignments and blockers
@@ -19,7 +7,7 @@ below, before sync, launch, resume, pull or setup. Status-only requests end at s
 Use `omo-mods runner help` for commands and the effective config path
 (`OMO_RUNNER_CONFIG` overrides it). If the bin is off PATH, use `node` with the
 resolved package's `dist/bin/omo-mods.js`. For requested provisioning only, read
-[pool setup](references/setup.md).
+[pool setup](setup.md).
 
 ## 1. Decide what can leave
 

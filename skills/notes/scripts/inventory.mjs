@@ -4,7 +4,7 @@ import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const MAX_ENTRIES = 256;
 const MAX_DIRS = 32;
@@ -100,8 +100,7 @@ export async function inventory({ app, vault } = {}) {
   return report(incomplete ? "inventory_limited" : "vault_empty", detail);
 }
 
-const invokedPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
-if (invokedPath === await realpath(fileURLToPath(import.meta.url))) {
+if (await isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let app;
   let vault = process.env.OBSIDIAN_VAULT;

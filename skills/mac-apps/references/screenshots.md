@@ -1,16 +1,4 @@
----
-name: appshot
-description: "Capture a macOS window, screen, or region as a PNG with screencapture. Use for visual evidence or desktop state. Not for UI judgment (visual-qa)."
-when_to_use: "Use when a macOS screenshot is needed for evidence or visual inspection. Treat full-screen and app captures as potentially private; capture only the requested surface."
-version: 1.0.5
-license: MIT
-metadata:
-  version: "1.0.5"
-  agentskills:
-    tags: [screenshot, macos, capture, visual-qa, evidence]
----
-
-# AppShot
+# Screenshots (appshot.py)
 
 `scripts/appshot.py` captures macOS windows with the built-in `screencapture`; no dependencies.
 

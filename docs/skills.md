@@ -48,12 +48,12 @@ Similar-sounding skills, and the line between them:
 | Continue one delegated objective while away, including several sessions | `watcher` | process inventories (`herdr`), interactive work while the user is present |
 | Inspect or control Herdr, `hc`, Herdr.app, or Doriterm terminals, panes, or agents, or list running coding-agent processes | `herdr` (process lists in `references/session-finder.md`) | transcripts (`coding-agent-sessions`), fleet health (`watcher`) |
 | Create or resume one isolated project task under a Herdr group, or continue an OmO desktop (omo-apps) thread in the CLI | `session-continuity` (`new`/`list`/`resume`, or `apps <id>`) | same-directory reopens (native `/resume`), process lists (`herdr`), worktree cleanup, Git merging |
-| Plan remote work, assign independent jobs to runners, collect and verify results, or set up the pool | `omo-runner` | unattended supervision (`watcher`), local child dependencies (native `workflow`) |
-| Plan on a big model (Astra, Fable, Mythos) and have child OmO sessions do every job, here (Herdr pane, tab, child task) or on a runner shown in Herdr when this computer is busy | `orchestrations` (explicit; `scripts/orch.mjs` gates the model, picks child models from OmO categories, places each job here or on a runner, launches children and collects their reports and runner patches) | remote hosts (`omo-runner`), supervising while away (`watcher`), doing the work in the main session (`max-build`) |
+| Plan remote work, assign independent jobs to runners, collect and verify results, or set up the pool | `orchestrations` (`references/runners.md`; the former `omo-runner`) | unattended supervision (`watcher`), local child dependencies (native `workflow`) |
+| Plan on a big model (Astra, Fable, Mythos) and have child OmO sessions do every job, here (Herdr pane, tab, child task) or on a runner shown in Herdr when this computer is busy | `orchestrations` (planning only through `$orchestrations <task>`; `scripts/orch.mjs` gates the model, picks child models from OmO categories, places each job here or on a runner, launches children and collects their reports and runner patches) | supervising while away (`watcher`), doing the work in the main session (`max-build`) |
 | Claude Docs/Slides/Design/Dashboards | `claude-design` | local frontend work (`frontend`) |
-| macOS app automation: Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls, iPhone Mirroring | `mac-apps` (one reference per app) | Office files (`moffice`), screenshots (`appshot`), other UI (`opencua`) |
+| macOS app automation: Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls, iPhone Mirroring; window or screen PNGs; point-in-time Mac health | `mac-apps` (one reference per app, plus `screenshots.md` and `health.md`) | Office files (`moffice`), UI judgment (native `visual-qa`), other UI (`opencua`) |
 | Chat platforms: Slack, Discord, KakaoTalk | `messenger` (one reference per platform) | calls (`mac-apps`); approvals still gate sending |
-| Knowledge lookup | `notion`, `obsidian-vault` | note-taking, auto-indexing |
+| Knowledge lookup | `notes` (`notion` or `obsidian` mode) | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
@@ -64,8 +64,8 @@ Similar-sounding skills, and the line between them:
 | Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer | `max-qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
-| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt) | Q's prompt alone (`prompt-builder`), a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
-| Rework an existing project from the user's own past prompts in every agent: real intent, questioned decisions, a simpler project, proof | `master-prompt` (explicit; gabriel's prompt verbatim plus an OmO adapter) | a new task (`prompt-builder`), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
+| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt; `$max-build prompt <task>` runs Q's prompt alone) | a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
+| Rework an existing project from the user's own past prompts in every agent: real intent, questioned decisions, a simpler project, proof | `max-build` master mode (`$max-build master [focus]`; gabriel's prompt verbatim plus an OmO adapter) | a new task (`max-build` prompt mode), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
 
 ## Catalog
 
@@ -74,30 +74,23 @@ frontmatter; `explicit` means `disable-model-invocation: true`.
 
 | Skill | Invocation |
 | --- | --- |
-| `appshot` | auto |
 | `claude-design` | explicit |
-| `cleanup-worktrees` | auto |
 | `eli5` | auto |
 | `finish-pr` | auto |
 | `herdr` | auto |
 | `init` | auto |
 | `mac-apps` | auto |
-| `master-prompt` | explicit |
 | `max-build` | auto |
 | `max-fast` | auto |
 | `max-qa` | auto |
 | `max-test` | auto |
 | `messenger` | auto |
 | `moffice` | auto |
-| `notion` | auto |
-| `obsidian-vault` | auto |
-| `omo-runner` | auto |
+| `notes` | auto |
 | `optimize-omo-config` | auto |
-| `orchestrations` | explicit |
-| `prompt-builder` | explicit |
+| `orchestrations` | auto |
 | `reorient` | auto |
 | `session-continuity` | auto |
-| `sys-health` | auto |
 | `vaultwarden` | auto |
 | `watcher` | auto |
 
@@ -154,6 +147,21 @@ link here rather than re-listing the skills.
   The checklist's executed-bench unit is `exec/max-qa/checklist`.
 - `apps-handoff`, `project-sessions` → `session-continuity`.
 - `session-finder` → `herdr` (`references/session-finder.md`, `scripts/session_finder.py`).
+
+## Merged skills (2026-12-16)
+
+- `prompt-builder` → `max-build` prompt mode (`$max-build prompt [preview] <task>`); Q's prompt stays
+  byte-identical in `references/prompt-builder.md`.
+- `master-prompt` → `max-build` master mode (`$max-build master [focus]`); gabriel's article text is unchanged
+  in `references/master-prompt-article.md`.
+- `notion`, `obsidian-vault` → `notes` (`notion` and `obsidian` modes).
+- `appshot`, `sys-health` → `mac-apps` (`references/screenshots.md`, `references/health.md`; helpers and
+  tests unchanged).
+- `omo-runner` → `orchestrations` (`references/runners.md`). Runner work selects it automatically;
+  planning still runs only through `$orchestrations <task>`.
+- `cleanup-worktrees` → `finish-pr` cleanup mode (`$finish-pr cleanup`).
+
+The data behind this merge is in [skill-merge-2026-12.md](skill-merge-2026-12.md).
 
 ## Add or change a skill
 

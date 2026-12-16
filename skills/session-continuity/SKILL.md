@@ -22,4 +22,4 @@ the same rows; asking how it works creates nothing.
 
 Not this skill: reopening a conversation in the current checkout (native `/resume`, `omo -r`),
 read-only transcript search (`coding-agent-sessions`), live process lists (`herdr`), worktree
-cleanup (`cleanup-worktrees`).
+cleanup (`finish-pr` cleanup mode).

@@ -1,13 +1,6 @@
----
-name: obsidian-vault
-description: "Look up answers in the configured Obsidian vault when installed and readable. Use for a requested vault lookup. Not for Notion (notion) or note-taking."
-metadata:
-  version: "1.1.0"
----
+# Obsidian mode
 
-# Obsidian vault
-
-Use a **named source**, not the existence of an app, as evidence. This skill never activates a vault globally, scans arbitrary folders, or imports notes into memory by default. Invoke explicitly with `$obsidian-vault` or `/skill:obsidian-vault`. `<skill-dir>` below is this skill's directory.
+Use a **named source**, not the existence of an app, as evidence. This skill never activates a vault globally, scans arbitrary folders, or imports notes into memory by default. Reached through the `notes` skill in `obsidian` mode (`$notes` or `/skill:notes`). `<skill-dir>` below is the `notes` skill directory.
 
 ## Decide whether there is anything to read
 
