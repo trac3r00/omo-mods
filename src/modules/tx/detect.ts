@@ -24,16 +24,22 @@ export interface TxMatch {
 	readonly count: number;
 }
 
-export function detectTx(text: string): TxMatch | undefined {
+/** Offsets of every TX that arms the message; none when the message has no TX or negates it anywhere. */
+export function findTxSpans(text: string): { start: number; end: number }[] {
 	const masked = mask(text);
-	const live: number[] = [];
+	const live: { start: number; end: number }[] = [];
 	for (const match of masked.matchAll(KEYWORD)) {
 		const at = match.index ?? 0;
 		const before = masked.slice(Math.max(0, at - 40), at);
 		const after = masked.slice(at + 2, at + 24);
-		if (BEFORE.test(before) || AFTER.test(after)) return undefined;
-		live.push(at);
+		if (BEFORE.test(before) || AFTER.test(after)) return [];
+		live.push({ start: at, end: at + 2 });
 	}
+	return live;
+}
+
+export function detectTx(text: string): TxMatch | undefined {
+	const live = findTxSpans(text).map((span) => span.start);
 	if (live.length === 0) return undefined;
 	let request = text;
 	for (const at of [...live].reverse()) request = request.slice(0, at) + request.slice(at + 2).replace(/^[:,]/, "");

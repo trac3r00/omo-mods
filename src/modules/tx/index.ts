@@ -3,9 +3,11 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Hub } from "../../hub/hub.ts";
+import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
+import { withTxHighlight } from "./highlight.ts";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
 
 const CLASSIFY_TIMEOUT_MS = 10_000;
@@ -13,6 +15,10 @@ const CLASSIFY_TIMEOUT_MS = 10_000;
 const FAST = /(?:^|[-_/.])(?:haiku|flash|mini|nano|lite|small|spark)(?=$|[-_/.\d])/i;
 const GENERIC_MCP = new Set(["mcp_list_resources", "mcp_read_resource"]);
 const MAX_GROUP_TOOLS = 6;
+/** Marks the editor factory TX installed, so a second session_start wraps the original editor, not TX's own. */
+const OURS = Symbol("tx.editor"), WRAPS = Symbol("tx.wraps");
+type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
+type TxEditorFactory = EditorFactory & { [OURS]?: true; [WRAPS]?: EditorFactory };
 
 type Classify = (prompt: string, ctx: ExtensionContext, signal: AbortSignal) => Promise<string | undefined>;
 
@@ -162,6 +168,26 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify: Classif
 		}
 		ctx.ui.notify(`TX → ${label(route)}`, "info");
 		return { action: "transform", text: composeMessage(match.request, route, explicitSkills(match.request)), images: event.images };
+	});
+
+	// Draw a live TX in the same rainbow OmO uses for ulw. A custom editor another extension set first is kept: it
+	// gets the wrapped theme. The host carries padding, autocomplete, actions and the draft over to the new editor.
+	pi.on("session_start", async (_event, ctx) => {
+		if (!ctx.hasUI) return;
+		try {
+			const current = ctx.ui.getEditorComponent() as TxEditorFactory | undefined;
+			const previous = current?.[WRAPS] ?? (current?.[OURS] ? undefined : current);
+			const { CustomEditor } = await loadEngine();
+			const factory: TxEditorFactory = (tui, theme, keybindings) => {
+				const highlighted = withTxHighlight(theme);
+				return previous ? previous(tui, highlighted, keybindings) : new CustomEditor(tui, highlighted, keybindings, { embedWorkingStatus: true });
+			};
+			factory[OURS] = true;
+			factory[WRAPS] = previous;
+			ctx.ui.setEditorComponent(factory);
+		} catch (error) {
+			health.recordError("tx keyword highlight", error);
+		}
 	});
 
 	pi.on("agent_end", () => {

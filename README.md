@@ -280,7 +280,9 @@ the session model itself; a refusal such as a quota error moves to the next, and
 provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
 with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds.
 
-A notice such as `TX → browser + max-qa · standard · model` shows the choice, and `~/.omo/agent/omo-mods/tx/last.json`
+In the editor, a `TX` that will arm the message is drawn in the same rainbow OmO uses for `ulw`, so you can see it
+before sending; a `TX` that will not arm it (in code, a path, a negation) stays plain. `NO_COLOR` turns the rainbow
+off, as it does for `ulw`. A notice such as `TX → browser + max-qa · standard · model` shows the choice, and `~/.omo/agent/omo-mods/tx/last.json`
 keeps the last decision with its reason and any router failure. `TX` must be upper case and stand alone: `tx`,
 `TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it off for that message.
 Messages from other extensions and agents are never routed.
