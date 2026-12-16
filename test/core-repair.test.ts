@@ -264,6 +264,51 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect(readFileSync(path, "utf8")).toBe(stock);
 });
 
+test("shared bundle rollback preserves the other repair and refuses unrelated changes", async () => {
+	const f = fixture();
+	const watch = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
+	const compact = HOTFIXES.find((entry) => entry.id === "compaction-tool-refresh");
+	if (!watch || !compact) throw new Error("missing bundle fixes");
+	const options = { stateRoot: f.stateRoot };
+	const path = join(f.engineRoot, watch.dir, "session-worker.js");
+	const stock = `var DEFAULT_MONITOR_TIMEOUT_MS=3e5,MAX_MONITOR_TIMEOUT_MS=36e5,monitorSchema={};
+		function refresh(){activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&(this.abortCompaction(),this._incrementMessageRevision())}`;
+	put(path, stock);
+	for (const [first, second] of [[watch, compact], [compact, watch]] as const) {
+		await applyHotfix(f.engineRoot, first, options);
+		await applyHotfix(f.engineRoot, second, options);
+		const combined = readFileSync(path, "utf8");
+		put(path, combined + "\n// independent update");
+		await revertHotfix(f.engineRoot, first, options);
+		expect(readFileSync(path, "utf8")).toBe(combined + "\n// independent update");
+		put(path, combined);
+		expect((await revertHotfix(f.engineRoot, first, options)).state).toBe("pending");
+		expect(classify(readFileSync(path, "utf8"), second.edits)).toEqual({ pending: [] });
+		await revertHotfix(f.engineRoot, second, options);
+		expect(readFileSync(path, "utf8")).toBe(stock);
+	}
+});
+
+test("bounded monitors keep their requested deadline beyond one hour without becoming persistent", async () => {
+	const f = fixture();
+	const path = join(f.engineRoot, "dist/bundle/chunks/monitor.js");
+	const stock = `var DEFAULT_MONITOR_TIMEOUT_MS=3e5,MAX_MONITOR_TIMEOUT_MS=36e5,monitorSchema={maximum:MAX_MONITOR_TIMEOUT_MS};
+		export function deadline(ms) {
+			if (ms > monitorSchema.maximum) throw new RangeError();
+			return Math.min(Math.max(Math.trunc(ms??DEFAULT_MONITOR_TIMEOUT_MS),1),MAX_MONITOR_TIMEOUT_MS);
+		}`;
+	put(path, stock);
+	const fix = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
+	if (!fix) throw new Error("missing monitor hotfix");
+	await applyHotfix(f.engineRoot, fix, { stateRoot: f.stateRoot });
+	const { deadline } = await import(path);
+	expect(deadline()).toBe(300_000);
+	for (const ms of [1, 3_600_000, 3_600_001, 5_400_000, 7_200_000, 11_400_000, 22_200_000, 86_400_000]) {
+		expect(deadline(ms)).toBe(ms);
+	}
+	expect(() => deadline(86_400_001)).toThrow(RangeError);
+});
+
 test("late MCP registration cannot cancel a paused turn or stale its summary", async () => {
 	const f = fixture();
 	const path = join(f.engineRoot, "dist/bundle/chunks/session-worker.js");

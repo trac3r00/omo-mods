@@ -45,6 +45,18 @@ export interface Hotfix {
 
 export const HOTFIXES: readonly Hotfix[] = [
 	{
+		id: "bounded-monitor-deadline",
+		summary: "Allow explicit monitor deadlines up to 24 hours without making a watch persistent (default: five minutes)",
+		dir: join("dist", "bundle", "chunks"),
+		edits: [
+			{
+				// The schema and scheduler share this ceiling. Changing only the schema silently cuts jobs short.
+				before: "DEFAULT_MONITOR_TIMEOUT_MS=3e5,MAX_MONITOR_TIMEOUT_MS=36e5,monitorSchema=",
+				after: "DEFAULT_MONITOR_TIMEOUT_MS=3e5,MAX_MONITOR_TIMEOUT_MS=864e5,monitorSchema=",
+			},
+		],
+	},
+	{
 		id: "compaction-tool-refresh",
 		summary: "Keep a running summary and its continuation when late MCP registration refreshes the active tools",
 		dir: join("dist", "bundle", "chunks"),
@@ -195,20 +207,29 @@ export async function applyHotfix(engineRoot: string, hotfix: Hotfix, options: H
 	return hotfixStatus(engineRoot, hotfix);
 }
 
-/** Puts back the original bytes of files that still hold exactly this hotfix's output. */
+/** Rebuild from the shared backup, accepting only the exact output of known edits. */
 export async function revertHotfix(engineRoot: string, hotfix: Hotfix, options: HotfixOptions = {}): Promise<HotfixStatus> {
 	const stateRoot = options.stateRoot ?? defaultHotfixStateRoot();
 	const { files } = await scan(engineRoot, hotfix);
 	for (const file of files.filter((entry) => entry.pending.length === 0)) {
 		const backup = backupPath(stateRoot, engineRoot, file.path);
 		if (!existsSync(backup)) continue;
-		const original = readFileSync(backup, "utf8");
-		let expected = original;
+		let restored = readFileSync(backup, "utf8");
+		for (const sibling of HOTFIXES) {
+			if (sibling.id === hotfix.id || sibling.dir !== hotfix.dir) continue;
+			const live = classify(file.text, sibling.edits);
+			if (!live || live === "conflict" || live.pending.length) continue;
+			const base = classify(restored, sibling.edits);
+			if (!base || base === "conflict") continue;
+			for (const edit of base.pending) restored = restored.replace(edit.before, () => edit.after);
+		}
+		let expected = restored;
 		for (const edit of hotfix.edits) expected = expected.replace(edit.before, () => edit.after);
 		if (expected !== file.text) continue;
 		const temp = join(dirname(file.path), `.${basename(file.path)}.omo-hotfix-${process.pid}.tmp`);
 		try {
-			writeFileSync(temp, original, { mode: statSync(file.path).mode & 0o777 });
+			writeFileSync(temp, restored, { mode: statSync(file.path).mode & 0o777 });
+			if (readFileSync(file.path, "utf8") !== file.text) continue;
 			renameSync(temp, file.path);
 		} finally {
 			if (existsSync(temp)) unlinkSync(temp);

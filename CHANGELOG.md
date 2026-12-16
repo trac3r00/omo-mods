@@ -54,6 +54,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Long monitors.** On matching engine builds, explicit `timeout_ms` values up to 86,400,000
+  (24 hours) now reach both validation and scheduling. The default remains five minutes. A timed
+  monitor still stops its command at the deadline; it does not become a persistent watch.
+- **Hotfix rollback.** Reverting one repair in a shared engine file preserves the other repairs.
+  Files with unrelated edits are still left alone.
 - **Eval error reporting.** Uncaught cell errors now mark the tool result as failed, including invalid
   monitor calls. Checking a failed command inside a successful cell does not turn the cell into a failure.
 - **Compaction interrupted by MCP discovery.** Late tool registration no longer cancels an in-flight
