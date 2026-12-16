@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Api, AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, Context, Model, SimpleStreamOptions, ThinkingLevel, Usage } from "@earendil-works/pi-ai";
-import { errorText } from "../usage/util.ts";
+import { errorText } from "../../shared/data.ts";
 import { TITLE_PROMPTS } from "./compat.ts";
 import { type AssistantCache, type ChatRequest, cannedEvents, type OpenAIMessage, type OpenAITool, textOf, toContext, ZERO_USAGE } from "./openai.ts";
 

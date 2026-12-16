@@ -8,6 +8,7 @@ import { learningCommand } from "../src/modules/learning/index.ts";
 import { LearningStore } from "../src/modules/learning/store.ts";
 import { assertReviewDocumentUnchanged, loadReviewDocument, ReviewDocumentError } from "../src/modules/review/document.ts";
 import { startReviewServer, type ReviewComment, type RunningReview } from "../src/modules/review/server.ts";
+import reviewModule, { type ReviewCommandContext } from "../src/modules/review/index.ts";
 import { UsageEngine } from "../src/modules/usage/engine.ts";
 import usageModule from "../src/modules/usage/index.ts";
 import { TURN_RETRY_SUPPRESSION_PREFIX } from "../src/modules/usage/classify.ts";
@@ -174,6 +175,39 @@ test("review documents enforce project containment and unchanged snapshots", () 
 	expect(code(() => loadReviewDocument(f.root, "code.ts"))).toBe("unsupported-file");
 	writeFileSync(f.path, "changed");
 	expect(code(() => assertReviewDocumentUnchanged(f.loaded))).toBe("changed");
+});
+
+test("/review serves the project file and delivers submitted comments to the session until shutdown", async () => {
+	const f = document();
+	let handler: ((args: string, ctx: ReviewCommandContext) => Promise<void>) | undefined;
+	let shutdown: (() => Promise<void>) | undefined;
+	const messages: string[] = [], notices: string[] = [];
+	const noOpen = process.env.OMO_MODS_NO_OPEN;
+	process.env.OMO_MODS_NO_OPEN = "1";
+	try {
+		reviewModule({
+			registerCommand: (name, options) => { if (name === "review") handler = options.handler; },
+			on: (_event, onShutdown) => { shutdown = onShutdown; },
+			sendUserMessage: (content) => { messages.push(content); },
+		}, new Hub());
+		const sessionManager = { getSessionId: () => "session", getSessionFile: () => join(f.root, "session.jsonl"), getCwd: () => f.root };
+		await handler?.("notes.md", { cwd: f.root, sessionManager, ui: { notify: (message) => { notices.push(message); } }, isIdle: () => true });
+		const url = notices[0]?.match(/http:\/\/\S+/)?.[0];
+		if (!url) throw new Error(`review did not open: ${notices.join("; ")}`);
+		const token = new URLSearchParams(new URL(url).hash.slice(1)).get("t") ?? "";
+		const document = await fetch(new URL("/api/document", url), { headers: { "x-review-token": token } });
+		expect(await document.text()).toContain("<strong>exact</strong>");
+		const comments = [{ quote: "exact", comment: "FIXTURE_COMMENT" }];
+		const sent = await fetch(new URL("/api/send", url), { method: "POST", headers: { "content-type": "application/json", "x-review-token": token }, body: JSON.stringify({ comments }) });
+		expect(sent.status).toBe(200);
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toContain("FIXTURE_COMMENT");
+		await shutdown?.();
+		await expect(fetch(new URL("/api/document", url))).rejects.toThrow();
+	} finally {
+		if (noOpen === undefined) delete process.env.OMO_MODS_NO_OPEN;
+		else process.env.OMO_MODS_NO_OPEN = noOpen;
+	}
 });
 
 test.each(["success", "changed", "session", "host-error"] as const)("review submission enforces delivery boundaries: %s", async (scenario) => {

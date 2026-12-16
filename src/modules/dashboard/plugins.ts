@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { basename, join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir } from "./config.ts";
 import { THINKING_LEVELS } from "./requests.ts";
 

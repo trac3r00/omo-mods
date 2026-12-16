@@ -2,8 +2,9 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmS
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { extensionDataDir, omoAiRoot } from "../../shared/paths.js";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dirSize, findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.js";
+import { normalizeGroups } from "./skill-groups.js";
 import { importSkills, inspectSkillSource, installBundledSkills } from "./skill-import.js";
 export { parseFrontmatter };
 export class SkillManager {
@@ -39,6 +40,19 @@ export class SkillManager {
     }
     recordProvenance(entries) {
         writeJsonAtomic(this.importsPath(), entries);
+    }
+    groupsPath() {
+        return join(this.dataDir, "skill-groups.json");
+    }
+    groupChoice() {
+        return normalizeGroups(readJson(this.groupsPath(), {}).groups);
+    }
+    setGroupChoice(choice) {
+        const groups = normalizeGroups(choice);
+        if (groups)
+            writeJsonAtomic(this.groupsPath(), { groups });
+        else
+            rmSync(this.groupsPath(), { force: true });
     }
     installBundled() {
         return installBundledSkills(this).installed;

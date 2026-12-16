@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { appWindowReady, defaultCoreExec, parseAppLs, SPACE_NAME_LABEL, parseCoreTerminal, sizeCoreSplit, type AppTerminal, type CoreExec } from "../../shared/herdr-core.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { herdrDir, takeLease } from "./runtime.ts";
 
 const NAME_READ_MS = 30_000;

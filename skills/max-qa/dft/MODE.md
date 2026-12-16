@@ -50,7 +50,9 @@ Use the installed host tool for the actual surface:
 | API/library | Use its public consumer interface with a realistic caller |
 | Build/developer tool | Use it on a representative project and inspect its output |
 
-Load the matching skill only when the surface needs it: `browser` for web,
+Load the matching skill only when the surface needs it: `browser` for web (a
+`Browser:` line in a TX routing brief or a browser the user names picks the
+engine; QA of a local build renders with `Bun.WebView`),
 `visual-qa` for rendered UI judgment, and the host's desktop-control skill for
 native apps. Do not substitute an internal API call for an unavailable
 UI. Record missing tool access as a limitation.

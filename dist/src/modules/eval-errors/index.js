@@ -1,4 +1,4 @@
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 // Codemode reports a failed run in details. Nested tool failures can be handled by the cell.
 export function evalErrorFlag(event) {
     if (event.toolName !== "eval" || event.isError || !isRecord(event.details) || event.details.isError !== true)

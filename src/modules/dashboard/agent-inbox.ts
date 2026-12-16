@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, writeJsonAtomic } from "../../shared/data.ts";
 
 /**
  * Messages typed in a subagent's pane, on their way to that subagent. The pane runs in its own

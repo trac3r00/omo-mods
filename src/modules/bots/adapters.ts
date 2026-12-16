@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 export type Adapter = "bop" | "hermes" | "openclaw" | "app" | "terminal" | "openai-chat";
 export interface Bot {

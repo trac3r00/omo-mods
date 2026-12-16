@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { appWindowReady, defaultCoreExec, parseAppLs, SPACE_NAME_LABEL, parseCoreTerminal, sizeCoreSplit } from "../../shared/herdr-core.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { herdrDir, takeLease } from "./runtime.js";
 const NAME_READ_MS = 30_000;
 function intent(labels, machine) {

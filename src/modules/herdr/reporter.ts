@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrSend } from "../../shared/herdr-socket.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 export const REPORTER_SOURCE = "omo-mods";
 export const REPORTER_AGENT = "pi";

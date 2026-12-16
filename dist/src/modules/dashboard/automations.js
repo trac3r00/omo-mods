@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readTimer, timerPath, writeTimer } from "../control/timer.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir, writeSnapshot } from "./config.js";
 const safe = (id) => id.replace(/[^\w.-]/g, "_");
 const ledgerPath = (scope) => join(scope.dataDir, "control", "automations", `${safe(scope.sessionId)}.json`);

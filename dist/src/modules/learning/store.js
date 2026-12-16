@@ -54,7 +54,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 const MAX_PROPOSALS = 200;
 const MAX_OBSERVATIONS = 16;
 function validObservation(value) {

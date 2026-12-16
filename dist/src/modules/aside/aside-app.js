@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 export const PROVIDER_ID = "omo";
 export function asideAccountDir(account = 0) {
     return join(process.env.ASIDE_HOME ?? join(homedir(), ".aside"), "u", String(account));

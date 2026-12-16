@@ -1,11 +1,12 @@
-import type { ExtensionAPI, ExtensionCommandContext } from "@code-yeongyu/senpi";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { health } from "../../shared/health.ts";
 import { join } from "node:path";
 import { openInBrowser } from "../../shared/open.ts";
-import { extensionDataDir } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { createManagers, managerSections, type Managers } from "./section.ts";
-import { fileHashMemo, forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.ts";
+import { changeGroups, describeGroups, readGroupManifest } from "./skill-groups.ts";
+import { type BundledSync, fileHashMemo, forceUpdateBundled, installBundledSkills, outdatedBundledSkills } from "./skill-import.ts";
 import type { SkillEntry } from "./skills.ts";
 
 const ORIGIN: Record<string, string> = { default: "OmO", conditional: "OmO", custom: "custom", user: "user", project: "project" };
@@ -13,6 +14,23 @@ const ORIGIN: Record<string, string> = { default: "OmO", conditional: "OmO", cus
 function skillLabel(skill: SkillEntry): string {
 	const flags = [skill.enabled ? "" : "off", skill.imported ? "imported" : "", skill.shadowedBy ? "shadowed" : ""].filter(Boolean).join(", ");
 	return `${skill.name}  [${ORIGIN[skill.origin] ?? skill.origin}]${flags ? `  (${flags})` : ""}`;
+}
+
+/** Hashes of unchanged skill trees are remembered, so a sync with nothing to do reads no skill files. */
+const hashMemo = (agentDir: string) => fileHashMemo(join(extensionDataDir(agentDir), "manager", "skill-hashes.json"));
+
+function notifySync(ctx: ExtensionContext, synced: BundledSync): void {
+	if (!ctx.hasUI) return;
+	const notes: Array<[string[], string, "info" | "warning"]> = [
+		[synced.installed, "omo-mods installed %s into ~/.agents/skills", "info"],
+		[synced.updated, "omo-mods updated bundled skills: %s (old copies in /skills trash)", "info"],
+		[synced.retired, "omo-mods retired bundled skills: %s (restorable in /skills trash)", "info"],
+		[synced.retained, "kept edited copies of retired skills: %s (now user-owned)", "warning"],
+		[synced.parked, "omo-mods turned off %s with their skill group (/skills groups turns it back on)", "info"],
+		[synced.unparked, "omo-mods turned %s back on with their skill group", "info"],
+		[synced.held, "edited copies stay active although their group is off: %s (disable them in /skills)", "warning"],
+	];
+	for (const [names, text, level] of notes) if (names.length > 0) ctx.ui.notify(text.replace("%s", names.join(", ")), level);
 }
 
 export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: typeof createManagers = createManagers): void {
@@ -38,14 +56,11 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 		// IDEs and companion apps drive; one-shot print/json runs (subagent children among them) do not.
 		if (ctx.mode === "print" || ctx.mode === "json") return;
 		try {
-			// Hashes of unchanged skill trees are remembered, so a start with nothing to sync reads no skill files.
-			const synced = installBundledSkills(m.skills, undefined, fileHashMemo(join(extensionDataDir(ctx.agentDir), "manager", "skill-hashes.json")));
-			installed = synced.installed;
+			const synced = installBundledSkills(m.skills, undefined, hashMemo(ctx.agentDir));
+			installed = [...synced.installed, ...synced.unparked];
 			updated = synced.updated;
-			if (installed.length > 0 && ctx.hasUI) ctx.ui.notify(`omo-mods installed ${installed.join(", ")} into ~/.agents/skills`, "info");
-			if (updated.length > 0 && ctx.hasUI) ctx.ui.notify(`omo-mods updated bundled skills: ${updated.join(", ")} (old copies in /skills trash)`, "info");
-			if (synced.retired.length > 0 && ctx.hasUI) ctx.ui.notify(`omo-mods retired bundled skills: ${synced.retired.join(", ")} (restorable in /skills trash)`, "info");
-			if (synced.retained.length > 0 && ctx.hasUI) ctx.ui.notify(`kept edited copies of retired skills: ${synced.retained.join(", ")} (now user-owned)`, "warning");
+			// Edited copies in a group that is off were reported when the group changed; every start would only repeat it.
+			notifySync(ctx, { ...synced, held: [] });
 		} catch (error) {
 			if (ctx.hasUI) ctx.ui.notify(`Could not install bundled skills: ${error instanceof Error ? error.message : String(error)}`, "warning");
 			else health.recordError("bundled skills", error);
@@ -56,7 +71,7 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 		if (installed.length === 0) return;
 		return {
 			skillPaths: managers?.skills.list()
-				.filter((skill) => skill.origin === "custom" && installed.includes(skill.name))
+				.filter((skill) => skill.origin === "custom" && skill.enabled && installed.includes(skill.name))
 				.map((skill) => ({ path: skill.path, scope: "user" as const })),
 		};
 	});
@@ -93,9 +108,9 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 
 	pi.registerCommand("skills", {
 		description: "Browse, edit, import and remove skills (omo-mods)",
-		argumentHint: "[import <github|url|path>|new <name>|restore <id>|bundled [update <name>]|web]",
+		argumentHint: "[import <github|url|path>|new <name>|restore <id>|bundled [update <name>]|groups [all|only <g,...>|on <g>|off <g>]|web]",
 		getArgumentCompletions: (prefix) =>
-			["import", "new", "restore", "bundled", "web"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
+			["import", "new", "restore", "bundled", "groups", "web"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
 		handler: async (args, ctx) => {
 			const m = ensure(ctx.agentDir, ctx.cwd);
 			const [sub = "", ...rest] = args.trim().split(/\s+/);
@@ -154,6 +169,17 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 						].join("\n"),
 						"info",
 					);
+					return;
+				}
+				if (sub === "groups") {
+					if (rest.length > 0) {
+						m.skills.setGroupChoice(changeGroups(m.skills.groupChoice(), rest));
+						const synced = installBundledSkills(m.skills, undefined, hashMemo(ctx.agentDir));
+						installed = [...new Set([...installed, ...synced.installed, ...synced.unparked])];
+						updated = [...new Set([...updated, ...synced.updated])];
+						notifySync(ctx, synced);
+					}
+					ctx.ui.notify(`${describeGroups(readGroupManifest(extensionPackageRoot()), m.skills.groupChoice())}${rest.length > 0 ? "\n/reload applies the change to this session" : ""}`, "info");
 					return;
 				}
 				if (sub === "restore") {

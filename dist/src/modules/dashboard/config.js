@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { isJob } from "./jobs.js";
 const DEFAULTS = { subagentPane: true, maxAgentPanes: 6, mouse: false };
 export const MAX_AGENT_PANES = 8;

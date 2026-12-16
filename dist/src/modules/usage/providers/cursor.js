@@ -1,4 +1,4 @@
-import { isRecord, num } from "../util.js";
+import { isRecord, num } from "../../../shared/data.js";
 export const CURSOR_PROVIDER = "cursor";
 export const CURSOR_USAGE_URL = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 export const CURSOR_PLAN_URL = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo";

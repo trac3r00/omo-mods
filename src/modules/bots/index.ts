@@ -5,7 +5,7 @@ import { ownPaneId } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { guarded, safeInterval } from "../../shared/timers.ts";
 import { dashboardDir } from "../dashboard/config.ts";
-import { isRecord, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, writeJsonAtomic } from "../../shared/data.ts";
 import { BotError, botText, readBots, type Bot } from "./adapters.ts";
 import { packageContext } from "./context.ts";
 import { BotDeliveries, type DeliveryDeps } from "./deliveries.ts";

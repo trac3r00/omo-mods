@@ -11,7 +11,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extensionStateDir, omoAiRoot } from "../../../shared/paths.js";
-import { isRecord } from "../util.js";
+import { isRecord } from "../../../shared/data.js";
 export const OPENGATEWAY_BILLING_URL = "https://opengateway.ai/billing";
 export const OPENGATEWAY_LOGIN_URL = "https://opengateway.ai/login";
 export const OPENGATEWAY_PROFILE = join(extensionStateDir(), "opengateway-browser");

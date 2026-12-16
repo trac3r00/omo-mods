@@ -1,5 +1,5 @@
 import type { AccountUsage, UsageWindow } from "../types.ts";
-import { isRecord, num } from "../util.ts";
+import { isRecord, num } from "../../../shared/data.ts";
 import { consoleBudgetFor, readConsoleCache, openCodePlanFor, type ConsoleCache } from "./console.ts";
 import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.ts";
 import { readOpenGatewayBalance } from "./opengateway.ts";

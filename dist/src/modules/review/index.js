@@ -1,6 +1,4 @@
 import { openInBrowser } from "../../shared/open.js";
-import { loadReviewDocument } from "./document.js";
-import { startReviewServer } from "./server.js";
 function reviewMessage(document, comments) {
     return [
         `Review comments for project file: ${document.path}`,
@@ -15,6 +13,8 @@ export default function register(pi, _hub) {
         description: "Open a local Markdown or HTML review for a project file",
         argumentHint: "<project-file>",
         handler: async (args, ctx) => {
+            // The document loader and the review page server are loaded on the first /review, not at startup.
+            const [{ loadReviewDocument }, { startReviewServer }] = await Promise.all([import("./document.js"), import("./server.js")]);
             let document;
             try {
                 document = loadReviewDocument(ctx.cwd, args);

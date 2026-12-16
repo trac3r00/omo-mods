@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../src/modules/usage/util.ts";
+import { writeJsonAtomic } from "../src/shared/data.ts";
 import { dashboardDir } from "../src/modules/dashboard/config.ts";
 import { handlePanelRequest, type MessageRequest, PanelRequests } from "../src/modules/dashboard/requests.ts";
 import { deliverHere, parseSessionRef, remoteOutcome, resolveRoute, sendToRef } from "../src/modules/dashboard/session-ref.ts";

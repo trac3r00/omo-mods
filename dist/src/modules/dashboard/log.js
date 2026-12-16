@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { trackTool } from "../activity/detail.js";
-import { isRecord, num } from "../usage/util.js";
+import { isRecord, num } from "../../shared/data.js";
 import { jobKey } from "./jobs.js";
 const ASK_TOOLS = new Set(["request_user_input", "ask_user_question"]);
 const ASK_QUESTION_ENTRY = "ask-user:question";

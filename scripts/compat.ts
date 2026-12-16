@@ -14,6 +14,7 @@ import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "../src/modules/repair/catalog.
 import { omoPackageRoot, repair, repairStatus, type RepairStatus } from "../src/modules/repair/engine.ts";
 import { linkHostDeps } from "./host-deps.mjs";
 import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";
+import { writeVersionCatalog } from "./version-catalog.ts";
 
 const root = join(import.meta.dir, "..");
 const hostLink = join(root, ".host", "senpi");
@@ -106,6 +107,7 @@ function recordPass(senpi: string, members: string[]): void {
 	pkg.omoMods = { ...pkg.omoMods, testedWith: tested };
 	writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 	writeFileSync(join(compatDir, "baseline.json"), `${JSON.stringify({ members }, null, 2)}\n`);
+	writeVersionCatalog(root);
 }
 
 async function main(target: string, json: boolean, fullCheck: boolean): Promise<number> {

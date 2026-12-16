@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 export const PROVIDER_ID = "omo";
 

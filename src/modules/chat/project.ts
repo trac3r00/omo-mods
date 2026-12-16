@@ -1,4 +1,4 @@
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 export interface ChatMessage {
 	role: "user" | "assistant" | "tool" | "note";

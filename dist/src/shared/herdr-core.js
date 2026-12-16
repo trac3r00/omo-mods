@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { isRecord } from "../modules/usage/util.js";
+import { isRecord } from "./data.js";
 import { isSessionHost } from "./paths.js";
 /**
  * Herdr.app support. Herdr.app is a window over herdr-core (`hc`), a different program from the

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { color } from "../../shared/ansi.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { formatRemaining, formatWallClock } from "./duration.ts";
 
 export type TimerAction = "stop" | "pause" | "handoff";

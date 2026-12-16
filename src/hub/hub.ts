@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { join } from "node:path";
-import { isRecord, writeJsonAtomic } from "../modules/usage/util.ts";
+import { isRecord, writeJsonAtomic } from "../shared/data.ts";
 import { safeInterval } from "../shared/timers.ts";
 import { iconPng, MANIFEST } from "./icon.ts";
 

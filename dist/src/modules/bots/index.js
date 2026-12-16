@@ -3,7 +3,7 @@ import { ownPaneId } from "../../shared/herdr.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { guarded, safeInterval } from "../../shared/timers.js";
 import { dashboardDir } from "../dashboard/config.js";
-import { isRecord, writeJsonAtomic } from "../usage/util.js";
+import { isRecord, writeJsonAtomic } from "../../shared/data.js";
 import { BotError, botText, readBots } from "./adapters.js";
 import { packageContext } from "./context.js";
 import { BotDeliveries } from "./deliveries.js";

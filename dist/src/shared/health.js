@@ -1,4 +1,4 @@
-import { errorText } from "../modules/usage/util.js";
+import { errorText } from "./data.js";
 export class Health {
     checks = new Map();
     errors = [];

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "../control/timer.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir, writeSnapshot } from "./config.ts";
 
 export interface AutomationItem {

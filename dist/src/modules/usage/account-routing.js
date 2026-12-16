@@ -14,7 +14,7 @@ import { engineEntry } from "../../shared/engine.js";
 import { resolveAgentDir } from "../../shared/paths.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
 import { UsageStore } from "./store.js";
-import { isRecord } from "./util.js";
+import { isRecord } from "../../shared/data.js";
 function authDocument(content) {
     try {
         const value = JSON.parse(content);

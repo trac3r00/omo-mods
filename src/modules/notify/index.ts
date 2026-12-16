@@ -4,7 +4,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { ALERT_KINDS, type Alert, type AlertKind, emitAlert, isAlertKind, onAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
-import { formatDuration, isRecord } from "../usage/util.ts";
+import { formatDuration, isRecord } from "../../shared/data.ts";
 import { DEFAULT_PUSH, Dedupe, maskTopic, type NotifyConfig, readNotifyConfig, runHook, sendNtfy, sendPushover, writeNotifyConfig } from "./deliver.ts";
 
 export function notifyConfigPath(agentDir: string): string {

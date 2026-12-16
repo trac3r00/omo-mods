@@ -10,7 +10,7 @@ import { OpenGatewayBalanceError } from "./providers/opengateway.ts";
 import { routeProviders } from "./routing.ts";
 import type { UsageStore } from "./store.ts";
 import type { AccountUsage, ResetGrant, Snapshot, SteeringReport } from "./types.ts";
-import { errorText, readJson, writeJsonAtomic } from "./util.ts";
+import { errorText, readJson, writeJsonAtomic } from "../../shared/data.ts";
 
 const FETCH_TIMEOUT_MS = 8_000;
 /** A refresh still running past this is treated as hung; the next poll abandons it and reads again. */

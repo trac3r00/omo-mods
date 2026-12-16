@@ -10,8 +10,32 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Long monitors.** On matching engine builds, explicit `timeout_ms` values up to 86,400,000
+  (24 hours) now reach both validation and scheduling. The default remains five minutes. A timed
+  monitor still stops its command at the deadline; it does not become a persistent watch.
+- **Hotfix rollback.** Reverting one repair in a shared engine file preserves the other repairs.
+  Files with unrelated edits are still left alone.
+- **Eval error reporting.** Uncaught cell errors now mark the tool result as failed, including invalid
+  monitor calls. Checking a failed command inside a successful cell does not turn the cell into a failure.
+- **Compaction interrupted by MCP discovery.** Late tool registration no longer cancels an in-flight
+  summary or leaves the paused turn waiting for a manual `/compact`. Explicit stops, model switches
+  and transcript changes still invalidate the summary.
+
+## [0.11.0] - 2026-12-16
+
 ### Added
 
+- `/skills groups` lets you opt out of operations, productivity or specialized skills. All groups start
+  enabled. Core stays on, edited copies stay yours, and switching a group back on restores its parked copies.
+- TX chooses one browser for the task. An explicit choice takes priority. Signed-in work never silently
+  falls back to a headless browser, and isolated work stays off your profile.
+- `npm run release:tree -- <new-directory>` builds a clean runtime from committed source and checks the CLI version.
+- `omo-mods skills health [--json]` is a read-only check of your installed skills. It lists the active copy of a
+  skill and every shadowed one with their versions, and flags descriptions that route to a skill that is not
+  installed (an old `herdr` pointing at the retired `session-finder`). Findings name the owner (native, bundled,
+  edited bundled, yours) and the fix that owner can make; it exits 1 on a problem and never changes a file.
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for
   `ulw`; one that will not (code, paths, negations) stays plain, and `NO_COLOR` turns it off. An editor another
   extension set is kept and gets the same highlight.
@@ -37,34 +61,41 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Review, Aside and media load command-only code on first use. Generated `dist/` omits six development-only
+  repair payloads. The compatibility table now distinguishes tested engines from builds with reviewed repairs.
 - **Bundled skills:** the Max workflows now trace a request to the operation that controls the result
   and check what a caller can observe. The other project-owned skills distinguish similar requests
   that need different actions, such as inspecting a release and writing a release check.
-- **Bundled skills: 26 → 19.** `prompt-builder` and `master-prompt` became `max-build` modes (`prompt`,
+- **20 bundled skills.** Seven older skills were folded into their hosts, and `max-eval` was added.
+  `prompt-builder` and `master-prompt` became `max-build` modes (`prompt`,
   `master`); `notion` and `obsidian-vault` became `notes`; `appshot` and `sys-health` moved into `mac-apps`;
   `omo-runner` moved into `orchestrations` (runner work now selects it automatically; planning stays
   `$orchestrations`); `cleanup-worktrees` became `finish-pr` cleanup mode. Q's prompt and gabriel's article text are
   byte-identical. Unedited installed copies of the old skills go to the restorable skill trash on the next session;
   edited ones are kept and reported. Data: `docs/skill-merge-2026-12.md`.
-- **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
-  `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh`
-  installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.
+- **Install with `sh`.** `install.sh` is now POSIX `sh` and prefers Bun for the CLI, with Node.js 24+ as a fallback.
+  Run `sh install.sh` from an authenticated checkout; options pass through with `sh -s --`.
   `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
   `docs/releasing.md` use the `sh` form. `| bash` keeps working.
+- **Leaner repair loading.** Session startup and `omo-mods repair` import only the reviewed recipe for the installed
+  OmO build, plus the build an unfinished repair transaction names, instead of every recipe (about 790 KB less code
+  on a reviewed install; `omo-mods repair` on an unreviewed build loads none). Status, apply, recover and revert
+  results are unchanged.
 
 ### Fixed
 
-- **Long monitors.** On matching engine builds, explicit `timeout_ms` values up to 86,400,000
-  (24 hours) now reach both validation and scheduling. The default remains five minutes. A timed
-  monitor still stops its command at the deadline; it does not become a persistent watch.
-- **Hotfix rollback.** Reverting one repair in a shared engine file preserves the other repairs.
-  Files with unrelated edits are still left alone.
-- **Eval error reporting.** Uncaught cell errors now mark the tool result as failed, including invalid
-  monitor calls. Checking a failed command inside a successful cell does not turn the cell into a failure.
-- **Compaction interrupted by MCP discovery.** Late tool registration no longer cancels an in-flight
-  summary or leaves the paused turn waiting for a manual `/compact`. Explicit stops, model switches
-  and transcript changes still invalidate the summary.
-
+- Automatic subscription/API switches now affect only the current session, not the global default model.
+- `/mods modules on|off` applies every listed ID or rejects the whole change. `/mods modules list` shows
+  actual runtime failures and pending reloads. A failure in one module no longer stops the others starting.
+- Linux runner probes use cgroup v2 CPU time where available instead of reporting other guests' load.
+  macOS and hosts without those counters keep their OS load average.
+- On Senpi `2026.12.14-5` only, the replay repair handles incomplete text and thinking blocks so follow-up
+  prompts can proceed without changing saved history.
+- Seven Herdr panels now refresh on Windows whole-folder notifications, including extended-length paths.
+- **A broken `modules.json` no longer loads every module or gets overwritten.** A truncated, invalid or unreadable
+  file used to load the full set silently, and the next `/mods modules` change replaced it. omo-mods now warns at
+  session start, loads the last working selection (or `lite` when there is none), and moves the broken file to
+  `modules.json.broken-<time>` before the next save. A missing file still means the full default.
 - **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
   `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
   only once the whole file has arrived, and says to run `gh auth login` when none works.
@@ -1097,7 +1128,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-mods upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/trac3r00/omo-mods/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/trac3r00/omo-mods/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/trac3r00/omo-mods/compare/v0.9.0...v0.10.0
 [0.8.1]: https://github.com/trac3r00/omo-mods/compare/v0.8.0...v0.8.1

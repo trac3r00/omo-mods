@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRecord } from "../usage/util.js";
+import { isRecord } from "../../shared/data.js";
 export class BotError extends Error {
     constructor(message) { super(message); this.name = "BotError"; }
 }

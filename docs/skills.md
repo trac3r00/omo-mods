@@ -68,36 +68,66 @@ Similar-sounding skills, and the line between them:
 | Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |
 | Recover project context or write project rules | `reorient` (journal and recap) or `init` (rules mode: Rules.md) | AGENTS.md (native `init-deep`), transcript search (native `coding-agent-sessions`) |
 | Audit an answer | `max-qa` (anti-bs mode: invented facts, order drift) | ordinary code review (native `review-work`), lint, or tests |
-| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt; `$max-build prompt <task>` runs Q's prompt alone) | a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
+| Implement and verify a finished deliverable | `max-build` (automatic or explicit; only explicit invocation composes Q's prompt; `$max-build prompt <task>` runs Q's prompt alone; a commit, PR or CI order finishes through `finish-pr`, work outliving the turn hands off to `watcher` or `orchestrations`, per `references/situations.md`) | a standalone fuzz harness (`max-test`), auditing claims (`max-qa`) |
 | Rework an existing project from the user's own past prompts in every agent: real intent, questioned decisions, a simpler project, proof | `max-build` master mode (`$max-build master [focus]`; gabriel's prompt verbatim plus an OmO adapter) | a new task (`max-build` prompt mode), a recap alone (`reorient`), a speed or size target alone (`max-fast`), a gated repair loop (`max-qa` checklist) |
+
+## Skill groups
+
+Every bundled skill belongs to exactly one group in
+[`skills/groups.json`](../skills/groups.json); the Catalog below shows which.
+All groups are installed by default, so nothing changes until a user opts out.
+
+| Group | Skills |
+| --- | --- |
+| `core` (always on) | build, test, QA, speed, PRs, project docs and context |
+| `operations` | Herdr, runners and child sessions, unattended supervision, model routing |
+| `productivity` | Mac apps, Office, chat, notes, saved logins, plain-language explanations |
+| `specialized` | explicit-only evaluation, hillclimbing and Claude artifact workflows |
+
+`/skills groups` shows the choice; `/skills groups off <group>`, `on <group>`,
+`only <group,...>` and `all` change it and sync at once (`/reload` applies the
+change to the running session). The choice lives in the omo-mods data
+directory (`manager/skill-groups.json`). Its effect on discovery and routing is
+real: an unedited bundled copy in a group that is off moves to the `/skills`
+disabled folder, so OmO, `$` completion and the TX router no longer see it,
+and turning the group back on moves that same copy back (then updates it as
+usual). Nothing is deleted. An edited copy stays active and is reported,
+because the user owns the edit; a skill the user disabled by hand stays
+disabled in either direction; a same-named skill of the user's is never
+touched. The specialized group includes both `build` and `tune` in `$max-eval`.
+
+When a skill's procedure hands off to a skill in another group, it names the
+fallback for when that group is off (for example max-build's
+`references/situations.md` Finish table).
 
 ## Catalog
 
 Each skill's routing line is the `description` in its `skills/<name>/SKILL.md`
-frontmatter; `explicit` means `disable-model-invocation: true`.
+frontmatter; `explicit` means `disable-model-invocation: true`. The group
+column matches `skills/groups.json`.
 
-| Skill | Invocation |
-| --- | --- |
-| `claude-design` | explicit |
-| `eli5` | auto |
-| `finish-pr` | auto |
-| `herdr` | auto |
-| `init` | auto |
-| `mac-apps` | auto |
-| `max-build` | auto |
-| `max-eval` | explicit |
-| `max-fast` | auto |
-| `max-qa` | auto |
-| `max-test` | auto |
-| `messenger` | auto |
-| `moffice` | auto |
-| `notes` | auto |
-| `optimize-omo-config` | auto |
-| `orchestrations` | auto |
-| `reorient` | auto |
-| `session-continuity` | auto |
-| `vaultwarden` | auto |
-| `watcher` | auto |
+| Skill | Invocation | Group |
+| --- | --- | --- |
+| `claude-design` | explicit | specialized |
+| `eli5` | auto | productivity |
+| `finish-pr` | auto | core |
+| `herdr` | auto | operations |
+| `init` | auto | core |
+| `mac-apps` | auto | productivity |
+| `max-build` | auto | core |
+| `max-eval` | explicit | specialized |
+| `max-fast` | auto | core |
+| `max-qa` | auto | core |
+| `max-test` | auto | core |
+| `messenger` | auto | productivity |
+| `moffice` | auto | productivity |
+| `notes` | auto | productivity |
+| `optimize-omo-config` | auto | operations |
+| `orchestrations` | auto | operations |
+| `reorient` | auto | core |
+| `session-continuity` | auto | operations |
+| `vaultwarden` | auto | productivity |
+| `watcher` | auto | operations |
 
 ## Relationship to init-deep
 
@@ -206,7 +236,7 @@ bun bench/skills/exec/run.ts calibrate   # executed-bench graders can still fail
 
 ## Maintenance
 
-Recheck this page when a skill is added, renamed, made explicit-only, or split
+Recheck this page when a skill is added, renamed, regrouped, made explicit-only, or split
 into references, and after an OmO update changes skill discovery. The installed
 binary's `/skills` output is authoritative for what actually loads; a file on
 disk can be shadowed by a custom copy in `~/.agents/skills`.
@@ -219,3 +249,9 @@ Retirement is automatic too: when a bundled skill disappears from this package,
 an unedited installed copy moves to the restorable `/skills` trash, while an
 edited copy is kept as user-owned and reported once. A copy in the OmO user root
 (`~/.omo/agent/skills`) is user-owned and never updated by the installer.
+
+`omo-mods skills health` reports what the installer will not fix for you, without changing a file: copies
+hidden by an earlier root (with both versions; a hidden copy newer than the active one is a problem) and
+descriptions whose `Not for (...)` boundary or `$skill` token names a skill that is not installed, such as a
+retired `session-finder`. Native skills are reported but never edited; the suggested fix depends on whether the
+copy is native, an unedited bundled copy (`omo-mods update`), an edited bundled copy, or yours.

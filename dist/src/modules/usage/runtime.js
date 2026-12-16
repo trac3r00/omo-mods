@@ -11,7 +11,7 @@ import { Ledger } from "./ledger.js";
 import { Analytics } from "./analytics.js";
 import { ExternalUsage } from "./external.js";
 import { publicSnapshot } from "./insights.js";
-import { writeJsonAtomic } from "./util.js";
+import { writeJsonAtomic } from "../../shared/data.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter, ROUTED_PROVIDERS } from "./pool.js";
 import { renderDashboard } from "./render.js";
 import { UsageStore } from "./store.js";

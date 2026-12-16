@@ -1,4 +1,4 @@
-import { errorText } from "../modules/usage/util.ts";
+import { errorText } from "./data.ts";
 
 export type Feature = "steering" | "server-pause" | "control" | "herdr" | "aside" | "aside-app";
 

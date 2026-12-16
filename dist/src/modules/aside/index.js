@@ -7,13 +7,9 @@ import { health } from "../../shared/health.js";
 import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.js";
 import { safeTimeout } from "../../shared/timers.js";
 import { processAlive } from "../herdr/runtime.js";
-import { errorText, isRecord, readJson, writeJsonAtomic } from "../usage/util.js";
+import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { AsideRepl, asideAccountDir, asideMcpServer, bringAsideForward, ensureProvider, pointAsideAtOmo, restoreAsideModels, setAsideMcpServer } from "./aside-app.js";
 import { asideCompat, describeCompat } from "./compat.js";
-import { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } from "./mcp.js";
-import { decideDream, HandoffSession } from "./handoff.js";
-import { AssistantCache } from "./openai.js";
-import { startProviderServer } from "./server.js";
 const DEFAULT_PORT = 47_951;
 const CLOSE_GRACE_MS = 30_000;
 const COMPAT_DELAY_MS = 5_000;
@@ -98,6 +94,8 @@ async function withRepl(fn) {
     }
 }
 async function mcpCommand(words, ctx) {
+    // The MCP server code (and the chat transcript reader under it) is loaded on the first /aside mcp, not at startup.
+    const { readMcpConfig, SERVER_NAME, TOOLS, writeMcpConfig } = await import("./mcp.js");
     const dataDir = extensionDataDir(ctx.agentDir);
     const [action = "status", ...rest] = words;
     if (action === "install") {
@@ -192,6 +190,8 @@ export default function asideModule(pi) {
             throw new Error(`this OmO build lacks what the handoff needs (${health.all().find((c) => c.feature === "aside")?.detail}); see /mods health`);
         starting = true;
         try {
+            // The handoff, OpenAI translation and provider server are loaded on the first handoff, not at startup.
+            const [{ decideDream, HandoffSession }, { AssistantCache }, { startProviderServer }] = await Promise.all([import("./handoff.js"), import("./openai.js"), import("./server.js")]);
             mkdirSync(dataDir, { recursive: true, mode: 0o700 });
             const port = Number(process.env.OMO_ASIDE_PORT ?? DEFAULT_PORT);
             const secret = token(dataDir);

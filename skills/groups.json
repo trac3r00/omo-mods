@@ -1,0 +1,22 @@
+{
+	"core": {
+		"label": "Core",
+		"summary": "Build, test, QA, speed, PRs, project docs and context. Always installed.",
+		"skills": ["finish-pr", "init", "max-build", "max-fast", "max-qa", "max-test", "reorient"]
+	},
+	"operations": {
+		"label": "Operations",
+		"summary": "Herdr panes and processes, runners and child sessions, unattended supervision, model routing.",
+		"skills": ["herdr", "optimize-omo-config", "orchestrations", "session-continuity", "watcher"]
+	},
+	"productivity": {
+		"label": "Productivity",
+		"summary": "Mac apps, Office files, chat, notes, saved logins and plain-language explanations.",
+		"skills": ["eli5", "mac-apps", "messenger", "moffice", "notes", "vaultwarden"]
+	},
+	"specialized": {
+		"label": "Specialized",
+		"summary": "Explicit-only workflows: evaluations, hillclimbing and Claude artifacts.",
+		"skills": ["claude-design", "max-eval"]
+	}
+}

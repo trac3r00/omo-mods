@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, SessionEntry } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 import { LearningStore, type Observation, type Proposal } from "./store.ts";
 
 const USAGE = "/learn [review | outcome <pass|fail> <tool-result-entry-id> | <exact output excerpt> | <task> | <lesson> | acknowledge <id> | dismiss <id>] (record is also accepted)";

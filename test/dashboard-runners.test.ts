@@ -9,7 +9,7 @@ import type { RemoteSession, RunnerStatus } from "../src/modules/runner/remote.t
 import { rosterRunners } from "../src/modules/dashboard/roster.ts";
 import { applyRunnerRequest, canPullRunner, parseRunnerRequest } from "../src/modules/dashboard/runner-requests.ts";
 import { handlePanelRequest, PanelRequests } from "../src/modules/dashboard/requests.ts";
-import { readJson } from "../src/modules/usage/util.ts";
+import { readJson } from "../src/shared/data.ts";
 import { parseProbe, PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
 import { trackedRemoteCommand } from "../src/modules/runner/launch.ts";
 import * as fs from "node:fs";

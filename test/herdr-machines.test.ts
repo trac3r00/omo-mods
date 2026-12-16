@@ -282,8 +282,9 @@ function makeFakeHost(opts: {
 		},
 		loadMachines() {
 			const helper = stripModule("omo-machines/machines.js");
+			const store = stripModule("omo-machines/store.js");
 			const main = stripModule("omo-machines/main.js");
-			const Cls = runInNewContext(`${helper}\n${main}\nOmoMachines`, { ...stubs }) as new () => any;
+			const Cls = runInNewContext(`${helper}\n${store}\n${main}\nOmoMachines`, { ...stubs }) as new () => any;
 			const v = new Cls();
 			v.init(opts.props ?? {}, cx);
 			return v;

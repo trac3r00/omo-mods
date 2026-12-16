@@ -1,4 +1,5 @@
-import { isRecord, num, safeLabel } from "../util.js";
+import { isRecord, num } from "../../../shared/data.js";
+import { safeLabel } from "../util.js";
 export const WHAM_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 export function windowKindForSeconds(seconds) {
     if (seconds === undefined)

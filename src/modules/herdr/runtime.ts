@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { isRecord, readJson, writeJsonAtomic } from "../usage/util.ts";
+import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { type ClientProbe, classifySample, clientSockets, type FreezeEvent, freezeSummary, keepsWindowOpen, parseNetstat, recoverClient, stuckHelpers } from "./freeze.ts";
 
 const run = promisify(execFile);

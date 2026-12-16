@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@code-yeongyu/senpi";
-import { isRecord } from "../usage/util.ts";
+import { isRecord } from "../../shared/data.ts";
 
 // Codemode reports a failed run in details. Nested tool failures can be handled by the cell.
 export function evalErrorFlag(event: Pick<ToolResultEvent, "toolName" | "input" | "details" | "isError">): ToolResultEventResult | undefined {

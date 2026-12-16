@@ -1,6 +1,6 @@
 import { statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { readJson, writeJsonAtomic } from "../usage/util.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir } from "./config.js";
 import { todoProgress } from "./log.js";
 import { agentLabel } from "./render.js";

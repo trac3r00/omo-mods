@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 import { findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.ts";
+import { excludedSkills, readGroupManifest } from "./skill-groups.ts";
 import type { ProvenanceEntry, SkillCandidate, SkillManager, SkillOrigin } from "./skills.ts";
 
 const run = promisify(execFile);
@@ -240,11 +241,19 @@ export interface BundledSync {
 	retired: string[];
 	/** Edited or unprovable copies of retired skills, kept once as user-owned and reported. */
 	retained: string[];
+	/** Unedited copies in groups turned off, moved to the disabled folder. */
+	parked: string[];
+	/** Parked copies whose group was turned back on, moved back into place. */
+	unparked: string[];
+	/** Edited copies in groups turned off, left active because the user owns the edit. */
+	held: string[];
 }
 
 /**
  * Installs missing bundled skills and refreshes unedited ones. A bundled skill never shadows a same-named
  * skill, except one declaring `omo-mods: overrides-native`, which only yields to copies the user owns.
+ * Skills in groups the user turned off are not installed, and unedited copies of them are parked in the
+ * disabled folder; a copy the user disabled stays disabled.
  */
 export function installBundledSkills(manager: SkillManager, packageRoot: string = extensionPackageRoot(), memo?: HashMemo & { save?(): void }): BundledSync {
 	try {
@@ -255,15 +264,42 @@ export function installBundledSkills(manager: SkillManager, packageRoot: string 
 }
 
 function syncBundledSkills(manager: SkillManager, packageRoot: string, memo: HashMemo | undefined): BundledSync {
-	const result: BundledSync = { installed: [], updated: [], outdated: [], retired: [], retained: [] };
+	const result: BundledSync = { installed: [], updated: [], outdated: [], retired: [], retained: [], parked: [], unparked: [], held: [] };
 	const custom = manager.roots().find((r) => r.origin === "custom");
 	const shipped = bundledSkills(packageRoot, memo);
 	if (!custom) return result;
 	const present = manager.list();
 	const imports = manager.provenance();
+	const excluded = excludedSkills(readGroupManifest(packageRoot), manager.groupChoice());
+	const disabledPath = (name: string): string => join(manager.disabledDir(custom.origin), name);
 	let changed = false;
 	for (const bundled of shipped) {
 		const target = join(custom.path, bundled.name);
+		const off = disabledPath(bundled.name);
+		const entry = imports[target];
+		if (excluded.has(bundled.name)) {
+			if (!occupied(target)) continue;
+			const state = bundledState(entry, target, bundled, memo);
+			if (state === "foreign") continue;
+			if (state === "outdated" || occupied(off)) {
+				result.held.push(bundled.name);
+				continue;
+			}
+			manager.setEnabled(target, false);
+			imports[target] = { source: BUNDLED_SOURCE, importedAt: entry?.importedAt ?? Date.now(), hash: state === "update" ? entry?.hash : bundled.hash, parked: true };
+			result.parked.push(bundled.name);
+			changed = true;
+			continue;
+		}
+		if (entry?.parked) {
+			const { parked: _parked, ...unparked } = entry;
+			imports[target] = unparked;
+			changed = true;
+			if (!occupied(target) && occupied(off)) {
+				manager.setEnabled(off, true);
+				result.unparked.push(bundled.name);
+			}
+		}
 		if (occupied(target)) {
 			const state = bundledState(imports[target], target, bundled, memo);
 			if (state === "record-hash") {
@@ -278,6 +314,7 @@ function syncBundledSkills(manager: SkillManager, packageRoot: string, memo: Has
 			}
 			continue;
 		}
+		if (occupied(off)) continue;
 		const shadowed = present.some((skill) => {
 			if (!skill.enabled || skill.name !== bundled.name) return false;
 			if (!bundled.overridesNative) return true;
@@ -296,6 +333,7 @@ function syncBundledSkills(manager: SkillManager, packageRoot: string, memo: Has
 		const name = basename(target);
 		if (shippedNames.has(name)) continue;
 		if (!occupied(target)) {
+			if (entry.parked && occupied(disabledPath(name))) result.retained.push(name);
 			delete imports[target];
 			changed = true;
 			continue;
