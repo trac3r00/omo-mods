@@ -25,52 +25,52 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `max-build` | 2.8.0 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
-| `max-qa` | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
-| `max-test` | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
-| `max-fast` | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
-| `build-eval` | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
-| `hillclimb` | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
+| [`max-build`](../skills/max-build/SKILL.md) | 2.8.0 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
+| [`max-qa`](../skills/max-qa/SKILL.md) | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
+| [`max-test`](../skills/max-test/SKILL.md) | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
+| [`max-fast`](../skills/max-fast/SKILL.md) | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
+| [`build-eval`](../skills/build-eval/SKILL.md) | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
+| [`hillclimb`](../skills/hillclimb/SKILL.md) | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
 
 ## Planning, delegation and project context
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `orchestrations` | 1.1.0 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
-| `watcher` | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
-| `reorient` | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
-| `init` | 1.0.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (all 4 modes) |
+| [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.0 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
+| [`watcher`](../skills/watcher/SKILL.md) | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
+| [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
+| [`init`](../skills/init/SKILL.md) | 1.0.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (all 4 modes) |
 
 ## Agents, sessions and Herdr
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `herdr` | 1.3.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes. | routing |
-| `session-continuity` | 1.0.0 | auto | Opens an OmO desktop thread in a CLI, or creates, lists and resumes Herdr task checkouts. | routing |
-| `optimize-omo-config` | 1.1.0 | auto | Inventories real model access and drafts evidence-backed OmO routing proposals. | routing |
+| [`herdr`](../skills/herdr/SKILL.md) | 1.3.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes. | routing |
+| [`session-continuity`](../skills/session-continuity/SKILL.md) | 1.0.0 | auto | Opens an OmO desktop thread in a CLI, or creates, lists and resumes Herdr task checkouts. | routing |
+| [`optimize-omo-config`](../skills/optimize-omo-config/SKILL.md) | 1.1.0 | auto | Inventories real model access and drafts evidence-backed OmO routing proposals. | routing |
 
 ## Git and pull requests
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `finish-pr` | 0.3.0 | auto | Commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. Mode `cleanup` removes only the worktrees and branches you approve (formerly `cleanup-worktrees`). | routing |
+| [`finish-pr`](../skills/finish-pr/SKILL.md) | 0.3.0 | auto | Commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. Mode `cleanup` removes only the worktrees and branches you approve (formerly `cleanup-worktrees`). | routing |
 
 ## Mac, apps and messaging
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `mac-apps` | 1.1.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
-| `moffice` | 1.1.3 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files via AppleScript. | routing |
-| `messenger` | 1.0.0 | auto | Reads and replies on Slack, Discord and KakaoTalk; sends only after your approval. | routing |
-| `claude-design` | 0.3.0 | explicit | Creates or revises Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. | - |
+| [`mac-apps`](../skills/mac-apps/SKILL.md) | 1.1.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
+| [`moffice`](../skills/moffice/SKILL.md) | 1.1.3 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files via AppleScript. | routing |
+| [`messenger`](../skills/messenger/SKILL.md) | 1.0.0 | auto | Reads and replies on Slack, Discord and KakaoTalk; sends only after your approval. | routing |
+| [`claude-design`](../skills/claude-design/SKILL.md) | 0.3.0 | explicit | Creates or revises Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. | - |
 
 ## Knowledge, credentials and explaining
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| `notes` | 1.0.0 | auto | Answers from a configured Notion workspace (`notion` mode) or Obsidian vault (`obsidian` mode). Formerly `notion` and `obsidian-vault`. | routing |
-| `vaultwarden` | 1.1.0 | auto | Unlocks a Vaultwarden or Bitwarden vault with `bw` and signs in with a saved login. | routing |
-| `eli5` | 1.1.1 | auto | Explains a topic, code or an error for a named audience (age, grade, role, family). | routing |
+| [`notes`](../skills/notes/SKILL.md) | 1.0.0 | auto | Answers from a configured Notion workspace (`notion` mode) or Obsidian vault (`obsidian` mode). Formerly `notion` and `obsidian-vault`. | routing |
+| [`vaultwarden`](../skills/vaultwarden/SKILL.md) | 1.1.0 | auto | Unlocks a Vaultwarden or Bitwarden vault with `bw` and signs in with a saved login. | routing |
+| [`eli5`](../skills/eli5/SKILL.md) | 1.1.1 | auto | Explains a topic, code or an error for a named audience (age, grade, role, family). | routing |
 
 ## Origin
 
