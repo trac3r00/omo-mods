@@ -10,6 +10,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- On Senpi 2026.12.14-5, a missing text or thinking field could interrupt turn completion and block
+  the next prompt. The `replay-history` hotfix covers the terminal, worker and standalone AI modules.
+  Restart an already-running OmO process and resume the session to load the patched engine.
+
 ## [0.10.1] - 2026-12-14
 
 ### Added
