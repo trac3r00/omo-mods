@@ -1,9 +1,9 @@
 # omo-mods Intelligence
 
 Intelligence replaces the native behavioral core with shared omo-mods rules
-on every model. Six profiles add model-specific instructions:
+on every model. Seven profiles add model-specific instructions:
 Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
-GPT-6.3 Astra and Gemini 4 Neon.
+Codex, GPT-6.3 Astra and Gemini 4 Neon.
 It loads automatically in the default `full` profile, including when no
 `modules.json` exists. It changes neither the installed OmO engine nor model routing.
 
@@ -26,8 +26,9 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | `claude-fable-5-2.md` | Fable 5.2 and Mythos 5.2: work through ordinary obstacles, leave deliberate blockers alone, brief subagents honestly |
 | `claude-sonnet-5-5.md` | Sonnet 5.5: finish multipart work, add nothing unrequested, run a real check |
 | `claude-haiku-5-5.md` | Haiku 5.5: the Sonnet rules plus current-fact checks, no leaked answers, no reasoning in replies |
-| `gpt-6.3-astra.md` | Astra 6.3: persist within scope, stop at warnings and boundaries, switch paths after repeated failure |
-| `gemini-4-neon.md` | Neon: validate dependencies, use declared tools, adapt after failures, check facts past its cutoff |
+| `codex.md` | Codex: trace the behavior, protect local edits, verify negative cases and revise on feedback |
+| `gpt-6.3-astra.md` | Astra 6.3: same packaged guidance as Codex, independently overridable |
+| `gemini-4-neon.md` | Neon: check prerequisites, distinguish pending from complete and ground claims in returned results |
 
 Each nonblank file **replaces** that layer. Delete it or leave it blank to
 restore the packaged text. Files are read when the extension loads, never
@@ -351,10 +352,25 @@ The bench's verdict is a tie: neither arm lost a task. Version 6 used about
 directions, so the 7% total is within run-to-run noise. Neon is still
 unmeasured.
 
+## Version 7: continuing a task
+
+The common layer distinguishes a continuation from a new topic. It treats TX's
+brief as advice, never approval. Claude Opus checks claims and handoffs, Fable
+distinguishes operational failures from denied actions, Sonnet tracks coverage
+across callers and Haiku checks the evidence for each step. Codex follows the
+change through the diff and user-visible checks. Neon verifies tool results
+before using them as inputs. These are original OmO instructions informed by
+[Claude](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices),
+[Codex](https://developers.openai.com/codex/prompting) and
+[Gemini](https://ai.google.dev/docs/prompt_best_practices) guidance.
+
+Codex IDs such as `codex-mini-latest` and `openai/gpt-5.3-codex` select
+`codex.md`. A provider name alone does not activate this profile.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
-`bun bench/intelligence.ts` compares the three native and Intelligence previews
+`bun bench/intelligence.ts` compares native and Intelligence previews for each profile
 with the local OmO CLI, disposable agent directories and synthetic models.
 It makes no inference requests. Prompt size estimates do not measure answer
 quality, latency or billed usage.

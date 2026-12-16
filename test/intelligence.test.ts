@@ -43,6 +43,9 @@ test.each(["full", "lite"] as const)("Intelligence follows the %s profile and re
 test("profiles follow provider aliases and reject neighboring versions", () => {
 	expect(profileFor({ id: "cpa/Claude-Opus-5.5" })).toBe("claude-opus-5-5");
 	expect(profileFor({ id: "proxy", upstreamModelId: "gpt-6.3-astra-fast" })).toBe("gpt-6.3-astra");
+	expect(profileFor({ id: "proxy", upstreamModelId: "openai/gpt-5.3-codex" })).toBe("codex");
+	expect(profileFor({ id: "codex-mini-latest" })).toBe("codex");
+	expect(profileFor({ id: "not-codex", provider: "openai-codex" })).toBeUndefined();
 	expect(profileFor({ id: "google/gemini-4-neon" })).toBe("gemini-4-neon");
 	expect(profileFor({ id: "anthropic/claude-fable-5.2" })).toBe("claude-fable-5-2");
 	expect(profileFor({ id: "proxy", upstreamModelId: "claude-mythos-5-2-20261201" })).toBe("claude-fable-5-2");

@@ -10,6 +10,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Changed
+
+- Intelligence v7 revises Claude, Codex/Astra and Gemini Neon guidance for follow-ups,
+  tool results and verification. Explicit Codex model IDs now support `codex.md`.
+
 ### Fixed
 
 - **Over-budget context after compaction.** When an older completed answer alone exceeds the

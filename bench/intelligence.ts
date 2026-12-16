@@ -56,13 +56,14 @@ if (import.meta.main && process.argv[2] === "--quality") {
 } else if (import.meta.main) {
 	const root = mkdtempSync(join(tmpdir(), "omo-intelligence-"));
 	try {
+		const previewModels = [...models, "codex"];
 		mkdirSync(join(root, "agent/omo-mods"), { recursive: true });
 		mkdirSync(join(root, "fixture"));
 		writeFileSync(join(root, "fixture/SKILL.md"), "---\nname: fixture\ndescription: INTELLIGENCE_SKILL_FIXTURE\n---\nRead only.\n");
 		writeFileSync(join(root, "agent/models.json"), JSON.stringify({ providers: { fixture: {
-			baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "fixture", models: models.map(id => ({ id })),
+			baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "fixture", models: previewModels.map(id => ({ id })),
 		} } }));
-		for (const model of models) {
+		for (const model of previewModels) {
 			const native = await preview(root, model, false);
 			const intelligence = await preview(root, model, true);
 			console.log(JSON.stringify({ model, native, intelligence, savedBytes: native.bytes - intelligence.bytes }));
