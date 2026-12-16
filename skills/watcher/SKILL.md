@@ -9,24 +9,24 @@ metadata:
 
 # Watcher
 
-Keep OmO responsible for the user's existing objective while the user is away,
-and keep every OmO session on this machine and its managed runners moving toward
-a verified result. Do not turn ordinary engineering choices into a queue of
-questions. A fix that works is not finished here until it is a branch, a PR, and
-a CI verdict.
+While the user is away, keep their existing objective moving, along with every
+OmO session on this machine and its managed runners, toward a verified result.
+Ordinary engineering choices get decided and recorded, not queued as questions.
+A fix counts as done only once it's a branch, a PR, and a CI verdict.
 
-This skill changes how the agent works and reports; it does not disable the
-host's approval controls or grant new authority.
+This changes how the agent works and reports. It doesn't disable the host's
+approval controls or grant any new authority.
 
 ## Activate
 
-Use when the user explicitly invokes `$watcher`, delegates continuation while
-away, or asks to watch, audit, or keep all OmO sessions running. Take the
-current task, latest corrections, accepted plan, and existing authorizations as
-the scope. Do not invent another project if no objective exists.
+Use on `$watcher`, when the user delegates continuation while away, or when
+they ask to watch, audit, or keep all OmO sessions running. The scope is the
+current task, the latest corrections, the accepted plan, and authorizations
+already given. If no actionable objective exists, say so and start nothing
+speculative.
 
-State a short receipt in ordinary output, as plain text (never a `>` quote: OmO
-draws quotes in the same grey as thinking, so they read as unfinished):
+Post this receipt as plain text, never a `>` quote (OmO draws quotes in the same
+grey as thinking, so they read as unfinished). Don't ask for confirmation:
 
 ```text
 Watcher active: I will finish [objective] within [scope]. I will choose
@@ -34,51 +34,44 @@ reversible defaults, record decisions here, and leave approval-only actions
 pending while completing everything independent of them.
 ```
 
-Do not ask the user to confirm this receipt. If no actionable objective exists,
-state that plainly and do not start speculative work.
+## Ledger
 
-## Establish the working state
+Inspect the existing plan, todo list, working changes, running jobs, and project
+instructions. Leave other agents' and the user's changes intact.
 
-Inspect the existing plan, todo list, working changes, running jobs, and
-relevant project instructions. Keep other agents' and the user's changes intact.
+Register multi-turn work with `create_goal` (close it with `update_goal`) and
+track steps with `todo`; for a checkpointed loop use the native `ulw-loop` skill.
+Keep exactly one ledger: the project's existing work log, else
+`.omo/handoff/current.md` if it already holds state, else `.omo/watcher/state.md`
+from [the template](assets/state-template.md). Don't overwrite another task's
+checkpoint.
 
-For work that spans turns, register it with `create_goal` (close with
-`update_goal`) and track steps with `todo`; for a checkpointed loop, follow the
-native `ulw-loop` skill instead of re-inventing one. Keep one
-concise ledger in the project's existing work log. When none exists, reuse
-`.omo/handoff/current.md` if it already holds state; otherwise write
-`.omo/watcher/state.md` from [the template](assets/state-template.md). Never
-maintain two ledgers.
+The ledger records the objective and its observable completion condition,
+in-scope changes and current authorizations, protected files, live sessions,
+budgets and exclusions, completed work with evidence, active jobs with their
+handles and resume conditions, and chosen defaults with pending approval-only
+branches. Leave out credentials and private material the log doesn't need.
 
-Record:
+## Discover
 
-- objective and observable completion condition;
-- in-scope changes and current user authorizations;
-- protected files, live sessions, budgets, and explicit exclusions;
-- completed work and evidence, not just intended steps;
-- active jobs and their actual handles/resumption conditions;
-- chosen defaults, reversible changes, and pending approval-only branches.
-
-Do not overwrite another task's checkpoint. Do not include credentials or
-private source material that the work log does not need.
-
-## Discover sessions
-
-Start with one read-only scan:
+One read-only scan per wake:
 
 ```sh
 python3 <this-skill>/scripts/watcher_scan.py --json
 ```
 
-The scan covers every configured directory, not the current one: it intersects
-the process table with the OmO session store, adds Herdr's agent list, and merges
-every configured runner through `omo-mods runner status --json`. It never stops,
-prompts, or edits a session. Its JSON is the evidence base; use `--json` before
-quoting numbers, because the human table is a summary.
+It covers every configured directory, not just this one. It intersects the
+process table with the OmO session store, adds Herdr's agent list, and merges
+each runner from `omo-mods runner status --json`. It never stops, prompts, or
+edits a session. Quote numbers from `--json`; the human table is a summary.
+Exit 0 means the scan ran, and unhealthy sessions are data. Every entry in
+`warnings` names an inventory it couldn't read.
 
-[references/discovery.md](references/discovery.md) has the exact commands, output
-shapes, store layout, and known limits (Linux-only runner probe, directory-level
-Herdr attribution). Read it when a session is missing or a state looks wrong.
+If `warnings` names a missing inventory, its sessions are unverified even
+when every visible row is healthy. Use the fallbacks in
+[references/discovery.md](references/discovery.md) (exact commands, output
+shapes, store layout, Linux-only runner probe, directory-level Herdr
+attribution) before saying all is well.
 
 ## Triage
 
@@ -94,38 +87,34 @@ Herdr attribution). Read it when a session is missing or a state looks wrong.
 | `unknown` | live process with no readable transcript | inspect the process or pane; do not kill it |
 | `archived` / `saved` | older transcript, or a finished runner run | ignore unless the user names it |
 
-`herdrAttention` lists Herdr agents whose status is `blocked` or `unknown`; read
-those panes first. A `criticalHint` only means the title contains destructive
-wording, not that approval was given.
+Read the panes listed in `herdrAttention` (Herdr status `blocked` or `unknown`)
+first. A `criticalHint` only means the title contains destructive wording. It is
+not an approval.
 
-Confirm before acting: `herdr pane read <pane> --source recent-unwrapped
---lines 120` for a host pane, `omo-mods runner status` plus `herdr pane read`
-for a runner pane. Never act on a directory-level attribution alone when two
-panes share that directory.
+Confirm on the real surface before acting: `herdr pane read <pane> --source
+recent-unwrapped --lines 120` for a host pane, or `omo-mods runner status` plus
+`herdr pane read` for a runner pane. When two panes share a directory, the
+attribution is directory-level only, so read each pane.
 
-## Keep work moving
-
-For each uncertainty, choose the appropriate branch:
+## Decide without asking
 
 | Situation | Action while the user is away |
 | --- | --- |
-| Repository, documentation, tests, or memory can answer it | Inspect the evidence and proceed. |
-| Reversible engineering choice within scope | Choose the option best supported by conventions, record the assumption and reversal path, and implement it. |
-| Missing preference with a reasonable reversible default | Use the default; report it as a decision, not a question requiring a reply. |
-| Reversible session blocker (stall, orphan, provider retry) | Read the pane, retry or resume the same session, and record the evidence. |
-| One dependency is unavailable | Finish all independent branches, preserve progress, and report that dependency precisely. |
-| Existing job will produce the answer | Subscribe to its completion/state event, retain the handle, and work on independent tasks. Yield only when the event is the next needed input. |
-| Action needs new authorization, identity, login, or irreversible user choice | Leave that action pending and continue everything that does not depend on it. |
-| No independent work or observable resumption channel remains | Deliver the completed work and a precise blocker ledger; do not fabricate completion or keep an idle retry loop running. |
+| Repository, docs, tests, or memory can answer it | Inspect the evidence and proceed. |
+| Reversible engineering choice within scope | Pick the option conventions support best, record the assumption and reversal path, implement it. |
+| Missing preference with a reasonable reversible default | Use the default; report it as a decision, not a question. |
+| Reversible session blocker (stall, orphan, provider retry) | Read the pane, retry or resume the same session, record the evidence. |
+| One dependency is unavailable | Finish all independent branches, keep progress, name that dependency. |
+| An existing job will produce the answer | Subscribe to its completion event, keep the handle, work on independent tasks. Yield only when that event is the next needed input. |
+| Action needs new authorization, identity, login, or an irreversible choice | Leave it pending; continue everything that doesn't depend on it. |
+| No independent work or observable resume channel remains | Deliver completed work and a precise blocker ledger. No fake completion, no idle retry loop. |
 
-Clearing a reversible blocker is in scope: retry a provider or session error on
-the same session after checking quota and auth; resume an unfinished session;
-answer a question when the user's existing instruction covers that exact choice;
-repair a repository-local environment inside the branch it belongs to; create
-branches, worktrees, commits, and PRs; run tests and CI.
+Check quota and auth before retrying an unfinished session. Answer only
+questions the user's instruction covers exactly. Keep environment repairs
+inside the assigned branch. Worktrees, commits, pushes, PRs and CI stay
+within the authorization for this project.
 
-These stay pending, in plain text, without asking a question while the user is
-away:
+Pending, recorded in plain text, no question asked:
 
 - destructive or irreversible actions: deleting branches, worktrees, data, or
   another person's work; force-pushes; rewriting history;
@@ -134,72 +123,73 @@ away:
 - messaging people or changing access on their behalf;
 - resuming a session the user paused, or overriding `/pause`, watchdog, or
   spending limits;
-- repairing runner infrastructure the user did not ask about.
+- repairing runner infrastructure the user didn't ask about.
 
-Do not call `ask_user_question` (or any equivalent interactive question tool) for ordinary decisions during this mode. Write the decision or
-pending item in plain text instead. A higher-priority mandatory permission
-mechanism still applies; never bypass or auto-approve it.
+Don't call `ask_user_question` (or any interactive question tool) for ordinary
+decisions in this mode. A higher-priority mandatory permission prompt still
+applies; never bypass or auto-approve it.
 
-Unattended mode is not blanket authorization to publish, deploy, commit, merge,
-purchase, send messages, change accounts, expose private notes, install software,
-or stop somebody else's sessions. Use only authorizations already present for
-the particular action and target. Where approval is already explicit, do not ask
-for it again solely because the user is away. Do not reassign consequential
-product or business decisions to an invented stakeholder; take the latest
-explicit instruction and isolate an unresolvable conflict in the pending ledger.
+Being away isn't blanket authorization to publish, deploy, commit, merge,
+purchase, message, change accounts, expose private notes, install software, or
+stop someone else's sessions. Use only authorizations already given for that
+action and target. Where approval is already explicit, don't ask again just
+because the user is away. Don't hand a consequential product decision to an
+invented stakeholder: follow the latest explicit instruction and put an
+unresolvable conflict in the pending list.
 
-`references/runbook.md` gives the per-failure playbook, including the stop
-condition for each.
+[references/runbook.md](references/runbook.md) has the per-failure playbook with
+each stop condition.
 
 ## Execute and verify
 
-Keep scope, evidence, and the stop condition together. Reproduce reported bugs,
-make the smallest correct change, and validate through the real entry point.
-Mark tasks complete only when their checks support completion. Treat an unknown,
-skipped, blocked, or stale check as such.
+Reproduce reported bugs, make the smallest correct change, and validate through
+the real entry point. Mark a task complete only when its checks support it. An
+unknown, skipped, blocked, or stale check is reported as exactly that.
 
-Use subagents only for independent work the host permits. Collect their results,
-check their claims, and integrate their changes before calling the task complete.
-Do not spawn a child or open an agent with a Herdr space merely to wait or check:
-when watching a condition, build, PR, or session state, write a lightweight check
-script and watch it through `tool.monitor`.
+Subagents only for independent work the host permits. Check their claims and
+integrate their changes before calling anything complete. Never spawn a child or
+open an agent with a Herdr space just to wait or check; for a condition, build,
+PR, or session state, write a lightweight check script and watch it with
+`tool.monitor`.
 
-Respect the user's pause, cancellation, runtime limits, and spending limits.
-Watcher does not override `/pause`, disable a watchdog, resume a stopped session,
-or authorize unlimited provider retries. For rate limits, outages, and failed
-jobs, use the host's supported recovery mechanisms; do not silently switch to a
-paid account or weaker model to keep activity going.
+Respect pause, cancellation, runtime, and spending limits. Watcher doesn't
+override `/pause`, disable a watchdog, resume a stopped session, or authorize
+unlimited retries. For rate limits, outages, and failed jobs use the host's own
+recovery; never silently switch to a paid account or weaker model to keep
+activity going.
 
 ## Every fix becomes a PR
 
-No fix is finished on a working tree. The sequence is fixed:
+If a delivery step lacks permission, record it as pending. Do not perform
+it or claim the fix shipped. Use the repository's permitted Git and forge
+tools for the operations below.
 
-1. Branch from the remote default branch, never from unrelated local work:
+1. Branch from the remote default, never from unrelated local work:
    `git fetch origin && git switch -c watcher/<topic>-<short-id> origin/<default>`.
-2. Bring only in-scope changes. For runner work run
+2. Bring only in-scope changes. For runner work, run
    `omo-mods runner pull <repo> --to <runner>` and apply `changes.patch` and
-   `untracked.tgz` on that branch; never on the base checkout.
-3. Run the project's own checks (`package.json` scripts, or the commands in its
-   instructions). A proposed or skipped check is not a pass.
-4. Commit only the files in scope, with the evidence in the message body.
-5. Push the branch and open a PR:
+   `untracked.tgz` on that branch, never on the base checkout.
+3. Run the project's own checks (`package.json` scripts or the commands in its
+   instructions). A proposed or skipped check isn't a pass.
+4. Commit only in-scope files, with the evidence in the message body.
+5. Push and open the PR:
    `gh pr create --base <default> --head <branch> --title ... --body ...`.
-6. Watch CI to a verdict without sleeping in the turn:
+6. Verify the exact head with the project's configured checks. Where CI is
+   private, use its result and local checks, not a hosted dispatch. Where
+   hosted checks are enabled and permitted, watch them in the background:
    `tool.monitor({ command: "gh pr checks <n> --watch --fail-fast", filter: ... })`
-   or an equivalent background watch. Fix failures within the same branch, at
-   most three rounds, then leave the PR and its failing check in the ledger.
-7. Never merge, never force-push, never push to the base branch, never approve
-   your own PR.
+   or an equivalent background watch. Fix failures on the same branch, at most
+   three rounds, then leave the PR and its failing check in the ledger.
+7. Never merge, force-push, push to the base branch, or approve your own PR.
 
-If `gh` is not authenticated or the remote is missing, do not invent a PR: leave
-the branch and the exact missing prerequisite in the ledger.
-[references/pr-ci.md](references/pr-ci.md) carries the full command set, branch
-naming, and the runner-specific delivery path.
+A pending watch is not a verdict. If `gh` isn't authenticated or the remote
+is missing, leave the branch and the exact missing prerequisite in the ledger;
+never invent a PR URL. [references/pr-ci.md](references/pr-ci.md) has the full
+command set, branch naming, and the runner delivery path.
 
-## Plain-text reporting
+## Report in plain text
 
-Use short, actionable statements rather than unattended questionnaires, written
-as plain lines (not `>` quotes and not code blocks):
+Plain lines, not `>` quotes or code blocks in the actual report:
 
 ```text
 Decision: used [choice] because [evidence]. Reversible by [step].
@@ -208,15 +198,14 @@ External wait: [handle] resumes on [event]. Completed [other work] meanwhile.
 Blocked branch: [failure and evidence]. Remaining dependency: [specific input or capability]. No independent work remains for this branch.
 ```
 
-Keep one ledger row per session: id, directory, runner, state, action, evidence,
-PR, CI verdict, pending approval, timestamp. Update a row only when its state
-changes. Avoid repeating the same pending question on every wake. Never describe
-an unapproved action as already done.
+One ledger row per session: id, directory, runner, state, action, evidence, PR,
+CI verdict, pending approval, timestamp. Update a row only when its state
+changes, don't repeat the same pending item on every wake, and never describe an
+unapproved action as done.
 
 ## Cadence
 
-One scan per wake, then act on the newest evidence. Subscribe before waiting,
-from an `eval` cell:
+Subscribe before waiting, from an `eval` cell:
 
 - OmO sessions: `tool.monitor({ type: "rpc", target: "all", description })`
   reports every session's status change (`children` for your own spawns).
@@ -225,32 +214,27 @@ from an `eval` cell:
 - Child tasks deliver their result on their own; don't poll `task_output`.
 - CI: the `gh pr checks --watch` monitor above.
 
-Never a fixed sleep or a foreground poll loop.
-
-Batch independent reads and scans in one call; act on one session at a time. A
-second full scan is warranted only after taking an action or when a watched
-event fires. Cheaper checks (`herdr pane read`, `gh pr checks`) answer the
-common follow-up questions.
+No fixed sleeps or foreground poll loops. Batch independent reads in one call and
+act on one session at a time. Rescan only after taking an action or when a
+watched event fires; `herdr pane read` and `gh pr checks` answer most follow-ups.
 
 ## Finish or return control
 
 Stop when the objective and its checks are satisfied, the user returns and
-redirects the work, the user cancels/pauses it, or a real dependency prevents all
-remaining work. For fleet work, stop when every discovered session is `active`,
-`idle`, `saved`, or `archived`; every fix has a PR with a CI verdict; and every
-remaining blocker is a recorded critical approval. Do not continue polishing
-after completion.
+redirects, the user cancels or pauses, or a real dependency blocks everything
+left. For fleet work: every discovered session is `active`, `idle`, `saved`, or
+`archived`; every fix has a PR with a CI verdict; every remaining blocker is a
+recorded critical approval. No polishing after that.
 
-On return, give a compact ledger: changes completed, checks run, PR links and CI
-verdicts, decisions with reversal paths, active waits, unapplied drafts, and
-pending approvals. Include exact paths and reproduction commands where relevant.
-If work is fully complete, say so; if not, name precisely what is left and why.
-Resume normal interactive behavior when the user returns; do not make
-unattended mode a permanent global setting.
+On return, give a compact ledger: changes, checks run, PR links and CI verdicts,
+decisions with reversal paths, active waits, unapplied drafts, pending approvals,
+plus exact paths and reproduction commands where relevant. Say plainly whether
+the work is complete; if not, name what's left and why. Then resume normal
+interactive behavior. Unattended mode never becomes a permanent setting.
 
-## Verification status and maintenance
+## Maintenance
 
-This is a procedural skill, not a scheduler, permission bypass, or tool blocker.
-Host behavior remains authoritative. Review the
+A procedural skill, not a scheduler, permission bypass, or tool blocker; host
+behavior stays authoritative. Review the
 [unattended scenarios](references/unattended-scenarios.md) when changing this
 procedure or the host's question, pause, goal, or background-task behavior.

@@ -7,9 +7,10 @@ every bundled skill with its version, mode, bench and origin, see
 
 ## What a skill costs
 
-OmO puts every skill's frontmatter `description` into every session prompt.
-The body loads only when the skill is invoked, and files under `references/`
-load only when the body points at one.
+OmO advertises the `description` of eligible automatic skills. Explicit-only
+skills stay out of the catalog. Keep automatic descriptions within 160 characters
+so the compact catalog retains the trigger and the neighboring skill. The body
+and linked procedures cost context only when loaded.
 
 ## Routing rules
 
@@ -169,13 +170,29 @@ The data behind this merge is in [skill-merge-2026-12.md](skill-merge-2026-12.md
 
 ## Add or change a skill
 
-1. Keep the body procedural: input, inspection, default action, evidence,
-   failure path, stop boundary.
+1. Find two similar requests that should lead to different actions. Identify
+   the observation that separates them. Put it before the first command that
+   changes state. For example, “check the release” uses the existing product;
+   “build a release check” produces a script.
 2. Move detail over about 8 KiB into `references/`; link each with when to read
    it. Add `assets/` only for a reusable template, `scripts/` only for
    deterministic work, and `test/` for anything executable.
 3. `bun test test/core-skills.test.ts` names the fix for each failure;
    `bench/skills/README.md` explains the routing and executed benches.
+
+### What belongs in code
+
+For “the sidebar forgot my selection”, first check whether the saved ID
+changed. That distinguishes a failed write from a later overwrite. The skill
+teaches the agent how to choose that observation. The application owns the
+selection rule. A regression test selects an item, reopens the app and checks
+the same ID, plus the default on a clean launch. A comment telling the next
+agent to remember the selection cannot catch either failure.
+
+This distinction comes from Lauren Tan's [talk on agent-facing code](https://www.youtube.com/watch?v=O_zcc6Xl12g&t=129s)
+and [pstack's guidance on encoding corrections](https://github.com/cursor/plugins/tree/main/pstack/skills/principle-encode-lessons-in-structure).
+Use the project's APIs and checks for repeatable constraints. Leave the
+judgment call, its evidence and the stop condition in the skill.
 
 ## Verify
 

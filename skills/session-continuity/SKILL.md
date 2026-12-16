@@ -10,16 +10,29 @@ metadata:
 
 # session-continuity
 
-Continue an OmO conversation somewhere else without copying or rewriting its transcript.
+Where does the conversation live? In this checkout use `/resume` or `omo -r`.
+For transcript search use `coding-agent-sessions`, for running processes
+`herdr`, for worktree cleanup `finish-pr cleanup`.
 
-| Request | Form | Procedure |
-| --- | --- | --- |
-| Continue an OmO desktop (omo-apps) thread in a CLI terminal with its full history | `$session-continuity apps <thread-id-or-prefix>` | [apps-handoff.md](references/apps-handoff.md) |
-| Create one isolated task checkout under the project's Herdr group, list tasks, or resume a task's conversation | `$session-continuity new <task>`, `list`, `resume <task or conversation>` | [project-tasks.md](references/project-tasks.md) |
+## Desktop thread in a terminal
 
-Read only the procedure for the matching row. Natural-language requests (including Korean) map to
-the same rows; asking how it works creates nothing.
+`$session-continuity apps <thread-id-or-prefix>`: follow
+[apps-handoff.md](references/apps-handoff.md). Resolve the full ID. Reuse an
+open TUI. Ask before `--force` disconnects a client or `--interrupt` stops
+a turn. After dispatch, check `omo thread list --all-scope --json` for a TUI
+on that ID. If unconfirmed, report “dispatched; startup unverified”.
 
-Not this skill: reopening a conversation in the current checkout (native `/resume`, `omo -r`),
-read-only transcript search (`coding-agent-sessions`), live process lists (`herdr`), worktree
-cleanup (`finish-pr` cleanup mode).
+## Herdr project task
+
+Follow [project-tasks.md](references/project-tasks.md). Keep the main pane
+in its original checkout. Accept `$session-continuity` with the forms below
+or equivalent requests in the user's language.
+
+| Form | Result to verify |
+| --- | --- |
+| `list` | Read-only project candidates, noting inaccessible stores, truncation and uncertain matches. List first if the resume target is unclear. |
+| `resume <task or conversation>` | The selected conversation opens in its existing task checkout. |
+| `new <task>` | Only on an explicit creation request, follow [new-task.md](references/new-task.md). Verify one separate checkout and a ready conversation under the existing group. |
+
+Asking how this works creates nothing. Opening a session does not authorize
+sending a task, answering dialogs, editing code or rewriting its transcript.

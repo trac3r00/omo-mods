@@ -36,6 +36,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Bundled skills:** the Max workflows now trace a request to the operation that controls the result
+  and check what a caller can observe. The other project-owned skills distinguish similar requests
+  that need different actions, such as inspecting a release and writing a release check.
 - **Bundled skills: 26 → 19.** `prompt-builder` and `master-prompt` became `max-build` modes (`prompt`,
   `master`); `notion` and `obsidian-vault` became `notes`; `appshot` and `sys-health` moved into `mac-apps`;
   `omo-runner` moved into `orchestrations` (runner work now selects it automatically; planning stays

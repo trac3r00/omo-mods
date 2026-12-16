@@ -11,9 +11,12 @@ metadata:
 
 # mac-apps
 
-One entry point for the Mac's own apps. Each app has a stdlib Python helper in `scripts/` and a
-reference with its commands, limits and safety rules. Run every helper from this skill's directory
-with `python3`; `--json` is a top-level flag and goes before the subcommand.
+Resolve the app and target before changing anything. If “turn off the lights”
+matches several rooms or scenes, list the matches and ask. Act only on the
+requested targets. Read back the accessory state, note in its folder, playing
+track or saved PNG rather than relying on the helper's exit code.
+
+Run `python3` from this skill's directory. Place `--json` before the subcommand.
 
 ## Pick the app
 
@@ -30,19 +33,19 @@ with `python3`; `--json` is a top-level flag and goes before the subcommand.
 | Screenshot of a window, screen or region as a PNG (visual evidence, desktop state) | [screenshots.md](references/screenshots.md) | `scripts/appshot.py` |
 | Point-in-time Mac health: disk, memory, load, top CPU, zombies; preflight before heavy jobs | [health.md](references/health.md) | `scripts/sys_health.py` |
 
-Read only the reference for the app the request names, and follow it as the whole procedure.
-A request spanning two apps reads both.
+Read only the reference for the app the request names and follow it as the whole procedure. A request
+spanning two apps reads both.
 
-## Rules for every app
+## Stop and ask
 
-- Name the target app explicitly; never act on whatever app is frontmost.
-- Reads (status, lists, search, screenshots) are safe. Changes (creating notes or events, toggles,
-  scenes, Trash, eject, Wi-Fi power, playback, calls, taps on the phone) run only when the user asked
-  for that exact change.
 - Irreversible or outward-facing actions (placing a call, unlocking or opening a security accessory,
-  emptying Trash, sending anything) need the user's confirmation in this session first; preview the
-  exact target, then pass the helper's confirmation flag (`--yes`, `--allow-security`).
+  emptying Trash, sending anything) need the user's confirmation in this session first. Preview the exact
+  target, then pass the helper's confirmation flag (`--yes`, `--allow-security`).
 - Never place a call, toggle a device or send input only to test the helper.
-- When a helper cannot reach a control, report that; for UI the helpers do not cover, use the
-  OpenCUA skill (`opencua`) rather than writing new input scripts.
-- Office documents are `moffice`. UI judgment of a screenshot is `visual-qa`; process inventory is `herdr`.
+- Name the target app explicitly; never act on whatever app is frontmost.
+- When a helper can't reach a control, report that. For UI the helpers don't cover, use the OpenCUA skill
+  (`opencua`) rather than writing new input scripts.
+
+## Neighbors
+
+Office documents are `moffice`. UI judgment of a screenshot is `visual-qa`; process inventory is `herdr`.

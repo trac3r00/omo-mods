@@ -25,10 +25,10 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`max-build`](../skills/max-build/SKILL.md) | 2.8.0 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
-| [`max-qa`](../skills/max-qa/SKILL.md) | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
-| [`max-test`](../skills/max-test/SKILL.md) | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
-| [`max-fast`](../skills/max-fast/SKILL.md) | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
+| [`max-build`](../skills/max-build/SKILL.md) | 2.9.0 | auto | Traces a request to the code or source that controls the result, implements the change and verifies the user’s operation. Modes: `prompt` (Q's work prompt; `preview` only prints it) and `master` (rework an existing project from past prompts). | routing |
+| [`max-qa`](../skills/max-qa/SKILL.md) | 2.1.0 | auto | Inspects by default. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release script), `checklist` (gaps and authorized repairs), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
+| [`max-test`](../skills/max-test/SKILL.md) | 1.2.0 | auto | Runs existing tests without edits or checks new tests against realistic faults. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
+| [`max-fast`](../skills/max-fast/SKILL.md) | 1.2.0 | auto | Measures the operation the user cares about. Diagnosis stops at the bottleneck. Mode `stretch` compares speed or size changes against locked behavior. | routing + executed (`stretch`) |
 | [`build-eval`](../skills/build-eval/SKILL.md) | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
 | [`hillclimb`](../skills/hillclimb/SKILL.md) | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
 
@@ -39,7 +39,7 @@ dash means the skill has no bench yet.
 | [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.0 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
 | [`watcher`](../skills/watcher/SKILL.md) | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
 | [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
-| [`init`](../skills/init/SKILL.md) | 1.0.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (all 4 modes) |
+| [`init`](../skills/init/SKILL.md) | 1.1.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (all 4 modes) |
 
 ## Agents, sessions and Herdr
 

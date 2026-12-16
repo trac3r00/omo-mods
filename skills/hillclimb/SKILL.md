@@ -10,11 +10,14 @@ metadata:
 
 # Improve one measurable behavior
 
-`/skill:hillclimb reduce cost per resolved ticket without losing accuracy`
-needs a reproducible evaluation, not necessarily one made by `build-eval`.
-Find its runner command, versioned cases, grader, baseline configuration and
-trial records. If missing or uncalibrated, stop and identify the gap. Do not
-invent a score, silently redefine success or change the grader to win.
+Find the existing evaluation's runner command, versioned cases, grader,
+baseline configuration and trial records. If anything is missing or the grader
+is uncalibrated, identify the gap and stop. Keep the scoring rule fixed.
+
+For `/skill:hillclimb reduce cost per resolved ticket without losing accuracy`,
+check how the evaluator counts a resolution and charges retries. Dropping
+expensive failures from the numerator can make a worse system look cheaper.
+Use the same accounting for the baseline and every candidate.
 
 ## Fix the rules before the first edit
 
@@ -44,11 +47,12 @@ invent a score, silently redefine success or change the grader to win.
 
 ## One round, one hypothesis
 
-Read only training errors. Group by cause and estimate how much fixing the
-largest group could move the metric. Write down the prediction and one diff
-against the current best. Fix the shared behavior, never paste examples,
-answers or benchmark-specific paths into the product. For cost, try removing
-redundant instructions, improving cache reuse or lowering effort separately.
+Group training errors by the first wrong decision. A missing tool result and
+a correct result ignored by the model call for different changes. Estimate
+how much fixing the largest group could move the metric. Predict the gain and
+change one thing against the current best. Fix the shared cause, never paste
+examples, answers or benchmark-specific paths into the product. For cost,
+try fewer instructions, cache reuse or lower effort separately.
 
 Run incumbent and candidate on matched cases, repeats and settings except for
 the intended change. Balance run order and cache conditions. Have the evaluator
