@@ -56,6 +56,8 @@ Similar-sounding skills, and the line between them:
 | Knowledge lookup | `notes` (`notion` or `obsidian` mode) | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
+| Build representative cases, calibrate a grader and measure a baseline | `build-eval` (explicit) | test suites (`max-test`), measurement audits (native `eval-integrity`) |
+| Tune one change at a time against an existing eval with held-out checks | `hillclimb` (explicit) | designing the eval (`build-eval`), general speed work (`max-fast`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `max-test` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
 | Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
@@ -74,10 +76,12 @@ frontmatter; `explicit` means `disable-model-invocation: true`.
 
 | Skill | Invocation |
 | --- | --- |
+| `build-eval` | explicit |
 | `claude-design` | explicit |
 | `eli5` | auto |
 | `finish-pr` | auto |
 | `herdr` | auto |
+| `hillclimb` | explicit |
 | `init` | auto |
 | `mac-apps` | auto |
 | `max-build` | auto |

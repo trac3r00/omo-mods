@@ -1,6 +1,6 @@
 # omo-mods custom skills
 
-The 19 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
+The 21 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
 `~/.agents/skills`, where `/skills` lists them as **Custom**. OmO's own skills (`browser`,
 `github`, `git`, `ulw-*`, `review-work`, `visual-qa`, ...) are not part of this list.
 
@@ -29,6 +29,8 @@ dash means the skill has no bench yet.
 | `max-qa` | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
 | `max-test` | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
 | `max-fast` | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
+| `build-eval` | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
+| `hillclimb` | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
 
 ## Planning, delegation and project context
 
@@ -78,13 +80,15 @@ All skills were written for omo-mods except the following:
   (MIT, see `skills/eli5/LICENSE`). Only its frontmatter description was shortened.
 - `max-build` master mode ships gabriel's article text unchanged in
   `references/master-prompt-article.md`.
+- `build-eval` and `hillclimb` adapt Anthropic's eval design and hillclimbing workflow
+  (sources in each `SKILL.md` frontmatter).
 - `max-build` ships Q's work prompt unchanged in a fenced block, both in `SKILL.md` and in
   `references/prompt-builder.md`; a test keeps the two byte-identical.
 
 ## Gaps
 
-- `claude-design` has no bench. As an explicit-only skill it is outside the routing bench, and it
-  has no executed bench either.
+- `claude-design`, `build-eval` and `hillclimb` have no bench. As explicit-only skills they are outside
+  the routing bench, and they have no executed bench either.
 - Only `max-*`, `init` and `orchestrations` have executed benches. Every other skill is covered
   for routing only; the `max-build` prompt and master modes have no executed bench.
 

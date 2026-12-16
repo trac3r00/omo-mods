@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `/skill:build-eval` builds a calibrated baseline for an app or skill.
+  `/skill:hillclimb` tests one change at a time against held-out cases for
+  better quality or lower cost at a specified quality floor.
 - **TX keyword (`tx` module), a smarter ultrawork.** Write `TX` anywhere in a message and omo-mods reads it first
   and gives the agent a routing brief: the intent, up to three installed skills (loaded natively as `$skill` tokens),
   a delegation draft with OmO categories for standard and heavy work, and the MCP servers or tool groups to use. Guidance
