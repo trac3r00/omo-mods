@@ -1,7 +1,9 @@
 # omo-mods custom skills
 
-The 21 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
-`~/.agents/skills`, where `/skills` lists them as **Custom**. OmO's own skills (`browser`,
+The 22 skills omo-mods bundles for OmO, under `skills/`. The installer copies them into
+`~/.agents/skills`, where `/skills` lists them as **Custom**. Each belongs to one group (core,
+operations, productivity, specialized; see [skills.md](skills.md#skill-groups)); all groups
+install by default and `/skills groups` turns groups other than core off or back on. OmO's own skills (`browser`,
 `github`, `git`, `ulw-*`, `review-work`, `visual-qa`, ...) are not part of this list.
 
 - **Routing and boundaries:** [skills.md](skills.md) says which skill a request belongs to and
@@ -25,12 +27,13 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`max-build`](../skills/max-build/SKILL.md) | 2.8.0 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
+| [`max-build`](../skills/max-build/SKILL.md) | 2.8.1 | auto | Builds and verifies a finished deliverable end to end. Modes: `prompt` (Q's work prompt, `preview` only prints it; formerly `prompt-builder`) and `master` (gabriel's master prompt on an existing project; formerly `master-prompt`). | routing |
 | [`max-qa`](../skills/max-qa/SKILL.md) | 2.0.0 | auto | QA through real journeys. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release gate), `checklist` (gated repair loop), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
 | [`max-test`](../skills/max-test/SKILL.md) | 1.1.0 | auto | Runs, writes or hardens tests. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
 | [`max-fast`](../skills/max-fast/SKILL.md) | 1.1.0 | auto | Speeds up or shrinks code without changing its behavior, comparing the same workload before and after. Mode: `stretch`. | routing + executed (`stretch`) |
 | [`build-eval`](../skills/build-eval/SKILL.md) | 1.0.0 | explicit | Builds a reproducible evaluation for an app or skill: representative cases, a calibrated grader and a measured baseline, with your approval at each review. | - |
 | [`hillclimb`](../skills/hillclimb/SKILL.md) | 1.0.0 | explicit | Improves quality or cuts cost against a fixed evaluation, one reversible change at a time, rejecting gains that appear only on training cases. | - |
+| [`max-eval`](../skills/max-eval/SKILL.md) | 1.0.0 | explicit | One entry for both: reuses or builds the evaluation (`build-eval`), freezes it with `scripts/eval-lock.mjs`, gives scoring to a separate evaluator, then runs `hillclimb` against it. `$build-eval` and `$hillclimb` still work alone. | - (lock script tested) |
 
 ## Planning, delegation and project context
 

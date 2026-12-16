@@ -15,6 +15,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for
   `ulw`; one that will not (code, paths, negations) stays plain, and `NO_COLOR` turns it off. An editor another
   extension set is kept and gets the same highlight.
+- **Skill groups.** The bundled skills are grouped as core, operations, productivity and specialized. All groups
+  stay installed by default; `/skills groups off <group>` (or `only <group,...>`) takes an optional group's
+  unedited skills out of OmO's skill list by moving them to the `/skills` disabled folder, and `on <group>` or
+  `all` moves the same copies back. Edited copies stay active and are reported, nothing is deleted, and core is
+  always on. The routing bench takes `--groups` to test the catalog a group choice leaves.
+- `$max-eval <goal>` runs `build-eval` (or reuses a calibrated evaluation), freezes the evaluation with a lock
+  script that fails on any changed, missing or added file, scores with a separate evaluator and then runs
+  `hillclimb`. Both skills still run alone under their own names.
+- max-build hands a commit, PR or CI order to `finish-pr` and work that outlives the turn to `watcher` or
+  `orchestrations` instead of restating their rules.
 - `/skill:build-eval` builds a calibrated baseline for an app or skill.
   `/skill:hillclimb` tests one change at a time against held-out cases for
   better quality or lower cost at a specified quality floor.
@@ -50,6 +60,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- A bundled skill you disabled in `/skills` no longer comes back at the next session start.
 - **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
   `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
   only once the whole file has arrived, and says to run `gh auth login` when none works.

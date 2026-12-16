@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
 import managerModule from "../src/modules/manager/index.ts";
 import * as bundled from "../src/modules/manager/skill-import.ts";
+import { changeGroups } from "../src/modules/manager/skill-groups.ts";
 import { parseFrontmatter, SkillManager } from "../src/modules/manager/skills.ts";
 import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import { parseShortstat, slugify, WorktreeRegistry } from "../src/modules/worktrees/core.ts";
@@ -120,6 +121,109 @@ test.each([false, true])("retirement removes only unedited bundled copies (%s)",
 	expect(result.retained).toEqual(edited ? ["alpha"] : []);
 	expect(existsSync(target)).toBe(edited);
 	expect(f.skills.provenance()[target]).toBeUndefined();
+});
+
+test("a bundled skill the user disabled stays disabled across syncs", () => {
+	const f = fixture();
+	const source = skill(join(f.pkg, "skills/alpha"), "alpha");
+	bundled.installBundledSkills(f.skills, f.pkg);
+	const off = f.skills.setEnabled(join(f.custom, "alpha"), false);
+	const result = bundled.installBundledSkills(f.skills, f.pkg);
+	expect([result.installed, existsSync(join(f.custom, "alpha"))]).toEqual([[], false]);
+	expect(readFileSync(join(off, "SKILL.md"), "utf8")).toBe(source);
+	expect(f.skills.setEnabled(off, true)).toBe(join(f.custom, "alpha"));
+});
+
+function groupedPackage(pkg: string): void {
+	mkdirSync(join(pkg, "skills"), { recursive: true });
+	writeFileSync(join(pkg, "skills/groups.json"), JSON.stringify({ core: { skills: ["alpha"] }, operations: { skills: ["beta", "gamma", "delta"] }, productivity: { skills: ["epsilon"] } }));
+	for (const name of ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]) skill(join(pkg, "skills", name), name);
+}
+
+test("skill groups park only unedited bundled copies and restore them when the group returns", () => {
+	const f = fixture();
+	groupedPackage(f.pkg);
+	const all = ["alpha", "beta", "delta", "epsilon", "gamma", "zeta"];
+	expect(bundled.installBundledSkills(f.skills, f.pkg).installed.sort()).toEqual(all);
+	const edited = `${readFileSync(join(f.custom, "gamma/SKILL.md"), "utf8")}USER_EDIT`;
+	writeFileSync(join(f.custom, "gamma/SKILL.md"), edited);
+	f.skills.setEnabled(join(f.custom, "delta"), false);
+	f.skills.setGroupChoice(["core", "productivity"]);
+	const parked = bundled.installBundledSkills(f.skills, f.pkg);
+	expect([parked.parked, parked.held, parked.installed]).toEqual([["beta"], ["gamma"], []]);
+	const active = f.skills.list().filter((s) => s.enabled).map((s) => s.name).sort();
+	expect(active).toEqual(["alpha", "epsilon", "gamma", "zeta"]);
+	expect(readFileSync(join(f.custom, "gamma/SKILL.md"), "utf8")).toBe(edited);
+	const latest = skill(join(f.pkg, "skills/beta"), "beta", "FIXTURE_V2");
+	expect(bundled.installBundledSkills(f.skills, f.pkg)).toMatchObject({ installed: [], updated: [], parked: [], unparked: [] });
+	f.skills.setGroupChoice(null);
+	const back = bundled.installBundledSkills(f.skills, f.pkg);
+	expect([back.unparked, back.updated, back.installed]).toEqual([["beta"], ["beta"], []]);
+	expect(readFileSync(join(f.custom, "beta/SKILL.md"), "utf8")).toBe(latest);
+	expect(f.skills.provenance()[join(f.custom, "beta")]?.parked).toBeUndefined();
+	expect(existsSync(join(f.custom, "delta"))).toBe(false);
+	expect(f.skills.list().filter((s) => s.enabled).map((s) => s.name).sort()).toEqual(all.filter((name) => name !== "delta"));
+});
+
+test("a group turned off before install never installs its skills, and a deleted parked copy reinstalls fresh", () => {
+	const f = fixture();
+	groupedPackage(f.pkg);
+	f.skills.setGroupChoice(["core"]);
+	expect(bundled.installBundledSkills(f.skills, f.pkg).installed.sort()).toEqual(["alpha", "zeta"]);
+	f.skills.setGroupChoice(null);
+	expect(bundled.installBundledSkills(f.skills, f.pkg).installed.sort()).toEqual(["beta", "delta", "epsilon", "gamma"]);
+	f.skills.setGroupChoice(["core", "productivity", "specialized"]);
+	expect(bundled.installBundledSkills(f.skills, f.pkg).parked.sort()).toEqual(["beta", "delta", "gamma"]);
+	rmSync(join(f.skills.disabledDir("custom"), "beta"), { recursive: true });
+	f.skills.setGroupChoice(null);
+	const back = bundled.installBundledSkills(f.skills, f.pkg);
+	expect([back.unparked.sort(), back.installed]).toEqual([["delta", "gamma"], ["beta"]]);
+	expect(f.skills.provenance()[join(f.custom, "beta")]).toMatchObject({ source: "omo-mods (bundled)" });
+});
+
+test("skill group choices keep core and normalize the full set to the default", () => {
+	expect(changeGroups(null, ["off", "specialized"])).toEqual(["core", "operations", "productivity"]);
+	expect(changeGroups(["core", "operations", "productivity"], ["on", "specialized"])).toBeNull();
+	expect(changeGroups(null, ["only", "Productivity"])).toEqual(["core", "productivity"]);
+	expect(changeGroups(["core"], ["all"])).toBeNull();
+	for (const words of [["off", "core"], ["on", "games"], ["only", "core,games"], ["off"], []]) expect(() => changeGroups(null, words)).toThrow();
+	const f = fixture();
+	f.skills.setGroupChoice(["core", "operations"]);
+	expect(f.skills.groupChoice()).toEqual(["core", "operations"]);
+	writeFileSync(join(f.root, "agent/omo-mods/manager/skill-groups.json"), "{torn");
+	expect(f.skills.groupChoice()).toBeNull();
+});
+
+test("/skills groups changes the installed set at once and reports it", async () => {
+	const f = fixture();
+	groupedPackage(f.pkg);
+	const install = bundled.installBundledSkills;
+	const redirect = spyOn(bundled, "installBundledSkills").mockImplementation((manager, _packageRoot, memo) => install(manager, f.pkg, memo));
+	const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+	const notes: string[] = [];
+	const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+	const ctx = { agentDir: join(f.root, "agent"), cwd: f.root, mode: "tui", hasUI: true, ui: { notify: (text: string) => notes.push(text) } };
+	try {
+		managerModule({
+			on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler),
+			registerCommand: (name: string, command: never) => commands.set(name, command),
+		} as never, new Hub(0), () => ({ skills: f.skills }));
+		const groups = (args: string) => commands.get("skills")?.handler(`groups ${args}`, ctx);
+		const discovered = async () => ((await handlers.get("resources_discover")?.({}, ctx)) as { skillPaths: { path: string }[] }).skillPaths.map((p) => p.path).sort();
+		await handlers.get("session_start")?.({}, ctx);
+		await groups("off operations");
+		expect(["beta", "gamma", "delta"].map((name) => existsSync(join(f.custom, name)))).toEqual([false, false, false]);
+		expect(await discovered()).toEqual(["alpha", "epsilon", "zeta"].map((name) => join(f.custom, name)));
+		expect(notes.some((note) => /beta, delta, gamma/.test(note))).toBe(true);
+		expect(notes.at(-1)).toMatch(/\(operations\) off:/);
+		await groups("off core");
+		expect(f.skills.groupChoice()).toEqual(["core", "productivity", "specialized"]);
+		await groups("all");
+		expect(["beta", "gamma", "delta"].map((name) => existsSync(join(f.custom, name)))).toEqual([true, true, true]);
+		expect(f.skills.groupChoice()).toBeNull();
+	} finally {
+		redirect.mockRestore();
+	}
 });
 
 test("bundled overrides replace native names but never user-owned skills", () => {

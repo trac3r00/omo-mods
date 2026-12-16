@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.8.0"
+  version: "2.8.1"
   status: "unbenchmarked"
 ---
 
@@ -142,6 +142,7 @@ of the build turn. Neither is a turn of its own.
      `ultimate-browsing`, `browser`)
    - non-code domain, desktop apps, unclear route or tool: situations.md,
      domains.md, omo-features.md
+   - commit, PR or CI order; work outliving this turn: situations.md Finish
    - size M/L; before spawning: native.md, delegation.md, code-mode.md
    - a step is blocked (classify it, reroute in the same turn; a permission
      denial is final): adapt.md
