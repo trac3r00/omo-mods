@@ -1,4 +1,5 @@
 import { browserBrief } from "./browser.js";
+import { effort } from "./effort.js";
 export const THINKING = { quick: "low", standard: "medium", heavy: "high" };
 const MAX_SKILLS = 3;
 const MAX_STEPS = 5;
@@ -37,15 +38,13 @@ const RULES = [
     { pattern: /eli5|쉽게\s*설명|초등학생/i, skill: "eli5" },
     { pattern: /build|implement|migrat|refactor|만들어|구현|추가해|고쳐|마이그레이션|리팩터|설계|fix|bug|버그|feature|기능/i, skill: "max-build" },
 ];
-const HEAVY = /redesign|architecture|migrat|refactor|rewrite|end[- ]to[- ]end|전체|전부|모든|설계|아키텍처|마이그레이션|리팩터|재작성|대규모|처음부터/i;
-const QUICK = /^(?:what|why|how|where|is|are|can|does|뭐|왜|어떻게|어디|있어|되나)\b|[?？]\s*$|설명해|알려줘|확인해줘|보여줘/i;
 export function ruleRoute(request, catalog) {
     const known = new Set(catalog.skills.map((s) => s.name));
-    const rule = RULES.find((r) => known.has(r.skill) && r.pattern.test(request));
-    const tier = HEAVY.test(request) || request.length > 600 ? "heavy" : QUICK.test(request.trim()) && request.length < 200 ? "quick" : "standard";
+    const { tier, reason } = effort(request);
+    const rule = RULES.find(r => known.has(r.skill) && !(tier === "quick" && r.skill === "max-build") && r.pattern.test(request));
     return {
         intent: "", skills: rule ? [{ name: rule.skill, mode: rule.mode ?? null }] : [], tier, delegation: [], connectors: [],
-        reason: rule ? `matched ${rule.skill} keywords` : "no skill keyword", via: "rules",
+        reason, via: "rules",
     };
 }
 const list = (items, width) => items.length ? items.map((s) => `- ${s.name}: ${s.description.replace(/\s+/g, " ").slice(0, width)}`).join("\n") : "(none)";
@@ -54,7 +53,7 @@ export function classifierPrompt(request, catalog, history = []) {
         "You are the router for a coding agent. Read the user's request and decide, before the agent acts:",
         "1. intent: what the user actually wants as an outcome, in one sentence in the request's language (include scope and any limits they stated).",
         `2. skills: up to ${MAX_SKILLS} installed skills that the work needs, most important first, each with mode null for the skill's default workflow, or a named mode only when the request asks for exactly what that mode does (a mode is never chosen just because the skill lists it). A keyword alone is not a fit; respect each skill's 'Not for' boundary. Use [] when none fits.`,
-        "3. tier: quick = a question, a lookup or a one-spot edit; standard = a normal change or task with verification; heavy = a new module or system, a cross-cutting refactor or migration, security, or the user asks for thoroughness.",
+        "3. tier: size the remaining work, not message length or punctuation. Quick: direct fact, lookup or isolated typo. Standard: bounded change, diagnosis or verification. Heavy: cross-system work, migrations, sensitive state or security changes, difficult concurrency, or explicit thoroughness. A definition of a risky term is not a risky change. A polite question may request implementation. For a continuation, assess the unfinished task; a new question can lower effort.",
         `4. delegation: for standard or heavy work only, up to ${MAX_STEPS} independent parts worth handing to subagents, each with the cheapest listed category that can do it and whether it can run in parallel with the others. Use [] when the work is small or tightly coupled.`,
         `5. connectors: up to ${MAX_CONNECTORS} listed tool groups (MCP servers or extension tools) the work needs. Use [] when built-in tools suffice.`,
         "Reply with JSON only:",

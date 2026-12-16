@@ -7,7 +7,7 @@ export interface Turn {
 }
 
 // Inherit a task for an unqualified continuation, never for a standalone new request.
-const CONTINUE = /^(?:please\s+)?(?:continue|resume|proceed|go ahead|do (?:it|that)|implement (?:it|that|the plan)|finish (?:it|that)|keep going|yes|ㄱㄱ|계속(?:해줘|해)?|이어서(?:\s*해줘)?|진행(?:해줘|해)?|그대로\s*해줘|해줘|응|ㅇㅇ)[\s.!?]*$/i;
+const CONTINUE = /^(?:please\s+)?(?:continue(?: with that)?|resume|proceed|go ahead|go on|do (?:it|that)|implement (?:it|that|the plan)|finish (?:it|that)|keep going|yes|ㄱㄱ|(?:계속|이어서|진행)(?:\s*해(?:줘)?)?|(?:그대로|이거)\s*해줘|해줘|응|ㅇㅇ)[\s.!?]*$/i;
 const REFERENCE = /\b(?:earlier|previous|above|so far|this (?:session|conversation)|whole (?:session|conversation)|same (?:thing|fix|approach))\b|이전|아까|앞에서|위에서|지금까지|전체\s*(?:대화|세션)/i;
 
 export function continuation(request: string): boolean {
@@ -51,11 +51,17 @@ function selectTurns(entries: readonly unknown[], full: boolean): Turn[] {
 		}
 	}
 	const recent: Turn[] = [];
-	for (let i = entries.length - 1; i >= start && remaining > 0 && recent.length < (full ? 63 : 6); i--) {
+	const limit = (full ? 64 : 6) - turns.length;
+	// A long run of assistant updates must not make "continue" refer to the opening task.
+	let needTask = full;
+	for (let i = entries.length - 1; i >= start && remaining > 0 && recent.length < limit; i--) {
 		const turn = conversationTurn(entries[i]);
 		if (!turn) continue;
-		recent.push({ role: turn.role, text: turn.text.slice(0, remaining) });
-		remaining -= turn.text.length;
+		if (turn.role === "user" && !continuation(turn.text)) needTask = false;
+		if (needTask && (recent.length === limit - 1 || remaining <= 1200)) continue;
+		const text = turn.text.slice(0, needTask ? remaining - 1200 : remaining);
+		recent.push({ role: turn.role, text });
+		remaining -= text.length;
 	}
 	return turns.concat(recent.reverse());
 }

@@ -280,8 +280,11 @@ OmO does, then hands the agent a routing brief:
   no browser line.
 - **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
   `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
-  `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and
-  returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
+  `ultrawork` skill, so heavy work keeps full ULW rigor. TX checks the model's proposed effort against the
+  remaining work and uses the same signals offline. A definition like `TX what is a migration?` is quick;
+  `TX can you fix this bug?` needs at least standard verification. `TX continue` during a database migration
+  stays heavy. A long paste or question mark alone doesn't decide the tier. Thinking goes to low, medium or
+  high for the turn and returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
 
 **Session context.** `TX continue`, `TX ㄱㄱ` and references to earlier work can use the current branch before
 compaction. The original request still goes to OmO; the history is input to the router, not a second copy in your
@@ -292,7 +295,7 @@ Set `context` in `~/.omo/agent/omo-mods/tx.json`:
 | --- | --- |
 | `auto` (default) | Recent turns for normal requests; full branch for continuations or references to earlier work |
 | `recent` | Up to six recent messages and 3,200 characters |
-| `full` | Read the active branch, keeping the opening goal and newest messages on overflow (64 messages, 12,000 characters) |
+| `full` | Read the active branch, prioritizing the opening goal, latest task and recent messages (64 messages, 12,000 characters) |
 | `off` | Current request only |
 
 TX takes up to 1,200 characters of user or assistant text per message. It excludes sibling branches, tool results,

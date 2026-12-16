@@ -7,6 +7,7 @@ import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
 import { routingSubject, sessionHistory } from "./context.js";
 import { detectTx, explicitSkills } from "./detect.js";
+import { effort } from "./effort.js";
 import { withTxHighlight } from "./highlight.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
 const CLASSIFY_TIMEOUT_MS = 10_000;
@@ -124,17 +125,22 @@ export async function routeRequest(input, catalog, classify, browsers) {
     const { request, history } = typeof input === "string" ? { request: input, history: [] } : input;
     const subject = routingSubject(request, history);
     const explicit = explicitSkills(request);
-    let route = ruleRoute(subject, catalog);
+    let route;
     try {
         const raw = await classify(classifierPrompt(request, catalog, history));
         const parsed = raw ? parseRoute(raw, catalog) : undefined;
-        if (parsed)
-            route = parsed;
+        if (parsed) {
+            const { tier, reason } = effort(subject, parsed.tier);
+            route = {
+                ...parsed, tier, reason: history.length || tier !== parsed.tier ? reason : parsed.reason,
+                delegation: tier === "quick" ? [] : parsed.delegation,
+            };
+        }
         else
-            route = { ...route, fallback: raw ? "unreadable router reply" : "empty router reply" };
+            route = { ...ruleRoute(subject, catalog), fallback: raw ? "unreadable router reply" : "empty router reply" };
     }
     catch (error) {
-        route = { ...route, fallback: history.length ? "router unavailable" : redactSecrets(error instanceof Error ? error.message : String(error)) };
+        route = { ...ruleRoute(subject, catalog), fallback: history.length ? "router unavailable" : redactSecrets(error instanceof Error ? error.message : String(error)) };
     }
     const routed = explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
     return withBrowser(routed, subject, catalog, explicit, browsers);
@@ -185,7 +191,7 @@ export default function txModule(pi, _hub, classify) {
         if (route.fallback)
             health.recordError("tx router", new Error(route.fallback));
         // Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
-        const decision = history.length ? { ...route, intent: "", reason: route.via, delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
+        const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
         recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(match.request).slice(0, 500), ms: Date.now() - started,
             historyTurns: history.length, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route: decision });
         if (config.thinking && !event.streamingBehavior) {
