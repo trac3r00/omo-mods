@@ -1,7 +1,9 @@
 # Skill catalog and routing contract
 
 This page is the index a maintainer reads before adding or changing a bundled
-skill, and the place to check why two skills look similar.
+skill, and the place to check why two skills look similar. For the plain list of
+every bundled skill with its version, mode, bench and origin, see
+[custom-skills.md](custom-skills.md).
 
 ## What a skill costs
 

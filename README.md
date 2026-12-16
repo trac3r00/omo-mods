@@ -611,8 +611,9 @@ Under Herdr.app, status goes out as OSC 7501 records (see above), and the freeze
 ### Bundled skills
 
 The authoritative routing table - each skill's trigger, exclusions, invocation mode
-and body budget - is [docs/skills.md](docs/skills.md). The entries below are a
-short tour; `/skills` shows what is actually installed and which copy wins.
+and body budget - is [docs/skills.md](docs/skills.md). The full list with versions,
+modes, benches and origin is [docs/custom-skills.md](docs/custom-skills.md). The entries
+below are a short tour; `/skills` shows what is actually installed and which copy wins.
 
 - `watcher`: continue an authorized objective while the user is away and
   supervise every OmO session on this host and on configured omo-runner hosts.
