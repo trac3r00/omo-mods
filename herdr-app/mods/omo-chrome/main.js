@@ -2,7 +2,7 @@
 // Herdr's workspace-chrome scaled to 1.2x rhythm, with the brand row centered on macOS's window buttons at any zoom.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, layoutOptions, settings, spaces, agents } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, layoutOptions, settings, spaces, agents, machines } from "herdr";
 
 const FILTER_KEY = "omo-sidebar.filter";
 
@@ -108,7 +108,9 @@ export default class OmoChrome extends View {
 
     if (props()?.footer) {
       const ready = Boolean(updates().app.ready);
-      const row = (id, icon, label, sub, action, badge) =>
+      const remote = machines().filter((m) => m.name);
+      const connectedRemote = remote.filter((m) => m.layout === "ready").length;
+      const row = (id, icon, label, sub, action, badge, tip) =>
         h_flex()
           .id(id)
           .h(34)
@@ -120,7 +122,7 @@ export default class OmoChrome extends View {
           .text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .cursor_pointer()
-          .tooltip(collapsed ? label : (sub ?? label))
+          .tooltip(tip ?? (collapsed ? label : (sub ?? label)))
           .on_click(action)
           .child(
             h_flex()
@@ -150,6 +152,25 @@ export default class OmoChrome extends View {
             .child("Update")
         : null;
 
+      const allReady = remote.length > 0 && connectedRemote === remote.length;
+      const machineBadge = remote.length
+        ? h_flex()
+            .h(20)
+            .px(7)
+            .gap(5)
+            .items_center()
+            .rounded(5)
+            .bg(t.raised)
+            .text_size(11)
+            .font_medium()
+            .text_color(allReady ? t.foreground : t.muted)
+            .child(div().size(6).rounded(3).bg(allReady ? t.done : connectedRemote > 0 ? t.working : t.dim))
+            .child(allReady ? `${remote.length}` : `${connectedRemote}/${remote.length}`)
+        : null;
+      const machineTip = remote.length
+        ? `Manage machine (${connectedRemote}/${remote.length} connected)`
+        : "Manage machine · Connect & configure";
+
       return v_flex()
         .size_full()
         .bg(t.chrome)
@@ -161,7 +182,7 @@ export default class OmoChrome extends View {
         .justify_center()
         .text_size(13.5)
         .child(row("settings", "settings", "Settings", "Preferences & themes", () => run("app.settings"), updateBadge))
-        .child(row("machine", "plus", "Add machine", "Connect remote core", () => run("mod.open", { name: "machine-add" }), null));
+        .child(row("machine", "server", "Manage machine", "Connect & configure", () => run("mod.open", { name: "omo-machines" }), machineBadge, machineTip));
     }
 
     const q = typeof shared(FILTER_KEY) === "string" ? String(shared(FILTER_KEY)) : "";

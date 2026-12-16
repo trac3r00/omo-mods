@@ -4,7 +4,7 @@ import { basename, dirname, join, posix, relative, sep, win32 } from "node:path"
 import { extensionPackageRoot } from "../../shared/paths.ts";
 
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
-const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs"];
+const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs", "omo-machines"];
 
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
 const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web"), join("mods", "omo-tabs", "web.svg"), join("mods", "omo-tabs", "layout.svg")];
@@ -56,7 +56,7 @@ export function installAppMods(dataDir: string, options: { source?: string; targ
 		bunPath: path.join(env.BUN_INSTALL || path.join(userHome(env, platform), ".bun"), "bin", windows ? "bun.exe" : "bun"),
 	};
 	for (const mod of READS_DATA) {
-		const paths = mod === "omo-quota" || mod === "omo-runners" ? cli : data;
+		const paths = mod === "omo-quota" || mod === "omo-runners" || mod === "omo-machines" ? cli : data;
 		wanted.set(join("mods", mod, "paths.json"), Buffer.from(`${JSON.stringify(paths)}\n`));
 	}
 	const transport = wanted.get(join("mods", "omo-session", "remote.js"));

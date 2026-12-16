@@ -13,6 +13,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 ### Added
 
 - **Herdr.app:** `omo-main` now includes Sidebar button, Space marks, and Helpers in Settings › Look, plus a switch for each of the eight right-panel tabs. Hiding the active tab selects the first visible tab or closes the panel if none remain.
+- **Herdr.app:** the sidebar's **Manage machine** button opens a dialog that finds machines from your SSH config and
+  known hosts, groups them by network (local, Tailscale/VPN), and connects one directly or after you edit its
+  settings. The button shows how many remote machines are connected.
 
 ### Changed
 

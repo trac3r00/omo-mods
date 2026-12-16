@@ -44,7 +44,7 @@ test("installs only panel assets and gives Windows panels slash-addressable data
 	expect(existsSync(join(target, "tools"))).toBe(false);
 	const paths = (mod: string) => JSON.parse(readFileSync(join(target, "mods", mod, "paths.json"), "utf8"));
 	const dataDir = "C:/Users/A B/.omo/agent/omo-mods";
-	for (const mod of ["omo-quota", "omo-runners"]) {
+	for (const mod of ["omo-quota", "omo-runners", "omo-machines"]) {
 		expect(paths(mod)).toEqual({
 			dataDir,
 			cliPath: win32.join(dirname(source), "dist", "bin", "omo-mods.js"),
@@ -71,6 +71,7 @@ test("installs the shipped files and data paths, then writes nothing while they 
 		join("mods", "omo-agent-view", "paths.json"),
 		join("mods", "omo-agents", "paths.json"),
 		join("mods", "omo-bots", "paths.json"),
+		join("mods", "omo-machines", "paths.json"),
 		join("mods", "omo-plugins", "paths.json"),
 		join("mods", "omo-quota", "main.js"),
 		join("mods", "omo-quota", "paths.json"),
@@ -114,6 +115,9 @@ test("every installed panel can resolve its own transport before its entry point
 	const dashboard = written.indexOf(join("mods", "omo-session", "dashboard.js"));
 	expect(dashboard).toBeGreaterThanOrEqual(0);
 	expect(dashboard).toBeLessThan(written.indexOf(join("mods", "omo-session", "main.js")));
+	const machinesHelper = written.indexOf(join("mods", "omo-machines", "machines.js"));
+	expect(machinesHelper).toBeGreaterThanOrEqual(0);
+	expect(machinesHelper).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
 	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes('from "./remote.js"'));
 	expect(users.length).toBeGreaterThan(1);
 	for (const file of users) {
