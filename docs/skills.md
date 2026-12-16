@@ -199,3 +199,9 @@ Retirement is automatic too: when a bundled skill disappears from this package,
 an unedited installed copy moves to the restorable `/skills` trash, while an
 edited copy is kept as user-owned and reported once. A copy in the OmO user root
 (`~/.omo/agent/skills`) is user-owned and never updated by the installer.
+
+`omo-mods skills health` reports what the installer will not fix for you, without changing a file: copies
+hidden by an earlier root (with both versions; a hidden copy newer than the active one is a problem) and
+descriptions whose `Not for (...)` boundary or `$skill` token names a skill that is not installed, such as a
+retired `session-finder`. Native skills are reported but never edited; the suggested fix depends on whether the
+copy is native, an unedited bundled copy (`omo-mods update`), an edited bundled copy, or yours.

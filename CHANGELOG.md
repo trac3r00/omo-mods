@@ -12,6 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `omo-mods skills health [--json]` is a read-only check of your installed skills. It lists the active copy of a
+  skill and every shadowed one with their versions, and flags descriptions that route to a skill that is not
+  installed (an old `herdr` pointing at the retired `session-finder`). Findings name the owner (native, bundled,
+  edited bundled, yours) and the fix that owner can make; it exits 1 on a problem and never changes a file.
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for
   `ulw`; one that will not (code, paths, negations) stays plain, and `NO_COLOR` turns it off. An editor another
   extension set is kept and gets the same highlight.

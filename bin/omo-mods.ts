@@ -18,6 +18,9 @@ if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[
 } else if (process.argv[2] === "doctor") {
 	const { doctorCommand } = await import("../src/modules/doctor.ts");
 	process.exitCode = await doctorCommand(process.argv.slice(3));
+} else if (process.argv[2] === "skills") {
+	const { skillsCommand } = await import("../src/modules/manager/skill-health.ts");
+	process.exitCode = skillsCommand(process.argv.slice(3));
 } else if (process.argv[2] === "repair") {
 	const { repairCommand } = await import("../src/modules/repair/index.ts");
 	process.exitCode = await repairCommand(process.argv.slice(3));
@@ -129,6 +132,7 @@ function printHelp(): void {
   omo-mods --version                                    Print this extension's version
   omo-mods status [--json] [--offline]                  Version, OmO registration, update check, installed OmO and its repair state; exit 1 if something needs attention
   omo-mods doctor [--json] [--engine-root PATH]         Read-only registration, repair and engine-contract diagnostics, including unreviewed builds
+  omo-mods skills health [--json]                       Read-only skill check: active vs shadowed copies and routing references to skills that are not installed
   omo-mods doctor --fleet [--json]                      Compare OmO, omo-mods, hotfixes, PATH and Herdr reporters across every machine hc reaches
   omo-mods web [usage|skills|activity|setup]            Open the dashboard in your browser (chat needs a running OmO: /mods chat)
   omo-mods usage [status|json]                          Usage, quota and token stats from stored data
