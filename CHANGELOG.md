@@ -50,6 +50,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **`omo-mods update` on the private repository.** It downloaded `install.sh` anonymously and failed with
+  `curl: (56) … 404`. It now fetches it through a signed-in `gh`, else with `GITHUB_TOKEN`, else anonymously, runs it
+  only once the whole file has arrived, and says to run `gh auth login` when none works.
+- **Updating a development checkout.** `install.sh` now names the work tree on checkouts that keep `core.bare=true`
+  (it failed with "must be run in a work tree"), and stops with the reason instead of switching branches when the
+  checkout has uncommitted changes.
 - **Usage:** a CLIProxyAPI login whose usage endpoint answers HTTP 429 is not asked again for 30 minutes (longer when
   `Retry-After` says so), and while a login cannot be read it keeps its last good reading, marked with the error.
 - **Herdr.app:** Right panels now follow the remote terminal shown over a local tab. OmO shows live status while its dashboard loads. If the remote session publishes no dashboard, OmO, Agents, Plugins and Quota explain what is missing and where to enable omo-mods.
