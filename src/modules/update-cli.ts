@@ -2,10 +2,30 @@ import { spawn } from "node:child_process";
 import { extensionPackageRoot } from "../shared/paths.ts";
 
 const INSTALL_URL = "https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh";
+const INSTALL_API = "repos/trac3r00/omo-mods/contents/install.sh?ref=main";
+
+/**
+ * The repository is private, so an anonymous download of install.sh is a 404. Fetch it through a signed-in gh, else
+ * with GITHUB_TOKEN, else anonymously (a public fork), and run it only after the whole file has arrived.
+ */
+export const INSTALL_SCRIPT = [
+	"set -eu",
+	"installer=",
+	"if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then",
+	`  installer=$(gh api -H 'Accept: application/vnd.github.raw' '${INSTALL_API}') || installer=`,
+	"fi",
+	'if [ -z "$installer" ] && [ -n "${GITHUB_TOKEN:-}" ]; then',
+	`  installer=$(curl -fsSL --connect-timeout 15 --max-time 120 -H "Authorization: Bearer $GITHUB_TOKEN" '${INSTALL_URL}') || installer=`,
+	"fi",
+	'if [ -z "$installer" ]; then',
+	`  installer=$(curl -fsSL --connect-timeout 15 --max-time 120 '${INSTALL_URL}') || { echo "omo-mods update: could not download install.sh; the repository is private, so run 'gh auth login' (or set GITHUB_TOKEN) and try again" >&2; exit 1; }`,
+	"fi",
+	'printf \'%s\\n\' "$installer" | sh -s -- "$@"',
+].join("\n");
 
 export async function updateCommand(argv: readonly string[]): Promise<number> {
 	if (argv.includes("--help") || argv.includes("-h")) {
-		process.stdout.write(`omo-mods update [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH]\nRuns the public install.sh via curl and sh, updating this checkout by default.\nInstaller: ${INSTALL_URL}\nRestart OmO or /reload afterward.\n`);
+		process.stdout.write(`omo-mods update [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH]\nDownloads install.sh (through gh or GITHUB_TOKEN for the private repository) and runs it with sh, updating this checkout by default.\nInstaller: ${INSTALL_URL}\nRestart OmO or /reload afterward.\n`);
 		return 0;
 	}
 	for (let index = 0; index < argv.length; index += 2) {
@@ -16,11 +36,7 @@ export async function updateCommand(argv: readonly string[]): Promise<number> {
 	}
 	try {
 		return await new Promise<number>((done, fail) => {
-			const child = spawn("bash", [
-				"-o", "pipefail", "-c",
-				`curl -fsSL ${INSTALL_URL} | sh -s -- "$@"`,
-				"omo-mods update", ...argv,
-			], {
+			const child = spawn("sh", ["-c", INSTALL_SCRIPT, "omo-mods update", ...argv], {
 				stdio: "inherit",
 				env: { ...process.env, OMO_MODS_DIR: process.env.OMO_MODS_DIR ?? extensionPackageRoot() },
 			});

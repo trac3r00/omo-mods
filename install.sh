@@ -74,20 +74,31 @@ clone() {
 
 if [ -e "$DIR/.git" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
 	say "updating $DIR"
-	if git -C "$DIR" ls-remote --exit-code --heads origin "refs/heads/$REF" >/dev/null; then
-		git -C "$DIR" fetch --quiet --no-tags origin "refs/heads/$REF"
-		if git -C "$DIR" show-ref --verify --quiet "refs/heads/$REF"; then
-			git -C "$DIR" merge-base --is-ancestor "refs/heads/$REF" FETCH_HEAD ||
+	# A development checkout may keep core.bare=true with its files beside .git; name the work tree on every call.
+	if [ "$(git -C "$DIR" config --bool core.bare 2>/dev/null)" = true ]; then
+		g() { git --git-dir="$DIR/.git" --work-tree="$DIR" "$@"; }
+	else
+		g() { git -C "$DIR" "$@"; }
+	fi
+	# Switching branches would carry uncommitted edits along silently; stop and say so instead.
+	current=$(g symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+	if [ "$current" != "$REF" ] && [ -n "$(g status --porcelain --untracked-files=no)" ]; then
+		die "$DIR is on ${current:-a detached HEAD} with uncommitted changes; commit or stash them (or pass --dir for a separate install), then run this again"
+	fi
+	if g ls-remote --exit-code --heads origin "refs/heads/$REF" >/dev/null; then
+		g fetch --quiet --no-tags origin "refs/heads/$REF"
+		if g show-ref --verify --quiet "refs/heads/$REF"; then
+			g merge-base --is-ancestor "refs/heads/$REF" FETCH_HEAD ||
 				die "$DIR has local commits that block a fast-forward; resolve them, then run this again"
-			git -C "$DIR" checkout --quiet "$REF" --
+			g checkout --quiet "$REF" --
 		else
-			git -C "$DIR" checkout --quiet --no-track -b "$REF" FETCH_HEAD
+			g checkout --quiet --no-track -b "$REF" FETCH_HEAD
 		fi
-		git -C "$DIR" -c merge.autostash=false merge --quiet --ff-only FETCH_HEAD ||
+		g -c merge.autostash=false merge --quiet --ff-only FETCH_HEAD ||
 			die "$DIR has local changes that block a fast-forward; resolve them, then run this again"
 	else
-		git -C "$DIR" fetch --quiet --no-tags origin "refs/tags/$REF"
-		git -C "$DIR" checkout --quiet --detach FETCH_HEAD
+		g fetch --quiet --no-tags origin "refs/tags/$REF"
+		g checkout --quiet --detach FETCH_HEAD
 	fi
 elif [ -e "$DIR" ]; then
 	die "$DIR exists and is not a git checkout; move it aside or pass --dir"
