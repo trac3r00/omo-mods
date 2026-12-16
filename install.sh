@@ -1,10 +1,13 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # omo-mods installer: clones (or updates) the omo-mods checkout, registers it with OmO and links the CLI.
 # Run again any time to update. Usage:
-#   curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
-#   bash install.sh [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH] [--uninstall]
+#   curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
+#   sh install.sh [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH] [--uninstall]
 # Environment: OMO_MODS_REPO, OMO_MODS_REF, OMO_MODS_DIR, OMO_MODS_BIN_DIR (same meaning as the flags).
-set -euo pipefail
+# POSIX sh: runs under sh, dash, bash and zsh.
+set -eu
+# shellcheck disable=SC3040 # pipefail where the shell has it (bash, zsh, dash 0.5.11+).
+(set -o pipefail) 2>/dev/null && set -o pipefail
 
 REPO="${OMO_MODS_REPO:-trac3r00/omo-mods}"
 REF="${OMO_MODS_REF:-main}"
@@ -13,16 +16,15 @@ BIN_DIR="${OMO_MODS_BIN_DIR:-$HOME/.local/bin}"
 UNINSTALL=0
 
 usage() {
-	printf '%s\n' 'Usage: bash install.sh [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH] [--uninstall]'
+	printf '%s\n' 'Usage: sh install.sh [--ref BRANCH|TAG] [--dir PATH] [--repo OWNER/NAME|URL|PATH] [--uninstall]'
 }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--ref|--dir|--repo)
-			if [ $# -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
-				usage >&2
-				exit 2
-			fi
+			case "${2:-}" in
+				''|-*) usage >&2; exit 2 ;;
+			esac
 			;;
 	esac
 	case "$1" in

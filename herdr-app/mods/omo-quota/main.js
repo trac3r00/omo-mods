@@ -5,8 +5,8 @@
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, exec, focused, home, notify, panes, readTextFile, theme, watchFolder, window } from "herdr";
-import { remoteText } from "./remote.js";
+import { appHome, exec, home, notify, readTextFile, theme, watchFolder, window } from "herdr";
+import { liveSession, panelFocus, remoteNotice, remoteText } from "./remote.js";
 
 // Redraws stop while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
@@ -174,18 +174,21 @@ export default class OmoQuota extends View {
     return this.sessionCache.get(key);
   }
 
-  pick(cx) {
+  pick(cx, focus = panelFocus()) {
     if (!this.root) return null;
-    const f = focused();
-    const inTab = panes().filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
-    for (const address of [...new Set([f?.terminal, ...inTab].filter(Boolean))]) {
+    for (const address of focus.own) {
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
+      const live = liveSession(address, focus.all.find(p => p.terminal === address), () => null);
+      if (live?.report.ssh) return null;
       const hud = this.sessionRead(`hud|${address}`, async () => {
         const rel = `dashboard/hud/${id.replace(/[^\w.-]/g, "_")}.json`;
         return on ? parseJsonSafe(await remoteText(`.omo/agent/omo-mods/${rel}`, on)) : readJson(`${this.root}/${rel}`);
       }, cx);
-      if (!hud || typeof hud.updatedAt !== "number" || Date.now() - hud.updatedAt >= 24 * 3600_000) continue;
-      if (hud.account?.provider === hud.provider) return { ...hud.account, on };
+      if (!hud || typeof hud.updatedAt !== "number" || Date.now() - hud.updatedAt >= 24 * 3600_000) {
+        if (live) return null;
+        continue;
+      }
+      if (hud.account && hud.account.provider === hud.provider) return { ...hud.account, on };
       // Existing sessions cannot be reloaded: consult their already-published session identity.
       const owner = !hud.sessionId ? this.sessionRead(`owner|${address}`, async () => {
         const rel = `dashboard/owners/${id.replace(/[^\w.-]/g, "_")}.json`;
@@ -576,7 +579,11 @@ export default class OmoQuota extends View {
   }
 
   render(cx) {
-    this.currentAccount = this.pick(cx);
+    const focus = panelFocus();
+    this.currentAccount = this.pick(cx, focus);
+    const remote = focus.address?.includes("/") ? focus.address : null;
+    const missing = remote && !this.currentAccount && !this.sessionCache.get(`hud|${remote}`)?.updatedAt
+      && liveSession(remote, focus.all.find(p => p.terminal === remote), () => null)?.report.ssh === false;
     const t = theme();
     const now = Date.now();
     const snap = this.snapshot;
@@ -623,6 +630,8 @@ export default class OmoQuota extends View {
         .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { this.prefs = { ...DEFAULT_PREFS }; this.savePrefs(cx); }).child("Reset"))
       .child(div().child(`↑ ↓ reorder · ☆ pin up to ${MAX_PINS} on top · on demand folds a limit away · saved on this computer`));
     const body = v_flex().id("quota-body").flex_1().min_h(0).px(16).pb(16).overflow_y_scrollbar()
+      .when(Boolean(remote), el => el.child(div().pt(12).text_size(13).text_color(t.dim)
+        .child(`Usage and pins are local.${missing ? ` ${remoteNotice(remote, "session account")}` : ""}`)))
       .when(Boolean(this.error), (el) => el.child(div().pt(16).text_size(13.5).text_color(t.dim).child(this.error)))
       .when(Boolean(this.pinError), (el) => el.child(div().pt(10).text_size(12).text_color(t.ansi1).child(this.pinError)))
       .when(this.customizing, (el) => el.child(customizeBar))

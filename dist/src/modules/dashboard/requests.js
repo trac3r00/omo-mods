@@ -50,6 +50,10 @@ function parseRequest(raw) {
 }
 export async function handlePanelRequest(raw, pi, ctx, actions) {
     const request = parseRequest(raw);
+    if (isRecord(raw) && raw.sessionId !== undefined && (request.action === "mcp" || request.action === "skill" || request.action === "paste")) {
+        if (typeof raw.sessionId !== "string" || !raw.sessionId || raw.sessionId !== ctx.sessionManager?.getSessionId())
+            throw new Error("The plugin session has changed");
+    }
     switch (request.action) {
         case "model": {
             const model = ctx.modelRegistry.getAvailable().find((model) => model.provider === request.provider && model.id === request.model);

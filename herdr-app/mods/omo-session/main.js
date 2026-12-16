@@ -1,13 +1,13 @@
 // OmO: the session in the focused tab: what it is doing, where (folder, branch, session id, last run, clock), its
 // model and effort (click to pick another: a scrolling list of providers that fold open to their models, each
-// opening its effort levels), context and spend, its todo list, goal, stuck-turn watchdog and memory. Reads what omo-mods publishes for each OmO terminal under
+// opening its effort levels), context and spend, its todo list, goal and stuck-turn watchdog. Reads what omo-mods publishes for each OmO terminal under
 // <data>/dashboard (hud/, owners/, plugins/) and <data>/control/watchdog/<session>.json; the session answers each
 // request in dashboard/requests/<terminal>.result.json (latest answer plus recent receipts).
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { appHome, exec, focused, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, watchFolder, window, writeTextFile } from "herdr";
-import { liveSession, remoteText, sendPanelRequest } from "./remote.js";
+import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, watchFolder, window, writeTextFile } from "herdr";
+import { liveSession, panelFocus, remoteNotice, remoteText, sendPanelRequest } from "./remote.js";
 import { runnerProbe } from "./dashboard.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
@@ -449,23 +449,23 @@ export default class OmoSession extends View {
 
   pick(cx) {
     if (!this.dir) return null;
-    const f = focused();
-    const all = panes();
-    const inTab = all.filter((p) => p.tab === f?.tab && p.terminal).map((p) => p.terminal);
+    const { f, all, address: current, own, monitorTab } = panelFocus();
     const now = Date.now();
-    const own = new Set([f?.terminal, ...inTab].filter(Boolean));
-    const owners = () => (f ? monitorOwners(f.tab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const owners = () => (monitorTab ? monitorOwners(monitorTab, all, (address) => this.readFile(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
+    const focus = own.values().next().value;
+    const switched = this.lastFocus !== focus;
+    this.lastFocus = focus;
     for (const list of [() => own, owners]) for (const address of list()) {
       const [on, terminal] = address.includes("/") ? address.split("/") : [null, address];
       // A collected job keeps its space record. The pane can since have been
       // reused by a local OmO, or by its restored shell after the next reboot.
       const pane = all.find(p => p.terminal === address);
       const live = list !== owners && liveSession(address, pane, rel => this.readFile(rel, on, cx));
-      const local = !live?.report?.ssh && (pane?.app === "omo" || pane?.program?.key === "omo");
+      const local = !live?.report?.ssh && (live || pane?.app === "omo" || pane?.program?.key === "omo");
       const runner = list === owners || local ? null : this.runnerOf(on, terminal, f?.space, cx);
       // A kept terminal can return as a shell. Its cached HUD isn't proof that
       // OmO is still running; never inject input or automatically replay a command.
-      if (address === f?.terminal && pane?.program?.shell && !pane.app && !pane.status) {
+      if (address === current && !live && pane?.program?.shell && !pane.app && !pane.status) {
         const saved = this.readFile(`dashboard/resume/${safe(terminal)}.json`, on, cx);
         if (saved?.terminal === terminal && (!runner || saved.updatedAt > runner.openedAt)
           && typeof saved.sessionId === "string" && saved.sessionId && absolute(saved.sessionFile) && saved.sessionFile.endsWith(".jsonl")
@@ -481,10 +481,18 @@ export default class OmoSession extends View {
       if (live?.job && (!runner || runner.job || runner.via !== live.source.via)) return this.directSession(address, on, live, cx);
       if (runner?.job) return { address, on, ...runner, report: live?.report };
       if (!runner && live?.report?.ssh) {
-        if (pane.app === "omo" || pane.program?.key === "omo") return { address, on, id: terminal, report: live.report };
-        continue;
+        return { address, on, id: terminal, report: live.report };
       }
       const id = runner?.id ?? terminal, via = runner?.via ?? null;
+      // Refocus should not wait for the remote poll. Start independent reads
+      // together; cached() coalesces redraws and sameSession guards the result.
+      if (on && !via && address === focus && live) {
+        for (const kind of ["hud", "owners", "plugins"]) {
+          const file = `dashboard/${kind}/${safe(id)}.json`;
+          if (switched) this.stale.add(`file|${file}|${on}`);
+          this.readFile(file, on, cx);
+        }
+      }
       const hud = this.readFile(`dashboard/hud/${safe(id)}.json`, on, cx, via);
       if (hud && (!live?.job || hud.sessionId === live.job.jobId) && typeof hud.updatedAt === "number" && now - hud.updatedAt < STALE_MS) {
         this.activeId = id;
@@ -492,9 +500,7 @@ export default class OmoSession extends View {
         return { address, on, via, runnerName: runner?.runnerName, id, hud, job: null, owner: sameSession(this.readFile(`dashboard/owners/${safe(id)}.json`, on, cx, via)), plugins: sameSession(this.readFile(`dashboard/plugins/${safe(id)}.json`, on, cx, via)) };
       }
       if (live?.job) return this.directSession(address, on, live, cx);
-      if (live?.report && this.cache.has(`file|dashboard/hud/${safe(id)}.json|${via ? `${on ?? ""}>${via}` : on ?? ""}`)) {
-        return { address, on, id, report: live.report };
-      }
+      if (live?.report) return { address, on, id, report: live.report, loading: hud === undefined };
     }
     return null;
   }
@@ -519,6 +525,8 @@ export default class OmoSession extends View {
           ? found.loading ? "Connecting to OmO…" : "Could not verify the active OmO session on the runner."
           : report.ssh
           ? "SSH session · No matching runner snapshot. Refresh Runners on the launching machine."
+          : found.loading ? "Reading the OmO dashboard…"
+          : found.on ? remoteNotice(address, "dashboard")
           : "Live terminal status only. This session has not published its OmO dashboard.")));
     }
     if (found?.resume) {
@@ -605,12 +613,6 @@ export default class OmoSession extends View {
       : null;
     const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
-    const memoryStatus = hud.memory?.status ?? statuses.memory ?? null;
-    const memoryRepo = /mem:([\w.-]+)/.exec(memoryStatus ?? "")?.[1];
-    const saves = hud.memory?.saves ?? (memoryRepo && !on && !via ? this.cached("memlog", memoryRepo, null, async () => {
-      const r = await exec("git", ["-C", `${home()}/.omo/memory/agents/${memoryRepo}/repo`, "log", "-5", "--format=%ct%x1f%s"]);
-      return r.code === 0 ? r.stdout.split("\n").filter(Boolean).map((l) => { const [at, subject] = l.split("\u001f"); return { at: Number(at) * 1000, subject }; }) : null;
-    }, cx) : null);
     const extra = Object.entries(statuses).filter(([k]) => !HIDDEN_STATUS.has(k) && !(k === "omo-mods.guard" && !/⚠|error|fail/i.test(statuses[k])));
 
     const nowText = hud.now || "idle";
@@ -841,13 +843,6 @@ export default class OmoSession extends View {
         .child(div().flex_1().min_w(0).child(meter("wd-meter", Math.min(100, quietMin / wd.minutes * 100), wd.stalled ? t.ansi1 : quietMin / wd.minutes > 0.6 ? t.ansi3 : t.ansi2, 20))))
       .when(Boolean(wd.timer), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.dim).child(`timer: ${wd.timer.action} in ${Math.max(0, Math.ceil((wd.timer.deadline - now) / 60000))}m`))));
 
-    const memoryView = v_flex().when(Boolean(memoryStatus), (el) => el
-      .child(section("mods/workspace-chrome/archive.svg", "MEMORY", memoryStatus.replace(/^mem:[\w.-]+\s*/, "")))
-      .child(div().text_size(12.5).text_color(t.dim).font_family(mono).truncate().child(memoryRepo ?? memoryStatus))
-      .children((saves ?? []).slice(0, 5).map((s, i) => h_flex().id(`mem-${i}`).py(4).gap(10).items_start()
-        .child(div().w(64).flex_none().text_size(12).text_color(t.dim).child(ago(now - s.at)))
-        .child(div().flex_1().min_w(0).text_size(13).text_color(t.muted).child(selectable(`mem-text-${i}`, s.subject))))));
-
     const statusView = v_flex().when(extra.length > 0, (el) => el
       .child(section("mods/workspace-chrome/settings.svg", "STATUS"))
       .children(extra.map(([k, v]) => h_flex().py(4).gap(10).items_start()
@@ -862,6 +857,6 @@ export default class OmoSession extends View {
         .when(Boolean(this.pickerNote) && !receipt, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
           .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
           .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
-        .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(memoryView).child(statusView));
+        .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(statusView));
   }
 }

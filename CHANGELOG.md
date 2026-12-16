@@ -10,6 +10,30 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- **Herdr.app:** `omo-main` now includes Sidebar button, Space marks, and Helpers in Settings › Look, plus a switch for each of the eight right-panel tabs. Hiding the active tab selects the first visible tab or closes the panel if none remain.
+- **Herdr.app:** the sidebar's **Manage machine** button opens a dialog that finds machines from your SSH config and
+  known hosts, groups them by network (local, Tailscale/VPN), and connects one directly or after you edit its
+  settings. The button shows how many remote machines are connected.
+- **Herdr.app:** Ctrl-click (Cmd-click on macOS) on a terminal link opens it for the clicked terminal's machine:
+  paths in the Files panel (or an editor or a read-only copy when Files is off), web links in the system browser,
+  and a remote `localhost` URL through a temporary SSH forward. See `docs/herdr-links.md`.
+
+### Changed
+
+- **One-line install with `sh`.** `install.sh` is now POSIX `sh`, so
+  `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh`
+  installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.
+  `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
+  `docs/releasing.md` use the `sh` form. `| bash` keeps working.
+
+### Fixed
+
+- **Usage:** a CLIProxyAPI login whose usage endpoint answers HTTP 429 is not asked again for 30 minutes (longer when
+  `Retry-After` says so), and while a login cannot be read it keeps its last good reading, marked with the error.
+- **Herdr.app:** Right panels now follow the remote terminal shown over a local tab. OmO shows live status while its dashboard loads. If the remote session publishes no dashboard, OmO, Agents, Plugins and Quota explain what is missing and where to enable omo-mods.
+
 ## [0.10.1] - 2026-12-14
 
 ### Added

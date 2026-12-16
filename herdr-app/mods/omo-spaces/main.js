@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, checking } from "herdr";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
@@ -33,7 +33,32 @@ const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 const FALLBACK = 60000;
 
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+/** @type {Record<string, `#${string}`>} */
+const MARK = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
+
+/** @param {string} hex */
+function lightSwatch(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
+}
+
+/** @param {import("herdr").SpaceInfo} space @param {ReturnType<typeof theme>} t */
+function spaceMark(space, t, compact = false) {
+  const colors = shared("space.colors");
+  const color = (colors && typeof colors === "object" && Reflect.get(colors, space.id)) || "ansi6";
+  const custom = /^#[0-9a-f]{6}$/i.test(color);
+  const fill = custom ? color : t[color] ?? t.ansi6;
+  if (layoutOptions().space_marks !== "letter") {
+    return div().size(compact ? 12 : 10).flex_none().rounded(4).bg(fill);
+  }
+  // The theme swatches can be pale under white lettering. Use a stronger
+  // shade for named colors and choose the ink for custom swatches.
+  const darkInk = custom && lightSwatch(color);
+  return h_flex().size(22).flex_none().rounded(6).bg(MARK[color] ?? fill)
+    .items_center().justify_center().text_size(compact ? 11.5 : 12).font_bold()
+    .text_color(darkInk ? "#1b1b1b" : "#ffffff").child([...space.name][0]?.toUpperCase() ?? "?");
+}
 
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -568,9 +593,6 @@ export default class OmoSpaces extends View {
     const isHovered = this.hovered === w.id;
     const confirming = this.confirmClose === w.id;
     const stats = statsMap.get(w.id);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const barColor =
       w.status === "blocked"
         ? t.blocked
@@ -665,21 +687,7 @@ export default class OmoSpaces extends View {
               .pl(20)
               .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(on ? t.accent : t.dim)),
           )
-          .when(!tree, (el) =>
-            el.child(
-              h_flex()
-                .size(22)
-                .flex_none()
-                .rounded(6)
-                .bg(fill)
-                .items_center()
-                .justify_center()
-                .text_size(12)
-                .font_bold()
-                .text_color("#ffffff")
-                .child([...w.name][0]?.toUpperCase() ?? "?"),
-            ),
-          )
+          .when(!tree, (el) => el.child(spaceMark(w, t)))
           .child(
             div()
               .flex_1()
@@ -764,9 +772,6 @@ export default class OmoSpaces extends View {
   }
 
   compact({ w, i }, t, statsMap) {
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const stats = statsMap.get(w.id);
     const st = stats?.blocked ? "blocked" : stats?.done ? "done" : stats?.working ? "working" : w.status;
     const dotColor = st && st !== "idle" ? tone(t, st) : null;
@@ -787,19 +792,7 @@ export default class OmoSpaces extends View {
       .when(w.active, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(
-        h_flex()
-          .size(22)
-          .flex_none()
-          .rounded(6)
-          .bg(fill)
-          .items_center()
-          .justify_center()
-          .text_size(11.5)
-          .font_bold()
-          .text_color("#ffffff")
-          .child([...w.name][0]?.toUpperCase() ?? String(i + 1)),
-      )
+      .child(spaceMark(w, t, true))
       .when(Boolean(dotColor), (el) =>
         el.child(
           st === "working"

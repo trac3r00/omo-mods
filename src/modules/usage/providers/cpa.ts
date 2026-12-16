@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AccountUsage } from "../types.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../util.ts";
 import { ANTHROPIC_USAGE_URL, anthropicUsageHeaders, parseAnthropicUsage } from "./anthropic.ts";
@@ -12,6 +12,26 @@ export const CPA_PROVIDER = "cpa";
 const TOKEN = "$TOKEN$";
 /** CLIProxyAPI bans a client address for about this long after five wrong management keys. */
 const BAN_MS = 30 * 60_000;
+/**
+ * After a login's usage endpoint answers 429, nothing more is asked for it until this passes (or longer, when
+ * Retry-After says so). Anthropic budgets its usage endpoint per login across every tool watching it and keeps
+ * the penalty running while it is still being asked, so retrying on each poll would keep the login locked out.
+ */
+const RATE_LIMIT_HOLD_MS = 30 * 60_000;
+
+/** Where the per-login 429 holds of a hub are kept, beside its key-refusal state. */
+const holdsPath = (statePath: string): string => join(dirname(statePath), "cpa-login-holds.json");
+
+/** The wait an upstream `Retry-After` (seconds, or an HTTP date) asks for, in milliseconds. */
+function retryAfterMs(header: unknown, now: number): number | undefined {
+	if (!isRecord(header)) return undefined;
+	const entry = Object.entries(header).find(([name]) => name.toLowerCase() === "retry-after")?.[1];
+	const value = Array.isArray(entry) ? text(entry[0]) : text(entry);
+	if (!value) return undefined;
+	if (/^\d+$/.test(value)) return Number(value) * 1_000;
+	const date = Date.parse(value);
+	return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
+}
 
 export interface CpaHub {
 	/** Tried in order for the management API; the first that serves it answers every call of the reading. */
@@ -124,17 +144,28 @@ export async function readCpaUsage(hub: CpaHub, statePath: string, now: number, 
 	const hubUrl = base;
 	const logins = parseCpaLogins(listing);
 	const taken = new Set<string>();
-	return Promise.all(logins.map(async (login): Promise<AccountUsage> => {
+	const holdsFile = holdsPath(statePath);
+	const holds = Object.fromEntries(
+		Object.entries(readJson<Record<string, number>>(holdsFile, {})).filter(([index, until]) => typeof until === "number" && now < until && logins.some((l) => l.authIndex === index)),
+	);
+	const holdsBefore = JSON.stringify(holds);
+	const accounts = await Promise.all(logins.map(async (login): Promise<AccountUsage> => {
 		let account = `${login.kind}-${login.name}`;
 		for (let n = 2; taken.has(account); n++) account = `${login.kind}-${login.name}-${n}`;
 		taken.add(account);
 		const identity = { provider: CPA_PROVIDER, account, label: `${login.kind === "claude" ? "Claude" : "ChatGPT"} · ${login.name}`.slice(0, 40) };
 		try {
+			const held = holds[login.authIndex];
+			if (held !== undefined) throw new Error(`usage endpoint asked to wait; next read after ${new Date(held).toISOString()}`);
 			const header = login.kind === "claude"
 				? anthropicUsageHeaders(TOKEN)
 				: { ...whamHeaders(TOKEN), ...(login.chatgptAccountId ? { "chatgpt-account-id": login.chatgptAccountId } : {}) };
 			const envelope = await management(hubUrl, "POST", "api-call", { auth_index: login.authIndex, method: "GET", url: login.kind === "claude" ? ANTHROPIC_USAGE_URL : WHAM_USAGE_URL, header });
 			if (!isRecord(envelope) || typeof envelope.status_code !== "number") throw new Error("the hub sent an answer that cannot be read");
+			if (envelope.status_code === 429) {
+				holds[login.authIndex] = now + Math.max(RATE_LIMIT_HOLD_MS, retryAfterMs(envelope.header, now) ?? 0);
+				throw new Error("usage endpoint returned HTTP 429");
+			}
 			if (envelope.status_code < 200 || envelope.status_code >= 300) throw new Error(`usage endpoint returned HTTP ${envelope.status_code}`);
 			const upstream: unknown = JSON.parse(typeof envelope.body === "string" ? envelope.body : "null");
 			return { ...(login.kind === "claude" ? parseAnthropicUsage(upstream, account, identity.label, now) : parseWhamUsage(upstream, account, identity.label, now)), ...identity };
@@ -142,4 +173,6 @@ export async function readCpaUsage(hub: CpaHub, statePath: string, now: number, 
 			return { ...identity, source: "subscription", windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: now, error: error instanceof Error ? error.message : String(error) };
 		}
 	}));
+	if (JSON.stringify(holds) !== holdsBefore) writeJsonAtomic(holdsFile, holds);
+	return accounts;
 }

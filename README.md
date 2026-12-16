@@ -43,21 +43,29 @@ caches, not more background model calls.
 
 ## Install
 
-One script, no npm:
+One line, no npm (POSIX `sh`, so it works the same under sh, dash, bash and zsh):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
+```
+
+Then check it:
+
+```sh
 omo-mods status             # version, OmO registration, update check, OmO and repair state
 ```
+
+Options pass through the pipe with `sh -s --`, for example
+`curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref v0.10.0`.
 
 The repository is private for now, so the raw URL needs a token. Either run it
 through `gh` (signed in with `gh auth login`):
 
 ```sh
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 ```
 
-or clone it yourself and run `bash install.sh` from the checkout (`--repo
+or clone it yourself and run `sh install.sh` from the checkout (`--repo
 <path>` installs from a local clone). The script clones into
 `~/.omo/mods/omo-mods`, installs its one runtime dependency, puts an `omo-mods`
 command in `~/.local/bin`, and runs `omo-mods setup --replace`: OmO loads this
@@ -107,7 +115,7 @@ OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the sta
 2. Unregister it and remove the command (`omo-mods status` prints the registered path):
 
    ```sh
-   bash ~/.omo/mods/omo-mods/install.sh --uninstall
+   sh ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
    The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
@@ -492,11 +500,16 @@ Orphaned task records from dead sessions are counted as stale instead of clutter
 The **omo-main** layout's right panel gains six tabs beside **Files** and **Changes**, opened from the tab bar. Text in them can be selected and copied, and clicking a field in OmO copies its value:
 
 - **Git:** the focused terminal's repository. *Branch* shows what the current branch adds on top of the default branch (commits, files changed, uncommitted work) and its pull request; *Branches* lists every local branch, newest first and searchable, with its pull request, how far it is ahead of or behind the default branch, and the worktree it is checked out in (click one to go to its space); *Worktrees* shows each checkout with its branch, uncommitted count and the Herdr sessions working in it, and opens a space for one that has none.
-- **OmO:** the focused session: what it is doing, its branch, folder, session ID, last run, host, the clock and date, its model and OmO version; context as a meter; request count, cache hit (last request and whole session) and tokens; its todo phases with progress; its goal, the stuck-turn watchdog and its memory with the latest saves. Click the model name for a searchable model list and the effort levels; picking one switches this session (it takes effect within a moment, nothing is sent). Status lines that only repeat what is shown elsewhere (OmO Native, blocked models, session lifecycle) are left out.
+- **OmO:** the focused session: what it is doing, its branch, folder, session ID, last run, host, the clock and date, its model and OmO version; context as a meter; request count, cache hit (last request and whole session) and tokens; its todo phases with progress, goal and stuck-turn watchdog. Click the model name for a searchable model list and the effort levels; picking one switches this session (it takes effect within a moment, nothing is sent). Status lines that only repeat what is shown elsewhere (OmO Native, blocked models, session lifecycle) are left out.
 - **Quota:** two tabs. *Subscriptions* shows every account's limit windows as bars with a pace marker (how much of the window has passed), reset times, forecasts, accounts at their limit or cooling down, which account OmO routes to, and provider incidents. *APIs* shows local spend today and this month per provider, Console budgets, balances and what each key can report. **Customize** reorders providers (↑ ↓), hides providers or single limits, pins up to four limits to the top, folds limits away as "on demand", and switches compact mode, exact reset times and an alert when a limit passes 90%; the layout is saved on this computer.
 - **Agents:** what the focused OmO session has running: the session itself, its subagents (nested ones under their parent) with state, activity, todo progress, tokens and cost, omo-runner handoffs, its DAG runs (each node with its state and the subagent doing it), and its background work (monitors, background commands, eval cells). **Bots** lists personal agents outside OmO, each through its own interface: Bop (its CLI, over herdr-core on the machine it runs on), Hermes Agent, OpenClaw, Grok Build, the Grok Bot app (status only: it has no chat API), a Herdr terminal or any OpenAI-compatible endpoint. They are configured in `~/.config/herdr-app/omo-bots.json`; open one to see its status and send it a message.
-- **Runners:** every omo-runner host configured on this computer or a connected Herdr machine, without focusing a session: whether it answers, load and memory as meters, its OmO version, how many sessions are live and when it was last checked. Click a host for its OmO sessions (folder, workflow, title, todo progress, last reply). While the tab is shown it re-reads the status cache and runs `omo-mods runner status` again once the cache is two minutes old; **Refresh** checks at once.
-- **Plugins:** the session's skills, MCP servers and prompt templates, searchable. Click a skill to read its SKILL.md, add it to OmO's prompt (pasted into the input, not sent) or copy its path. **Render panes:** a json-render UI (https://json-render.dev) an OmO session shows with its `render` tool opens in a pane to the right of that session (one per session, reused by later views; your keyboard focus stays where it was), drawn natively: `Stack`, `Text`, `Markdown`, `Button`, `Meter`, `Table`, `Listbox` and `Input`, with `$state` bindings. `setState` actions update it in place; any other action (a button such as Approve) ends the view and goes back to the session, which `render wait` returns. omo-mods installs the layout and mods into `~/.config/herdr-app` at OmO startup when Herdr.app is installed; `omo-mods herdr install` installs them on demand.
+- **Runners:** hosts are grouped by type: **This computer**, **Proxmox** containers and other **SSH** hosts. A shared container appears once, with **Local** and **via &lt;machine&gt;** tags for its routes. Click a host for its OmO sessions (folder, workflow, title, todo progress, last reply). While the tab is shown it re-reads the status cache and runs `omo-mods runner status` again once the cache is two minutes old; **Refresh** checks at once.
+- **Plugins:** browse Skills and MCP by machine, using the inventories published by OmO sessions on this computer and connected Herdr machines. Browsing does not install or sync anything. Focus the owning session to use its controls or prompt templates.
+- **Render panes:** a json-render UI (https://json-render.dev) an OmO session shows with its `render` tool opens in a pane to the right of that session (one per session, reused by later views; your keyboard focus stays where it was), drawn natively: `Stack`, `Text`, `Markdown`, `Button`, `Meter`, `Table`, `Listbox` and `Input`, with `$state` bindings. `setState` actions update it in place; any other action (a button such as Approve) ends the view and goes back to the session, which `render wait` returns. omo-mods installs the layout and mods into `~/.config/herdr-app` at OmO startup when Herdr.app is installed; `omo-mods herdr install` installs them on demand.
+
+In **Agents**, describe a task and click **Spawn** to start a background subagent in the focused session. Click its row to open the live monitor, or expand the chevron to message or stop it. **Handoffs** shows that session’s runner work; choose **All machines → Runners** for the full inventory.
+
+Click **Background** or a running job chip for details. Only work published by the focused OmO session appears, not arbitrary shell processes. An unavailable feed is different from an empty one. Up to 12 ended jobs remain for an hour; changing goals clears ended history. Use `/tasks` in OmO for subagents and `/dashboard subagents on` for automatic monitor tabs.
 
 **After a restart:** a kept Herdr.app terminal can resume automatically through herdr-core. If it returns to a shell, focus that terminal and choose **OmO → Resume in a new tab** in the `omo-main` right panel. This opens `omo --session` with the saved transcript and folder, without typing into the shell. The fallback needs a saved session recorded by this version, the original terminal and matching tab/space (or the same folder when the host supplied neither). A normal OmO quit clears the offer. If the original terminal is gone, run `omo --session <path-to-transcript.jsonl>` yourself. Terminal Herdr uses `[session] resume_agents_on_restore` in `~/.config/herdr/config.toml`.
 
@@ -506,7 +519,9 @@ The **omo-main** layout's right panel gains six tabs beside **Files** and **Chan
 
 **Windows:** use the same `omo-main` layout. The installer honors `HERDR_APP_HOME`, then `XDG_CONFIG_HOME`, otherwise `%USERPROFILE%\.config\herdr-app`. It looks for `hc.exe` or `herdr-core.exe` and `herdr-app.exe` on `Path` and in the per-user Programs folders. Set `HC_BIN_PATH`, `HERDR_APP_BIN_PATH` or `BUN_INSTALL` for nonstandard installs. Use `omo-mods herdr install` rather than copying individual mods: the installer also puts the shared remote transport in each mod's sandbox. A remote Windows machine needs Bun on `Path` and an OmO session running the dashboard extension to publish details and accept requests. Without the extension, only Herdr's live terminal report is available.
 
-The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading). Settings › Look › Pane gaps works on omo-main too.
+The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading).
+
+In **Settings › Look › omo-main**, adjust **Pane gaps**, choose whether the **Sidebar button** folds to a rail or hides the sidebar, set **Space marks** to colors or letters, and choose whether **Helpers** start shown or folded. You can also show or hide each right-panel tab independently: **Files**, **Changes**, **Git**, **OmO**, **Quota**, **Agents**, **Runners**, and **Plugins**.
 
 Switch layouts with:
 
@@ -596,8 +611,9 @@ Under Herdr.app, status goes out as OSC 7501 records (see above), and the freeze
 ### Bundled skills
 
 The authoritative routing table - each skill's trigger, exclusions, invocation mode
-and body budget - is [docs/skills.md](docs/skills.md). The entries below are a
-short tour; `/skills` shows what is actually installed and which copy wins.
+and body budget - is [docs/skills.md](docs/skills.md). The full list with versions,
+modes, benches and origin is [docs/custom-skills.md](docs/custom-skills.md). The entries
+below are a short tour; `/skills` shows what is actually installed and which copy wins.
 
 - `watcher`: continue an authorized objective while the user is away and
   supervise every OmO session on this host and on configured omo-runner hosts.

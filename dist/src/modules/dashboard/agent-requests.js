@@ -1,5 +1,12 @@
 import { deliver } from "./agent-inbox.js";
 export function parseAgentRequest(raw) {
+    if (raw.op === "spawn") {
+        if (typeof raw.sessionId !== "string" || !raw.sessionId.trim())
+            throw new Error("Missing parent session");
+        if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > 20_000)
+            throw new Error("Task needs 1 to 20000 characters");
+        return { action: "agent", op: "spawn", sessionId: raw.sessionId, text: raw.text.trim() };
+    }
     if (typeof raw.taskId !== "string" || !/^[\w-]{1,200}$/.test(raw.taskId))
         throw new Error("Invalid task id");
     if (raw.op === "open" || raw.op === "cancel")
@@ -9,6 +16,19 @@ export function parseAgentRequest(raw) {
     return { action: "agent", op: "message", taskId: raw.taskId, text: raw.text };
 }
 export async function applyAgentRequest(request, deps) {
+    if (request.op === "spawn") {
+        if (request.sessionId !== deps.ownerSessionId)
+            throw new Error("The parent session has changed");
+        if (!deps.executeTool)
+            throw new Error("Task execution unavailable");
+        const result = await deps.executeTool("task", {
+            category: "unspecified-low", prompt: request.text, run_in_background: true,
+            task_summary: request.text.replace(/\s+/g, " ").slice(0, 80),
+        });
+        if (result.isError)
+            throw new Error(result.content.find(part => part.type === "text")?.text || "Subagent launch failed");
+        return;
+    }
     const target = deps.task(request.taskId);
     if (!target)
         throw new Error("Subagent is not owned by this session");

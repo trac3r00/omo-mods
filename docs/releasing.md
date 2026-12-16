@@ -68,7 +68,8 @@ explicitly even though the tests still run. A pass records the engine in `packag
    `.github/workflows/release.yml`, which publishes the GitHub Release with the version's
    `CHANGELOG.md` section as its notes. It refuses unless the repository is private
    (`OMO_MODS_PUBLIC=1` overrides), so releases stay private with the repository.
-7. Check it: `gh release view vx.y.z`, then on a machine: `bash install.sh && omo-mods status`. To
+7. Check it: `gh release view vx.y.z`, then on a machine: `sh install.sh && omo-mods status` (or the README
+   one-liner `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref vx.y.z`). To
    publish or refresh a release by hand (for example after fixing its notes), run
    `node scripts/release-notes.mjs x.y.z --publish`; without `--publish` the script only prints the notes.
 

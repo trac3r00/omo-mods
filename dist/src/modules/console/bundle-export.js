@@ -33,11 +33,11 @@ fi
 cat >&2 <<'EOF'
 omo-mods is not installed yet. Install it first (OmO must already be installed):
 
-  curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 
 The repository is private? Use the GitHub CLI instead:
 
-  gh api repos/trac3r00/omo-mods/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
+  gh api repos/trac3r00/omo-mods/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 
 Then run this script again.
 EOF

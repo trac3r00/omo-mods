@@ -2,7 +2,7 @@
 // Herdr's workspace-chrome scaled to 1.2x rhythm, with the brand row centered on macOS's window buttons at any zoom.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, settings, spaces, agents } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, layoutOptions, settings, spaces, agents, machines } from "herdr";
 
 const FILTER_KEY = "omo-sidebar.filter";
 
@@ -18,13 +18,19 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
+// A hidden sidebar is restored from omo-tabs; a rail can expand itself.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
+  const collapsed = width < 160;
+  if (!collapsed) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 330) : window()?.platform === "macos" ? 76 : 44 });
+  setShared("sidebar.collapsed", !collapsed);
+  if (!collapsed && layoutOptions().sidebar_button === "hide") {
+    run("layout.hide", { id: "sidebar" });
+    run("layout.show", { id: "sheet-left-margin" });
+    return;
+  }
+  run("layout.resize", { id: "sidebar", px: collapsed ? (shared("sidebar.width") ?? 330) : window()?.platform === "macos" ? 76 : 44 });
 }
 
 // The window buttons in this mod's px. The layout's `traffic_lights` [x, y] are window px (not
@@ -102,7 +108,9 @@ export default class OmoChrome extends View {
 
     if (props()?.footer) {
       const ready = Boolean(updates().app.ready);
-      const row = (id, icon, label, sub, action, badge) =>
+      const remote = machines().filter((m) => m.name);
+      const connectedRemote = remote.filter((m) => m.layout === "ready").length;
+      const row = (id, icon, label, sub, action, badge, tip) =>
         h_flex()
           .id(id)
           .h(34)
@@ -114,7 +122,7 @@ export default class OmoChrome extends View {
           .text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .cursor_pointer()
-          .tooltip(collapsed ? label : (sub ?? label))
+          .tooltip(tip ?? (collapsed ? label : (sub ?? label)))
           .on_click(action)
           .child(
             h_flex()
@@ -144,6 +152,25 @@ export default class OmoChrome extends View {
             .child("Update")
         : null;
 
+      const allReady = remote.length > 0 && connectedRemote === remote.length;
+      const machineBadge = remote.length
+        ? h_flex()
+            .h(20)
+            .px(7)
+            .gap(5)
+            .items_center()
+            .rounded(5)
+            .bg(t.raised)
+            .text_size(11)
+            .font_medium()
+            .text_color(allReady ? t.foreground : t.muted)
+            .child(div().size(6).rounded(3).bg(allReady ? t.done : connectedRemote > 0 ? t.working : t.dim))
+            .child(allReady ? `${remote.length}` : `${connectedRemote}/${remote.length}`)
+        : null;
+      const machineTip = remote.length
+        ? `Manage machine (${connectedRemote}/${remote.length} connected)`
+        : "Manage machine · Connect & configure";
+
       return v_flex()
         .size_full()
         .bg(t.chrome)
@@ -155,7 +182,7 @@ export default class OmoChrome extends View {
         .justify_center()
         .text_size(13.5)
         .child(row("settings", "settings", "Settings", "Preferences & themes", () => run("app.settings"), updateBadge))
-        .child(row("machine", "plus", "Add machine", "Connect remote core", () => run("mod.open", { name: "machine-add" }), null));
+        .child(row("machine", "server", "Manage machine", "Connect & configure", () => run("mod.open", { name: "omo-machines" }), machineBadge, machineTip));
     }
 
     const q = typeof shared(FILTER_KEY) === "string" ? String(shared(FILTER_KEY)) : "";
@@ -267,7 +294,7 @@ export default class OmoChrome extends View {
             "sidebar-toggle",
             svg("mods/omo-chrome/sidebar.svg").size(15),
             toggleSidebar,
-            collapsed ? "Expand sidebar" : "Collapse sidebar to rail",
+            collapsed ? "Expand sidebar" : layoutOptions().sidebar_button === "hide" ? "Hide sidebar" : "Collapse sidebar to rail",
           ),
         ),
       );

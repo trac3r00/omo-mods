@@ -30,6 +30,18 @@ function handle(raw: unknown, t: ReturnType<typeof target>) {
 	return handlePanelRequest(raw, t.pi, t.ctx as unknown as ExtensionContext);
 }
 
+test("a plugin request already on disk cannot act on a replacement session", async () => {
+	const t = target();
+	const ctx = { ...t.ctx, sessionManager: { getSessionId: () => "new" } } as unknown as ExtensionContext;
+	const draft = { id: "p", action: "paste", text: "/report " };
+	for (const request of [draft, { id: "s", action: "skill", name: "herdr" }, { id: "m", action: "mcp", op: "remove", name: "example" }]) {
+		await expect(handlePanelRequest({ ...request, sessionId: "old" }, t.pi, ctx)).rejects.toThrow("session has changed");
+	}
+	expect(t.ctx.ui.getEditorText()).toBe("existing draft");
+	await handlePanelRequest({ ...draft, sessionId: "new" }, t.pi, ctx);
+	expect(t.pasted).toEqual(["/report "]);
+});
+
 test("panel requests select only available models and insert text without submitting", async () => {
 	const t = target();
 	await handle({ id: "1", action: "model", provider: "fixture", model: "available" }, t);

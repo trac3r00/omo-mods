@@ -1,6 +1,7 @@
 # omo-mods Intelligence
 
-Intelligence replaces the behavioral core of the system prompt on six model profiles:
+Intelligence replaces the native behavioral core with shared omo-mods rules
+on every model. Six profiles add model-specific instructions:
 Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
 GPT-6.3 Astra and Gemini 4 Neon.
 It loads automatically in the default `full` profile, including when no
@@ -57,8 +58,9 @@ by itself.
 The extension uses the current model and its upstream ID on every turn,
 including previews and turns after compaction. A model switch, fallback or
 revert selects a fresh profile. Explicit custom system prompts (including
-custom child roles) and forced prompts take priority. Unsupported models
-keep their existing behavior. When both modules are enabled, `gemini`
+custom child roles) and forced prompts take priority. Models without an exact
+profile (including GPT-6 Astra and GPT-6.2 Astra) use `omo-mods:common`,
+not the GPT-6.3 Astra instructions. When both modules are enabled, `gemini`
 continues to handle Carbon and Hydrogen, while Intelligence handles Neon.
 Both consult the same profile decision: a recognized upstream ID takes
 priority over a conflicting display alias.
@@ -336,6 +338,18 @@ Version 6 sent no code fence in either model. Haiku version 6 still answered
 `child` with no finished part while native Haiku passed it this time; native
 Haiku failed the same task in the previous run, so one reply per task cannot
 separate this from run-to-run variation.
+
+Astra 6.3, measured once its `cpa` credit returned, with the same eleven tasks
+and settings:
+
+| Model | Strict native / v6 | Decision native / v6 | Code fences native / v6 | Tokens native / v6 | Time native / v6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Astra 6.3 | 11 / 11 | 11 / 11 | 0 / 0 | 87,080 / 77,382 | 68.7 s / 63.7 s |
+
+The bench's verdict is a tie: neither arm lost a task. Version 6 used about
+900 fewer tokens on every task (11% in total). Time per task varied in both
+directions, so the 7% total is within run-to-run noise. Neon is still
+unmeasured.
 
 ## Verification
 

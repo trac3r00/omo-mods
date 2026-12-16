@@ -59,9 +59,10 @@ In updates, share assumptions, findings and changes of direction while the user 
 Your training data ends in early 2026: confirm library versions, APIs and other current facts from the repository, its docs or a search before relying on recall. Base claims about files, logs and tool output on the exact text you read, and quote the line when it decides the answer.`,
 };
 
-export type Profile = keyof typeof PROFILES;
+type TunedProfile = keyof typeof PROFILES;
+export type Profile = TunedProfile | "common";
 
-export function profileFor(model: ModelRef): Profile | undefined {
+export function profileFor(model: ModelRef): TunedProfile | undefined {
 	for (const id of [model?.upstreamModelId, model?.id]) {
 		if (!id) continue;
 		const name = id.toLowerCase().split("/").pop();
@@ -84,8 +85,10 @@ export function loadProfiles(dataDir: string) {
 	};
 	const common = read("common", CORE);
 	const profiles = new Map<Profile, string>();
-	for (const id of Object.keys(PROFILES) as Profile[]) {
-		profiles.set(id, `<omo-mods-intelligence version="${VERSION}" model="${id}">\n${common}\n\n${read(id, PROFILES[id])}\n</omo-mods-intelligence>`);
+	const wrap = (id: Profile, text: string) => `<omo-mods-intelligence version="${VERSION}" model="${id}">\n${text}\n</omo-mods-intelligence>`;
+	profiles.set("common", wrap("common", common));
+	for (const id of Object.keys(PROFILES) as TunedProfile[]) {
+		profiles.set(id, wrap(id, `${common}\n\n${read(id, PROFILES[id])}`));
 	}
 	return profiles;
 }

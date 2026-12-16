@@ -89,19 +89,70 @@ function host(options: { strandPaths?: boolean; props?: Record<string, unknown>;
 		write_to_clipboard: () => {},
 	};
 	return {
-		files, reads, watches, sleeps, drawn, cx, commands, clicks, launches, pane,
+		files, reads, watches, sleeps, drawn, cx, commands, clicks, launches, pane, stubs,
 		get notified() { return notified; },
 		advance(ms: number) { now += ms; },
 		tick(period?: number) { for (const { ms, handler } of timers) if (period === undefined || ms === period) handler(cx); },
-		load<T>(file: string, name: string): T {
+		load<T>(file: string, name: string, overrides: Record<string, unknown> = {}): T {
 			const source = panelSource(file);
-			return runInNewContext(`${source}\n${name}`, { ...stubs }) as T;
+			return runInNewContext(`${source}\n${name}`, { ...stubs, ...overrides }) as T;
 		},
 		open: (folder: string) => watches.filter((w) => w.folder === folder && !w.settled),
 	};
 }
 
 type Host = ReturnType<typeof host>;
+
+test("remote reads use the file API, falling back only for oversized or unsupported reads", async () => {
+	const h = host();
+	const root = ".omo/agent/omo-mods/dashboard/hud";
+	const core = { hc: async (args: string[]) => {
+		expect(args.slice(0, -1)).toEqual(["file", "read", "--on", "mac", "--"]);
+		if (args.at(-1)?.endsWith("/large.json")) return { code: 1, stderr: "file too large" };
+		if (args.at(-1)?.endsWith("/old.json")) return { code: 1, stderr: "unrecognized subcommand" };
+		if (args.at(-1)?.endsWith("/private.json")) return { code: 1, stderr: "permission denied" };
+		return args.at(-1)?.endsWith("/t1.json") ? { code: 0, stdout: "native" } : { code: 3, stderr: "no file" };
+	} };
+	const exec = async (cmd: string, args: string[], { on }: { on: string }) => {
+		h.commands.push(cmd);
+		return { code: 0, stdout: `${on}/${args[0]}` };
+	};
+	const read = h.load<(path: string, on: string) => Promise<string | null>>("omo-session/main.js", "remoteText", { core, exec });
+	expect(await read(`${root}/t1.json`, "mac")).toBe("native");
+	expect(await read(`${root}/gone.json`, "mac")).toBeNull();
+	expect(await read(`${root}/private.json`, "mac")).toBeNull();
+	expect(h.commands).toEqual([]);
+	expect(await read(`${root}/large.json`, "mac")).toBe(`mac/${root}/large.json`);
+	expect(await read(`${root}/old.json`, "mac")).toBe(`mac/${root}/old.json`);
+});
+
+test("remote session starts independent reads together and refreshes on refocus without a timer", async () => {
+	const h = host();
+	const remote = { ...h.pane, app: "omo", terminal: "mac/t7", tab: "mac/tab" };
+	let focus = remote;
+	let sessionId = "first";
+	const core = { hc: async (args: string[]) => {
+		const path = args.at(-1)!;
+		h.reads.push(path);
+		return { code: 0, stdout: JSON.stringify({ sessionId: path.includes("/owners/") ? "other" : sessionId, updatedAt: Date.UTC(2026, 11, 9) }) };
+	} };
+	const Panel = h.load<any>("omo-session/main.js", "OmoSession", { core, focused: () => focus, panes: () => [remote, h.pane] });
+	const view = Object.create(Panel.prototype);
+	view.init({}, h.cx);
+	await flush();
+	view.pick(h.cx);
+	view.pick(h.cx);
+	expect(h.reads.filter(path => path.endsWith("/t7.json")).map(path => path.split("/").at(-2)).sort()).toEqual(["hud", "owners", "plugins"]);
+	await flush();
+	expect(view.pick(h.cx)).toMatchObject({ hud: { sessionId }, owner: null, plugins: { sessionId } });
+	focus = h.pane;
+	view.pick(h.cx);
+	focus = remote;
+	sessionId = "second";
+	view.pick(h.cx);
+	await flush();
+	expect(view.pick(h.cx)).toMatchObject({ hud: { sessionId }, owner: null, plugins: { sessionId } });
+});
 type Panel = { file: string; name: string; folders: string[]; props?: Record<string, unknown>; start: (h: Host) => unknown; show: (view: any, h: Host) => void; watched: string };
 
 const pickPanel = (file: string, name: string, watched = "hud"): Panel => ({
@@ -147,6 +198,63 @@ async function started(panel: Panel, options: { strandPaths?: boolean; paths?: R
 	}
 	return { h, view };
 }
+
+test("OmO hides memory history and status without hiding the session goal", async () => {
+	const { h, view } = await started(PANELS[0]!);
+	const panel = view as any;
+	panel.pick = () => ({ address: "t1", id: "t1", hud: {
+		sessionId: "s1", statuses: { memory: "mem:private" },
+		memory: { status: "mem:private", saves: [{ at: Date.now(), subject: "private save" }] },
+		goal: { objective: "Ship safely", status: "active" },
+	} });
+	h.drawn.length = 0;
+	panel.render(h.cx);
+	expect(h.drawn.join("\n")).toContain("Ship safely");
+	expect(h.drawn.join("\n")).not.toMatch(/MEMORY|mem:private|private save/);
+});
+
+test("Agents submits once to its parent, opens a child and expands only its own jobs", async () => {
+	const h = host({});
+	let rendering = false;
+	const writes: { action: string; op: string; sessionId?: string; taskId?: string }[] = [];
+	const Panel = h.load<any>("omo-agents/main.js", "OmoAgents", {
+		InputState: { new: () => {
+			if (rendering) throw new Error("Herdr cannot create input state during render");
+			let value = "";
+			return { on() {}, value: () => value, set_value(next: string) { value = next; } };
+		} },
+		writeTextFile: async (_path: string, text: string) => { writes.push(JSON.parse(text)); },
+	});
+	const panel = new Panel();
+	panel.init({}, h.cx);
+	const found = { address: "t1", id: "t1", on: null, roster: { sessionId: "s1", subagents: [{ id: "st_child", state: "running" }] },
+		jobs: { sessionId: "s1", jobs: [{ kind: "monitor", id: "watch-42", description: "Observe build", startedAt: Date.now() }] } };
+	panel.pick = () => found;
+	const draw = () => {
+		rendering = true;
+		try { panel.render(h.cx); } finally { rendering = false; }
+	};
+	draw();
+	panel.draft.input.set_value("Check build");
+	h.clicks.get("spawn-agent")!(null, h.cx);
+	h.clicks.get("spawn-agent")!(null, h.cx);
+	h.clicks.get("sa-st_child")!(null, h.cx);
+	await flush();
+	expect(writes).toMatchObject([
+		{ action: "agent", op: "spawn", sessionId: "s1", text: "Check build" },
+		{ action: "agent", op: "open", taskId: "st_child" },
+	]);
+	h.clicks.get("bg-job-0")!(null, h.cx);
+	panel.render(h.cx);
+	expect(h.drawn.join("\n")).toContain("watch-42");
+	found.roster.sessionId = "s2";
+	h.drawn.length = 0;
+	draw();
+	await flush();
+	draw();
+	expect(h.drawn.join("\n")).not.toMatch(/watch-42|Observe build/);
+	expect(panel.draft.input.value()).toBe("");
+});
 
 async function rereads(panel: Panel, h: Host, view: unknown, action: () => void | Promise<void>): Promise<number> {
 	const before = h.reads.filter((path) => path === panel.watched).length;
@@ -227,6 +335,73 @@ test.each(PANELS.filter(p => /^(omo-(session|agents|plugins|bots|sidebar-agents)
 	}
 	expect(h.notified - marked).toBe(1);
 	expect(await rereads(panel, h, view, () => {})).toBe(1);
+});
+
+const remotePanels = PANELS.filter(p => /^omo-(session|agents|plugins|quota)\//.test(p.file)).map(p => [p.file, p] as const);
+
+test.each(remotePanels)("%s identifies a live iMac with no publisher and recovers when its dashboard appears", async (_file, panel) => {
+	const h = host();
+	const remote = { space: "imac/sp", tab: "imac/tab", pane: "imac/p5", terminal: "imac/t5", app: "omo", status: "working", cwd: "/Users/remote" };
+	let connected = false, published = false;
+	const reads: string[] = [];
+	const snapshot = (name: string) => JSON.stringify({
+		sessionId: name, updatedAt: Date.UTC(2026, 11, 9), provider: "test", account: { provider: "test", name },
+		statuses: {}, subagents: [], skills: [], mcp: [], prompts: [],
+	});
+	h.files.set(`${ROOT}/dashboard/hud/t1.json`, snapshot("local"));
+	h.stubs.focused = () => connected ? remote : h.pane;
+	h.stubs.panes = () => [h.pane, remote];
+	h.stubs.terminals = () => [{ address: remote.terminal, foreground: { argv: ["bun", "cli.js"] }, report: { app: "omo" } }];
+	h.stubs.exec = async (cmd: string, args: string[], options?: { on?: string }) => {
+		if (cmd === "cat") {
+			reads.push(`${options?.on}:${args[0]}`);
+			if (published && options?.on === "imac" && /^\.omo\/agent\/omo-mods\/dashboard\/\w+\/t5\.json$/.test(args[0] ?? "")) {
+				return { code: 0, stdout: snapshot("remote"), stderr: "" };
+			}
+		}
+		return { code: 1, stdout: "", stderr: "not found" };
+	};
+	const view = panel.start(h) as { render(cx: Host["cx"]): void; pick(cx: Host["cx"]): unknown };
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	connected = true;
+	const first = view.pick(h.cx);
+	if (panel.name !== "OmoQuota") expect(first).toMatchObject({ address: "imac/t5", report: { status: "working" } });
+	await flush();
+	h.drawn.length = 0;
+	view.render(h.cx);
+	const text = h.drawn.join(" ");
+	expect(text).toContain("imac/t5");
+	expect(text).toContain("omo-mods");
+	expect(text).not.toContain("local · this session");
+	expect(reads).toContain(`imac:.omo/agent/omo-mods/dashboard/${panel.name === "OmoPlugins" ? "plugins" : "hud"}/t5.json`);
+
+	published = true;
+	h.advance(5000);
+	h.tick(3000);
+	h.tick(5000);
+	view.pick(h.cx);
+	await flush();
+	const result = view.pick(h.cx);
+	expect(result).toMatchObject(panel.name === "OmoQuota" ? { on: "imac", name: "remote" }
+		: { on: "imac", id: "t5", [panel.name === "OmoPlugins" ? "plugins" : "hud"]: { sessionId: "remote" } });
+});
+
+test.each(remotePanels)("%s never borrows the underlying local tab for a remote layout terminal", async (_file, panel) => {
+	const h = host();
+	const address = "192.168.100.84/t5";
+	const focus = { tab: "tab", space: "sp", pane: null, terminal: address, cwd: "/work" };
+	h.stubs.focused = () => focus;
+	h.stubs.terminals = () => [{ address, report: { app: "omo", msg: "On iMac" }, status: "working", cwd: focus.cwd }];
+	h.files.set(`${ROOT}/dashboard/hud/t1.json`, JSON.stringify({ updatedAt: Date.UTC(2026, 11, 9), provider: "test", account: { provider: "test", name: "local" } }));
+	const view = panel.start(h) as { pick(cx: Host["cx"]): unknown };
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	const found = view.pick(h.cx);
+	if (panel.name === "OmoQuota") expect(found).toBeNull();
+	else expect(found).toMatchObject({ address, on: "192.168.100.84", report: { message: "On iMac", status: "working" } });
 });
 
 test("a runner space recorded after the first draw appears on the next remote tick, without a dashboard file", async () => {
