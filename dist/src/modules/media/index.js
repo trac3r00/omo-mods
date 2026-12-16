@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import { boundedSignal, cancellable, filename, MediaError, readImage, record, saveImages, text } from "./core.js";
-import { generateImages } from "./providers.js";
 function provider(value) {
     switch (value) {
         case "codex":
@@ -79,6 +78,8 @@ export async function runGeneration(params, ctx, signal, runtime = {}) {
     const apiKey = auth?.auth.apiKey;
     if (!apiKey || /^SK-SENTINEL-DO-NOT-LOG/i.test(apiKey))
         throw new MediaError("auth", `Missing ${actual} credentials. ${choice === "codex" ? "Use /login and choose ChatGPT Subscription (Codex OAuth)." : `Configure ${actual} in /login or ${choice === "grok" ? "XAI_API_KEY" : "OPENAI_API_KEY"}. This is a paid API route.`} No provider fallback was attempted.`);
+    // The generation clients are loaded on the first image generation, not at startup.
+    const { generateImages } = await import("./providers.js");
     const images = await generateImages({ provider: choice, prompt, model, responsesModel, apiKey, headers: auth.auth.headers, signal: bounded }, runtime.fetcher);
     const paths = await saveImages(ctx.cwd, stem, images, bounded);
     return { paths, provider: actual, model };

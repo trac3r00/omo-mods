@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { ASIDE_MARKERS, asideCompat, describeCompat, scanDaemon } from "../src/modules/aside/compat.ts";
+import asideModule from "../src/modules/aside/index.ts";
 import { conversationKey, decideDream, DREAM_VALVE_MS, requestKind } from "../src/modules/aside/handoff.ts";
 import { handleMcp, within, writeMcpConfig, type McpDeps } from "../src/modules/aside/mcp.ts";
 import { AssistantCache, collectCompletion, encodeStream, parseChatRequest, toContext, ZERO_USAGE } from "../src/modules/aside/openai.ts";
@@ -137,6 +138,15 @@ test("a compatibility report cached by an older scanner is scanned again for the
 	mkdirSync(dataDir);
 	writeFileSync(join(dataDir, "aside-compat.json"), JSON.stringify({ daemonVersion: version, checkedAt: 1, missing: [{ id: "title-prompt", affects: "x" }], highCapabilityModels: [] }));
 	expect(asideCompat(dataDir, home)?.missing).toEqual([]);
+});
+
+test("/aside mcp rejects an unknown action before touching Aside", async () => {
+	let handler: ((args: string, ctx: unknown) => Promise<void>) | undefined;
+	asideModule({ on: () => {}, registerTool: () => {}, registerCommand: (name: string, options: { handler: typeof handler }) => { if (name === "aside") handler = options.handler; } } as never);
+	const notices: [string, string][] = [];
+	await handler?.("mcp bogus", { agentDir: box(), cwd: box(), ui: { notify: (message: string, level: string) => { notices.push([message, level]); } } });
+	expect(notices).toHaveLength(1);
+	expect(notices[0]?.[1]).toBe("error");
 });
 
 function mcpFixture() {

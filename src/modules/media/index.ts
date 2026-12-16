@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@code-yeong
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Hub } from "../../hub/hub.ts";
 import { boundedSignal, cancellable, filename, MediaError, readImage, record, saveImages, text } from "./core.ts";
-import { generateImages, type MediaFetch, type MediaProvider } from "./providers.ts";
+import type { MediaFetch, MediaProvider } from "./providers.ts";
 
 export type MediaContext = Pick<ExtensionContext, "cwd" | "model" | "modelRegistry">;
 export type MediaRuntime = { readonly fetcher?: MediaFetch };
@@ -79,6 +79,8 @@ export async function runGeneration(params: unknown, ctx: MediaContext, signal?:
 	});
 	const apiKey = auth?.auth.apiKey;
 	if (!apiKey || /^SK-SENTINEL-DO-NOT-LOG/i.test(apiKey)) throw new MediaError("auth", `Missing ${actual} credentials. ${choice === "codex" ? "Use /login and choose ChatGPT Subscription (Codex OAuth)." : `Configure ${actual} in /login or ${choice === "grok" ? "XAI_API_KEY" : "OPENAI_API_KEY"}. This is a paid API route.`} No provider fallback was attempted.`);
+	// The generation clients are loaded on the first image generation, not at startup.
+	const { generateImages } = await import("./providers.ts");
 	const images = await generateImages({ provider: choice, prompt, model, responsesModel, apiKey, headers: auth.auth.headers, signal: bounded }, runtime.fetcher);
 	const paths = await saveImages(ctx.cwd, stem, images, bounded);
 	return { paths, provider: actual, model };

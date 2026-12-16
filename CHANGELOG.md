@@ -47,6 +47,10 @@ private npm registry; the public npm package stopped at 0.3.0.
   installs omo-mods under sh, dash, bash or zsh; options pass through with `sh -s --`.
   `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
   `docs/releasing.md` use the `sh` form. `| bash` keeps working.
+- **Lighter startup.** The `/review` page server, the `/aside mcp` server and the Aside handoff, and the image
+  generation clients now load the first time they are used instead of at every start: 11 fewer modules load
+  with the full profile (239 → 228, `marked` among them) and 7 fewer with lite (197 → 190). Commands, tools and
+  event handlers are unchanged.
 
 ### Fixed
 
