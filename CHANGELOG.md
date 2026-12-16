@@ -10,6 +10,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Changed
+
+- The build no longer copies the repair patch payloads (`src/modules/repair/patches/*.json`, 285 KB) into
+  `dist/`: they are the reviewed input to the generated recipes and nothing reads them at runtime. They stay in
+  `src/` with `PROVENANCE.md`; the notices still ship.
+
 ### Added
 
 - **TX in rainbow.** A `TX` that will arm the message is drawn in the editor with the same rainbow OmO uses for

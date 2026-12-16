@@ -23,6 +23,7 @@ import { engineVersions } from "../src/modules/guard/seams.ts";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
 import { aiPathBase, locateRepairEngine, omoPackageRoot, tuiPathBase } from "../src/modules/repair/engine.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
+import { isDevelopmentAsset } from "./build-assets.mjs";
 import { newestVersion, omoDistTags } from "./omo-versions.mjs";
 
 const ENGINE = "@code-yeongyu/senpi";
@@ -232,7 +233,7 @@ async function artifactParity(root: string, scratch: string, signal?: AbortSigna
 	if (!outputs.length) return { status: "BLOCKED", output: "compiler emitted no artifacts" };
 	const expected = new Set(outputs.map((path) => relative(emitted, path)));
 	const mismatches = outputs.filter((path) => fileFingerprint(path) !== fileFingerprint(join(root, "dist", relative(emitted, path))));
-	for (const source of filesUnder(join(root, "src")).filter((path) => !path.endsWith(".ts"))) {
+	for (const source of filesUnder(join(root, "src")).filter((path) => !path.endsWith(".ts") && !isDevelopmentAsset(relative(root, path)))) {
 		expected.add(relative(root, source));
 		if (fileFingerprint(source) !== fileFingerprint(join(root, "dist", relative(root, source)))) mismatches.push(source);
 	}
