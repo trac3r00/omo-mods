@@ -32,7 +32,7 @@ caches, not more background model calls.
 | Control | **control**, **notify** | `/pause`, `/timer`, a stuck-turn watchdog, low-battery pause and resume after wake. Push to ntfy or Pushover and shell hooks for blocked, done, paused, stall, incident and cap events. |
 | Messaging | **slack**, **discord**, **kakao** | Read chats and draft replies from the CLI through official APIs (desktop app as fallback); Slack can also open conversations and preview/confirm status or DND changes. Sending and status/DND changes need your explicit approval; no test messages, ever. |
 | Skills | **manager** | Browse, edit, import (GitHub, raw URL, folder), fork, disable and restore skills. Bundled skills for the messengers, Aside, pro review, Apple Home, iPhone Mirroring, Microsoft Office (Word, Excel, PowerPoint) and per-model working agreements (Opus, Fable, Sol, Luna). |
-| Offload | **runner** | Remote jobs on hosts from `config-omo-runner.json`. `run` starts a one-shot worker; `resume` imports a transcript. Each gets a fresh checkout, home and session directory. On exit, the coordinator verifies results under `runner/jobs/<uuid>/result/` in its omo-mods data directory before deleting that job's remote files. For interrupted transfers use `runner pull <repo> --to NAME --job ID`. See [runner orchestration](skills/omo-runner/SKILL.md) and `/runner` for status. |
+| Offload | **runner** | Remote jobs on hosts from `config-omo-runner.json`. `run` starts a one-shot worker; `resume` imports a transcript. Each gets a fresh checkout, home and session directory. On exit, the coordinator verifies results under `runner/jobs/<uuid>/result/` in its omo-mods data directory before deleting that job's remote files. For interrupted transfers use `runner pull <repo> --to NAME --job ID`. See [runner orchestration](skills/orchestrations/references/runners.md) and `/runner` for status. |
 | Safety | **guard**, **repair** | An engine check on every start: an OmO update can only switch off the one feature it broke, never the session. Reviewed runtime repairs for the Claude and Codex account code, applied offline, and re-applied by themselves once OmO is closed after an OmO update. |
 | Artifacts | **artifacts** | Installed agent instructions require cleanup of task-owned temporary files and retention of needed deliverables in the project, including test and failure teardown. Enabled in full and lite profiles; [behavior and limits](docs/temporary-artifacts.md). |
 | Images | **media** | OCR and image generation through Codex or Grok, with generated files saved in the project. [Tools, authentication, and limits](docs/media.md). |
@@ -43,21 +43,29 @@ caches, not more background model calls.
 
 ## Install
 
-One script, no npm:
+One line, no npm (POSIX `sh`, so it works the same under sh, dash, bash and zsh):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
+```
+
+Then check it:
+
+```sh
 omo-mods status             # version, OmO registration, update check, OmO and repair state
 ```
+
+Options pass through the pipe with `sh -s --`, for example
+`curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref v0.10.0`.
 
 The repository is private for now, so the raw URL needs a token. Either run it
 through `gh` (signed in with `gh auth login`):
 
 ```sh
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | bash
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 ```
 
-or clone it yourself and run `bash install.sh` from the checkout (`--repo
+or clone it yourself and run `sh install.sh` from the checkout (`--repo
 <path>` installs from a local clone). The script clones into
 `~/.omo/mods/omo-mods`, installs its one runtime dependency, puts an `omo-mods`
 command in `~/.local/bin`, and runs `omo-mods setup --replace`: OmO loads this
@@ -107,7 +115,7 @@ OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the sta
 2. Unregister it and remove the command (`omo-mods status` prints the registered path):
 
    ```sh
-   bash ~/.omo/mods/omo-mods/install.sh --uninstall
+   sh ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
    The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
@@ -245,6 +253,37 @@ or a finished timer, the engine check on every start, and pausing on low
 battery. The commands are there for when you want to steer.
 
 ## Modules
+
+### tx: the TX keyword, a smarter ultrawork
+
+Write `TX` anywhere in a message (`TX 로그인 버그 고쳐줘`, `QA this release TX`) and omo-mods reads the request before
+OmO does, then hands the agent a routing brief:
+
+- **Intent.** One sentence on the outcome you want, with the scope and limits you stated ("report problems, do not
+  fix them").
+- **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
+  message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
+  (`TX $max-qa …`) wins.
+- **Subagents.** For standard and heavy work, up to five parts worth delegating, each with the cheapest OmO category
+  that can do it (read from the `task` tool) and whether it can run in parallel.
+- **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
+  current library docs).
+- **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
+  `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
+  `ultrawork` skill, so heavy work keeps full ULW rigor. Thinking goes to low, medium or high for the turn and
+  returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
+
+The brief is a draft from a fast model: the agent checks it against the code and the request and drops what does not
+fit. The router tries, in order, `model` from `~/.omo/agent/omo-mods/tx.json` (`provider/id`), small models of
+the session model's family on the session's provider (Haiku for a Claude session), other small models there, then
+the session model itself; a refusal such as a quota error moves to the next, and it never leaves the session's
+provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
+with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds.
+
+A notice such as `TX → browser + max-qa · standard · model` shows the choice, and `~/.omo/agent/omo-mods/tx/last.json`
+keeps the last decision with its reason and any router failure. `TX` must be upper case and stand alone: `tx`,
+`TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it off for that message.
+Messages from other extensions and agents are never routed.
 
 ### Runtime repairs: temporary Claude and Codex fixes
 
@@ -492,11 +531,16 @@ Orphaned task records from dead sessions are counted as stale instead of clutter
 The **omo-main** layout's right panel gains six tabs beside **Files** and **Changes**, opened from the tab bar. Text in them can be selected and copied, and clicking a field in OmO copies its value:
 
 - **Git:** the focused terminal's repository. *Branch* shows what the current branch adds on top of the default branch (commits, files changed, uncommitted work) and its pull request; *Branches* lists every local branch, newest first and searchable, with its pull request, how far it is ahead of or behind the default branch, and the worktree it is checked out in (click one to go to its space); *Worktrees* shows each checkout with its branch, uncommitted count and the Herdr sessions working in it, and opens a space for one that has none.
-- **OmO:** the focused session: what it is doing, its branch, folder, session ID, last run, host, the clock and date, its model and OmO version; context as a meter; request count, cache hit (last request and whole session) and tokens; its todo phases with progress; its goal, the stuck-turn watchdog and its memory with the latest saves. Click the model name for a searchable model list and the effort levels; picking one switches this session (it takes effect within a moment, nothing is sent). Status lines that only repeat what is shown elsewhere (OmO Native, blocked models, session lifecycle) are left out.
+- **OmO:** the focused session: what it is doing, its branch, folder, session ID, last run, host, the clock and date, its model and OmO version; context as a meter; request count, cache hit (last request and whole session) and tokens; its todo phases with progress, goal and stuck-turn watchdog. Click the model name for a searchable model list and the effort levels; picking one switches this session (it takes effect within a moment, nothing is sent). Status lines that only repeat what is shown elsewhere (OmO Native, blocked models, session lifecycle) are left out.
 - **Quota:** two tabs. *Subscriptions* shows every account's limit windows as bars with a pace marker (how much of the window has passed), reset times, forecasts, accounts at their limit or cooling down, which account OmO routes to, and provider incidents. *APIs* shows local spend today and this month per provider, Console budgets, balances and what each key can report. **Customize** reorders providers (↑ ↓), hides providers or single limits, pins up to four limits to the top, folds limits away as "on demand", and switches compact mode, exact reset times and an alert when a limit passes 90%; the layout is saved on this computer.
 - **Agents:** what the focused OmO session has running: the session itself, its subagents (nested ones under their parent) with state, activity, todo progress, tokens and cost, omo-runner handoffs, its DAG runs (each node with its state and the subagent doing it), and its background work (monitors, background commands, eval cells). **Bots** lists personal agents outside OmO, each through its own interface: Bop (its CLI, over herdr-core on the machine it runs on), Hermes Agent, OpenClaw, Grok Build, the Grok Bot app (status only: it has no chat API), a Herdr terminal or any OpenAI-compatible endpoint. They are configured in `~/.config/herdr-app/omo-bots.json`; open one to see its status and send it a message.
-- **Runners:** every omo-runner host configured on this computer or a connected Herdr machine, without focusing a session: whether it answers, load and memory as meters, its OmO version, how many sessions are live and when it was last checked. Click a host for its OmO sessions (folder, workflow, title, todo progress, last reply). While the tab is shown it re-reads the status cache and runs `omo-mods runner status` again once the cache is two minutes old; **Refresh** checks at once.
-- **Plugins:** the session's skills, MCP servers and prompt templates, searchable. Click a skill to read its SKILL.md, add it to OmO's prompt (pasted into the input, not sent) or copy its path. **Render panes:** a json-render UI (https://json-render.dev) an OmO session shows with its `render` tool opens in a pane to the right of that session (one per session, reused by later views; your keyboard focus stays where it was), drawn natively: `Stack`, `Text`, `Markdown`, `Button`, `Meter`, `Table`, `Listbox` and `Input`, with `$state` bindings. `setState` actions update it in place; any other action (a button such as Approve) ends the view and goes back to the session, which `render wait` returns. omo-mods installs the layout and mods into `~/.config/herdr-app` at OmO startup when Herdr.app is installed; `omo-mods herdr install` installs them on demand.
+- **Runners:** hosts are grouped by type: **This computer**, **Proxmox** containers and other **SSH** hosts. A shared container appears once, with **Local** and **via &lt;machine&gt;** tags for its routes. Click a host for its OmO sessions (folder, workflow, title, todo progress, last reply). While the tab is shown it re-reads the status cache and runs `omo-mods runner status` again once the cache is two minutes old; **Refresh** checks at once.
+- **Plugins:** browse Skills and MCP by machine, using the inventories published by OmO sessions on this computer and connected Herdr machines. Browsing does not install or sync anything. Focus the owning session to use its controls or prompt templates.
+- **Render panes:** a json-render UI (https://json-render.dev) an OmO session shows with its `render` tool opens in a pane to the right of that session (one per session, reused by later views; your keyboard focus stays where it was), drawn natively: `Stack`, `Text`, `Markdown`, `Button`, `Meter`, `Table`, `Listbox` and `Input`, with `$state` bindings. `setState` actions update it in place; any other action (a button such as Approve) ends the view and goes back to the session, which `render wait` returns. omo-mods installs the layout and mods into `~/.config/herdr-app` at OmO startup when Herdr.app is installed; `omo-mods herdr install` installs them on demand.
+
+In **Agents**, describe a task and click **Spawn** to start a background subagent in the focused session. Click its row to open the live monitor, or expand the chevron to message or stop it. **Handoffs** shows that session’s runner work; choose **All machines → Runners** for the full inventory.
+
+Click **Background** or a running job chip for details. Only work published by the focused OmO session appears, not arbitrary shell processes. An unavailable feed is different from an empty one. Up to 12 ended jobs remain for an hour; changing goals clears ended history. Use `/tasks` in OmO for subagents and `/dashboard subagents on` for automatic monitor tabs.
 
 **After a restart:** a kept Herdr.app terminal can resume automatically through herdr-core. If it returns to a shell, focus that terminal and choose **OmO → Resume in a new tab** in the `omo-main` right panel. This opens `omo --session` with the saved transcript and folder, without typing into the shell. The fallback needs a saved session recorded by this version, the original terminal and matching tab/space (or the same folder when the host supplied neither). A normal OmO quit clears the offer. If the original terminal is gone, run `omo --session <path-to-transcript.jsonl>` yourself. Terminal Herdr uses `[session] resume_agents_on_restore` in `~/.config/herdr/config.toml`.
 
@@ -506,7 +550,9 @@ The **omo-main** layout's right panel gains six tabs beside **Files** and **Chan
 
 **Windows:** use the same `omo-main` layout. The installer honors `HERDR_APP_HOME`, then `XDG_CONFIG_HOME`, otherwise `%USERPROFILE%\.config\herdr-app`. It looks for `hc.exe` or `herdr-core.exe` and `herdr-app.exe` on `Path` and in the per-user Programs folders. Set `HC_BIN_PATH`, `HERDR_APP_BIN_PATH` or `BUN_INSTALL` for nonstandard installs. Use `omo-mods herdr install` rather than copying individual mods: the installer also puts the shared remote transport in each mod's sandbox. A remote Windows machine needs Bun on `Path` and an OmO session running the dashboard extension to publish details and accept requests. Without the extension, only Herdr's live terminal report is available.
 
-The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading). Settings › Look › Pane gaps works on omo-main too.
+The layout follows Herdr 0.1.19's frame: the work area is one rounded sheet, pane headers take the running program's color and show its folder and branch, unfocused panes are veiled, and the status row is gone (the agent count is in the Agents heading).
+
+In **Settings › Look › omo-main**, adjust **Pane gaps**, choose whether the **Sidebar button** folds to a rail or hides the sidebar, set **Space marks** to colors or letters, and choose whether **Helpers** start shown or folded. You can also show or hide each right-panel tab independently: **Files**, **Changes**, **Git**, **OmO**, **Quota**, **Agents**, **Runners**, and **Plugins**.
 
 Switch layouts with:
 
@@ -596,8 +642,9 @@ Under Herdr.app, status goes out as OSC 7501 records (see above), and the freeze
 ### Bundled skills
 
 The authoritative routing table - each skill's trigger, exclusions, invocation mode
-and body budget - is [docs/skills.md](docs/skills.md). The entries below are a
-short tour; `/skills` shows what is actually installed and which copy wins.
+and body budget - is [docs/skills.md](docs/skills.md). The full list with versions,
+modes, benches and origin is [docs/custom-skills.md](docs/custom-skills.md). The entries
+below are a short tour; `/skills` shows what is actually installed and which copy wins.
 
 - `watcher`: continue an authorized objective while the user is away and
   supervise every OmO session on this host and on configured omo-runner hosts.
@@ -608,18 +655,17 @@ short tour; `/skills` shows what is actually installed and which copy wins.
   skill and keeps the same authority boundaries.
 - `eli5`: explain topics, code, concepts, and errors for a specific age, grade level, job role, or family member. Use `$eli5 <topic>` or ask "explain this to my manager"; defaults to age 5 when no audience is given. Bundled from [DreambigOu/ELI5](https://github.com/DreambigOu/ELI5) under the MIT license.
 - `herdr`: drive Herdr panes, tabs and agents from any agent client, and list which coding agents (Claude, Codex, OmO) are running in any terminal, with a guarded kill by PID.
-- `orchestrations`: type `$orchestrations <task>` in an Astra, Fable or Mythos session and that model only plans and judges: it writes one brief per job, starts a child OmO session for each on an efficient model from your OmO categories (default `unspecified-low`, skipping Astra, Fable and Mythos; or a model you name) in a pane to its right, a new tab, or as a child task under it; when this computer is busy, on the runner with the most room, shown in Herdr as its own space and returned as a patch; waits for their reports, runs each job's checks itself and sends failures back. On any other model it refuses and says to switch. Explicit-only.
+- `orchestrations`: type `$orchestrations <task>` in an Astra, Fable or Mythos session and that model only plans and judges: it writes one brief per job, starts a child OmO session for each on an efficient model from your OmO categories (default `unspecified-low`, skipping Astra, Fable and Mythos; or a model you name) in a pane to its right, a new tab, or as a child task under it; when this computer is busy, on the runner with the most room, shown in Herdr as its own space and returned as a patch; waits for their reports, runs each job's checks itself and sends failures back. On any other model the planner refuses and says to switch. Remote runner work on its own (offload a long job, collect results, set up the pool; formerly the `omo-runner` skill) selects it automatically through `references/runners.md`; planning stays explicit.
 - `session-continuity`: continue an OmO conversation somewhere else without copying its transcript. `$session-continuity apps <thread-id>` reopens an OmO desktop (omo-apps) thread in a new Herdr tab or Terminal window with its full history and goal; `$session-continuity new <task>`, `list` or `resume <task>` create isolated task checkouts under one existing Herdr project group and list or resume their OmO conversations (Korean requests such as `새 작업으로 "로그인 수정" 열어줘` also work). Same-directory reopens stay with OmO's native `/resume`.
 - `claude-design`: `$claude-design <request>` creates, revises, validates, exports, or implements **Docs, Slides/PowerPoint, Design, and Dashboard** artifacts directly through OmO's signed-in browser, without Claude Code or a custom MCP server. Includes type-specific briefs and validation (including editable PPTX and dashboard metrics), design systems/artboards/prototypes, native todo/subagent coordination, and a typed local operation ledger for `$claude-design resume <run directory>`. Hosted work uses Claude plan usage; full-workflow performance is unbenchmarked.
-- `prompt-builder`: type `$prompt-builder <task>` and OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$prompt-builder preview <task>` only prints it. Explicit-only, instruction-only, and unbenchmarked.
-- `master-prompt`: type `$master-prompt` in a project (or `$master-prompt <part of it>`) and OmO runs gabriel's "the master prompt (fix any vibecoded project)" on it: it reads every prompt you wrote about the project in every agent's sessions on this machine (Codex, Claude, OmO, Gemini, OpenClaw, Hermes and more; bots such as Bop through their own tools), says what it could not read, writes down what you really want, questions the big decisions, plans a cut with before and after numbers, and proves what it claims. The first reply is a report that ends by asking whether to go ahead; nothing in the project is cut before you say yes. The article's text ships unchanged in `references/master-prompt.md`. Explicit-only, instruction-only, and unbenchmarked.
+- `max-build prompt <task>` (formerly `prompt-builder`): OmO runs the task through the work prompt Q (OmO's creator) says he actually uses: `ulw explore` first, the end user and ideal state, gaps, a plan with QA scenarios, parallel `quick` tasks with strict verification, then a goal with `mass ulw loop`. It prints the composed prompt (your task, a short reading of it when the task is rough, then Q's prompt verbatim) and runs it in the same turn; `$max-build prompt preview <task>` only prints it.
+- `max-build master [focus]` (formerly `master-prompt`): OmO runs gabriel's "the master prompt (fix any vibecoded project)" on the project: it reads every prompt you wrote about it in every agent's sessions on this machine, says what it could not read, writes down what you really want, questions the big decisions, plans a cut with before and after numbers, and proves what it claims. The first reply is a report that ends by asking whether to go ahead; nothing is cut before you say yes. The article's text ships unchanged in `skills/max-build/references/master-prompt-article.md`.
 - `max-build`: describe the finished result. OmO can select the build workflow from an ordinary request, then pick relevant skills, tools and checks as the work changes. `$max-build <task>` explicitly adds Q's full work prompt; `$max-build preview <task>` only prints it.
 - `max-qa`: ask “QA this release” to try real journeys and report problems, not change the product. Ask to fix the gaps too for a checked repair loop. Acceptance criteria, release gate scripts and claim audits use the same entry point. `$max-qa` replaces `$qa`.
 - `max-fast`: optimize speed or size. Measure the same workload before and after and reject gains that break behavior, including cancellation and recovery.
 - `max-test`: run the requested tests, write regressions, fuzz inputs or rebuild slow test loops. Running tests alone does not authorize edits. New tests must detect the fault they target.
 - `init`: one skill for four kinds of project-writing work, each its own mode: `rules` (create or update a repo's root Rules.md of DO/MUST rule records grounded in project docs), `readme` (create or refresh a README from the repo's code, manifests and commands), `readme-overhaul` (overhaul the root README from file-cited explore evidence with an `ultrabrain` review gate) and `skill` (author or revise Agent Skill packages from reports, docs and workflows). Use `$init <mode> <task>` or `/skill:init <mode> <task>`; with no mode named it picks the one whose trigger matches and reads only that mode's procedure.
-- `obsidian-vault`: use verified, relevant notes from an installed Obsidian app and an explicitly selected vault. It requires actual readable content, preserves source paths and timestamps, and does not bulk-import notes or modify a vault merely to test access.
-- `notion`: use an already-authorized Notion MCP connection or an explicitly supplied API credential to fetch bounded, attributable excerpts. App presence, search titles, and credentials alone do not prove usable workspace content.
+- `notes`: answer from an already-authorized Notion connection (`notion` mode) or an installed Obsidian vault (`obsidian` mode) with bounded, attributable excerpts. App presence, search titles and credentials alone do not prove usable content, and a vault is never modified to test access.
 - `vaultwarden`: unlock a Vaultwarden (or Bitwarden) vault through the official `bw` CLI and use its saved usernames, passwords and TOTP codes to sign in to sites and tools. After a one-time `setup` in the user's terminal (API key and master password, proven and then kept in the macOS Keychain), `ensure` logs in and unlocks again by itself whenever the CLI is locked, logged out or expired, and parallel agents share one unlock. Secrets are filled from code, piped, or copied with a clipboard clear, never printed or put on a command line; a login is refused for a site its saved URIs do not cover. Read-only: it never edits vault items.
 - `optimize-omo-config`: prepare repeatable role/category model recommendations from the host's real catalog, access checks, and versioned capability evidence. Keep the inventory and ranking policy fixed for a reproducible proposal, validate it, and get an independent review before claiming it ready; no live configuration is silently rewritten.
 - `mac-apps`: one entry point for the Mac's own apps, each with a stdlib Python helper and its own reference: Notes, Reminders, Calendar, Mail, Contacts, Photos, Shortcuts and Maps (AppleScript); Finder selection, listings, tags and gated Trash/eject; System Settings panes, appearance, volume and gated Wi-Fi power; Home rooms, accessory state, scenes and toggles (Accessibility API; locks, doors and garage doors refused unless explicitly allowed); the TV app's library and player; Spotify playback, volume, shuffle/repeat and search; Phone/FaceTime call URLs (opened only after explicit confirmation, never placed for testing), call state and recents; and iPhone Mirroring state, screenshots and navigation (needs Accessibility and Screen Recording permission).

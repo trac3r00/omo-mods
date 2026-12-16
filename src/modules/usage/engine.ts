@@ -188,7 +188,13 @@ export class UsageEngine {
 		const hub = cpaHub(this.store.agentDir);
 		if (!hub) return undefined;
 		try {
-			return await readCpaUsage(hub, this.store.path("cpa-hub.json"), this.now());
+			const read = await readCpaUsage(hub, this.store.path("cpa-hub.json"), this.now());
+			// A login that failed this time (a 429 hold, an outage) keeps its last good reading, marked with the error.
+			const lastGood = new Map(this.store.snapshot().accounts.filter((a) => a.provider === CPA_PROVIDER && !a.error).map((a) => [a.account, a]));
+			return read.map((account) => {
+				const previous = account.error ? lastGood.get(account.account) : undefined;
+				return previous ? { ...previous, refreshError: account.error } : account;
+			});
 		} catch (error) {
 			const previous = this.store.snapshot().accounts.filter((account) => account.provider === CPA_PROVIDER && !account.error);
 			if (previous.length > 0) return previous.map((account) => ({ ...account, refreshError: errorText(error) }));

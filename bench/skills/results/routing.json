@@ -1,70 +1,14 @@
 {
-	"date": "2026-12-13",
-	"omo": "omo 5.1.108 (engine: senpi 2026.12.12)",
+	"date": "2026-12-16",
+	"omo": "omo 5.1.130 (engine: senpi 2026.12.15-5)",
 	"model": "claude-opus-5-5",
 	"dropped": null,
-	"cases": 165,
-	"passed": 165,
+	"cases": 166,
+	"passed": 166,
 	"failed": 0,
-	"tokens": 2331563,
-	"seconds": 402,
+	"tokens": 2333669,
+	"seconds": 180,
 	"results": [
-		{
-			"unit": "appshot",
-			"kind": "use",
-			"request": "take a screenshot of the Safari window and save it as a PNG",
-			"answer": "appshot",
-			"pass": true
-		},
-		{
-			"unit": "appshot",
-			"kind": "use",
-			"request": "지금 화면 캡처해서 증거로 남겨줘",
-			"answer": "appshot",
-			"pass": true
-		},
-		{
-			"unit": "appshot",
-			"kind": "avoid",
-			"request": "does this settings page look right? judge the spacing and contrast",
-			"answer": "visual-qa",
-			"pass": true
-		},
-		{
-			"unit": "appshot",
-			"kind": "avoid",
-			"request": "what's on my iPhone's screen right now?",
-			"answer": "mac-apps",
-			"pass": true
-		},
-		{
-			"unit": "cleanup-worktrees",
-			"kind": "use",
-			"request": "delete the stale git worktrees and merged local branches in this repo",
-			"answer": "cleanup-worktrees",
-			"pass": true
-		},
-		{
-			"unit": "cleanup-worktrees",
-			"kind": "use",
-			"request": "안 쓰는 워크트리랑 브랜치 정리해줘",
-			"answer": "cleanup-worktrees",
-			"pass": true
-		},
-		{
-			"unit": "cleanup-worktrees",
-			"kind": "avoid",
-			"request": "commit this work and open a PR",
-			"answer": "finish-pr",
-			"pass": true
-		},
-		{
-			"unit": "cleanup-worktrees",
-			"kind": "avoid",
-			"request": "create a new worktree for the billing fix",
-			"answer": "git",
-			"pass": true
-		},
 		{
 			"unit": "eli5",
 			"kind": "use",
@@ -109,9 +53,16 @@
 		},
 		{
 			"unit": "finish-pr",
-			"kind": "avoid",
-			"request": "remove the old worktrees for merged branches",
-			"answer": "cleanup-worktrees",
+			"kind": "use",
+			"request": "delete the stale git worktrees and merged local branches in this repo",
+			"answer": "finish-pr",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "use",
+			"request": "안 쓰는 워크트리랑 브랜치 정리해줘",
+			"answer": "finish-pr",
 			"pass": true
 		},
 		{
@@ -119,6 +70,13 @@
 			"kind": "avoid",
 			"request": "review this diff for bugs before I push",
 			"answer": "review-work",
+			"pass": true
+		},
+		{
+			"unit": "finish-pr",
+			"kind": "avoid",
+			"request": "create a new worktree for the billing fix",
+			"answer": "git",
 			"pass": true
 		},
 		{
@@ -181,7 +139,7 @@
 			"unit": "herdr",
 			"kind": "avoid",
 			"request": "is this Mac low on memory?",
-			"answer": "sys-health",
+			"answer": "mac-apps",
 			"pass": true
 		},
 		{
@@ -438,6 +396,48 @@
 		},
 		{
 			"unit": "mac-apps",
+			"kind": "use",
+			"request": "take a screenshot of the Safari window and save it as a PNG",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "지금 화면 캡처해서 증거로 남겨줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "my Mac feels sluggish; check disk, memory and what's eating the CPU",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "take a screenshot of the Xcode window",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "use",
+			"request": "is my Mac running out of memory?",
+			"answer": "mac-apps",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
 			"kind": "avoid",
 			"request": "open budget.xlsx and add a totals row",
 			"answer": "moffice",
@@ -446,22 +446,57 @@
 		{
 			"unit": "mac-apps",
 			"kind": "avoid",
-			"request": "take a screenshot of the Xcode window",
-			"answer": "appshot",
-			"pass": true
-		},
-		{
-			"unit": "mac-apps",
-			"kind": "avoid",
-			"request": "is my Mac running out of memory?",
-			"answer": "sys-health",
-			"pass": true
-		},
-		{
-			"unit": "mac-apps",
-			"kind": "avoid",
 			"request": "카톡 새 메시지 확인해줘",
 			"answer": "messenger",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "avoid",
+			"request": "does this settings page look right? judge the spacing and contrast",
+			"answer": "visual-qa",
+			"pass": true
+		},
+		{
+			"unit": "mac-apps",
+			"kind": "avoid",
+			"request": "list the running Codex agent processes",
+			"answer": "herdr",
+			"pass": true
+		},
+		{
+			"unit": "max-build",
+			"kind": "use",
+			"request": "Build the export feature end to end, wiring the CLI to storage and verifying saved results after a restart",
+			"answer": "max-build",
+			"pass": true
+		},
+		{
+			"unit": "max-build",
+			"kind": "use",
+			"request": "작업 대기열 기능을 저장부터 재시도까지 구현하고 앱을 다시 열어도 제대로 되는지 확인해줘",
+			"answer": "max-build",
+			"pass": true
+		},
+		{
+			"unit": "max-build",
+			"kind": "avoid",
+			"request": "only run the existing parser tests, don't edit anything",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "max-build",
+			"kind": "avoid",
+			"request": "기존 앱을 처음 쓰는 사람처럼 QA만 하고 문제점을 알려줘",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-fast",
+			"kind": "use",
+			"request": "검색 지연을 줄여줘. 취소와 재시도 동작은 그대로 유지하고 전후를 비교해줘",
+			"answer": "max-fast",
 			"pass": true
 		},
 		{
@@ -521,6 +556,188 @@
 			"pass": true
 		},
 		{
+			"unit": "max-qa",
+			"kind": "use",
+			"request": "저장 화면 QA만 해줘. 새로고침 후에도 값이 남는지 확인하고 코드는 바꾸지 마",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "use",
+			"request": "dogfood the packaged CLI the way a brand-new user would",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "use",
+			"request": "audit your last answer for invented facts and order drift",
+			"answer": "max-qa",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "avoid",
+			"request": "build me a settings page for the app",
+			"answer": "frontend",
+			"pass": true
+		},
+		{
+			"unit": "max-qa",
+			"kind": "avoid",
+			"request": "fuzz our JSON parser until an invariant breaks",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/anti-bs",
+			"kind": "use",
+			"request": "audit your last answer for invented facts and order drift",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/anti-bs",
+			"kind": "use",
+			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/anti-bs",
+			"kind": "avoid",
+			"request": "review this pull request's code",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/anti-bs",
+			"kind": "avoid",
+			"request": "what is the latest Node.js LTS version?",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/checklist",
+			"kind": "use",
+			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
+			"answer": "checklist",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/checklist",
+			"kind": "use",
+			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
+			"answer": "checklist",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/checklist",
+			"kind": "avoid",
+			"request": "audit your last answer for invented facts",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/checklist",
+			"kind": "avoid",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/dft",
+			"kind": "use",
+			"request": "dogfood the packaged CLI release as a brand-new user would",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/dft",
+			"kind": "use",
+			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
+			"answer": "dft",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/dft",
+			"kind": "avoid",
+			"request": "review this diff for code quality",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/dft",
+			"kind": "avoid",
+			"request": "fuzz the config parser",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/loe",
+			"kind": "use",
+			"request": "write the acceptance criteria before we start the export feature",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/loe",
+			"kind": "use",
+			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/loe",
+			"kind": "avoid",
+			"request": "break this feature down into an implementation plan with tasks",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/loe",
+			"kind": "avoid",
+			"request": "audit your last answer for fabricated claims",
+			"answer": "anti-bs",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/preflight",
+			"kind": "use",
+			"request": "create our pre-live gate script for the invoice-export milestone",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/preflight",
+			"kind": "use",
+			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
+			"answer": "preflight",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/preflight",
+			"kind": "avoid",
+			"request": "review the code in this PR",
+			"answer": "none",
+			"pass": true
+		},
+		{
+			"unit": "max-qa/preflight",
+			"kind": "avoid",
+			"request": "define what done means for this task",
+			"answer": "loe",
+			"pass": true
+		},
+		{
+			"unit": "max-test",
+			"kind": "use",
+			"request": "기존 회귀 테스트만 돌려줘. 코드는 건드리지 마",
+			"answer": "max-test",
+			"pass": true
+		},
+		{
 			"unit": "max-test",
 			"kind": "use",
 			"request": "turn every bug we've ever fixed into a property test",
@@ -545,7 +762,7 @@
 			"unit": "max-test",
 			"kind": "avoid",
 			"request": "dogfood the release as a new user",
-			"answer": "qa",
+			"answer": "max-qa",
 			"pass": true
 		},
 		{
@@ -724,87 +941,45 @@
 			"pass": true
 		},
 		{
-			"unit": "notion",
+			"unit": "notes",
 			"kind": "use",
 			"request": "look up our onboarding checklist in Notion",
-			"answer": "notion",
+			"answer": "notes",
 			"pass": true
 		},
 		{
-			"unit": "notion",
+			"unit": "notes",
 			"kind": "use",
 			"request": "노션에서 Q3 로드맵 페이지 찾아서 요약해줘",
-			"answer": "notion",
+			"answer": "notes",
 			"pass": true
 		},
 		{
-			"unit": "notion",
-			"kind": "avoid",
-			"request": "search my Obsidian vault for notes on rate limiting",
-			"answer": "obsidian-vault",
+			"unit": "notes",
+			"kind": "use",
+			"request": "search my Obsidian vault for what I wrote about rate limiting",
+			"answer": "notes",
 			"pass": true
 		},
 		{
-			"unit": "notion",
+			"unit": "notes",
+			"kind": "use",
+			"request": "옵시디언에서 지난달 회의록 찾아줘",
+			"answer": "notes",
+			"pass": true
+		},
+		{
+			"unit": "notes",
 			"kind": "avoid",
 			"request": "jot this down somewhere so I remember it",
 			"answer": "mac-apps",
 			"pass": true
 		},
 		{
-			"unit": "obsidian-vault",
-			"kind": "use",
-			"request": "search my Obsidian vault for what I wrote about rate limiting",
-			"answer": "obsidian-vault",
-			"pass": true
-		},
-		{
-			"unit": "obsidian-vault",
-			"kind": "use",
-			"request": "옵시디언에서 지난달 회의록 찾아줘",
-			"answer": "obsidian-vault",
-			"pass": true
-		},
-		{
-			"unit": "obsidian-vault",
-			"kind": "avoid",
-			"request": "find the Q3 roadmap page in Notion",
-			"answer": "notion",
-			"pass": true
-		},
-		{
-			"unit": "obsidian-vault",
+			"unit": "notes",
 			"kind": "avoid",
 			"request": "take a note that the deploy is at 3pm",
-			"answer": "mac-apps",
-			"pass": true
-		},
-		{
-			"unit": "omo-runner",
-			"kind": "use",
-			"request": "this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
-			"answer": "omo-runner",
-			"pass": true
-		},
-		{
-			"unit": "omo-runner",
-			"kind": "use",
-			"request": "원격 러너 풀 세팅해줘",
-			"answer": "omo-runner",
-			"pass": true
-		},
-		{
-			"unit": "omo-runner",
-			"kind": "avoid",
-			"request": "keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
-			"answer": "watcher",
-			"pass": true
-		},
-		{
-			"unit": "omo-runner",
-			"kind": "avoid",
-			"request": "which model should each category use? optimize my routing",
-			"answer": "optimize-omo-config",
+			"answer": "none",
 			"pass": true
 		},
 		{
@@ -832,175 +1007,35 @@
 			"unit": "optimize-omo-config",
 			"kind": "avoid",
 			"request": "set up remote runners for long jobs",
-			"answer": "omo-runner",
+			"answer": "orchestrations",
 			"pass": true
 		},
 		{
-			"unit": "qa",
+			"unit": "orchestrations",
 			"kind": "use",
-			"request": "dogfood the packaged CLI the way a brand-new user would",
-			"answer": "qa",
+			"request": "this benchmark will run for hours; offload it to a remote runner and pull the results when it finishes",
+			"answer": "orchestrations",
 			"pass": true
 		},
 		{
-			"unit": "qa",
+			"unit": "orchestrations",
 			"kind": "use",
-			"request": "audit your last answer for invented facts and order drift",
-			"answer": "qa",
+			"request": "원격 러너 풀 세팅해줘",
+			"answer": "orchestrations",
 			"pass": true
 		},
 		{
-			"unit": "qa",
+			"unit": "orchestrations",
 			"kind": "avoid",
-			"request": "build me a settings page for the app",
-			"answer": "frontend",
+			"request": "keep my delegated agents moving while I'm asleep and ship their fixes as PRs",
+			"answer": "watcher",
 			"pass": true
 		},
 		{
-			"unit": "qa",
+			"unit": "orchestrations",
 			"kind": "avoid",
-			"request": "fuzz our JSON parser until an invariant breaks",
-			"answer": "max-test",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "use",
-			"request": "audit your last answer for invented facts and order drift",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "use",
-			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "avoid",
-			"request": "review this pull request's code",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/anti-bs",
-			"kind": "avoid",
-			"request": "what is the latest Node.js LTS version?",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/checklist",
-			"kind": "use",
-			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
-			"answer": "checklist",
-			"pass": true
-		},
-		{
-			"unit": "qa/checklist",
-			"kind": "use",
-			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
-			"answer": "checklist",
-			"pass": true
-		},
-		{
-			"unit": "qa/checklist",
-			"kind": "avoid",
-			"request": "audit your last answer for invented facts",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/checklist",
-			"kind": "avoid",
-			"request": "write the acceptance criteria before we start the export feature",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "use",
-			"request": "dogfood the packaged CLI release as a brand-new user would",
-			"answer": "dft",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "use",
-			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
-			"answer": "dft",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "avoid",
-			"request": "review this diff for code quality",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/dft",
-			"kind": "avoid",
-			"request": "fuzz the config parser",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "use",
-			"request": "write the acceptance criteria before we start the export feature",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "use",
-			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
-			"answer": "loe",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "avoid",
-			"request": "break this feature down into an implementation plan with tasks",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/loe",
-			"kind": "avoid",
-			"request": "audit your last answer for fabricated claims",
-			"answer": "anti-bs",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "use",
-			"request": "create our pre-live gate script for the invoice-export milestone",
-			"answer": "preflight",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "use",
-			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
-			"answer": "preflight",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "avoid",
-			"request": "review the code in this PR",
-			"answer": "none",
-			"pass": true
-		},
-		{
-			"unit": "qa/preflight",
-			"kind": "avoid",
-			"request": "define what done means for this task",
-			"answer": "loe",
+			"request": "which model should each category use? optimize my routing",
+			"answer": "optimize-omo-config",
 			"pass": true
 		},
 		{
@@ -1032,31 +1067,52 @@
 			"pass": true
 		},
 		{
-			"unit": "sys-health",
+			"unit": "session-continuity",
 			"kind": "use",
-			"request": "my Mac feels sluggish; check disk, memory and what's eating the CPU",
-			"answer": "sys-health",
+			"request": "start a new isolated checkout for the auth-refactor task",
+			"answer": "session-continuity",
 			"pass": true
 		},
 		{
-			"unit": "sys-health",
+			"unit": "session-continuity",
 			"kind": "use",
-			"request": "큰 빌드 돌리기 전에 맥 상태 괜찮은지 봐줘",
-			"answer": "sys-health",
+			"request": "list my task checkouts and resume the chat for the billing one",
+			"answer": "session-continuity",
 			"pass": true
 		},
 		{
-			"unit": "sys-health",
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "resume my OmO desktop app thread 01a22fce in a terminal with its full history",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "use",
+			"request": "데스크톱 앱에서 하던 스레드 01a22fce 터미널로 이어서 열어줘",
+			"answer": "session-continuity",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
 			"kind": "avoid",
-			"request": "list the running Codex agent processes",
+			"request": "find the past session where we debugged the websocket leak",
+			"answer": "coding-agent-sessions",
+			"pass": true
+		},
+		{
+			"unit": "session-continuity",
+			"kind": "avoid",
+			"request": "which Claude and Codex processes are running right now?",
 			"answer": "herdr",
 			"pass": true
 		},
 		{
-			"unit": "sys-health",
+			"unit": "session-continuity",
 			"kind": "avoid",
-			"request": "open the Battery pane in System Settings",
-			"answer": "mac-apps",
+			"request": "reopen my last session in this same directory",
+			"answer": "coding-agent-sessions",
 			"pass": true
 		},
 		{
@@ -1112,66 +1168,8 @@
 			"unit": "watcher",
 			"kind": "avoid",
 			"request": "run this long benchmark on a remote runner",
-			"answer": "omo-runner",
+			"answer": "orchestrations",
 			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "use",
-			"request": "start a new isolated checkout for the auth-refactor task",
-			"answer": "session-continuity",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "use",
-			"request": "list my task checkouts and resume the chat for the billing one",
-			"answer": "session-continuity",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "use",
-			"request": "resume my OmO desktop app thread 01a22fce in a terminal with its full history",
-			"answer": "session-continuity",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "use",
-			"request": "데스크톱 앱에서 하던 스레드 01a22fce 터미널로 이어서 열어줘",
-			"answer": "session-continuity",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "avoid",
-			"request": "find the past session where we debugged the websocket leak",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "avoid",
-			"request": "which Claude and Codex processes are running right now?",
-			"answer": "herdr",
-			"pass": true
-		},
-		{
-			"unit": "session-continuity",
-			"kind": "avoid",
-			"request": "reopen my last session in this same directory",
-			"answer": "coding-agent-sessions",
-			"pass": true
-		}
-	],
-	"rerun": [
-		{
-			"unit": "session-continuity",
-			"date": "2026-12-13",
-			"reason": "description gained a same-dir /resume boundary after the full run picked it for 'reopen my last session in this same directory'",
-			"cases": 7,
-			"passed": 7
 		}
 	]
 }

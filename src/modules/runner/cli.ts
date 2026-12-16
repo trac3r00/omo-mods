@@ -69,7 +69,7 @@ export function statusLines(statuses: readonly RunnerStatus[], now = Date.now())
 
 async function choose(config: RunnerConfig, to: string | undefined, exec: Exec): Promise<RunnerEntry> {
 	if (to) return findRunner(config, to);
-	if (config.runners.length === 0) throw new Error("no runners configured; run `omo-mods runner setup add NAME ...` or read skills/omo-runner/SKILL.md");
+	if (config.runners.length === 0) throw new Error("no runners configured; run `omo-mods runner setup add NAME ...` or read skills/orchestrations/references/runners.md");
 	const ranked = rankRunners(await probeAll(config.runners, exec));
 	const best = ranked[0];
 	if (!best || !best.up) throw new Error(`no runner reachable (${config.runners.map((r) => r.name).join(", ")})`);

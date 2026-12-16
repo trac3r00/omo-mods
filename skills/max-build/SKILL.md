@@ -1,8 +1,8 @@
 ---
 name: max-build
-description: "Build and verify a finished deliverable end to end. Use for feature or product implementation across steps. Not for QA alone (max-qa)."
+description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.7.0"
+  version: "2.8.0"
   status: "unbenchmarked"
 ---
 
@@ -11,10 +11,17 @@ metadata:
 Any deliverable: code, UI/TUI, research, web, media, docs, data or automation.
 Sources: [references/sources.md](references/sources.md).
 
+## Modes
+
+First word `prompt` or `master`: read that file, the whole procedure.
+Else build, below.
+- `prompt [preview] <task>`: [prompt-builder.md](references/prompt-builder.md), Q's prompt on TASK; provenance in prompt-builder-sources.md.
+- `master [FOCUS]`: [master-prompt.md](references/master-prompt.md), rework a project from past prompts; it reads master-prompt-article.md and master-prompt-sources.md.
+
 ## One request, one owner
 
 On automatic selection, TASK is the original request. Skip **Read the request**
-and **Compose**, including Q's template and its approvals. Apply the phases to
+and **Compose** (Q's template and approvals). Apply the phases to
 the requested outcome without printing a prompt or starting a second workflow.
 If another workflow (e.g. ulw) owns the run, reuse its goal, ledger and gates.
 Explicit `$max-build` or `/skill:max-build` uses the full contract below.

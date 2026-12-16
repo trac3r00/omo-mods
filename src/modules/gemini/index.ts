@@ -52,7 +52,8 @@ export async function geminiSwitch(event: { model: ModelRef; systemPromptOptions
 }
 
 export default function geminiModule(pi: ExtensionAPI, _hub: Hub, profileFor?: (model: ModelRef) => string | undefined): void {
-	pi.on("model_select", (event, ctx) => profileFor?.(event.model) ? undefined : geminiSwitch(event, ctx.cwd));
+	// When Intelligence is enabled it composes the switch prompt including these notes.
+	pi.on("model_select", (event, ctx) => profileFor ? undefined : geminiSwitch(event, ctx.cwd));
 	pi.on("before_agent_start", (event, ctx) => {
 		if (event.systemPromptOptions?.customPrompt || profileFor?.(ctx.model)) return undefined;
 		const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);

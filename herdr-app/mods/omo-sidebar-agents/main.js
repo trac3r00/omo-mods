@@ -22,6 +22,7 @@ import {
   props,
   window,
   layout,
+  layoutOptions,
   exec,
   appHome,
   home,
@@ -108,6 +109,11 @@ const parseJson = (raw) => {
     return null;
   }
 };
+
+function helperChoices() {
+  const choices = parseJson(localStorage.getItem("helpers.folded"));
+  return choices && typeof choices === "object" && !Array.isArray(choices) ? choices : {};
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -672,10 +678,9 @@ export default class Agents extends View {
 
     let contentPx = attentionTarget && !collapsed ? 42 : 0;
 
-    const fold = (a, subs) => {
-      const sts = subs.map((s) => kidStatus(s.t, this.listed));
-      const top = sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
-      const open = !this.folded.has(a.address);
+    const choices = helperChoices();
+    const defaultFolded = layoutOptions().helpers === "folded";
+    const fold = (a, { count, top, folded, toggle }) => {
       return div()
         .id(`fold-${a.address}`)
         .h(20)
@@ -686,19 +691,13 @@ export default class Agents extends View {
         .rounded(5)
         .bg(t.raised)
         .text_size(11)
-        .text_color(open ? t.muted : t[top] ?? t.muted)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          open ? this.folded.add(a.address) : this.folded.delete(a.address);
-          cx.notify();
-        })
-        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
-        .child(String(subs.length));
+        .text_color(folded ? t[top] ?? t.muted : t.muted)
+        .when(Boolean(toggle), el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(toggle))
+        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none())
+        .child(String(count));
     };
 
-    const row = (a, i, subs = []) => {
+    const row = (a, i, helpers) => {
       const st = this.effectiveStatus(a);
       const pic = icon(a.program, 15, t.foreground);
       const more = detail.get(a.address);
@@ -804,13 +803,7 @@ export default class Agents extends View {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(subs.length > 0, (el) =>
-                  el.on_click((_e, cx) => {
-                    cx.stop_propagation();
-                    this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
-                    cx.notify();
-                  }),
-                )
+                .when(Boolean(helpers.toggle), el => el.on_click(helpers.toggle))
                 .child(pic ?? div().size(10).rounded(5).bg(t.dim)),
             )
             .child(
@@ -842,7 +835,7 @@ export default class Agents extends View {
                   el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(secondaryMeta)),
                 ),
             )
-            .when(subs.length > 0 && !isHovered, (el) => el.child(fold(a, subs)))
+            .when(helpers.count > 0 && !isHovered, (el) => el.child(fold(a, helpers)))
             .when(!isHovered, (el) => el.child(this.statusPill(t, st, false, st === "idle" && this.yourTurn(a) ? "Your turn" : "Idle")))
             .when(isHovered, (el) =>
               el.child(
@@ -923,8 +916,17 @@ export default class Agents extends View {
 
     const withKids = (a, i) => {
       const subs = collapsed ? [] : this.tree(all, a.address);
-      const r = row(a, i, subs);
-      if (this.folded.has(a.address)) return [r];
+      const top = subs.map(s => kidStatus(s.t, this.listed))
+        .reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
+      // A blocked helper temporarily opens the list without changing the person's choice.
+      const folded = top !== "blocked" && (choices[a.address] ?? defaultFolded);
+      const toggle = !subs.length || top === "blocked" ? null : (_e, cx) => {
+        cx.stop_propagation();
+        localStorage.setItem("helpers.folded", JSON.stringify({ ...helperChoices(), [a.address]: !folded }));
+        cx.notify();
+      };
+      const r = row(a, i, { count: subs.length, top, folded, toggle });
+      if (folded) return [r];
       contentPx += subs.length * 32;
       return [r, ...subs.map((s) => this.subRow(t, s, shown))];
     };

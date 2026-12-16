@@ -417,6 +417,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 					},
 					agent: (request) => applyAgentRequest(request, {
 						ownerSessionId: scope.sessionId,
+						executeTool: pi.executeTool.bind(pi),
 						...(current.evalHandleHost ? { host: current.evalHandleHost, sender: current.evalHandleHost } : {}),
 						task: (id) => {
 							const dirs = taskDirs(current.cwd);

@@ -78,6 +78,23 @@ test("a login whose provider refuses the hub's token reports its own error and l
 	expect(accounts.map((a) => [a.account, a.tier, a.error])).toEqual([["claude-ada", "unknown", "usage endpoint returned HTTP 401"], ["codex-bob", "included", undefined]]);
 });
 
+test("a login whose usage endpoint answers 429 is not asked again until its hold passes, and the others still are", async () => {
+	const h = hub();
+	const first = server(undefined, { c1: 429 });
+	const accounts = await readCpaUsage(h, h.state, NOW, first.send);
+	expect(accounts.map((a) => [a.account, a.error])).toEqual([["claude-ada", "usage endpoint returned HTTP 429"], ["codex-bob", undefined]]);
+
+	const held = server();
+	const again = await readCpaUsage(h, h.state, NOW + 6 * 60_000, held.send);
+	expect(again[0]?.error).toContain("asked to wait");
+	expect(held.sent.map((s) => s.body?.auth_index).filter(Boolean)).toEqual(["x1"]);
+
+	const after = server();
+	const later = await readCpaUsage(h, h.state, NOW + 30 * 60_000, after.send);
+	expect(later.map((a) => a.error)).toEqual([undefined, undefined]);
+	expect(after.sent.map((s) => s.body?.auth_index).filter(Boolean)).toEqual(["c1", "x1"]);
+});
+
 test("a rejected management key is sent once, then again only after the key file changes", async () => {
 	const h = hub("wrong");
 	const refused = server({ status: 401, error: "invalid management key" });

@@ -60,7 +60,7 @@ async function choose(config, to, exec) {
     if (to)
         return findRunner(config, to);
     if (config.runners.length === 0)
-        throw new Error("no runners configured; run `omo-mods runner setup add NAME ...` or read skills/omo-runner/SKILL.md");
+        throw new Error("no runners configured; run `omo-mods runner setup add NAME ...` or read skills/orchestrations/references/runners.md");
     const ranked = rankRunners(await probeAll(config.runners, exec));
     const best = ranked[0];
     if (!best || !best.up)

@@ -185,6 +185,22 @@ test.each(["http", "sse"])("MCP accepts %s without publishing connection credent
 	expect(parseMcpRequest({ op: "add", name: "remote", config: { type, url: "https://example.test/private", headers: { Authorization: "secret" } } })).toEqual({ action: "mcp", op: "add", name: "remote", config: { type, url: "https://example.test/private", headers: { Authorization: "secret" } } });
 });
 
+test("panel launch uses the native background task only for the requested parent", async () => {
+	const calls: unknown[] = [];
+	const deps: AgentRequestDeps = {
+		ownerSessionId: "parent", task: () => undefined,
+		open: async () => {}, viaSession: async () => {},
+		executeTool: async (name, params) => { calls.push({ name, params }); return { content: [] }; },
+	};
+	const request = parseAgentRequest({ op: "spawn", text: " Inspect this diff ", sessionId: "parent" });
+	await expect(applyAgentRequest(request, { ...deps, ownerSessionId: "other" })).rejects.toThrow();
+	expect(() => parseAgentRequest({ op: "spawn", text: " ", sessionId: "parent" })).toThrow();
+	expect(() => parseAgentRequest({ op: "spawn", text: "work" })).toThrow();
+	await applyAgentRequest(request, deps);
+	expect(calls).toEqual([{ name: "task", params: { category: "unspecified-low", prompt: "Inspect this diff", task_summary: "Inspect this diff", run_in_background: true } }]);
+	await expect(applyAgentRequest(request, { ...deps, executeTool: async () => ({ content: [], isError: true }) })).rejects.toThrow();
+});
+
 test("agent actions deliver to the live epoch, relay finished work and cancel only the owned live run", async () => {
 	const sent: unknown[] = [];
 	const opened: string[] = [];

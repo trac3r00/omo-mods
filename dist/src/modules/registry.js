@@ -4,7 +4,8 @@ export const MODULE_INFO = [
     { id: "model-blacklist", description: "Exclude individual models from default and fallback chains without routing overrides (/model-blacklist)" },
     { id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
     { id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
-    { id: "intelligence", description: "Automatic omo-mods system prompts for Claude Opus, Fable/Mythos, Sonnet and Haiku, GPT 6.3 Astra and Gemini 4 Neon" },
+    { id: "tx", description: "TX keyword: a smarter ultrawork that applies the right skill and sizes guidance and thinking to the task" },
+    { id: "intelligence", description: "Shared omo-mods system prompt for all models, with tailored Claude, Astra and Neon profiles" },
     { id: "gemini", description: "Short per-model prompt notes for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's known failure modes" },
     { id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
     { id: "activity", description: "Live background activity in a Herdr pane (/activity)" },
@@ -33,7 +34,12 @@ export const MODULE_LOADERS = {
     "model-blacklist": () => import("./model-blacklist/index.js"),
     "gpt-context": () => import("./gpt-context/index.js"),
     daybreak: () => import("./daybreak/index.js"),
-    intelligence: () => import("./intelligence/index.js"),
+    tx: () => import("./tx/index.js"),
+    intelligence: async (enabled) => {
+        const { default: intelligence } = await import("./intelligence/index.js");
+        const notes = enabled?.has("gemini") ? (await import("./gemini/index.js")).geminiPrompt : undefined;
+        return { default: (pi) => intelligence(pi, notes) };
+    },
     gemini: async (enabled) => {
         const gemini = await import("./gemini/index.js");
         if (!enabled?.has("intelligence"))

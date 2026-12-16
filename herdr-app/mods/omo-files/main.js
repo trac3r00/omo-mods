@@ -4,7 +4,8 @@
 // (PDFKit on macOS), code and text with syntax highlighting. Text is 1.2x Herdr's defaults, like omo-git.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, nextCommand, run, shared } from "herdr";
+import { exec, readTextFile, watchFolder, theme, settings, window, props, nextCommand, run, shared } from "herdr";
+import { workspaceLocation } from "./remote.js";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
@@ -16,10 +17,8 @@ import { stageMarkdown } from "./markdown.js";
 function location() {
   const p = props();
   if (typeof p?.file === "string") return { cwd: workspacePath(p.root ?? dirname(p.file)), on: p.on ?? null, space: null, file: workspacePath(p.file) };
-  const space = spaces().find(s => s.active), f = focused();
-  const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: workspacePath(pane?.cwd || f?.cwd || space?.folder), on, space: space?.id };
+  const { cwd, on, space } = workspaceLocation();
+  return { cwd: workspacePath(cwd), on, space };
 }
 /** @param {string} path */
 const workspacePath = (path) => windowsPath(path) ? normalize(path) : path;
