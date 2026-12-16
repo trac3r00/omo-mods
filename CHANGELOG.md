@@ -18,6 +18,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   `omo-mods update`, the setup bundle's `apply.sh` hint, the README and
   `docs/releasing.md` use the `sh` form. `| bash` keeps working.
 
+### Fixed
+
+- **Usage:** a CLIProxyAPI login whose usage endpoint answers HTTP 429 is not asked again for 30 minutes (longer when
+  `Retry-After` says so), and while a login cannot be read it keeps its last good reading, marked with the error.
+
 ## [0.10.1] - 2026-12-14
 
 ### Added
