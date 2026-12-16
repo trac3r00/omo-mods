@@ -284,6 +284,37 @@ test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", 
 	expect(readFileSync(path, "utf8")).toBe(stock);
 });
 
+test("an oversized completed answer can move into the summary without losing the next user turn", async () => {
+	const f = fixture();
+	const path = join(f.engineRoot, "dist/bundle/chunks/session-worker.js");
+	const stock = `function estimateCutPointTokens(message){return message.tokens}
+		export function select(projectedEntries,settings){
+			let cutPoint={firstKeptEntryIndex:1,turnStartIndex:0,isSplitTurn:true};
+			let firstKeptEntry=projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
+			return {cutPoint,firstKeptEntry}
+		}`;
+	put(path, stock);
+	const fix = HOTFIXES.find((item) => item.id === "oversized-compaction-turn");
+	if (!fix) throw new Error("missing oversized turn hotfix");
+	await applyHotfix(f.engineRoot, fix, { stateRoot: f.stateRoot });
+	const { select } = await import(path);
+	const entry = (role: string, tokens = 1, stopReason = "stop") => ({ sourceEntry: { type: "message" }, messages: [{ role, tokens, stopReason }] });
+	const history = [entry("user"), entry("assistant", 175_000), entry("user"), entry("assistant")];
+	const settings = { keepRecentTokens: 20_000 };
+	const selected = select(history, settings);
+	expect(selected.cutPoint).toEqual({ firstKeptEntryIndex: 2, turnStartIndex: -1, isSplitTurn: false });
+	expect(selected.firstKeptEntry).toBe(history[2]?.sourceEntry);
+	expect(select(history.slice(0, 2), settings).cutPoint.firstKeptEntryIndex).toBe(1);
+	expect(select(history, { keepRecentTokens: 175_000 }).cutPoint.firstKeptEntryIndex).toBe(1);
+	for (const [answer, next] of [
+		[entry("assistant", 175_000, "toolUse"), entry("toolResult")],
+		[entry("assistant", 175_000, "aborted"), entry("user")],
+		[entry("user", 175_000), entry("user")],
+	]) {
+		expect(select([entry("user"), answer, next], settings).cutPoint.firstKeptEntryIndex).toBe(1);
+	}
+});
+
 test("shared bundle rollback preserves the other repair and refuses unrelated changes", async () => {
 	const f = fixture();
 	const watch = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");

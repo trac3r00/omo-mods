@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Over-budget context after compaction.** When an older completed answer alone exceeds the
+  retention budget, summarize it instead of retaining it alongside its summary. The next user turn
+  stays intact. Pinned briefs and in-progress tool exchanges keep their existing boundaries.
 - **Long monitors.** On matching engine builds, explicit `timeout_ms` values up to 86,400,000
   (24 hours) now reach both validation and scheduling. The default remains five minutes. A timed
   monitor still stops its command at the deadline; it does not become a persistent watch.

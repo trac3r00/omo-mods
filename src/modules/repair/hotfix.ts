@@ -52,6 +52,23 @@ export interface Hotfix {
 
 export const HOTFIXES: readonly Hotfix[] = [
 	{
+		id: "oversized-compaction-turn",
+		summary: "Summarize an older completed answer that alone exceeds the retention budget when the next user turn can be kept intact",
+		dir: join("dist", "bundle", "chunks"),
+		edits: [
+			{
+				// After native brief accounting, include the oversized answer in the summary.
+				// prepareCompaction's settings parameter has different names in the CLI and worker.
+				before: "let firstKeptEntry=projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;",
+				after: "{let i=cutPoint.firstKeptEntryIndex,current=projectedEntries[i],next=projectedEntries[i+1],budget=arguments[1]?.keepRecentTokens;"
+					+ "if(budget>0&&current?.sourceEntry.type==='message'&&current.messages.length===1&&current.messages[0].role==='assistant'"
+					+ "&&current.messages[0].stopReason==='stop'&&next?.sourceEntry.type==='message'&&next.messages[0]?.role==='user'"
+					+ "&&typeof estimateCutPointTokens==='function'&&estimateCutPointTokens(current.messages[0])>budget)"
+					+ "cutPoint={firstKeptEntryIndex:i+1,turnStartIndex:-1,isSplitTurn:!1}}const firstKeptEntry=projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;",
+			},
+		],
+	},
+	{
 		id: "bounded-monitor-deadline",
 		summary: "Allow explicit monitor deadlines up to 24 hours without making a watch persistent (default: five minutes)",
 		dir: join("dist", "bundle", "chunks"),
