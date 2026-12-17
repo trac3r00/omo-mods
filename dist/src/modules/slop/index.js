@@ -1,0 +1,153 @@
+var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
+    if (typeof path === "string" && /^\.\.?\//.test(path)) {
+        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
+            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
+        });
+    }
+    return path;
+};
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { health } from "../../shared/health.js";
+import { extensionPackageRoot } from "../../shared/paths.js";
+const EDIT_TOOLS = new Set(["edit", "write"]);
+const MAX_BYTES = 1_000_000;
+const CUSTOM_TYPE = "omo-mods.slop";
+export async function loadCore() {
+    return (await import(__rewriteRelativeImportExtension(pathToFileURL(join(extensionPackageRoot(), "skills/max-build/scripts/slop-core.mjs")).href)));
+}
+function readText(path) {
+    try {
+        const stat = statSync(path);
+        if (!stat.isFile() || stat.size > MAX_BYTES)
+            return undefined;
+        const body = readFileSync(path);
+        return body.includes(0) ? undefined : body.toString("utf8");
+    }
+    catch (error) {
+        if (error.code === "ENOENT")
+            return "";
+        throw error;
+    }
+}
+export function projectRoot(file, configFile, fallback) {
+    for (let dir = dirname(file);; dir = dirname(dir)) {
+        if (existsSync(join(dir, configFile)) || existsSync(join(dir, ".git")))
+            return dir;
+        if (dirname(dir) === dir)
+            return fallback;
+    }
+}
+export class SlopGate {
+    baselines = new Map();
+    lastNudge = "";
+    core;
+    constructor(core) {
+        this.core = core;
+    }
+    reset() {
+        this.baselines.clear();
+        this.lastNudge = "";
+    }
+    before(file) {
+        if (this.baselines.has(file))
+            return;
+        const text = readText(file);
+        if (text !== undefined)
+            this.baselines.set(file, text);
+    }
+    check(file, cwd) {
+        const baseline = this.baselines.get(file);
+        const now = baseline === undefined ? undefined : readText(file);
+        if (baseline === undefined || now === undefined)
+            return { findings: [] };
+        const root = projectRoot(file, this.core.CONFIG_FILE, cwd);
+        let project;
+        try {
+            project = this.core.loadProject(root);
+        }
+        catch (error) {
+            return { findings: [], problem: `${join(relative(cwd, root) || ".", this.core.CONFIG_FILE)} cannot be used: ${error.message}` };
+        }
+        const added = this.core.addedLines(baseline, now);
+        return { findings: this.core.findings(relative(root, file), added, project).filter((f) => !f.accepted) };
+    }
+    afterEdit(file, cwd) {
+        const { findings, problem } = this.check(file, cwd);
+        if (problem)
+            return `omo-mods slop gate: ${problem}`;
+        if (!findings.length)
+            return undefined;
+        return [`omo-mods slop gate: ${findings.length} line${findings.length === 1 ? "" : "s"} this session added to ${findings[0]?.path} need a change. Fix the cause, not the wording. A line the user asked for stays, with \`slop-ok: user asked\` on it:`, ...findings.map((f) => `- ${this.core.describe(f)}`)].join("\n");
+    }
+    remindOncePerFindingSet(cwd) {
+        const open = [...this.baselines.keys()].flatMap((file) => this.check(file, cwd).findings);
+        const signature = open.map((f) => `${f.path}:${f.number}:${f.text}`).join("\n");
+        if (!open.length || signature === this.lastNudge) {
+            if (!open.length)
+                this.lastNudge = "";
+            return undefined;
+        }
+        this.lastNudge = signature;
+        return [`omo-mods slop gate: before this is done, ${open.length} added line${open.length === 1 ? "" : "s"} still need a change:`, ...open.map((f) => `- ${this.core.describe(f)}`), "Fix each one. A line the user asked for, a license, public API doc, issue link or external constraint stays, with `slop-ok: <reason>` on that line."].join("\n");
+    }
+}
+export default function slopModule(pi, _hub, core = loadCore) {
+    let gate;
+    const ready = async () => {
+        try {
+            gate ??= new SlopGate(await core());
+        }
+        catch (error) {
+            health.recordError("slop gate: load checker", error);
+        }
+        return gate;
+    };
+    const target = (input, cwd) => {
+        const path = input?.path;
+        return typeof path === "string" && path ? resolve(cwd, path) : undefined;
+    };
+    pi.on("session_start", () => gate?.reset());
+    pi.on("tool_call", async (event, ctx) => {
+        if (!EDIT_TOOLS.has(event.toolName))
+            return undefined;
+        const file = target(event.input, ctx.cwd);
+        if (!file)
+            return undefined;
+        try {
+            (await ready())?.before(file);
+        }
+        catch (error) {
+            health.recordError("slop gate: baseline", error);
+        }
+        return undefined;
+    });
+    pi.on("tool_result", async (event, ctx) => {
+        if (!EDIT_TOOLS.has(event.toolName) || event.isError)
+            return undefined;
+        const file = target(event.input, ctx.cwd);
+        if (!file || !gate)
+            return undefined;
+        try {
+            const note = gate.afterEdit(file, ctx.cwd);
+            return note ? { content: [...event.content, { type: "text", text: `\n\n${note}` }] } : undefined;
+        }
+        catch (error) {
+            health.recordError("slop gate: check edit", error);
+            return undefined;
+        }
+    });
+    pi.on("agent_end", (event, ctx) => {
+        if (!gate || event.aborted || event.willRetry)
+            return;
+        try {
+            const note = gate.remindOncePerFindingSet(ctx.cwd);
+            if (note)
+                void pi.sendMessage({ customType: CUSTOM_TYPE, content: note, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+        }
+        catch (error) {
+            health.recordError("slop gate: final check", error);
+        }
+    });
+}

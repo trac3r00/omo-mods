@@ -144,6 +144,13 @@ step 5, the Phase 5 artifact line and the report prose check come from:
   rules"; 2026-12-03 (status 2128593148456898836) unstructured text is a
   liability and "can hurt model performance".
 
+2.11.0 moves the check below the prose layer, as the talk orders it: the
+omo-mods `slop` module runs the same detectors (`scripts/slop-core.mjs`) on
+every `edit` and `write`, whether or not a skill is loaded, and a project's
+`.slop.json` holds the rules its corrections produced (pstack `correct`:
+a lint whose message names the fix). Exceptions sit on the line with a
+reason (`slop-ok:`), as `correct` asks.
+
 `slop.mjs` is unbenchmarked as an agent aid. Its tests cover each rule, and
 19 of 19 mutations of its detectors were caught on 2026-12-17.
 

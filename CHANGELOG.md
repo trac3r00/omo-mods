@@ -18,6 +18,12 @@ private npm registry; the public npm package stopped at 0.3.0.
   to `auto`, `recent`, `full` or `off` in `tx.json`.
 - TX checks effort against the work requested, including unfinished follow-ups, rather
   than using message length or a question mark as a shortcut.
+- New `slop` module: after each `edit` or `write`, the tool result lists the lines this session added that
+  are narrating comments, suppressions, skipped tests, empty catch handlers, TODO stubs or matches of the
+  project's `.slop.json` rules, with the fix for each. At the end of a run it asks once to fix what is
+  still open. It works without any skill loaded. `.slop.json` at a project root adds rules (`id`,
+  `pattern`, `paths`, `fix`), ignores paths and turns kinds off; `slop-ok: <reason>` keeps one line.
+  Local CI fails new slop lines since the upstream branch.
 - `max-build` 2.10.0 adds `scripts/slop.mjs`. `check` fails lines a change adds: narrating or workaround
   comments outside a short keep list, lint and type suppressions, skipped or focused tests, empty catch
   handlers and TODO stubs. Each error names the fix. `prose` flags dashes, AI vocabulary, chatbot lines and

@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.10.0"
+  version: "2.11.0"
   status: "unbenchmarked"
 ---
 
@@ -152,7 +152,7 @@ Ask which change would make the same mistake hard to repeat.
 | Every caller must remember the same check | Enforce it where data enters or state changes. Keep the failure visible to callers. |
 | A dependency crosses an existing boundary | Fix the import direction. Use the project's dependency or lint check to reject the bad edge. |
 | A valid choice depends on context | Keep the choice local. Let a name, type or test state it. Comment only a constraint we cannot change: license, public API doc, issue or RFC link, vendor or platform behavior. |
-| A mistake the user or a review corrected twice | Encode it highest first: architecture, type, a lint whose message names the fix, test. Rules or skill text come last, for judgment only. Block new cases before cleaning old ones. |
+| A mistake the user or a review corrected twice | Encode it highest first: architecture, type, a lint whose message names the fix, test. Without a linter for it, add a rule (`id`, `pattern`, `paths`, `fix`) to `.slop.json` at the project root; `slop.mjs` and the omo-mods slop gate enforce it. Rules or skill text come last, for judgment only. Block new cases before cleaning old ones. |
 
 Name the main bottleneck, likeliest failure and simpler alternative. Keep
 the direct solution if an abstraction removes no invalid state or duplicate
@@ -178,8 +178,9 @@ work to the cheapest capable category; escalate one tier on evidence.
    It fails added narrating or workaround comments, lint and type
    suppressions, skipped or focused tests, empty catch handlers and TODO
    stubs, and each error names the fix. Fix the cause, not the wording.
-   `--accept "path:line reason"` is only for keep-list comments; list each
-   in the report. No guard, retry, fallback or clamp for a state that
+   Keep-list lines take `slop-ok: <reason>` on the line (or
+   `--accept "path:line reason"`); list each in the report. With omo-mods,
+   the slop gate shows the same findings after every edit. No guard, retry, fallback or clamp for a state that
    should not exist: find what produced it.
 
 For prose, review the result in context. Test machine-consumed values, not

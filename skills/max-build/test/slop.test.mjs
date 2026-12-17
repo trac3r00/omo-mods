@@ -122,6 +122,42 @@ test("--base reaches committed lines, --path narrows, --accept needs a reason an
   assert.equal(w.slop("check", "--base", base, "--accept", "a.js:2").code, 2);
 });
 
+test("a project's .slop.json adds its own rules, ignores paths and turns kinds off; a bad file exits 2", (t) => {
+  const w = committed(t, { "x.txt": "x\n" });
+  w.put(".slop.json", JSON.stringify({
+    ignore: ["fixtures/**"],
+    off: ["placeholder"],
+    rules: [{ id: "no-use-effect", pattern: "\\buseEffect\\(", paths: ["src/**"], fix: "derive the value during render or use useQuery" }],
+  }));
+  w.put("src/view.tsx", "useEffect(() => load(), []);\nconst label = \"useEffect(\";\n// TODO later\n");
+  w.put("lib/ok.ts", "useEffect(() => load(), []);\n");
+  w.put("src/block.ts", "/* useEffect( was here\n   and this line still narrates */\n");
+  w.put("fixtures/bad.ts", "// narrating\n");
+  const r = w.slop("check");
+  assert.deepEqual(kinds(r.err), ["src/block.ts:1 no-use-effect", "src/block.ts:2 comment", "src/view.tsx:1 no-use-effect", "src/view.tsx:3 comment"]);
+  assert.match(r.err[2], /-> derive the value during render or use useQuery$/);
+  w.put(".slop.json", JSON.stringify({ off: ["nonsense"] }));
+  assert.equal(w.slop("check").code, 2);
+  w.put(".slop.json", "{ not json");
+  assert.equal(w.slop("check").code, 2);
+});
+
+test("regex literals are code, and slop-ok with a reason accepts a line in place", (t) => {
+  const w = committed(t, { "x.txt": "x\n" });
+  w.put("g.ts", [
+    "const SUPPRESSION = /eslint-disable|@ts-ignore/;",
+    "const clean = text.replace(/\\/\\/ TODO/g, \"\");",
+    "const slash = /[/]eslint-disable/;",
+    "const half = total / 2; // halve it",
+    "// Safari fires blur twice slop-ok: WebKit bug 1234 forces the second listener",
+    "// eslint-disable-next-line no-console slop-ok: short",
+    "",
+  ].join("\n"));
+  const r = w.slop("check");
+  assert.deepEqual(kinds(r.err), ["g.ts:4 comment", "g.ts:6 suppression"]);
+  assert.equal(r.out.split("\n")[0], "accepted g.ts:5 comment: WebKit bug 1234 forces the second listener");
+});
+
 test("untracked files count as added and setup errors exit 2", (t) => {
   const w = committed(t, { "a.js": "1;\n" });
   w.put("fresh.py", "def f():\n    raise NotImplementedError\n");

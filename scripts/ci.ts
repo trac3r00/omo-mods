@@ -86,10 +86,20 @@ const changed = process.argv.includes("--changed") ? changedPaths() : undefined;
 const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/ci\.ts$|package\.json$)/.test(path));
 const node = realNode();
 
+function slopBase(): string | undefined {
+	for (const ref of ["@{upstream}", "origin/main"]) {
+		const r = spawnSync("git", ["--git-dir=.git", "--work-tree=.", "merge-base", "HEAD", ref], { cwd: root, encoding: "utf8", timeout: 10_000 });
+		if (r.status === 0) return r.stdout.trim();
+	}
+	return undefined;
+}
+const slopFrom = slopBase();
+
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
+	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
 	{
 		name: "build + dist parity",
 		argv: ["npm", "run", "--silent", "build"],
