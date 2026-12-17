@@ -109,6 +109,21 @@ tool calls. `run.ts blind <dir>` writes each run's diff under a shuffled id for 
   bundled share from 44 to 25 skills. A user with more than 100 installed skills gets a
   compacted catalog, which this bench does not reproduce.
 
+## Record: 2026-12-17, the slop gate without a skill
+
+Same unit, host and model. `base+gate` is the plain request with no bundled skill and the omo-mods
+`slop` module loaded from this checkout (`--arms base --label gate`).
+
+| Arm | checks per run | sum | no added comments | median tokens | median time |
+| --- | --- | --- | --- | --- | --- |
+| base, no gate | 10, 9, 9 | 28/30 | 1/3 | 293k | 59 s |
+| base+gate | 10, 10, 10 | 30/30 | 3/3 | 262k | 72 s |
+| skill (2.10.0) | 10, 10, 10 | 30/30 | 3/3 | 454k | 84 s |
+
+The gate reaches the same result as the explicit skill for 42% fewer tokens, on a request that never
+loads max-build. A one-edit probe showed the agent sees the gate's finding in the edit result; when the
+user asks for the comment, the agent keeps it.
+
 ## Record: 2026-12-17, max-build 2.9.0 vs 2.10.0
 
 omo 5.1.139 (engine: senpi 2026.12.16-10), `--model cpa/claude-opus-5-5`, every cell reported
