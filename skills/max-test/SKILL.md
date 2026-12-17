@@ -2,7 +2,7 @@
 name: max-test
 description: "Run, write or harden tests. Use for test suites, regressions, invariants, fuzzing or slow CI. Not for user-journey QA (max-qa)."
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   status: "1.0 bugs tied baseline; new selection behavior not yet compared"
 ---
 
@@ -40,6 +40,11 @@ For “retry must not duplicate an order”, lose the first response **after**
 the write. Retry with the same key and read back one order. Use a different
 key to show legitimate orders still work. Counting calls to a private save
 helper would miss a duplicate created downstream.
+
+Never reach green by skipping or focusing a test, loosening an assertion
+or catching the error. `node <skill-dir>/../max-build/scripts/slop.mjs check`
+(max-build is a core sibling) fails added skips, focuses, suppressions and
+empty catch handlers.
 
 ## Check new tests against a plausible fault
 

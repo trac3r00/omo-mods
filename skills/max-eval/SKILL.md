@@ -3,7 +3,7 @@ name: max-eval
 description: "Build an evaluation or improve a measured outcome. Use only as $max-eval [build|tune] <goal>. Not for auditing results (eval-integrity)."
 disable-model-invocation: true
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   status: "Offline replay and lock tested; agent performance unbenchmarked"
   source: "https://claude.dev/blog/automating-eval-design-and-hillclimbing/"
 ---
@@ -30,6 +30,10 @@ grader, configuration, baseline and trial records still measure this goal.
 Have the evaluator verify those artifacts without exposing answers. A change
 in metric, population or scoring starts a new baseline. Never compare across
 versions. An audit alone belongs to `eval-integrity`.
+
+When the candidate is instruction text (a skill, rules or AGENTS.md),
+include an arm without it. Extra text can lower scores, so a kept rule
+must beat its absence.
 
 For a new evaluation, stop separately for the user's **input review** and
 **grader review**. Show the current offline artifact at each stop. Revisions

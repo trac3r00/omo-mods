@@ -2,7 +2,7 @@
 name: init
 description: "Write project docs: Rules.md, README refresh or overhaul, and Agent Skills. Use when asked for one of those. Not for AGENTS.md (init-deep)."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   status: "unbenchmarked"
 ---
 

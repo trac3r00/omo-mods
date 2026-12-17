@@ -2,7 +2,7 @@
 name: max-qa
 description: "QA products and audit answers. Use for dogfooding, acceptance, release checks, false claims or missed instructions. Not for writing tests (max-test)."
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   status: "unbenchmarked"
 ---
 
@@ -35,6 +35,10 @@ For combined requests, read each required mode once. Resolve paths and
 `<skill-dir>` from that mode's folder. Define criteria first. Run only
 independent journeys in parallel. Recheck affected paths after authorized
 repairs. Report expected versus observed, reproduction and evidence once.
+Evidence is an artifact the user can judge without reading code:
+screenshot, recording or command output. After an authorized repair, run
+`node <skill-dir>/../max-build/scripts/slop.mjs check` (max-build is a
+core sibling) and fix what it lists.
 
 Route code review to `review-work`, planning to `ulw-plan`, tests to
 `max-test`, speed to `max-fast` and new builds to `max-build`. A finding

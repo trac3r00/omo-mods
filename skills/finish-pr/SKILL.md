@@ -3,7 +3,7 @@ name: finish-pr
 description: "Open a labeled PR and verify its head checks, or clean approved worktrees. Use when asked to finish a PR or clean worktrees. Not for history search (git)."
 compatibility: "Instruction-only. Requires repository tools and GitHub CLI access for publication and CI monitoring."
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   status: "unbenchmarked"
 ---
 
@@ -66,7 +66,11 @@ work and report the exact blocker.
 
 ## 2. Review, test, prepare
 
-Review the diff for scope and correctness. Run the repository's existing tests
+Review the diff for scope and correctness. max-build sits next to this
+skill (both are core): run `node <skill-dir>/../max-build/scripts/slop.mjs check --base <base>`
+and fix what it lists; `--accept "path:line reason"` is only for
+keep-list comments, named in the PR. Write the PR body and commit bodies
+to scratch files and run `slop.mjs prose` on them. Run the repository's existing tests
 and real QA for the changed behavior; report exact commands and results, and
 never claim a run that didn't happen. Tests assert machine behavior, not prose.
 Fix in-scope failures without skipping, weakening, or deleting tests. Leave

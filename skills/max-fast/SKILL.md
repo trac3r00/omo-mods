@@ -2,7 +2,7 @@
 name: max-fast
 description: "Speed up code or shrink it without breaking behavior. Use for latency, throughput or deleting half the code. Not for slow tests or CI (max-test)."
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   status: "1.0 speed benchmark only; new selection behavior not yet compared"
 ---
 
@@ -25,7 +25,10 @@ check the same query, result IDs and ordering at the original endpoint.
 
 Before edits, record a baseline and lock the visible behavior, including
 effects and recovery. Use the project's domain tools and tests. If a change
-skips required work, reject it even when the median improves.
+skips required work, reject it even when the median improves. A timer,
+retry or cache that hides a symptom is not a fix: in Lauren Tan's talk a
+one-line `setTimeout` flicker fix, defended by agent comments, spread until
+the app slowed. Remove the cause and leave no comment defending a workaround.
 
 Run [measure.mjs](scripts/measure.mjs) from the same project and machine
 before and after. `<skill-dir>` is the max-fast folder. For timing and

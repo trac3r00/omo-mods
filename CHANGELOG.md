@@ -18,6 +18,12 @@ private npm registry; the public npm package stopped at 0.3.0.
   to `auto`, `recent`, `full` or `off` in `tx.json`.
 - TX checks effort against the work requested, including unfinished follow-ups, rather
   than using message length or a question mark as a shortcut.
+- `max-build` 2.10.0 adds `scripts/slop.mjs`. `check` fails lines a change adds: narrating or workaround
+  comments outside a short keep list, lint and type suppressions, skipped or focused tests, empty catch
+  handlers and TODO stubs. Each error names the fix. `prose` flags dashes, AI vocabulary, chatbot lines and
+  filler in reports, PR bodies and commit bodies. A correction made twice now becomes a check (architecture,
+  type, lint, test) before any rule text. `max-qa`, `max-test`, `max-fast`, `max-eval`, `finish-pr` and
+  `init rules` follow the same order. Sources: Lauren Tan's "All Code Is Slop (Except Mine)" and pstack.
 
 ### Fixed
 

@@ -95,6 +95,10 @@ a waiver does not demonstrate that the underlying check succeeded.
 3. Derive rules from actual obligations. Do not turn a roadmap aspiration into
    an active MUST. An enforced CI check can ground a mandatory check only in the
    workflow where it is enforced, not an invented merge/release policy.
+   A rule a check could enforce is strongest as architecture, then a type,
+   a lint whose message names the fix, then a test; prose that nothing
+   enforces is the weakest. When a mechanical obligation has only a `human:`
+   verifier, add the missing check as a proposal next to it.
 4. Record the project's existing instruction precedence, subject to the host's
    actual hierarchy and current user instructions. Do not invent an ordering
    such as "Rules.md overrides AGENTS.md" from file names or MUST wording.
