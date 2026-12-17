@@ -111,6 +111,42 @@ Read from shallow clones on 2026-11-16; ideas are restated, not copied.
 - best-skills (github.com/LinklyAI/best-skills): `data/latest/rankings/best-100.csv`
   dated 2026-11-16, used only as pointers in [domains.md](domains.md).
 
+## Slop checks and the enforcement order (2.10.0)
+
+Read 2026-12-17. `scripts/slop.mjs`, the Phase 3 correction row, Phase 4
+step 5, the Phase 5 artifact line and the report prose check come from:
+
+- Lauren Tan, *All Code Is Slop (Except Mine)*, AI Engineer, YouTube
+  `O_zcc6Xl12g` (transcript `shared.btbytes.com/2026/all-code-is-slop-except-mine.html`):
+  inverse pyramid of codebase, static analysis, verification, then a little
+  prose (2:02-2:58); turn each correction into a deterministic check, not
+  an AGENTS.md line (2:58, 9:09); agents copy workarounds as the established
+  pattern (4:17); agents write justifications for not doing the right thing
+  into comments, rules and skills, and over-apply one small correction as a
+  hard rule (6:55); 99% of comments banned because they go stale, cannot be
+  enforced and let agents justify a workaround, after `setTimeout` quick
+  fixes spread (7:22-8:19); review of artifacts such as videos and
+  screenshots instead of code (9:39); runtime, formal and property checks
+  as layers (10:01-11:34).
+- AgentOS Korean summary, YouTube `ueA116hO_ho`: comments 65,824 to 1,227,
+  about 70% of daily tokens on verification, and the order "block new
+  anti-patterns with lint first, clean old ones after" (12:00, 17:09, 20:48).
+  These are the team's own numbers; the video says it could not check them.
+- pstack 0.15.51 (`cursor/plugins` at `21fd23b`): `agents/comment-sicko.md`
+  keep list (license, public API doc, issue or RFC link, behavior forced by
+  code we cannot change, `prettier-ignore`) and suppressions; `skills/correct`
+  order architecture, type, lint naming the fix, test, docs last, and "fail
+  only when a change adds more"; `skills/unslop` rule ids used by
+  `slop.mjs prose`; `principle-fix-root-causes` (guards, retries and
+  swallowed errors hide bugs); `skills/no-prose` minimal-text arm.
+- @poteto on X: 2026-06-12 (status 2065261102888575028) "start with nothing
+  ... codify them into skills when they repeat. even better, write lint
+  rules"; 2026-12-03 (status 2128593148456898836) unstructured text is a
+  liability and "can hurt model performance".
+
+`slop.mjs` is unbenchmarked as an agent aid. Its tests cover each rule, and
+19 of 19 mutations of its detectors were caught on 2026-12-17.
+
 ## Code Mode, the request model
 
 Applies Claude Code's Code Mode concept (observed binary 2.1.325, 2026-11-16)

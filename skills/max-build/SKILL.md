@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.9.0"
+  version: "2.10.0"
   status: "unbenchmarked"
 ---
 
@@ -151,7 +151,8 @@ Ask which change would make the same mistake hard to repeat.
 | Two values must always agree | Derive one from the owner. Model mutually exclusive states together instead of synchronizing flags. |
 | Every caller must remember the same check | Enforce it where data enters or state changes. Keep the failure visible to callers. |
 | A dependency crosses an existing boundary | Fix the import direction. Use the project's dependency or lint check to reject the bad edge. |
-| A valid choice depends on context | Keep the choice local. Explain the deciding constraint if the code cannot express it. |
+| A valid choice depends on context | Keep the choice local. Let a name, type or test state it. Comment only a constraint we cannot change: license, public API doc, issue or RFC link, vendor or platform behavior. |
+| A mistake the user or a review corrected twice | Encode it highest first: architecture, type, a lint whose message names the fix, test. Rules or skill text come last, for judgment only. Block new cases before cleaning old ones. |
 
 Name the main bottleneck, likeliest failure and simpler alternative. Keep
 the direct solution if an abstraction removes no invalid state or duplicate
@@ -172,6 +173,14 @@ work to the cheapest capable category; escalate one tier on evidence.
    time. Require one exact match per change. Record the assertion that caught
    it, restore and compare bytes. For survivors add a detecting test or show
    why the change is equivalent. A timeout or broken setup proves nothing.
+5. Run the project's linters and `node <skill-dir>/scripts/slop.mjs check`
+   (`--base <ref>` after committing; bare checkout: `--git-dir .git --work-tree .`).
+   It fails added narrating or workaround comments, lint and type
+   suppressions, skipped or focused tests, empty catch handlers and TODO
+   stubs, and each error names the fix. Fix the cause, not the wording.
+   `--accept "path:line reason"` is only for keep-list comments; list each
+   in the report. No guard, retry, fallback or clamp for a state that
+   should not exist: find what produced it.
 
 For prose, review the result in context. Test machine-consumed values, not
 wording. For a typo only, check the old spelling is gone and the new text
@@ -182,7 +191,9 @@ still means what was intended.
 Use the cheapest applicable checks first (V0–V3 in qa-testing-ci.md). Run
 the full suite once after focused checks pass. Exercise every scenario through
 the real entry point from a cold start, including normal and messy inputs.
-Inspect the resulting state or output, not a success message. Check shipped
+Inspect the resulting state or output, not a success message. Keep an
+artifact a reviewer can judge without reading code: screenshot, recording,
+command output or a rerunnable script, named under Checked. Check shipped
 paths for unfinished code, mocks or stubs. For UI/TUI measure layout and inspect
 real screenshots at the required widths, including desktop and mobile for web.
 Markup or a terminal text dump cannot show layout.
@@ -194,8 +205,8 @@ and rerun the checks whose inputs changed.
 ## Phase 6: Review against the request
 
 1. Compare each order with the result. Return to Phase 3 for unmet work.
-   Remove unused paths, explanations of workarounds and tests that only echo
-   the implementation. Keep rationale a future reader can't derive.
+   Remove unused paths, workaround explanations and tests that only echo
+   the implementation, then rerun `slop.mjs check`.
 2. Draft the report from observed results. Support exact numbers and cases
    with a retained test or project artifact, not a scratch file. Narrow
    “every” to the cases checked. Label unrun checks UNKNOWN.
@@ -230,7 +241,8 @@ and rerun the checks whose inputs changed.
    by their impact on the user's goal.
 5. Record mistakes with the checks that caught them, tool quirks and recurring
    costs in the relevant memory note when permitted. Otherwise report the
-   lesson. Close the goal only after all checks and scenarios are VERIFIED
+   lesson. A repeated correction gets the Phase 3 check when in scope and
+   authorized; otherwise propose it. A note nothing enforces gets repeated. Close the goal only after all checks and scenarios are VERIFIED
    and owned processes, teams, browsers, monitors and scratch files are gone.
 
 ## Report
@@ -256,6 +268,11 @@ Omit empty fields except Panel. For measured changes include before, after,
 noise, workload and limiter. Use `show_html_page` when a visual comparison
 helps. Keep S reports within 25 lines. For a requested file or a typo, keep
 chat within five lines; otherwise return the report.
+
+Write it plainly. `node <skill-dir>/scripts/slop.mjs prose <draft>` lists
+em and en dashes, AI vocabulary, chatbot lines and filler (pstack unslop
+rule ids) outside code; fix each. Save commit and PR bodies to scratch
+files and check them the same way.
 
 If scope was frozen, run `node <skill-dir>/scripts/scope.mjs check --slug <slug> --report <draft>`
 before replying. Exit 1 identifies a scope or report mismatch; fix only your
