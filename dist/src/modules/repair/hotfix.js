@@ -53,6 +53,32 @@ export const HOTFIXES = [
         ],
     },
     {
+        id: "monitor-state-dir-race",
+        summary: "kill_bash and a monitor's own exit both remove its state dir; the loser of that race no longer fails kill_bash with EPERM (Bun's recursive rm of a vanished dir)",
+        dir: join("dist", "bundle", "chunks"),
+        edits: [
+            {
+                // Bun's rm({recursive, force}) of a directory another rm is removing can throw EPERM on macOS
+                // (unlink of a directory) instead of ENOENT. A retry of the same forced rm then sees it gone.
+                before: "async function removeMonitorStateDir(terminalDir,monitorId){await ",
+                after: "async function removeMonitorStateDir(terminalDir,monitorId){for(let attempt=0;;attempt++)try{return await removeMonitorStateDirOnce(terminalDir,monitorId)}"
+                    + "catch(error){if(attempt>=3||error?.code!==\"EPERM\"&&error?.code!==\"ENOTEMPTY\")throw error;await new Promise(done=>setTimeout(done,20*(attempt+1)))}}"
+                    + "async function removeMonitorStateDirOnce(terminalDir,monitorId){await ",
+            },
+        ],
+    },
+    {
+        id: "monitor-stop-hint",
+        summary: "The monitor schema says how to stop a watch (kill_bash), so a call with action \"stop\" is not guessed",
+        dir: join("dist", "bundle", "chunks"),
+        edits: [
+            {
+                before: "description:\"Defaults to create. rearm resumes a monitor paused by the wake budget or the runaway guard.\"",
+                after: "description:\"Defaults to create. rearm resumes a monitor paused by the wake budget or the runaway guard. There is no stop action: stop a monitor with kill_bash({ bash_id }).\"",
+            },
+        ],
+    },
+    {
         id: "compaction-tool-refresh",
         summary: "Keep a running summary and its continuation when late MCP registration refreshes the active tools",
         dir: join("dist", "bundle", "chunks"),

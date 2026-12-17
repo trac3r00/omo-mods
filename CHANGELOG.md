@@ -21,6 +21,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- kill_bash no longer fails with EPERM when a monitor's own exit removes its state dir at the same
+  time (hotfix `monitor-state-dir-race`). The monitor schema now says that kill_bash stops a watch
+  (hotfix `monitor-stop-hint`).
 - **Over-budget context after compaction.** When an older completed answer alone exceeds the
   retention budget, summarize it instead of retaining it alongside its summary. The next user turn
   stays intact. Pinned briefs and in-progress tool exchanges keep their existing boundaries.

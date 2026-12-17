@@ -360,6 +360,32 @@ test("bounded monitors keep their requested deadline beyond one hour without bec
 	expect(() => deadline(86_400_001)).toThrow(RangeError);
 });
 
+test("a monitor state dir removed by a racing rm no longer fails kill_bash, while real errors still surface", async () => {
+	const f = fixture();
+	const path = join(f.engineRoot, "dist/bundle/chunks/monitor-state.js");
+	// rm5 stands in for node:fs/promises rm: each call takes the next scripted outcome.
+	put(path, `export const outcomes = [];
+		export const calls = [];
+		async function rm5(path, options) { calls.push(path); const next = outcomes.shift(); if (next) throw Object.assign(new Error(next + ": operation not permitted, rm '" + path + "'"), { code: next }); }
+		function monitorStateDir(terminalDir, monitorId) { return terminalDir + "/state/" + monitorId; }
+		async function removeMonitorStateDir(terminalDir,monitorId){await rm5(monitorStateDir(terminalDir,monitorId),{recursive:!0,force:!0})}
+		export { removeMonitorStateDir };`);
+	const stock = await import(`${path}?stock`);
+	stock.outcomes.push("EPERM");
+	await expect(stock.removeMonitorStateDir("/t", "mon_A")).rejects.toMatchObject({ code: "EPERM" });
+	const fix = HOTFIXES.find((entry) => entry.id === "monitor-state-dir-race");
+	if (!fix) throw new Error("missing monitor state dir hotfix");
+	expect((await applyHotfix(f.engineRoot, fix, { stateRoot: f.stateRoot })).state).toBe("applied");
+	const fixed = await import(`${path}?fixed`);
+	fixed.outcomes.push("EPERM");
+	await fixed.removeMonitorStateDir("/t", "mon_A");
+	expect(fixed.calls).toEqual(["/t/state/mon_A", "/t/state/mon_A"]);
+	fixed.outcomes.push("EACCES");
+	await expect(fixed.removeMonitorStateDir("/t", "mon_B")).rejects.toMatchObject({ code: "EACCES" });
+	fixed.outcomes.push("EPERM", "EPERM", "EPERM", "EPERM");
+	await expect(fixed.removeMonitorStateDir("/t", "mon_C")).rejects.toMatchObject({ code: "EPERM" });
+});
+
 test("late MCP registration cannot cancel a paused turn or stale its summary", async () => {
 	const f = fixture();
 	const path = join(f.engineRoot, "dist/bundle/chunks/session-worker.js");
