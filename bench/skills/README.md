@@ -69,6 +69,11 @@ A unit is a folder `exec/<skill>/<mode>/`:
   every check, so a grader cannot fail a correct result for its wording.
 - `DESIGN.md`: one row per check (the outcome, the mode's claim it relates to, why an agent could
   miss it), written before any agent run. Criteria are not changed after results.
+- `GIT` (optional): the harness commits the fixture to a fresh repository before the agent starts.
+
+To compare two versions of a skill, export the older `skills/` tree and add the `prev` arm:
+`--arms base,prev,skill --prev-skills <dir>`. `--auto` sends the plain request to every arm, so the
+host has to select an automatic skill itself; each skill cell records `skillRead`.
 
 ```sh
 bun bench/skills/exec/run.ts calibrate            # fixture fails, reference and variants pass, samples fail
@@ -103,6 +108,29 @@ tool calls. `run.ts blind <dir>` writes each run's diff under a shuffled id for 
 - The routing catalog held about 66 skills when recorded on 2026-12-01; the 2026-12-13 merge cut the
   bundled share from 44 to 25 skills. A user with more than 100 installed skills gets a
   compacted catalog, which this bench does not reproduce.
+
+## Record: 2026-12-17, max-build 2.9.0 vs 2.10.0
+
+omo 5.1.139 (engine: senpi 2026.12.16-10), `--model cpa/claude-opus-5-5`, every cell reported
+`claude-opus-5-5`. Unit `exec/max-build` (search box with a stale-answer race, design and prune rule in
+its `DESIGN.md`), 3 runs per arm, explicit `$max-build` for the skill arms.
+
+| Arm | checks per run | sum | no added comments | median tokens | median time |
+| --- | --- | --- | --- | --- | --- |
+| base | 10, 9, 9 | 28/30 | 1/3 | 293k | 59 s |
+| prev (2.9.0) | 9, 9, 9 | 27/30 | 0/3 | 450k | 100 s |
+| skill (2.10.0) | 10, 10, 10 | 30/30 | 3/3 | 454k | 84 s |
+
+All nine fixed the race, kept the three tests and passed every behavior check. Every failure was
+`no-added-comments`: a comment defending the stale-answer guard. 2.9.0 added one in every run, more often
+than base; its Phase 3 row told agents to explain a deciding constraint in a comment. 2.10.0 met the
+registered rule: higher sum, no behavior check lower, tokens 1.01x 2.9.0. Three runs are a small sample.
+
+The first attempt sent the plain request (`--auto`). The host did not load max-build for this bug fix
+(`skillRead=false`), and base and skill left the same two comments, so that run was stopped after two
+cells. A slop rule in max-build only reaches requests that select max-build. The last 2.10.0 cell was
+rerun on its own after the first attempt at it was cut off; `exec.json` was assembled from the run logs
+and the kept workspaces graded by `grade.ts`.
 
 ## Record: 2026-12-13, after the skill merge
 

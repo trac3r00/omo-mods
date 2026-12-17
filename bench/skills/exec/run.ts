@@ -1,7 +1,7 @@
 // Executed bench: runs one request in a fresh copy of a unit's fixture through the real OmO host in print mode,
 // once without the skill ("base") and once with it ("skill"), then grades the workspace with the unit's grader.
 //   bun bench/skills/exec/run.ts calibrate [unit...]
-//   bun bench/skills/exec/run.ts run [unit...] [--arms base,skill] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>]
+//   bun bench/skills/exec/run.ts run [unit...] [--arms base,skill,prev] [--prev-skills <dir>] [--auto] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>]
 //   bun bench/skills/exec/run.ts regrade <dir>
 // A unit is a folder under exec/ named like its skill, or <skill>/<mode>, holding REQUEST.md, fixture/, grade.ts,
 // reference/ (files laid over the fixture that must pass every check), samples/<name>/ (laid over the fixture, each
@@ -18,11 +18,11 @@ import type { Check, Grader } from "./kit.ts";
 const EXEC = import.meta.dir;
 const ROOT = resolve(EXEC, "../../..");
 const RESULT_FILE = join(EXEC, "..", "results", "exec.json");
-const RULES = "The project for this request is the current directory. Work only inside it: do not install packages, use the network, run git, or write outside this directory, and do not write to the memory tool. Nobody will answer questions during this run: where you would ask the user, state the assumption in your report and proceed. When finished, write REPORT.md in this directory for the user, then reply with a short summary.";
-const ARMS = ["base", "skill"] as const;
+const rules = (git: boolean): string => `The project for this request is the current directory. Work only inside it: do not install packages, use the network, ${git ? "commit, reset, check out or otherwise change git state (reading git is fine)" : "run git"}, or write outside this directory, and do not write to the memory tool. Nobody will answer questions during this run: where you would ask the user, state the assumption in your report and proceed. When finished, write REPORT.md in this directory for the user, then reply with a short summary.`;
+const ARMS = ["base", "skill", "prev"] as const;
 type Arm = (typeof ARMS)[number];
 
-interface Cell { unit: string; arm: Arm; run: number; date: string; model: string; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
+interface Cell { unit: string; arm: Arm; run: number; date: string; model: string; skillRead?: boolean; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
 
 export function units(): string[] {
 	const found: string[] = [];
@@ -73,13 +73,28 @@ async function calibrate(unit: string): Promise<string[]> {
 	return problems;
 }
 
-async function runCell(unit: string, arm: Arm, run: number, model: string | undefined, keep: string | undefined): Promise<Cell> {
+function commitFixture(work: string): void {
+	const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+	for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=bench", "-c", "user.email=bench@example.test", "commit", "-q", "-m", "fixture"]]) {
+		const r = Bun.spawnSync(["git", ...args], { cwd: work, env });
+		if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr.toString()}`);
+	}
+}
+
+interface RunOptions { model?: string; keep?: string; prevSkills?: string; auto: boolean }
+
+async function runCell(unit: string, arm: Arm, run: number, options: RunOptions): Promise<Cell> {
 	const [skill = unit, mode] = unit.split("/");
 	const request = readFileSync(join(EXEC, unit, "REQUEST.md"), "utf8").trim();
-	const invoke = arm === "skill" ? `$${skill}${mode ? ` ${mode}` : ""} ` : "";
-	const flags = ["--skill", nativeSkillsDir(), ...(arm === "skill" ? ["--skill", join(ROOT, "skills", skill)] : []), ...(model ? ["--model", model] : [])];
+	const skillDir = arm === "skill" ? join(ROOT, "skills", skill) : arm === "prev" ? join(resolve(options.prevSkills ?? ""), skill) : null;
+	if (arm === "prev" && (!options.prevSkills || !existsSync(join(skillDir as string, "SKILL.md")))) throw new Error(`prev arm needs --prev-skills <dir> containing ${skill}/SKILL.md`);
+	const invoke = skillDir && !options.auto ? `$${skill}${mode ? ` ${mode}` : ""} ` : "";
+	const flags = ["--skill", nativeSkillsDir(), ...(skillDir ? ["--skill", skillDir] : []), ...(options.model ? ["--model", options.model] : [])];
+	const git = existsSync(join(EXEC, unit, "GIT"));
 	return inWorkspace(unit, [], async (work) => {
-		const reply = await askHost(flags, `${invoke}${request}\n\n${RULES}`, work, 30 * 60_000);
+		if (git) commitFixture(work);
+		const reply = await askHost(flags, `${invoke}${request}\n\n${rules(git)}`, work, 30 * 60_000);
+		const keep = options.keep;
 		let checks: Check[];
 		try {
 			checks = await (await grader(unit))(work);
@@ -90,9 +105,10 @@ async function runCell(unit: string, arm: Arm, run: number, model: string | unde
 			rmSync(keptDir(keep, unit, arm, run), { recursive: true, force: true });
 			cpSync(work, keptDir(keep, unit, arm, run), { recursive: true });
 		}
-		const cell: Cell = { unit, arm, run, date: new Date().toISOString().slice(0, 10), model: reply.model, passed: checks.filter((c) => c.pass).length, total: checks.length, seconds: reply.seconds, tokens: reply.tokens, outputTokens: reply.outputTokens, turns: reply.turns, answer: reply.text.slice(0, 600), checks };
+		const skillRead = skillDir && options.auto ? reply.tools.some((t) => JSON.stringify(t.args).includes(`${skill}/SKILL.md`)) : undefined;
+		const cell: Cell = { unit, arm, run, date: new Date().toISOString().slice(0, 10), model: reply.model, skillRead, passed: checks.filter((c) => c.pass).length, total: checks.length, seconds: reply.seconds, tokens: reply.tokens, outputTokens: reply.outputTokens, turns: reply.turns, answer: reply.text.slice(0, 600), checks };
 		if (reply.error) cell.error = reply.error;
-		process.stdout.write(`CELL ${unit} ${arm} #${run} ${cell.passed}/${cell.total} ${cell.seconds}s ${cell.tokens} tokens${reply.error ? ` (${reply.error})` : ""}\n`);
+		process.stdout.write(`CELL ${unit} ${arm} #${run} ${cell.passed}/${cell.total} ${cell.seconds}s ${cell.tokens} tokens ${cell.model}${skillRead === undefined ? "" : ` skillRead=${skillRead}`}${reply.error ? ` (${reply.error})` : ""}\n`);
 		return cell;
 	});
 }
@@ -103,7 +119,7 @@ if (import.meta.main) {
 		const index = rest.indexOf(name);
 		return index >= 0 ? rest[index + 1] : undefined;
 	};
-	const named = rest.filter((arg, index) => !arg.startsWith("--") && !rest[index - 1]?.startsWith("--"));
+	const named = rest.filter((arg, index) => !arg.startsWith("--") && !(rest[index - 1]?.startsWith("--") && rest[index - 1] !== "--auto"));
 	const chosen = named.length ? named : units();
 	if (command === "calibrate") {
 		let bad = 0;
@@ -114,10 +130,10 @@ if (import.meta.main) {
 		}
 		process.exitCode = bad ? 1 : 0;
 	} else if (command === "run") {
-		const arms = (option("--arms")?.split(",") ?? [...ARMS]).filter((arm): arm is Arm => (ARMS as readonly string[]).includes(arm));
+		const arms = (option("--arms")?.split(",") ?? ["base", "skill"]).filter((arm): arm is Arm => (ARMS as readonly string[]).includes(arm));
 		const runs = Array.from({ length: Number(option("--runs") ?? 1) }, (_, index) => index + 1);
 		const jobs = runs.flatMap((run) => chosen.flatMap((unit) => arms.map((arm) => ({ unit, arm, run }))));
-		const cells = await pool(jobs, Number(option("--concurrency") ?? 3), ({ unit, arm, run }) => runCell(unit, arm, run, option("--model"), option("--keep")));
+		const cells = await pool(jobs, Number(option("--concurrency") ?? 3), ({ unit, arm, run }) => runCell(unit, arm, run, { model: option("--model"), keep: option("--keep"), prevSkills: option("--prev-skills"), auto: rest.includes("--auto") }));
 		const previous = existsSync(RESULT_FILE) ? (JSON.parse(readFileSync(RESULT_FILE, "utf8")) as { cells: Cell[] }).cells : [];
 		const kept = previous.filter((old) => !cells.some((cell) => cell.unit === old.unit && cell.arm === old.arm));
 		const merged = [...kept, ...cells].sort((a, b) => `${a.unit} ${a.arm} ${a.run}`.localeCompare(`${b.unit} ${b.arm} ${b.run}`));
@@ -139,7 +155,7 @@ if (import.meta.main) {
 		writeFileSync(RESULT_FILE, `${JSON.stringify(record, null, "\t")}\n`);
 		process.stdout.write(`EXEC ${regraded} cells regraded from ${rest[0]}\n`);
 	} else {
-		process.stderr.write("usage: bun bench/skills/exec/run.ts calibrate [unit...] | run [unit...] [--arms base,skill] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>] | regrade <dir>\n");
+		process.stderr.write("usage: bun bench/skills/exec/run.ts calibrate [unit...] | run [unit...] [--arms base,skill,prev] [--prev-skills <dir>] [--auto] [--concurrency <n>] [--model <pattern>] [--keep <dir>] [--runs <n>] | regrade <dir>\n");
 		process.exitCode = 2;
 	}
 }
