@@ -367,6 +367,23 @@ before using them as inputs. These are original OmO instructions informed by
 Codex IDs such as `codex-mini-latest` and `openai/gpt-5.3-codex` select
 `codex.md`. A provider name alone does not activate this profile.
 
+## Version 8: fewer failed eval cells
+
+The common layer adds one line for the eval cell failures a fleet audit
+found most often. It covered 2026-12-10 to 12-17 on one Mac, bob-mini and 21
+runners. Eval failed on 2.4% and 1.9% of calls on the two busy hosts, and most
+failures were ordinary cell bugs the agent fixed in the next cell. Three
+recurring causes could be avoided:
+
+| Cause | Failures in 7 days | Rule |
+| --- | ---: | --- |
+| Run sent without `summary` (51 of 56 from GPT-6.3 Astra) | 58 | Give each eval run a one-line summary |
+| Globals used after a reload, resume or idle eviction restarted the kernel | 120 | Keep paths and results needed later in files; rebuild only what the next cell uses |
+| `Bun.$` threw on a nonzero exit the cell meant to inspect | 33 | Add `.nothrow()` when the exit code is a result |
+
+The shared prompt grows by about 75 tokens. Recount these causes with the same
+session-log scan to measure the change.
+
 ## Verification
 
 `bun test ./test/intelligence.test.ts` checks selection, switching and preservation.
