@@ -75,7 +75,7 @@ const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).co
 
 function manifest(path: string, ...names: string[]): { version: string; dependencies?: Record<string, string> } {
 	const stat = lstatSync(path);
-	if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Unsupported manifest layout: ${path}`);
+	if (!stat.isFile()) throw new Error(`Unsupported manifest layout: ${path}`);
 	const data = JSON.parse(readFileSync(path, "utf8"));
 	if (!names.includes(data.name) || typeof data.version !== "string") throw new Error(`Unexpected package: ${path}`);
 	return data;

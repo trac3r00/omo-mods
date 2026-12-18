@@ -26,7 +26,7 @@ const message = (error) => error instanceof Error ? error.message : String(error
 const missing = (error) => error.code === "ENOENT";
 function manifest(path, ...names) {
     const stat = lstatSync(path);
-    if (!stat.isFile() || stat.nlink !== 1)
+    if (!stat.isFile())
         throw new Error(`Unsupported manifest layout: ${path}`);
     const data = JSON.parse(readFileSync(path, "utf8"));
     if (!names.includes(data.name) || typeof data.version !== "string")

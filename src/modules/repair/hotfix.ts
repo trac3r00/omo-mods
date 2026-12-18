@@ -150,7 +150,7 @@ export const HOTFIXES: readonly Hotfix[] = [
 	},
 ];
 
-export type HotfixState = "applied" | "pending" | "not-applicable" | "conflict";
+export type HotfixState = "applied" | "pending" | "not-applicable" | "conflict" | "stale";
 
 export interface HotfixFileStatus {
 	readonly path: string;
@@ -324,17 +324,23 @@ export function hotfixTargets(engineRoot: string, agentDir: string | undefined):
 	return targets;
 }
 
-function combine(id: string, statuses: readonly HotfixStatus[]): HotfixStatus {
-	const files = statuses.flatMap((status) => status.files);
-	const worst = (["conflict", "pending", "applied"] as const).find((state) => statuses.some((status) => status.state === state)) ?? "not-applicable";
-	const detail = statuses.filter((status) => status.state === worst).map((status) => status.detail).join("; ");
-	return { id, state: worst, detail: `${detail} (${statuses.filter((status) => status.state !== "not-applicable").length} engine cop${statuses.length === 1 ? "y" : "ies"})`, files };
+function combine(id: string, entries: ReadonlyArray<{ root: string; status: HotfixStatus }>): HotfixStatus {
+	const files = entries.flatMap(({ status }) => status.files);
+	const currentVersion = entries[0] ? engineVersion(entries[0].root) : "unknown";
+	const active = entries.filter(({ root }, index) => index === 0 || engineVersion(root) === currentVersion);
+	const older = entries.filter(({ root }, index) => index > 0 && engineVersion(root) !== currentVersion);
+	const activeState = (["conflict", "pending", "applied"] as const).find((state) => active.some(({ status }) => status.state === state)) ?? "not-applicable";
+	const state: HotfixState = activeState === "not-applicable" && older.some(({ status }) => status.state === "applied") ? "stale" : activeState;
+	const summary = entries.map(({ root, status }, index) => `${index === 0 ? "install" : basename(root)}=${status.state}`).join(", ");
+	const detail = active.filter(({ status }) => status.state === activeState).map(({ status }) => status.detail).join("; ");
+	const copies = entries.length === 1 ? "1 engine copy" : `${entries.length} copies: ${summary}`;
+	return { id, state, detail: `${detail} (${copies})`, files };
 }
 
 export async function forTargets(targets: readonly string[], hotfix: Hotfix, action: (root: string, hotfix: Hotfix) => Promise<HotfixStatus>): Promise<HotfixStatus> {
-	const statuses: HotfixStatus[] = [];
-	for (const root of targets) statuses.push(await action(root, hotfix));
-	return combine(hotfix.id, statuses);
+	const entries: Array<{ root: string; status: HotfixStatus }> = [];
+	for (const root of targets) entries.push({ root, status: await action(root, hotfix) });
+	return combine(hotfix.id, entries);
 }
 
 /**

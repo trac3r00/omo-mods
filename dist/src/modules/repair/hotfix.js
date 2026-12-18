@@ -295,17 +295,23 @@ export function hotfixTargets(engineRoot, agentDir) {
     }
     return targets;
 }
-function combine(id, statuses) {
-    const files = statuses.flatMap((status) => status.files);
-    const worst = ["conflict", "pending", "applied"].find((state) => statuses.some((status) => status.state === state)) ?? "not-applicable";
-    const detail = statuses.filter((status) => status.state === worst).map((status) => status.detail).join("; ");
-    return { id, state: worst, detail: `${detail} (${statuses.filter((status) => status.state !== "not-applicable").length} engine cop${statuses.length === 1 ? "y" : "ies"})`, files };
+function combine(id, entries) {
+    const files = entries.flatMap(({ status }) => status.files);
+    const currentVersion = entries[0] ? engineVersion(entries[0].root) : "unknown";
+    const active = entries.filter(({ root }, index) => index === 0 || engineVersion(root) === currentVersion);
+    const older = entries.filter(({ root }, index) => index > 0 && engineVersion(root) !== currentVersion);
+    const activeState = ["conflict", "pending", "applied"].find((state) => active.some(({ status }) => status.state === state)) ?? "not-applicable";
+    const state = activeState === "not-applicable" && older.some(({ status }) => status.state === "applied") ? "stale" : activeState;
+    const summary = entries.map(({ root, status }, index) => `${index === 0 ? "install" : basename(root)}=${status.state}`).join(", ");
+    const detail = active.filter(({ status }) => status.state === activeState).map(({ status }) => status.detail).join("; ");
+    const copies = entries.length === 1 ? "1 engine copy" : `${entries.length} copies: ${summary}`;
+    return { id, state, detail: `${detail} (${copies})`, files };
 }
 export async function forTargets(targets, hotfix, action) {
-    const statuses = [];
+    const entries = [];
     for (const root of targets)
-        statuses.push(await action(root, hotfix));
-    return combine(hotfix.id, statuses);
+        entries.push({ root, status: await action(root, hotfix) });
+    return combine(hotfix.id, entries);
 }
 /**
  * Session-start entry: applies what is pending and reports one line per hotfix. A chunk directory's mtime moves

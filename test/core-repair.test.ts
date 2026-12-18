@@ -1,12 +1,12 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
 import { accountRoutingRepairState, recipeVersions, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
 import { loadRecipes, REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
-import { applyHotfix, classify, ensureHotfixes, HOTFIXES, hotfixStatus, revertHotfix } from "../src/modules/repair/hotfix.ts";
+import { applyHotfix, classify, ensureHotfixes, forTargets, HOTFIXES, hotfixStatus, revertHotfix } from "../src/modules/repair/hotfix.ts";
 import { trimAutoRepairLog } from "../src/modules/repair/auto.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 import { tree } from "./repair-fixture.ts";
@@ -561,4 +561,32 @@ test("trimAutoRepairLog bounds oversized auto.log on a clean newline boundary", 
 	expect(trimmed.startsWith("line-")).toBe(true);
 	expect(trimmed.endsWith("line-0199\n")).toBe(true);
 	expect(trimAutoRepairLog(log, 100, 40)).toBe(false);
+});
+
+test("hardlinked package.json manifests (Linux bun global installs) are accepted while symlinked manifests are refused", () => {
+	const f = fixture();
+	const manifestPath = join(f.engineRoot, "package.json");
+	const cacheCopy = join(f.root, "cache-package.json");
+	linkSync(manifestPath, cacheCopy);
+	expect(repairStatus(f).state).toBe("pristine");
+	rmSync(manifestPath);
+	symlinkSync(cacheCopy, manifestPath);
+	expect(repairStatus(f).state).toBe("unsupported");
+});
+
+test("forTargets reports stale instead of applied when only an older snapshot is patched", async () => {
+	const f = fixture();
+	const fix = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
+	if (!fix) throw new Error("missing monitor hotfix");
+	const currentEngine = join(f.root, "current-engine");
+	const oldSnapshot = join(f.root, "old-snapshot");
+	put(join(currentEngine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.18-4" }));
+	put(join(currentEngine, fix.dir, "chunk.js"), "export const changed = true;\n");
+	put(join(oldSnapshot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.16-1" }));
+	put(join(oldSnapshot, fix.dir, "chunk.js"), `var ${fix.edits[0]!.after}{};\n`);
+
+	const status = await forTargets([currentEngine, oldSnapshot], fix, hotfixStatus);
+	expect(status.state).toBe("stale");
+	expect(status.detail).toContain("install=not-applicable");
+	expect(status.detail).toContain("old-snapshot=applied");
 });
