@@ -1,29 +1,8 @@
-import { color, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
+import { color, pad, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
 import { formatDuration } from "../../shared/data.ts";
-import type { ActivitySnapshot, TaskActivity, TaskState } from "./collect.ts";
+import type { ActivitySnapshot, TaskActivity } from "./collect.ts";
 
 const c = color;
-
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-function taskIcon(state: TaskState, frame: number): string {
-	switch (state) {
-		case "running":
-			return c.teal(SPINNER[frame % SPINNER.length] ?? "•");
-		case "queued":
-			return c.dim("◌");
-		case "done":
-			return c.ok("✓");
-		case "failed":
-			return c.bad("✗");
-		case "cancelled":
-			return c.dim("⊘");
-		case "interrupted":
-			return c.warn("⏸");
-		default:
-			return c.faint("…");
-	}
-}
 
 function agentDot(status: string): string {
 	if (status === "working") return c.teal("●");

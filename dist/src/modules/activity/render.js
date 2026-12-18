@@ -1,25 +1,6 @@
-import { color, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { color, pad, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
 import { formatDuration } from "../../shared/data.js";
 const c = color;
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-function taskIcon(state, frame) {
-    switch (state) {
-        case "running":
-            return c.teal(SPINNER[frame % SPINNER.length] ?? "•");
-        case "queued":
-            return c.dim("◌");
-        case "done":
-            return c.ok("✓");
-        case "failed":
-            return c.bad("✗");
-        case "cancelled":
-            return c.dim("⊘");
-        case "interrupted":
-            return c.warn("⏸");
-        default:
-            return c.faint("…");
-    }
-}
 function agentDot(status) {
     if (status === "working")
         return c.teal("●");

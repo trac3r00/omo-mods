@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { mkdir, open, realpath, rmdir, unlink } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+export { isRecord as record } from "../../shared/data.js";
 export class MediaError extends Error {
     code;
     constructor(code, message, options) {
@@ -8,9 +9,6 @@ export class MediaError extends Error {
         this.code = code;
         this.name = "MediaError";
     }
-}
-export function record(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 export function text(value, name, max = 16_000) {
     if (typeof value !== "string" || !value.trim() || value.length > max) {

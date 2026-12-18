@@ -1,9 +1,9 @@
-import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { color as c, pad, SPINNER, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
 import { formatDuration } from "../../shared/data.js";
 import { formatMoney, formatTokens } from "../usage/util.js";
 import { hitRate, todoProgress } from "./log.js";
 import { jobFailed, jobGlyph } from "./jobs.js";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+export { taskIcon };
 function spread(left, right, width) {
     return truncateToWidth(`${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)))}${right}`, width);
 }
@@ -20,21 +20,6 @@ export function progressBar(done, total, width) {
         return "";
     const filled = Math.round((done / total) * width);
     return `${c.ok("▰".repeat(filled))}${c.faint("▱".repeat(width - filled))}`;
-}
-export function taskIcon(state, frame) {
-    if (state === "running")
-        return c.teal(SPINNER[frame % SPINNER.length] ?? "•");
-    if (state === "done")
-        return c.ok("✓");
-    if (state === "failed")
-        return c.bad("✗");
-    if (state === "queued")
-        return c.dim("◌");
-    if (state === "cancelled")
-        return c.dim("⊘");
-    if (state === "interrupted")
-        return c.warn("⏸");
-    return c.faint("…");
 }
 function tokensOf(task) {
     const u = task.view?.usage;

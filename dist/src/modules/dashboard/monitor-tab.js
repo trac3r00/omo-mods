@@ -3,14 +3,14 @@ import { defaultCoreExec, parseAppLs } from "../../shared/herdr-core.js";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { dashboardDir } from "./config.js";
 import { agentLabel } from "./render.js";
+async function appDo(exec, name, args) {
+    const result = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
+    if (!isRecord(result) || typeof result.error === "string")
+        throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
+    return result;
+}
 export function nativeAgentTabs(owner, exec = defaultCoreExec, dataDir) {
     const statePath = dataDir ? join(dashboardDir(dataDir), "native-agents", `${owner.replace(/[^\w.-]/g, "_")}.json`) : undefined;
-    const appDo = async (name, args) => {
-        const result = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
-        if (!isRecord(result) || typeof result.error === "string")
-            throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
-        return result;
-    };
     return {
         async open(taskId, label) {
             const listing = await exec("app", ["ls"]);
@@ -30,7 +30,7 @@ export function nativeAgentTabs(owner, exec = defaultCoreExec, dataDir) {
             const tracked = typeof state[taskId] === "string" ? state[taskId] : undefined;
             if (tracked && liveTabIds.has(tracked))
                 return tracked;
-            const created = await appDo("tab.new", { name: label, space, mod: "omo-agent-view", props: { taskId, owner, machine: null }, focus: false });
+            const created = await appDo(exec, "tab.new", { name: label, space, mod: "omo-agent-view", props: { taskId, owner, machine: null }, focus: false });
             if (typeof created.tab !== "string")
                 throw new Error("Herdr.app did not report the agent tab");
             if (statePath) {
@@ -44,7 +44,7 @@ export function nativeAgentTabs(owner, exec = defaultCoreExec, dataDir) {
             return created.tab;
         },
         async close(tabId) {
-            await appDo("tab.close", { id: tabId });
+            await appDo(exec, "tab.close", { id: tabId });
             if (statePath) {
                 const state = readJson(statePath, {});
                 let changed = false;
@@ -105,18 +105,12 @@ export async function openAgentMonitor(task, deps) {
     // Recover existing native tabs even if a previous writer stopped after creating the tab.
     const existing = ownedTabs.find((tab) => isRecord(tab) && tab.mod === "omo-agent-view" && isRecord(tab.props) && tab.props.taskId === task.id && tab.props.owner === deps.owner);
     const known = tabs.get(task.id) ?? (isRecord(existing) && typeof existing.id === "string" ? existing.id : undefined);
-    const appDo = async (name, args) => {
-        const result = JSON.parse(await exec("app", ["do", name, JSON.stringify(args)]));
-        if (!isRecord(result) || typeof result.error === "string")
-            throw new Error(isRecord(result) ? String(result.error) : "Invalid Herdr.app response");
-        return result;
-    };
     if (known) {
-        await appDo("tab.select", { id: known });
+        await appDo(exec, "tab.select", { id: known });
         tabs.set(task.id, known);
     }
     else {
-        const created = await appDo("tab.new", { name: agentLabel(task), space: owner.spaceId, mod: "omo-agent-view", props: { taskId: task.id, owner: deps.owner, machine: null } });
+        const created = await appDo(exec, "tab.new", { name: agentLabel(task), space: owner.spaceId, mod: "omo-agent-view", props: { taskId: task.id, owner: deps.owner, machine: null } });
         if (typeof created.tab !== "string")
             throw new Error("Herdr.app did not report the monitor tab");
         tabs.set(task.id, created.tab);

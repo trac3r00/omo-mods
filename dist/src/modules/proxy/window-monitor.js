@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
-import { createPriceCache, currentTier, discountPercentOff } from "./pricing.js";
+import { createPriceCache, currentTier, discountPercentOff, percentLabel } from "./pricing.js";
 const IDLE_CHECK_MS = 4 * 60 * 60_000;
 const TRANSITION_SLACK_MS = 30_000;
 const FAILURE_RETRY_MS = 10 * 60_000;
@@ -39,17 +39,7 @@ export function writeWindowState(state, agentDir) {
     writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
 }
 export function windowLabel(price) {
-    const percent = discountPercentOff(price.current.inputUsdPerMillion, price.baseInputUsdPerMillion);
-    if (percent === undefined)
-        return "price unknown";
-    return percent > 0 ? `-${percent}%` : "list price";
-}
-function percentLabel(percent) {
-    if (percent === undefined)
-        return "price unknown";
-    if (percent <= 0)
-        return "list price";
-    return `-${percent}%`;
+    return percentLabel(discountPercentOff(price.current.inputUsdPerMillion, price.baseInputUsdPerMillion));
 }
 export function scheduledPrices(prices) {
     return [...prices].filter(([, price]) => price.scheduled).sort(([a], [b]) => a.localeCompare(b));

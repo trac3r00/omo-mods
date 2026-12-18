@@ -7,14 +7,17 @@
  * are the "ultrafast" ones that bill the normal (higher) price during peak hours and the discounted
  * (lower) price off peak, so the current tier is derivable from the two scheduled prices alone.
  */
+import { isRecord } from "../../shared/data.js";
 export const OPENGATEWAY_PRICES_URL = "https://opengateway.ai/api/model-prices";
 const PER_MILLION = 1_000_000;
 const EPSILON = 1e-9;
 export class PricingUnavailableError extends Error {
     name = "PricingUnavailableError";
 }
-function isRecord(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
+export function percentLabel(percent) {
+    if (percent === undefined)
+        return "price unknown";
+    return percent <= 0 ? "list price" : `-${percent}%`;
 }
 function numeric(value) {
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;

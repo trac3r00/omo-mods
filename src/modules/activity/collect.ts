@@ -3,7 +3,7 @@ import { closeSync, type Dirent, existsSync, openSync, readdirSync, readFileSync
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { defaultRunner, inHerdr } from "../../shared/herdr.ts";
-import { isRecord, readJson } from "../../shared/data.ts";
+import { isRecord, parseJsonc, readJson } from "../../shared/data.ts";
 import { type SessionLocator, statsFromRecord, type TaskLive, type TaskStats } from "./detail.ts";
 import { addWorkflowTasks } from "./workflows.ts";
 
@@ -133,26 +133,6 @@ export function withLive(tasks: TaskActivity[], source: LiveSource | undefined):
 		const live = source.locator.live(task.childSessionId, source.contextWindow(task.modelKey));
 		return live ? { ...task, live } : task;
 	});
-}
-
-/** JSON with comments and trailing commas, as OmO's config files allow. */
-function parseJsonc(text: string): unknown {
-	let out = "";
-	for (let i = 0; i < text.length; i++) {
-		const ch = text[i];
-		if (ch === '"') {
-			const start = i;
-			for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
-			out += text.slice(start, i + 1);
-		} else if (ch === "/" && text[i + 1] === "/") {
-			while (i < text.length && text[i] !== "\n") i++;
-			out += "\n";
-		} else if (ch === "/" && text[i + 1] === "*") {
-			const end = text.indexOf("*/", i + 2);
-			i = end < 0 ? text.length : end + 1;
-		} else out += ch;
-	}
-	return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
 function configStateDir(path: string): string | undefined {

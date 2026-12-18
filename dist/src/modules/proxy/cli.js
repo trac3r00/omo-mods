@@ -1,4 +1,5 @@
 import { spawnScriptDetached } from "./auto.js";
+import { delay } from "./http.js";
 import { startProxyServer } from "./server.js";
 import { startGoProxyServer } from "./go-server.js";
 import { GO_PROXY_APIS } from "./go-routing.js";
@@ -31,9 +32,6 @@ function portFrom(rest) {
         throw new Error(`proxy: invalid --port ${JSON.stringify(raw)}`);
     }
     return value;
-}
-async function delay(ms) {
-    await new Promise((resolve) => setTimeout(resolve, ms));
 }
 function waitForShutdown() {
     return new Promise((resolve) => {

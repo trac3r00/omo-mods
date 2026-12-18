@@ -6,6 +6,8 @@ import { StringDecoder } from "node:string_decoder";
 import { createPriceCache, currentTier, findModelPrice, PricingUnavailableError, secondsUntilNextChange, type ModelPrice } from "./pricing.ts";
 import { formatLocalTime } from "./time.ts";
 import { resolveAgentDir } from "../../shared/paths.ts";
+import { isRecord } from "../../shared/data.ts";
+import { closeServer, collectBody, delay, json, listenServer } from "./http.ts";
 
 export interface ProxyServerOptions {
 	port?: number;
@@ -42,10 +44,6 @@ interface UpstreamInit {
 	headers: Record<string, string | string[] | undefined>;
 	body: Buffer | undefined;
 	agent: HttpAgent;
-}
-
-function delay(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function sendOnce(target: URL, init: UpstreamInit, idleTimeoutMs: number): { request: ClientRequest; response: Promise<IncomingMessage> } {
@@ -306,11 +304,6 @@ function readStoredKey(): string | undefined {
 	}
 }
 
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-	res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers });
-	res.end(JSON.stringify(body));
-}
-
 function gatedModelBody(model: string, price: ModelPrice): { error: Record<string, unknown> } {
 	const base = price.baseInputUsdPerMillion;
 	const offNow = base > 0 ? Math.round(100 * (1 - price.current.inputUsdPerMillion / base)) : undefined;
@@ -326,16 +319,6 @@ function gatedModelBody(model: string, price: ModelPrice): { error: Record<strin
 			nextChangeAt: price.next?.at ?? null,
 		},
 	};
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-async function collectBody(req: IncomingMessage): Promise<Buffer> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-	return Buffer.concat(chunks);
 }
 
 async function startServer(options: ProxyServerOptions): Promise<ProxyServer> {
@@ -438,24 +421,8 @@ async function startServer(options: ProxyServerOptions): Promise<ProxyServer> {
 			else res.destroy();
 		});
 	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, () => {
-			server.off("error", reject);
-			const address = server.address();
-			if (typeof address === "object" && address) port = address.port;
-			resolve();
-		});
-	});
-	return {
-		port,
-		host,
-		close: () => new Promise<void>((resolve) => {
-			server.close(() => resolve());
-			server.closeAllConnections();
-			agent.destroy();
-		}),
-	};
+	port = await listenServer(server, port, host);
+	return { port, host, close: () => closeServer(server, agent) };
 }
 
 export async function startProxyServer(options: ProxyServerOptions = {}): Promise<ProxyServer> {

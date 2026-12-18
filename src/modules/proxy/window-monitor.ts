@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
-import { createPriceCache, currentTier, discountPercentOff, type ModelPrice, type PriceTier } from "./pricing.ts";
+import { createPriceCache, currentTier, discountPercentOff, percentLabel, type ModelPrice, type PriceTier } from "./pricing.ts";
 
 export interface WindowSnapshot {
 	tier: PriceTier;
@@ -73,15 +73,7 @@ export function writeWindowState(state: WindowState, agentDir?: string): void {
 }
 
 export function windowLabel(price: ModelPrice): string {
-	const percent = discountPercentOff(price.current.inputUsdPerMillion, price.baseInputUsdPerMillion);
-	if (percent === undefined) return "price unknown";
-	return percent > 0 ? `-${percent}%` : "list price";
-}
-
-function percentLabel(percent: number | undefined): string {
-	if (percent === undefined) return "price unknown";
-	if (percent <= 0) return "list price";
-	return `-${percent}%`;
+	return percentLabel(discountPercentOff(price.current.inputUsdPerMillion, price.baseInputUsdPerMillion));
 }
 
 export function scheduledPrices(prices: Map<string, ModelPrice>): [string, ModelPrice][] {

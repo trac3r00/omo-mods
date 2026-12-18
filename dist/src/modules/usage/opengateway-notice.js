@@ -1,12 +1,5 @@
-import { currentTier, discountPercentOff, findModelPrice } from "../proxy/pricing.js";
+import { currentTier, discountPercentOff, findModelPrice, percentLabel } from "../proxy/pricing.js";
 import { formatChangeTime } from "../proxy/time.js";
-function percentLabel(percent) {
-    if (percent === undefined)
-        return "price unknown";
-    if (percent <= 0)
-        return "list price";
-    return `-${percent}%`;
-}
 /** Price-table keys name the serving provider ("sionic-ai/..."); the model picker shows the model name. */
 function displayName(model) {
     return model.slice(model.lastIndexOf("/") + 1);

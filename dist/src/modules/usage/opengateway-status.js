@@ -1,14 +1,7 @@
-import { currentTier, discountPercentOff, secondsUntilNextChange } from "../proxy/pricing.js";
+import { currentTier, discountPercentOff, percentLabel as discountLabel, secondsUntilNextChange } from "../proxy/pricing.js";
 import { formatLocalTime, humanDuration } from "../proxy/time.js";
 function price(value) {
     return `$${value.toFixed(value < 1 ? 4 : 2)}/M`;
-}
-function discountLabel(percent) {
-    if (percent === undefined)
-        return "price unknown";
-    if (percent <= 0)
-        return "list price";
-    return `-${percent}%`;
 }
 function windowHead(line) {
     if (line.tier === "unknown")

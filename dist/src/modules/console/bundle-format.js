@@ -1,19 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readJson as readJsonWithFallback } from "../../shared/data.js";
+export { isRecord };
 export const SETTINGS_KEYS = ["defaultProvider", "defaultModel", "defaultThinkingLevel", "enabledModels", "modelThinkingLevels", "modelServiceTiers", "retry", "skills", "theme", "packages"];
 export const MODELS_KEYS = ["providers"];
 export const MCP_KEYS = ["mcpServers", "servers"];
 const REMOTE_SOURCE = /^(npm:|git:|https?:)/;
-export function isRecord(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 export function readJson(path) {
-    try {
-        return JSON.parse(readFileSync(path, "utf8"));
-    }
-    catch {
-        return undefined;
-    }
+    return readJsonWithFallback(path, undefined);
 }
 function pad(n, width = 2) {
     return String(n).padStart(width, "0");

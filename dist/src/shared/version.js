@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeJsonAtomic } from "./data.js";
 import { checkOmoUpdate } from "./omo-update.js";
 import { extensionStateDir, omoVersion } from "./paths.js";
 const REFRESH_MS = 60 * 60_000;
@@ -25,12 +26,6 @@ function readCache(path) {
     catch {
         return undefined;
     }
-}
-function writeCache(path, info) {
-    mkdirSync(dirname(path), { recursive: true });
-    const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync(temp, JSON.stringify(info), { mode: 0o600 });
-    renameSync(temp, path);
 }
 /** The current version is always read fresh; an advertised update is shown only while its check is a day old. */
 export function readOmoVersionInfo(now = Date.now(), cachePath = versionCachePath()) {
@@ -80,7 +75,7 @@ export async function refreshOmoVersionInfo(options = {}) {
                 source: result.source,
                 ...(result.available ? { available: result.available } : {}),
             };
-            writeCache(cachePath, info);
+            writeJsonAtomic(cachePath, info);
             return info;
         }
         catch {

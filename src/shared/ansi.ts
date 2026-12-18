@@ -65,3 +65,17 @@ export const color = {
 	faint: (t: string) => paint("38;5;238", t),
 	bold: (t: string) => paint("1", t),
 };
+
+export const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+
+export function taskIcon(state: string, frame: number): string {
+	switch (state) {
+		case "running": return color.teal(SPINNER[frame % SPINNER.length] ?? "•");
+		case "queued": return color.dim("◌");
+		case "done": return color.ok("✓");
+		case "failed": return color.bad("✗");
+		case "cancelled": return color.dim("⊘");
+		case "interrupted": return color.warn("⏸");
+		default: return color.faint("…");
+	}
+}

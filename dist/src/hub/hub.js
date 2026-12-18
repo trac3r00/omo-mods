@@ -1,8 +1,8 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { isRecord, writeJsonAtomic } from "../shared/data.js";
+import { isRecord, tokenMatches, writeJsonAtomic } from "../shared/data.js";
 import { safeInterval } from "../shared/timers.js";
 import { iconPng, MANIFEST } from "./icon.js";
 const MAX_BODY = 256 * 1024;
@@ -12,13 +12,6 @@ const TABS = ["chat", "usage", "skills", "activity", "setup"];
 export function renderPage() {
     const tabs = TABS.map((tab) => `<script>\n${readFileSync(new URL(`./tabs/${tab}.js`, import.meta.url), "utf8")}</script>`).join("\n");
     return readFileSync(PAGE_URL, "utf8").replace("<!-- omo:tabs -->", tabs);
-}
-function tokenMatches(expected, provided) {
-    if (!provided)
-        return false;
-    const a = Buffer.from(expected);
-    const b = Buffer.from(provided);
-    return a.length === b.length && timingSafeEqual(a, b);
 }
 function send(res, status, body, type = "application/json; charset=utf-8") {
     res.writeHead(status, {

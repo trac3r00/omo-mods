@@ -6,14 +6,13 @@ import { StringDecoder } from "node:string_decoder";
 import { createPriceCache, currentTier, findModelPrice, PricingUnavailableError, secondsUntilNextChange } from "./pricing.js";
 import { formatLocalTime } from "./time.js";
 import { resolveAgentDir } from "../../shared/paths.js";
+import { isRecord } from "../../shared/data.js";
+import { closeServer, collectBody, delay, json, listenServer } from "./http.js";
 const DEFAULT_RETRY = { attempts: 3, backoffMs: 400, idleTimeoutMs: 300_000 };
 /** Statuses that mean "the gateway failed", not "the request is wrong"; 429 stays with the caller's own policy. */
 const RETRYABLE_STATUS = new Set([500, 502, 503, 504]);
 /** A stream that opens with an error event produced no output yet, so it is safe to replay. */
 const STREAM_ERROR_HEAD = /^\s*(?:event:\s*error\b|data:\s*\{\s*"error"\s*:)/;
-function delay(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
 function sendOnce(target, init, idleTimeoutMs) {
     const transport = target.protocol === "https:" ? httpsRequest : httpRequest;
     let request;
@@ -277,10 +276,6 @@ function readStoredKey() {
         return undefined;
     }
 }
-function json(res, status, body, headers = {}) {
-    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers });
-    res.end(JSON.stringify(body));
-}
 function gatedModelBody(model, price) {
     const base = price.baseInputUsdPerMillion;
     const offNow = base > 0 ? Math.round(100 * (1 - price.current.inputUsdPerMillion / base)) : undefined;
@@ -296,15 +291,6 @@ function gatedModelBody(model, price) {
             nextChangeAt: price.next?.at ?? null,
         },
     };
-}
-function isRecord(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-async function collectBody(req) {
-    const chunks = [];
-    for await (const chunk of req)
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    return Buffer.concat(chunks);
 }
 async function startServer(options) {
     const host = options.host ?? "127.0.0.1";
@@ -407,25 +393,8 @@ async function startServer(options) {
                 res.destroy();
         });
     });
-    await new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(port, host, () => {
-            server.off("error", reject);
-            const address = server.address();
-            if (typeof address === "object" && address)
-                port = address.port;
-            resolve();
-        });
-    });
-    return {
-        port,
-        host,
-        close: () => new Promise((resolve) => {
-            server.close(() => resolve());
-            server.closeAllConnections();
-            agent.destroy();
-        }),
-    };
+    port = await listenServer(server, port, host);
+    return { port, host, close: () => closeServer(server, agent) };
 }
 export async function startProxyServer(options = {}) {
     return startServer(options);

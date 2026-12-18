@@ -1,5 +1,6 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { isRecord, tokenMatches } from "../../shared/data.js";
 import { assertReviewDocumentUnchanged, ReviewDocumentError } from "./document.js";
 import { renderReviewPage } from "./page.js";
 const MAX_BODY_BYTES = 128 * 1024;
@@ -14,13 +15,6 @@ class ReviewHttpError extends Error {
         this.name = "ReviewHttpError";
         this.status = status;
     }
-}
-function tokenMatches(expected, provided) {
-    if (!provided)
-        return false;
-    const expectedBytes = Buffer.from(expected);
-    const providedBytes = Buffer.from(provided);
-    return expectedBytes.length === providedBytes.length && timingSafeEqual(expectedBytes, providedBytes);
 }
 function securityHeaders(type, nonce) {
     const policy = nonce
@@ -62,9 +56,6 @@ async function readJsonBody(req) {
             throw new ReviewHttpError(400, "The review request must contain valid JSON.");
         throw error;
     }
-}
-function isRecord(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isUnknownArray(value) {
     return Array.isArray(value);

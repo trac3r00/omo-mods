@@ -1,4 +1,5 @@
 /** Small JSON-file, value and error helpers shared by every module; nothing here knows about accounts or quota. */
+import { timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 export function readJson(path, fallback) {
@@ -27,6 +28,39 @@ export function num(value) {
 }
 export function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+/** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
+export function parseJsonc(text) {
+    let out = "";
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '"') {
+            const start = i;
+            for (i++; i < text.length && text[i] !== '"'; i++)
+                if (text[i] === "\\")
+                    i++;
+            out += text.slice(start, i + 1);
+        }
+        else if (ch === "/" && text[i + 1] === "/") {
+            while (i < text.length && text[i] !== "\n")
+                i++;
+            out += "\n";
+        }
+        else if (ch === "/" && text[i + 1] === "*") {
+            const end = text.indexOf("*/", i + 2);
+            i = end < 0 ? text.length : end + 1;
+        }
+        else
+            out += ch;
+    }
+    return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+export function tokenMatches(expected, provided) {
+    if (!provided)
+        return false;
+    const a = Buffer.from(expected);
+    const b = Buffer.from(provided);
+    return a.length === b.length && timingSafeEqual(a, b);
 }
 export function formatDuration(ms) {
     if (!Number.isFinite(ms) || ms <= 0)

@@ -8,6 +8,8 @@
  * (lower) price off peak, so the current tier is derivable from the two scheduled prices alone.
  */
 
+import { isRecord } from "../../shared/data.ts";
+
 export const OPENGATEWAY_PRICES_URL = "https://opengateway.ai/api/model-prices";
 
 const PER_MILLION = 1_000_000;
@@ -62,8 +64,9 @@ export class PricingUnavailableError extends Error {
 	readonly name = "PricingUnavailableError";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+export function percentLabel(percent: number | undefined): string {
+	if (percent === undefined) return "price unknown";
+	return percent <= 0 ? "list price" : `-${percent}%`;
 }
 
 function numeric(value: unknown): number | undefined {

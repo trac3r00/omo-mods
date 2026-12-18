@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readJson as readJsonWithFallback } from "../../shared/data.ts";
 
+export { isRecord };
 export type JsonObject = Record<string, unknown>;
 
 export interface ProviderInfo {
@@ -15,16 +17,8 @@ export const MCP_KEYS = ["mcpServers", "servers"];
 
 const REMOTE_SOURCE = /^(npm:|git:|https?:)/;
 
-export function isRecord(value: unknown): value is JsonObject {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function readJson(path: string): unknown {
-	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		return undefined;
-	}
+	return readJsonWithFallback<unknown>(path, undefined);
 }
 
 function pad(n: number, width = 2): string {

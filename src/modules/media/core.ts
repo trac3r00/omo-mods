@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { mkdir, open, realpath, rmdir, unlink } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+export { isRecord as record } from "../../shared/data.ts";
 
 export class MediaError extends Error {
 	readonly code: "input" | "auth" | "provider" | "limit" | "output";
@@ -9,10 +10,6 @@ export class MediaError extends Error {
 		this.code = code;
 		this.name = "MediaError";
 	}
-}
-
-export function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function text(value: unknown, name: string, max = 16_000): string {

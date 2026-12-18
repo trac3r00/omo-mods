@@ -1,5 +1,6 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { isRecord, tokenMatches } from "../../shared/data.ts";
 import { assertReviewDocumentUnchanged, type ReviewDocument, ReviewDocumentError } from "./document.ts";
 import { renderReviewPage } from "./page.ts";
 
@@ -33,13 +34,6 @@ class ReviewHttpError extends Error {
 		this.name = "ReviewHttpError";
 		this.status = status;
 	}
-}
-
-function tokenMatches(expected: string, provided: string | undefined): boolean {
-	if (!provided) return false;
-	const expectedBytes = Buffer.from(expected);
-	const providedBytes = Buffer.from(provided);
-	return expectedBytes.length === providedBytes.length && timingSafeEqual(expectedBytes, providedBytes);
 }
 
 function securityHeaders(type: string, nonce?: string): Record<string, string> {
@@ -82,10 +76,6 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 		if (error instanceof SyntaxError) throw new ReviewHttpError(400, "The review request must contain valid JSON.");
 		throw error;
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isUnknownArray(value: unknown): value is readonly unknown[] {

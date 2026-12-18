@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enabledModules, readModulesConfig } from "../../shared/modules-config.ts";
-import { isRecord } from "../../shared/data.ts";
+import { isRecord, parseJsonc } from "../../shared/data.ts";
+export { parseJsonc };
 export interface SetupState {
 	paths: { omoConfig: string; settings: string; auth: string; models: string };
 	defaults: { provider?: string; model?: string; thinking?: string };
@@ -12,30 +13,6 @@ export interface SetupState {
 	customProviders: Array<{ id: string; baseUrl?: string; api?: string; models: number; hasKey: boolean }>;
 	modules: { profile: "full" | "lite"; available: Array<{ id: string; description: string; enabled: boolean }> };
 	errors: string[];
-}
-
-/** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
-export function parseJsonc(text: string): unknown {
-	let out = "";
-	let i = 0;
-	while (i < text.length) {
-		const c = text[i] as string;
-		if (c === '"') {
-			let j = i + 1;
-			while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-			out += text.slice(i, j + 1);
-			i = j + 1;
-		} else if (c === "/" && text[i + 1] === "/") {
-			while (i < text.length && text[i] !== "\n") i++;
-		} else if (c === "/" && text[i + 1] === "*") {
-			const end = text.indexOf("*/", i + 2);
-			i = end === -1 ? text.length : end + 2;
-		} else {
-			out += c;
-			i++;
-		}
-	}
-	return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
 function str(value: unknown): string | undefined {

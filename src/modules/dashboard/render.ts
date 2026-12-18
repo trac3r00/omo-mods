@@ -1,11 +1,11 @@
-import { color as c, pad, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
-import type { TaskActivity, TaskState } from "../activity/collect.ts";
+import { color as c, pad, SPINNER, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.ts";
+import type { TaskActivity } from "../activity/collect.ts";
 import { formatDuration } from "../../shared/data.ts";
 import { formatMoney, formatTokens } from "../usage/util.ts";
 import { type FeedItem, hitRate, type SessionView, todoProgress } from "./log.ts";
 import { type BackgroundJob, type JobKind, jobFailed, jobGlyph } from "./jobs.ts";
 
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+export { taskIcon };
 
 export interface SubagentView extends TaskActivity {
 	view?: SessionView;
@@ -31,16 +31,6 @@ export function progressBar(done: number, total: number, width: number): string 
 	if (total === 0 || width <= 0) return "";
 	const filled = Math.round((done / total) * width);
 	return `${c.ok("▰".repeat(filled))}${c.faint("▱".repeat(width - filled))}`;
-}
-
-export function taskIcon(state: TaskState, frame: number): string {
-	if (state === "running") return c.teal(SPINNER[frame % SPINNER.length] ?? "•");
-	if (state === "done") return c.ok("✓");
-	if (state === "failed") return c.bad("✗");
-	if (state === "queued") return c.dim("◌");
-	if (state === "cancelled") return c.dim("⊘");
-	if (state === "interrupted") return c.warn("⏸");
-	return c.faint("…");
 }
 
 function tokensOf(task: SubagentView): { total?: number; cost?: number } {

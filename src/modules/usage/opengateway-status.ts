@@ -1,5 +1,5 @@
 import type { ModelPrice, PriceTier } from "../proxy/pricing.ts";
-import { currentTier, discountPercentOff, secondsUntilNextChange } from "../proxy/pricing.ts";
+import { currentTier, discountPercentOff, percentLabel as discountLabel, secondsUntilNextChange } from "../proxy/pricing.ts";
 import { formatLocalTime, humanDuration } from "../proxy/time.ts";
 
 export interface OpenGatewayWindowLine {
@@ -16,12 +16,6 @@ export interface OpenGatewayWindowLine {
 
 function price(value: number): string {
 	return `$${value.toFixed(value < 1 ? 4 : 2)}/M`;
-}
-
-function discountLabel(percent: number | undefined): string {
-	if (percent === undefined) return "price unknown";
-	if (percent <= 0) return "list price";
-	return `-${percent}%`;
 }
 
 function windowHead(line: OpenGatewayWindowLine): string {

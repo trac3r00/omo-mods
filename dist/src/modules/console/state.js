@@ -1,35 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enabledModules, readModulesConfig } from "../../shared/modules-config.js";
-import { isRecord } from "../../shared/data.js";
-/** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
-export function parseJsonc(text) {
-    let out = "";
-    let i = 0;
-    while (i < text.length) {
-        const c = text[i];
-        if (c === '"') {
-            let j = i + 1;
-            while (j < text.length && text[j] !== '"')
-                j += text[j] === "\\" ? 2 : 1;
-            out += text.slice(i, j + 1);
-            i = j + 1;
-        }
-        else if (c === "/" && text[i + 1] === "/") {
-            while (i < text.length && text[i] !== "\n")
-                i++;
-        }
-        else if (c === "/" && text[i + 1] === "*") {
-            const end = text.indexOf("*/", i + 2);
-            i = end === -1 ? text.length : end + 2;
-        }
-        else {
-            out += c;
-            i++;
-        }
-    }
-    return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
-}
+import { isRecord, parseJsonc } from "../../shared/data.js";
+export { parseJsonc };
 function str(value) {
     return typeof value === "string" && value !== "" ? value : undefined;
 }

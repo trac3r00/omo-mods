@@ -1,5 +1,5 @@
 import type { ModelPrice } from "../proxy/pricing.ts";
-import { currentTier, discountPercentOff, findModelPrice, type PriceTier } from "../proxy/pricing.ts";
+import { currentTier, discountPercentOff, findModelPrice, percentLabel, type PriceTier } from "../proxy/pricing.ts";
 import { formatChangeTime } from "../proxy/time.ts";
 import type { WindowTransition } from "../proxy/window-monitor.ts";
 
@@ -13,12 +13,6 @@ export interface WindowBanner {
 	badge: string;
 	text: string;
 	tone: "error" | "success" | "warning";
-}
-
-function percentLabel(percent: number | undefined): string {
-	if (percent === undefined) return "price unknown";
-	if (percent <= 0) return "list price";
-	return `-${percent}%`;
 }
 
 /** Price-table keys name the serving provider ("sionic-ai/..."); the model picker shows the model name. */

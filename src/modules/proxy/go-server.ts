@@ -3,6 +3,8 @@ import { Agent as HttpAgent, createServer, request as httpRequest, type Incoming
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.ts";
+import { isRecord } from "../../shared/data.ts";
+import { closeServer, collectBody, json, listenServer } from "./http.ts";
 import type { ProxyServer } from "./server.ts";
 import { GO_PROXY_APIS } from "./go-routing.ts";
 
@@ -50,10 +52,6 @@ function routePath(path: string): { protocol: GoProtocol; path: string } | undef
 	return undefined;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function storedKey(agentDir: string): string | undefined {
 	try {
 		const auth = JSON.parse(readFileSync(join(agentDir, "auth.json"), "utf8")) as {
@@ -65,11 +63,6 @@ function storedKey(agentDir: string): string | undefined {
 		// Missing or invalid local auth is handled as an absent credential.
 	}
 	return undefined;
-}
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-	res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
-	res.end(JSON.stringify(body));
 }
 
 function errorBody(message: string, code: string): unknown {
@@ -152,12 +145,6 @@ function responseEvent(block: string): { terminal: boolean; error: boolean } {
 		}
 	}
 	return { terminal: false, error: false };
-}
-
-async function collectBody(req: IncomingMessage): Promise<Buffer> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-	return Buffer.concat(chunks);
 }
 
 async function writeChunk(res: ServerResponse, chunk: Buffer): Promise<void> {
@@ -393,22 +380,6 @@ export async function startGoProxyServer(options: GoProxyServerOptions = {}): Pr
 			else res.destroy();
 		});
 	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, () => {
-			server.off("error", reject);
-			const address = server.address();
-			if (typeof address === "object" && address) port = address.port;
-			resolve();
-		});
-	});
-	return {
-		port,
-		host,
-		close: () => new Promise<void>((resolve) => {
-			server.closeAllConnections();
-			server.close(() => resolve());
-			agent.destroy();
-		}),
-	};
+	port = await listenServer(server, port, host);
+	return { port, host, close: () => closeServer(server, agent) };
 }
