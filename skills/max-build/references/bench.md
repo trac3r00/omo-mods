@@ -412,9 +412,10 @@ averaged). The last row is the earlier 2.3.0 baseline from a clean window.
   not match, and a 2.3.0 F5 run invalidated its cache through a new field on
   the database object, which the grader's original database does not have.
   The graders were not changed.
-- Report behaviours in the ten runs per version (2.3.0 / 2.4.0): real-surface
-  run 4 / 8, red-first 9 / 10, broke-on-purpose 10 / 10, cold read named 7 / 6,
-  alternative named 8 / 7, unrun checks stated 1 / 4.
+- Report behaviours in the ten runs per version (2.3.0 / 2.4.0; report-text
+  signal only, not execution proof): real-surface run 4 / 8, red-first 9 / 10,
+  broke-on-purpose 10 / 10, cold read named 7 / 6, alternative named 8 / 7,
+  unrun checks stated 1 / 4.
 - Decision eval (21 cases, two samples): 2.4.0 21/21 and 21/21, as 2.3.0.
 - Open: two of four F2 runs wrote the final chat message in English although
   the report file was Korean; the stronger review models were out of quota, so

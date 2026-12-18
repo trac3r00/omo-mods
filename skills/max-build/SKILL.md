@@ -261,6 +261,7 @@ Asked -> result:
 - O1: <order in the user's words> -> <what was done and where; gap: why> <VERIFIED|INFERRED|UNKNOWN|BLOCKED>
 Checked: <commands -> results with the final run's literal summary line; red -> green; the real-surface output; property counts, seed; anything not run, marked UNKNOWN>
 Panel: <one line in the user's words, two at most, with all four: what was broken on purpose and which test caught it; where a cold reader tripped; the wider effect; the alternative weighed>
+Handoff: <changed contract; key def/caller file:line; counterexample & repro command; invariant callers not to break>
 Core issues & next leverage: <ranked: issue -> evidence -> next move>
 Open: <UNKNOWN checks, anything still running; the ledger path at M/L>
 ```

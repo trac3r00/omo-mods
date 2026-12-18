@@ -113,7 +113,7 @@ selectors, IDs, or sessions with another engine.
 
 For new work, go to `https://claude.ai/artifacts` and select the currently observed **Docs**, **Slides**,
 **Design**, or **Dashboard** template matching the brief (Dashboard was observed as **Beta**). For
-existing work, open its exact artifact URL. Don't target the retiring standalone `claude.ai/design`
+existing work, open its exact artifact URL. Don't target the retired standalone `claude.ai/design`
 application. Verify the account/organization context visible in the UI without recording email
 addresses, cookies, session tokens, or internal signed iframe URLs.
 

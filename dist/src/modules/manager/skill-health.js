@@ -78,10 +78,10 @@ export function collectSkillHealth(manager) {
         const staleWinner = isNewer(hidden, hiding);
         findings.push({
             kind: "shadowed", level: staleWinner ? "problem" : "note", skill: entry.name, path: entry.path, owner: ownerOf(entry),
-            detail: `${winner.rootLabel} v${hiding ?? "?"} is active and hides the ${entry.rootLabel} copy v${hidden ?? "?"} (${entry.path})${staleWinner ? "; the hidden copy is newer" : ""}`,
+            detail: `${winner.rootLabel} v${hiding ?? "?"} (${winner.path}) shadows ${entry.rootLabel} v${hidden ?? "?"} (${entry.path})${staleWinner ? "; the hidden copy is newer" : ""}`,
             fix: ownerOf(winner) === "native"
                 ? `The native copy wins and this one never loads: rename or remove ${entry.path} (read-only native skills stay untouched).`
-                : `Disable or remove the active ${winner.rootLabel} copy (${winner.path}) in /skills to load this one, or remove this unused copy.`,
+                : `Precedence is inferred from root order, not runtime-verified: confirm which copy loads before removing ${winner.path} or ${entry.path} in /skills.`,
         });
     }
     for (const entry of active.values()) {

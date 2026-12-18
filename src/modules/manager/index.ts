@@ -162,10 +162,12 @@ export default function managerModule(pi: ExtensionAPI, hub: Hub, makeManagers: 
 						ctx.ui.notify(`${name} replaced by the shipped version · undo with /skills restore ${trashId}`, "info");
 						return;
 					}
+					const pathsByName = new Map(m.skills.list().filter((s) => s.origin === "custom").map((s) => [s.name, s.path]));
+					const outdatedLabel = outdated.map((name) => pathsByName.has(name) ? `${name} (${pathsByName.get(name)})` : name).join(", ");
 					ctx.ui.notify(
 						[
 							`Updated this session: ${updated.length > 0 ? updated.join(", ") : "none"}`,
-							`Outdated (edited or origin unknown): ${outdated.length > 0 ? `${outdated.join(", ")} · /skills bundled update <name>` : "none"}`,
+							`Outdated (edited or origin unknown): ${outdated.length > 0 ? `${outdatedLabel} · /skills bundled update <name>` : "none"}`,
 						].join("\n"),
 						"info",
 					);

@@ -36,7 +36,9 @@ For combined requests, read each required mode once. Resolve paths and
 independent journeys in parallel. Recheck affected paths after authorized
 repairs. Report expected versus observed, reproduction and evidence once.
 Evidence is an artifact the user can judge without reading code:
-screenshot, recording or command output. After an authorized repair, run
+screenshot, recording or command output. When auditing work from `max-build`,
+start from its `Handoff` line and diff without re-injecting the full transcript.
+After an authorized repair, run
 `node <skill-dir>/../max-build/scripts/slop.mjs check` (max-build is a
 core sibling) and fix what it lists.
 

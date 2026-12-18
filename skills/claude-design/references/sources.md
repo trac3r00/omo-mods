@@ -16,7 +16,7 @@ automatic routing accuracy, or unattended reliability.
 | [What are artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them) | Artifact templates, editing, storage, app connections and private work | Design is one template; a generic HTML artifact/MCP App is not the same authoring surface |
 | [Get started with Claude Docs](https://support.claude.com/en/articles/16923645-get-started-with-claude-docs) | Dedicated Docs authoring and Word/PDF/Markdown/Google Docs export guidance | Verify account/editor formats and exported document fidelity |
 | [Share artifacts](https://support.claude.com/en/articles/9547008-share-artifacts) | Private by default; access levels and plan/org restrictions; invitations change access | Export and sharing are distinct; use current UI and user authorization |
-| [Migrate standalone Design](https://support.claude.com/en/articles/17440474-migrate-from-standalone-claude-design-to-claude) | Design lives in Claude; standalone site closes December 14, 2026 | Target Artifacts for new work; migration is separate authorized work |
+| [Migrate standalone Design](https://support.claude.com/en/articles/17440474-migrate-from-standalone-claude-design-to-claude) | Design lives in Claude; standalone site closed December 14, 2026 | Target Artifacts for new work; migration is separate authorized work |
 | [Claude Design launch](https://www.anthropic.com/news/claude-design-anthropic-labs) | Original import, web capture, adjustment controls, collaboration, export and handoff concepts | Historical product announcement; do not promise every original feature on today's surface |
 
 The official guide's general recommendation to request more features is not
