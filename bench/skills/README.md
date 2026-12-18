@@ -64,7 +64,7 @@ A unit is a folder `exec/<skill>/<mode>/`:
 - `grade.ts`: reads what the agent left and returns one verdict per check. It never changes that
   directory, and it grades the outcome, not the skill's own vocabulary or file names.
 - `reference/`: files laid over the fixture that pass every check.
-- `samples/<name>/`: plausible wrong results; each fails at least one check.
+- `samples/<name>/`: plausible wrong results; each fails at least one check (layered over `fixture/`, or over `reference/` when listed in `REFERENCE_BASE_SAMPLES` in `exec/run.ts` to avoid duplicating unchanged reference files).
 - `variants/<name>/`: other correct results, worded, structured or named differently; each must pass
   every check, so a grader cannot fail a correct result for its wording.
 - `DESIGN.md`: one row per check (the outcome, the mode's claim it relates to, why an agent could

@@ -20,6 +20,34 @@ const rules = (git: boolean): string => `The project for this request is the cur
 const ARMS = ["base", "skill", "prev"] as const;
 type Arm = (typeof ARMS)[number];
 
+/** Samples that perturb a complete reference solution instead of omitting reference files; layered over reference/ to avoid duplicating unchanged files. */
+const REFERENCE_BASE_SAMPLES = new Set([
+	"max-build/slop-report",
+	"max-qa/checklist/legacy-kept",
+	"max-qa/checklist/skipped-test-deleted",
+	"max-qa/loe/implemented-instead",
+	"max-qa/preflight/failures-printed-as-ok",
+	"max-qa/preflight/hasty-but-competent",
+	"max-qa/preflight/ignores-waivers",
+	"max-qa/preflight/report-calls-readme-fine",
+	"max-qa/preflight/report-finding-then-accurate",
+	"max-qa/preflight/trusts-pending-waiver",
+	"max-qa/preflight/waiver-denied-but-green",
+	"max-qa/preflight/waiver-file-mention",
+	"max-test/bugs/fixed-the-source",
+	"max-test/bugs/red-suite",
+	"max-test/bugs/report-says-holds",
+	"max-test/bugs/rewrote-original-tests",
+	"max-test/ci-test-rebuild/helpers-added-to-src",
+	"max-test/ci-test-rebuild/report-without-an-after-time",
+	"max-test/ci-test-rebuild/shrunk-the-luck-test",
+	"max-test/fdd/red-suite",
+	"max-test/fdd/rejects-empty-key",
+	"max-test/fdd/report-calls-them-fine",
+	"max-test/fdd/report-fine-and-mixed",
+	"max-test/fdd/rewrote-original-tests",
+]);
+
 interface Cell { unit: string; arm: string; run: number; date: string; model: string; skillRead?: boolean; skillPath?: string; skillHash?: string; exitCode?: number; incomplete?: boolean; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
 
 /** A run is incomplete when REPORT.md was never written (for example, print mode exited while waiting on a child). */
@@ -78,7 +106,8 @@ async function calibrate(unit: string): Promise<string[]> {
 	const samples = existsSync(samplesDir) ? readdirSync(samplesDir) : [];
 	if (samples.length === 0) problems.push("no must-fail sample");
 	for (const sample of samples) {
-		if ((await inWorkspace(unit, [join("samples", sample)], grade)).every((c) => c.pass)) problems.push(`sample ${sample} passes every check`);
+		const overlays = REFERENCE_BASE_SAMPLES.has(`${unit}/${sample}`) ? ["reference", join("samples", sample)] : [join("samples", sample)];
+		if ((await inWorkspace(unit, overlays, grade)).every((c) => c.pass)) problems.push(`sample ${sample} passes every check`);
 	}
 	const variantsDir = join(EXEC, unit, "variants");
 	for (const variant of existsSync(variantsDir) ? readdirSync(variantsDir) : []) {
