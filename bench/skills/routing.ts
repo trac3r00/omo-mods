@@ -19,7 +19,7 @@ const MODE_ASK = "[routing bench] Do not do the task and call no tools. Reply wi
 
 type Kind = "use" | "avoid";
 export interface UnitCases { use: string[]; avoid: string[] }
-export interface CaseResult { unit: string; kind: Kind; request: string; answer: string; pass: boolean; error?: string }
+export interface CaseResult { unit: string; kind: Kind; request: string; answer: string; valid?: boolean; pass: boolean; error?: string }
 
 /** The host's choice: the last non-empty line, without quoting or a trailing period. */
 export function answerOf(text: string): string {
@@ -33,6 +33,25 @@ export function grade(unit: string, kind: Kind, answer: string): boolean {
 	return kind === "use" ? answer === target : answer !== "" && answer !== target;
 }
 
+/** Skill names inside a directory (bundled or OmO native). */
+export function skillNamesIn(dir: string): string[] {
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir).filter((name) => existsSync(join(dir, name, "SKILL.md"))).sort();
+}
+
+/** Allowed answers for a unit: `"none"` plus catalog + native skills for a skill unit, or mode ids for `<skill>/<mode>`. */
+export function allowedAnswers(unit: string, catalog: readonly string[], nativeSkills: readonly string[]): Set<string> {
+	const slash = unit.indexOf("/");
+	if (slash < 0) return new Set(["none", ...catalog, ...nativeSkills]);
+	const dir = join(ROOT, "skills", unit.slice(0, slash));
+	const modes = existsSync(dir) ? readdirSync(dir).filter((d) => existsSync(join(dir, d, "MODE.md"))) : [];
+	return new Set(["none", ...modes]);
+}
+
+export function isValidAnswer(unit: string, answer: string, allowed: ReadonlySet<string>): boolean {
+	return allowed.has(answer);
+}
+
 /** Bundled skills the catalog leaves out: the `--drop` skill plus every skill of a group the `--groups` choice turns off. */
 export function leftOut(drop: string | undefined, groups: string[] | undefined): Set<string> {
 	const out = excludedSkills(readGroupManifest(ROOT), groups ? normalizeGroups(groups) : null);
@@ -42,7 +61,7 @@ export function leftOut(drop: string | undefined, groups: string[] | undefined):
 
 /** The catalog the host builds itself: every bundled skill folder not left out, plus OmO's own skills. */
 export function catalogSkills(omit: Set<string>): string[] {
-	return readdirSync(join(ROOT, "skills")).filter((name) => !omit.has(name) && existsSync(join(ROOT, "skills", name, "SKILL.md"))).sort();
+	return skillNamesIn(join(ROOT, "skills")).filter((name) => !omit.has(name));
 }
 
 if (import.meta.main) {
@@ -50,6 +69,27 @@ if (import.meta.main) {
 		const index = process.argv.indexOf(name);
 		return index > 0 ? process.argv[index + 1] : undefined;
 	};
+	if (process.argv.includes("--regrade")) {
+		const targetFile = resolve(option("--file") ?? RESULT_FILE);
+		const record = JSON.parse(readFileSync(targetFile, "utf8")) as { results: CaseResult[]; [k: string]: unknown };
+		const catalog = catalogSkills(new Set());
+		const native = skillNamesIn(nativeSkillsDir());
+		let invalid = 0, failed = 0;
+		for (const row of record.results) {
+			const valid = isValidAnswer(row.unit, row.answer, allowedAnswers(row.unit, catalog, native));
+			row.valid = valid;
+			row.pass = !row.error && valid && grade(row.unit, row.kind, row.answer);
+			if (!valid) invalid++;
+			if (!row.pass) failed++;
+		}
+		record.passed = record.results.length - failed;
+		record.failed = failed;
+		record.invalid = invalid;
+		writeFileSync(targetFile, `${JSON.stringify(record, null, "\t")}\n`);
+		process.stdout.write(`REGRADED ${record.passed}/${record.results.length} passed, ${failed} failed, ${invalid} invalid in ${relative(ROOT, targetFile)}\n`);
+		process.exitCode = failed ? 1 : 0;
+		process.exit(process.exitCode);
+	}
 	const only = option("--only")?.split(","), drop = option("--drop");
 	const groups = option("--groups")?.split(",");
 	if (process.argv.includes("--groups") && !(groups?.length && groups.every(isSkillGroup))) throw new Error(`--groups takes a comma list of ${SKILL_GROUPS.join(", ")}`);
@@ -67,8 +107,11 @@ if (import.meta.main) {
 	const cwd = mkdtempSync(join(tmpdir(), "omo-routing-bench-"));
 	const started = Date.now();
 	let model = "", tokens = 0;
+	const nativeDir = nativeSkillsDir();
+	const activeCatalog = catalogSkills(omit);
+	const nativeNames = skillNamesIn(nativeDir);
 	try {
-		const catalog = [...catalogSkills(omit).flatMap((name) => ["--skill", join(ROOT, "skills", name)]), "--skill", nativeSkillsDir()];
+		const catalog = [...activeCatalog.flatMap((name) => ["--skill", join(ROOT, "skills", name)]), "--skill", nativeDir];
 		const results = await pool(jobs, Number(option("--concurrency") ?? 4), async ({ unit, kind, request }): Promise<CaseResult> => {
 			const slash = unit.indexOf("/");
 			const flags = ["--no-tools", "--no-context-files", ...pinnedFlags, ...(slash < 0 ? catalog : ["--skill", join(ROOT, "skills", unit.slice(0, slash))])];
@@ -78,20 +121,22 @@ if (import.meta.main) {
 				reply = await askHost(flags, prompt, cwd, 180_000);
 				if (!pin && reply.error) reply = await askHost(flags, prompt, cwd, 180_000);
 			} catch (error) {
-				reply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, tools: [], error: String(error) };
+				reply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, exitCode: 1, tools: [], error: String(error) };
 			}
 			const observed = `${reply.provider}/${reply.model}`;
 			if (pin && !reply.error && observed !== pin) reply.error = `expected ${pin}, got ${observed}`;
 			model = pin ?? (reply.model || model);
 			tokens += reply.tokens;
 			const answer = answerOf(reply.text);
-			const result: CaseResult = { unit, kind, request, answer, pass: !reply.error && grade(unit, kind, answer) };
+			const valid = isValidAnswer(unit, answer, allowedAnswers(unit, activeCatalog, nativeNames));
+			const result: CaseResult = { unit, kind, request, answer, valid, pass: !reply.error && valid && grade(unit, kind, answer) };
 			if (reply.error) result.error = reply.error;
-			process.stdout.write(`${result.pass ? "pass" : "FAIL"} ${unit} ${kind}: ${reply.error || answer}\n`);
+			process.stdout.write(`${result.pass ? "pass" : "FAIL"} ${unit} ${kind}: ${reply.error || (valid ? answer : `${answer} (invalid)`)}\n`);
 			return result;
 		});
 		const failed = results.filter((result) => !result.pass);
-		const record = { date: new Date().toISOString().slice(0, 10), omo: await hostVersion(), model, dropped: drop ?? null, groups: groups ? normalizeGroups(groups) ?? "all" : "all", cases: results.length, passed: results.length - failed.length, failed: failed.length, tokens, seconds: Math.round((Date.now() - started) / 1000), results };
+		const invalid = results.filter((result) => !result.valid).length;
+		const record = { date: new Date().toISOString().slice(0, 10), omo: await hostVersion(), model, dropped: drop ?? null, groups: groups ? normalizeGroups(groups) ?? "all" : "all", cases: results.length, passed: results.length - failed.length, failed: failed.length, invalid, tokens, seconds: Math.round((Date.now() - started) / 1000), results };
 		if (outFile) {
 			mkdirSync(dirname(resolve(outFile)), { recursive: true });
 			writeFileSync(outFile, `${JSON.stringify(record, null, "\t")}\n`);

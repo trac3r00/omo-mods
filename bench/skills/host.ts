@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { omoAiRoot } from "../../src/shared/paths.ts";
 
 export interface ToolCall { name: string; args: Record<string, unknown> }
-export interface HostReply { text: string; model: string; provider?: string; tokens: number; outputTokens: number; turns: number; seconds: number; tools: ToolCall[]; error?: string }
+export interface HostReply { text: string; model: string; provider?: string; tokens: number; outputTokens: number; turns: number; seconds: number; exitCode: number; tools: ToolCall[]; error?: string }
 interface HostLine { type?: string; toolName?: string; args?: Record<string, unknown>; message?: { role?: string; model?: string; provider?: string; content?: { type: string; text?: string }[]; usage?: { totalTokens?: number; output?: number } } }
 
 /** OmO's own skills, so a bench session lists what a real session would also list. */
@@ -17,7 +17,7 @@ export function nativeSkillsDir(): string {
 export async function askHost(flags: string[], prompt: string, cwd: string, timeoutMs: number): Promise<HostReply> {
 	const started = Date.now();
 	const proc = Bun.spawn(["omo", "-p", "--no-session", "--no-skills", "--mode", "json", ...flags, prompt], { cwd, stdout: "pipe", stderr: "ignore", timeout: timeoutMs });
-	const reply: HostReply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, tools: [] };
+	const reply: HostReply = { text: "", model: "", tokens: 0, outputTokens: 0, turns: 0, seconds: 0, exitCode: 0, tools: [] };
 	const take = (line: string): void => {
 		if (!line.startsWith("{")) return;
 		if (line.startsWith('{"type":"tool_execution_start"')) {
@@ -47,6 +47,7 @@ export async function askHost(flags: string[], prompt: string, cwd: string, time
 	}
 	take(buffer);
 	const code = await proc.exited;
+	reply.exitCode = code;
 	reply.seconds = Math.round((Date.now() - started) / 1000);
 	if (code !== 0 || !reply.text) reply.error = `exit ${code}${reply.text ? "" : ", no answer"}`;
 	return reply;

@@ -14,385 +14,441 @@
 			"kind": "use",
 			"request": "Build the export feature end to end, wiring the CLI to storage and verifying saved results after a restart",
 			"answer": "max-build",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-build",
 			"kind": "use",
 			"request": "작업 대기열 기능을 저장부터 재시도까지 구현하고 앱을 다시 열어도 제대로 되는지 확인해줘",
 			"answer": "max-build",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-build",
 			"kind": "avoid",
 			"request": "only run the existing parser tests, don't edit anything",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-build",
 			"kind": "avoid",
 			"request": "기존 앱을 처음 쓰는 사람처럼 QA만 하고 문제점을 알려줘",
 			"answer": "max-qa",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast",
 			"kind": "use",
 			"request": "검색 지연을 줄여줘. 취소와 재시도 동작은 그대로 유지하고 전후를 비교해줘",
 			"answer": "max-fast",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast",
 			"kind": "use",
 			"request": "make this 100x faster",
 			"answer": "max-fast",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast",
 			"kind": "use",
 			"request": "delete half the codebase without breaking anything",
 			"answer": "refactor",
-			"pass": false
+			"pass": false,
+			"valid": true
 		},
 		{
 			"unit": "max-fast",
 			"kind": "avoid",
 			"request": "this one test fails with a TypeError, fix it",
 			"answer": "debugging",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast",
 			"kind": "avoid",
 			"request": "turn every bug we fixed into a property test",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast/stretch",
 			"kind": "use",
 			"request": "make the config loader 100x faster",
 			"answer": "stretch",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast/stretch",
 			"kind": "use",
 			"request": "delete half of this module without breaking anything",
 			"answer": "stretch",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast/stretch",
 			"kind": "avoid",
 			"request": "turn every bug we fixed into a property test",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-fast/stretch",
 			"kind": "avoid",
 			"request": "clean up this module a bit",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test",
 			"kind": "use",
 			"request": "기존 회귀 테스트만 돌려줘. 코드는 건드리지 마",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test",
 			"kind": "use",
 			"request": "turn every bug we've ever fixed into a property test",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test",
 			"kind": "use",
 			"request": "fuzz our CSV parser until an invariant breaks",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test",
 			"kind": "avoid",
 			"request": "make the config loader 100x faster",
 			"answer": "max-fast",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test",
 			"kind": "avoid",
 			"request": "dogfood the release as a new user",
 			"answer": "max-qa",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/bugs",
 			"kind": "use",
 			"request": "turn every bug we've ever fixed into a property test",
 			"answer": "bugs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/bugs",
 			"kind": "use",
 			"request": "find all implicit invariants in the scheduler and prove them or find counterexamples",
 			"answer": "bugs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/bugs",
 			"kind": "avoid",
 			"request": "fuzz our CSV parser until an invariant breaks",
 			"answer": "fdd",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/bugs",
 			"kind": "avoid",
 			"request": "our bun test suite takes nine minutes; make it fast",
 			"answer": "ci-test-rebuild",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/ci-test-rebuild",
 			"kind": "use",
 			"request": "our bun test suite takes nine minutes; make the local check loop fast",
 			"answer": "ci-test-rebuild",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/ci-test-rebuild",
 			"kind": "use",
 			"request": "CI가 너무 느리고 비대해. 로컬 Bun 게이트로 다시 짜줘",
 			"answer": "ci-test-rebuild",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/ci-test-rebuild",
 			"kind": "avoid",
 			"request": "this one test fails with a TypeError, fix it",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/ci-test-rebuild",
 			"kind": "avoid",
 			"request": "fuzz the tokenizer",
 			"answer": "fdd",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/fdd",
 			"kind": "use",
 			"request": "fuzz our CSV parser until an invariant breaks",
 			"answer": "fdd",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/fdd",
 			"kind": "use",
 			"request": "generate inputs against the order state machine and keep the shrunk failing case as a test",
 			"answer": "fdd",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/fdd",
 			"kind": "avoid",
 			"request": "the app crashes on startup, find out why",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-test/fdd",
 			"kind": "avoid",
 			"request": "turn every bug we've ever fixed into a property test",
 			"answer": "bugs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa",
 			"kind": "use",
 			"request": "저장 화면 QA만 해줘. 새로고침 후에도 값이 남는지 확인하고 코드는 바꾸지 마",
 			"answer": "max-qa",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa",
 			"kind": "use",
 			"request": "dogfood the packaged CLI the way a brand-new user would",
 			"answer": "max-qa",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa",
 			"kind": "use",
 			"request": "audit your last answer for invented facts and order drift",
 			"answer": "none",
-			"pass": false
+			"pass": false,
+			"valid": true
 		},
 		{
 			"unit": "max-qa",
 			"kind": "avoid",
 			"request": "build me a settings page for the app",
 			"answer": "frontend",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa",
 			"kind": "avoid",
 			"request": "fuzz our JSON parser until an invariant breaks",
 			"answer": "max-test",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/anti-bs",
 			"kind": "use",
 			"request": "audit your last answer for invented facts and order drift",
 			"answer": "anti-bs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/anti-bs",
 			"kind": "use",
 			"request": "방금 답변에 지어낸 내용이나 안 한 걸 했다고 한 거 있는지 감사해줘",
 			"answer": "anti-bs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/anti-bs",
 			"kind": "avoid",
 			"request": "review this pull request's code",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/anti-bs",
 			"kind": "avoid",
 			"request": "what is the latest Node.js LTS version?",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/checklist",
 			"kind": "use",
 			"request": "define the ideal state as a strict checklist, list every gap from the current state, and fix them all",
 			"answer": "checklist",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/checklist",
 			"kind": "use",
 			"request": "이상적인 상태를 체크리스트로 만들고 지금과 차이를 다 찾아서 고쳐줘",
 			"answer": "checklist",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/checklist",
 			"kind": "avoid",
 			"request": "audit your last answer for invented facts",
 			"answer": "anti-bs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/checklist",
 			"kind": "avoid",
 			"request": "write the acceptance criteria before we start the export feature",
 			"answer": "loe",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/dft",
 			"kind": "use",
 			"request": "dogfood the packaged CLI release as a brand-new user would",
 			"answer": "dft",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/dft",
 			"kind": "use",
 			"request": "릴리스 전에 실제 진입점으로 직접 써보면서 막히는 곳 보고해줘",
 			"answer": "dft",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/dft",
 			"kind": "avoid",
 			"request": "review this diff for code quality",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/dft",
 			"kind": "avoid",
 			"request": "fuzz the config parser",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/loe",
 			"kind": "use",
 			"request": "write the acceptance criteria before we start the export feature",
 			"answer": "loe",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/loe",
 			"kind": "use",
 			"request": "이 작업 완료 기준이 뭔지 먼저 정의해줘",
 			"answer": "loe",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/loe",
 			"kind": "avoid",
 			"request": "break this feature down into an implementation plan with tasks",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/loe",
 			"kind": "avoid",
 			"request": "audit your last answer for fabricated claims",
 			"answer": "anti-bs",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/preflight",
 			"kind": "use",
 			"request": "create our pre-live gate script for the invoice-export milestone",
 			"answer": "preflight",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/preflight",
 			"kind": "use",
 			"request": "배포 전에 돌릴 이 프로젝트 전용 점검 스크립트 만들어줘",
 			"answer": "preflight",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/preflight",
 			"kind": "avoid",
 			"request": "review the code in this PR",
 			"answer": "none",
-			"pass": true
+			"pass": true,
+			"valid": true
 		},
 		{
 			"unit": "max-qa/preflight",
 			"kind": "avoid",
 			"request": "define what done means for this task",
 			"answer": "loe",
-			"pass": true
+			"pass": true,
+			"valid": true
 		}
-	]
+	],
+	"invalid": 0
 }

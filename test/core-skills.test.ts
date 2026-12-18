@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { join, relative, resolve } from "node:path";
-import { catalogSkills, leftOut } from "../bench/skills/routing.ts";
+import { allowedAnswers, catalogSkills, grade, isValidAnswer, leftOut } from "../bench/skills/routing.ts";
+import { isIncompleteRun, readSkillPath } from "../bench/skills/exec/run.ts";
 import { readGroupManifest, SKILL_GROUPS } from "../src/modules/manager/skill-groups.ts";
 
 // OmO lists a large skill catalog one line per skill and cuts each description at 160 characters, so a description
@@ -153,4 +154,18 @@ test("every auto skill and bundle mode has routing-bench cases with a recorded r
 		...thin.map((u) => `${u}: give it at least 2 use and 2 avoid requests in bench/skills/routing-cases.json`),
 		...unrun.map((u) => `${u}: record its requests with bun bench/skills/routing.ts`),
 	]).toEqual([]);
+});
+
+test("routing validity rejects fake skill names on avoid cases and exec detects incomplete runs", () => {
+	const allowed = allowedAnswers("init", folders, ["git", "github"]);
+	expect(grade("init", "avoid", "not-a-real-skill")).toBe(true);
+	expect(isValidAnswer("init", "not-a-real-skill", allowed)).toBe(false);
+	expect(isValidAnswer("init", "none", allowed)).toBe(true);
+	expect(isValidAnswer("init", "git", allowed)).toBe(true);
+	expect(isValidAnswer("init/readme", "readme", allowedAnswers("init/readme", folders, []))).toBe(true);
+	expect(isValidAnswer("init/readme", "fake-mode", allowedAnswers("init/readme", folders, []))).toBe(false);
+
+	expect(isIncompleteRun(join(ROOT, "bench/skills/exec/max-build/fixture"), { text: "waiting on child", error: undefined })).toBe(true);
+	expect(readSkillPath([{ name: "read", args: { path: "/repo/skills/max-build/SKILL.md" } }], "max-build")).toBe("/repo/skills/max-build/SKILL.md");
+	expect(readSkillPath([{ name: "read", args: { path: "/repo/README.md" } }], "max-build")).toBeUndefined();
 });

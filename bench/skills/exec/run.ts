@@ -9,7 +9,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { askHost, hostVersion, nativeSkillsDir, pool } from "../host.ts";
+import { skillTreeHash } from "../../../src/modules/manager/skill-import.ts";
+import { askHost, hostVersion, nativeSkillsDir, pool, type HostReply } from "../host.ts";
 import type { Check, Grader } from "./kit.ts";
 
 const EXEC = import.meta.dir;
@@ -19,7 +20,23 @@ const rules = (git: boolean): string => `The project for this request is the cur
 const ARMS = ["base", "skill", "prev"] as const;
 type Arm = (typeof ARMS)[number];
 
-interface Cell { unit: string; arm: string; run: number; date: string; model: string; skillRead?: boolean; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
+interface Cell { unit: string; arm: string; run: number; date: string; model: string; skillRead?: boolean; skillPath?: string; skillHash?: string; exitCode?: number; incomplete?: boolean; passed: number; total: number; seconds: number; tokens: number; outputTokens: number; turns: number; answer: string; checks: Check[]; error?: string }
+
+/** A run is incomplete when REPORT.md was never written (for example, print mode exited while waiting on a child). */
+export function isIncompleteRun(workdir: string, reply: Pick<HostReply, "text" | "error">): boolean {
+	if (!existsSync(join(workdir, "REPORT.md"))) return true;
+	return Boolean(reply.error);
+}
+
+/** Extracts the exact SKILL.md path read by tool calls, when any. */
+export function readSkillPath(tools: HostReply["tools"], skill: string): string | undefined {
+	for (const call of tools) {
+		const raw = typeof call.args.path === "string" ? call.args.path : JSON.stringify(call.args);
+		const match = new RegExp(`([^"'\\s]+/${skill}/SKILL\\.md)`).exec(raw);
+		if (match?.[1]) return match[1];
+	}
+	return undefined;
+}
 
 export function units(): string[] {
 	const found: string[] = [];
@@ -103,10 +120,13 @@ async function runCell(unit: string, arm: Arm, run: number, options: RunOptions)
 			rmSync(keptDir(keep, unit, name, run), { recursive: true, force: true });
 			cpSync(work, keptDir(keep, unit, name, run), { recursive: true });
 		}
-		const skillRead = skillDir && options.auto ? reply.tools.some((t) => JSON.stringify(t.args).includes(`${skill}/SKILL.md`)) : undefined;
-		const cell: Cell = { unit, arm: name, run, date: new Date().toISOString().slice(0, 10), model: reply.model, skillRead, passed: checks.filter((c) => c.pass).length, total: checks.length, seconds: reply.seconds, tokens: reply.tokens, outputTokens: reply.outputTokens, turns: reply.turns, answer: reply.text.slice(0, 600), checks };
+		const skillPath = skillDir ? (options.auto ? readSkillPath(reply.tools, skill) : join(skillDir, "SKILL.md")) : undefined;
+		const skillRead = skillDir && options.auto ? Boolean(skillPath) : undefined;
+		const skillHash = skillDir && existsSync(skillDir) ? skillTreeHash(skillDir) : undefined;
+		const incomplete = isIncompleteRun(work, reply);
+		const cell: Cell = { unit, arm: name, run, date: new Date().toISOString().slice(0, 10), model: reply.model, skillRead, ...(skillPath ? { skillPath } : {}), ...(skillHash ? { skillHash } : {}), exitCode: reply.exitCode, ...(incomplete ? { incomplete: true } : {}), passed: checks.filter((c) => c.pass).length, total: checks.length, seconds: reply.seconds, tokens: reply.tokens, outputTokens: reply.outputTokens, turns: reply.turns, answer: reply.text.slice(0, 600), checks };
 		if (reply.error) cell.error = reply.error;
-		process.stdout.write(`CELL ${unit} ${name} #${run} ${cell.passed}/${cell.total} ${cell.seconds}s ${cell.tokens} tokens ${cell.model}${skillRead === undefined ? "" : ` skillRead=${skillRead}`}${reply.error ? ` (${reply.error})` : ""}\n`);
+		process.stdout.write(`CELL ${unit} ${name} #${run} ${cell.passed}/${cell.total} ${cell.seconds}s ${cell.tokens} tokens ${cell.model}${skillRead === undefined ? "" : ` skillRead=${skillRead}`}${incomplete ? " INCOMPLETE" : ""}${reply.error ? ` (${reply.error})` : ""}\n`);
 		return cell;
 	});
 }
