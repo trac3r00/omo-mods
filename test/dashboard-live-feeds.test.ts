@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { AgentFeeds, type AgentFeed } from "../src/modules/dashboard/feeds.ts";
 import { applyEntry, emptyView, SessionLogFollower } from "../src/modules/dashboard/log.ts";
 import type { SubagentView } from "../src/modules/dashboard/render.ts";
@@ -10,15 +10,8 @@ import { readDashboardConfig, writeDashboardConfig } from "../src/modules/dashbo
 import { openAgentMonitor } from "../src/modules/dashboard/monitor-tab.ts";
 import { JobBook } from "../src/modules/dashboard/jobs.ts";
 import { rosterDags } from "../src/modules/dashboard/dags.ts";
-import { mkdirSync } from "node:fs";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-live-feeds-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-live-feeds-");
 const task = (id: string, state: SubagentView["state"] = "running", updatedAt = 100): SubagentView =>
 	({ id, name: id, summary: "", state, depth: 1, sessions: ["owner"], updatedAt, startedAt: 50 });
 

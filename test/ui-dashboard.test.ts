@@ -1,7 +1,7 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, spyOn, test } from "bun:test";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { collectTasks, sessionTasks, taskFromRecord } from "../src/modules/activity/collect.ts";
 import { liveFromLog } from "../src/modules/activity/detail.ts";
 import { JobBook, jobFailed, jobKey, opensOwnTab } from "../src/modules/dashboard/jobs.ts";
@@ -18,13 +18,7 @@ import { Herdr } from "../src/shared/herdr.ts";
 import { Screen } from "../src/shared/screen.ts";
 
 const NOW = Date.parse("2026-10-01T04:00:00Z");
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function box(): string {
-	const dir = mkdtempSync(join(tmpdir(), "ui-dashboard-"));
-	dirs.push(dir);
-	return dir;
-}
+const box = useTempDir("ui-dashboard-");
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 const message = (value: unknown) => ({ type: "message", message: value });
 const strip = (lines: readonly string[]) => lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");

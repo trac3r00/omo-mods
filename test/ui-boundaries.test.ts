@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { importSetup } from "../src/modules/console/bundle.ts";
 import { consoleSection } from "../src/modules/console/section.ts";
 import { parseJsonc, readSetupState } from "../src/modules/console/state.ts";
@@ -13,13 +13,7 @@ import { readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/
 import { parseProbe, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
 import { consoleBudgetFor, parseAnthropicConsoleBilling, parseAnthropicConsoleKeySuffixes, readConsoleCache, refreshConsoleCache } from "../src/modules/usage/providers/console.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function box(): string {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "ui-boundaries-")));
-	dirs.push(dir);
-	return dir;
-}
+const box = useTempDir("ui-boundaries-", { real: true });
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7XcAAAAASUVORK5CYII=";
 const JPEG = Buffer.from([255, 216, 255, 224, 0, 16]).toString("base64");
 const frame = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`;

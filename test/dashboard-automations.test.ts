@@ -1,20 +1,14 @@
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { Hub } from "../src/hub/hub.ts";
 import controlModule from "../src/modules/control/index.ts";
 import { isDue, readTimer, timerPath, writeTimer } from "../src/modules/control/timer.ts";
 import { addAutomation, automationIntent, automationItems, cancelAutomation, finishAutomation, parseAutomationRequest, publishAutomations, type AutomationScope } from "../src/modules/dashboard/automations.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-automations-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-automations-");
 const NOW = new Date(2026, 10, 2, 9, 0, 0).getTime();
 function scope(): AutomationScope {
 	const agentDir = box();

@@ -1,18 +1,12 @@
 import type { ExtensionContext } from "@code-yeongyu/senpi";
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { readDashboardConfig, writeDashboardConfig } from "../src/modules/dashboard/config.ts";
 import { DashboardFooter, footerMode } from "../src/modules/dashboard/footer.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-footer-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-footer-");
 
 test("footer config persists overrides and uses hidden default only with installed app panels", () => {
 	const root = box();

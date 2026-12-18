@@ -1,17 +1,11 @@
 import type { ExtensionContext } from "@code-yeongyu/senpi";
-import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { handlePanelRequest, PanelRequests, THINKING_LEVELS } from "../src/modules/dashboard/requests.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-requests-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-requests-");
 
 function target() {
 	const selected: unknown[] = [];

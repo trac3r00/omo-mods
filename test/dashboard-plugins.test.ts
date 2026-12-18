@@ -1,17 +1,11 @@
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { configuredMcp, pluginsSnapshot, writePlugins } from "../src/modules/dashboard/plugins.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-plugins-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-plugins-");
 
 test("plugins snapshot publishes resource paths and available models without configuration secrets", () => {
 	const root = box();

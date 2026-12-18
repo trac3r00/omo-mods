@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import type { AgentActivity, TaskActivity, TaskState } from "../src/modules/activity/collect.ts";
 import { ControlRoom } from "../src/modules/activity/control-room.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, postMessage, takeReceipt, writeReceipt } from "../src/modules/dashboard/agent-inbox.ts";
@@ -9,13 +9,7 @@ import { applyEntry, emptyView, SessionLogFollower } from "../src/modules/dashbo
 import todoModule from "../src/modules/todo/index.ts";
 import { fixTodoInput, latestTodos, resolveReference } from "../src/modules/todo/resolve.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function box(): string {
-	const dir = mkdtempSync(join(tmpdir(), "ui-actions-"));
-	dirs.push(dir);
-	return dir;
-}
+const box = useTempDir("ui-actions-");
 const task = (id: string, state: TaskState): TaskActivity => ({ id, name: id, summary: id, state, updatedAt: 1, depth: 0, sessions: [] });
 const call = (id: string) => ({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id, name: "request_user_input", arguments: {
 	questions: [{ header: "fixture-header", question: "fixture-question", options: ["a", "b"] }],

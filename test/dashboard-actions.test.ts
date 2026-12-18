@@ -1,8 +1,8 @@
 import type { ExtensionUIContext } from "@code-yeongyu/senpi";
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { applyMcpRequest, McpQueue, parseMcpRequest } from "../src/modules/dashboard/mcp.ts";
 import { applyAgentRequest, parseAgentRequest, type AgentRequestDeps } from "../src/modules/dashboard/agent-requests.ts";
 import { routeTaskWidget } from "../src/modules/dashboard/task-widget.ts";
@@ -15,13 +15,7 @@ import { taskFromRecord } from "../src/modules/activity/collect.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { agentPaneCommand, readSlots } from "../src/modules/dashboard/config.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-actions-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-actions-");
 
 test("MCP add preserves unrelated config, backs up exact bytes and reloads only after the receipt", async () => {
 	const root = box();

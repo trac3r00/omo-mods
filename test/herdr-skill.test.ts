@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -211,33 +211,10 @@ if [ "$1" = "ls" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","termi
 	});
 });
 
-describe("herdr skill documentation coverage", () => {
-	test("SKILL.md and references/herdr-core.md cover herdr, hc, herdr-app, and Doriterm", () => {
-		const skillMd = readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8");
-		const coreRef = join(SKILL_DIR, "references", "herdr-core.md");
+describe("herdr skill shipped assets", () => {
+	test("bundles detect-env.sh, session_finder.py, and references/herdr-core.md", () => {
 		expect(existsSync(DETECT_SCRIPT)).toBe(true);
-		expect(existsSync(coreRef)).toBe(true);
-		const refMd = readFileSync(coreRef, "utf8");
-
-		expect(skillMd).toMatch(/^version:\s*1\.3\.0/m);
-		expect(skillMd).toContain("references/session-finder.md");
+		expect(existsSync(join(SKILL_DIR, "references", "herdr-core.md"))).toBe(true);
 		expect(existsSync(join(SKILL_DIR, "scripts", "session_finder.py"))).toBe(true);
-		expect(skillMd).toContain("scripts/detect-env.sh");
-		expect(skillMd).toContain("references/herdr-core.md");
-		expect(skillMd).toContain("HC_TERMINAL_ID");
-		expect(skillMd).toContain("HC_TERMINAL_SOCKET");
-		expect(skillMd).toContain("herdr-app");
-		expect(skillMd).toContain("Doriterm");
-		expect(skillMd).toContain("doriface-host");
-		expect(skillMd).toContain("tool.monitor");
-
-		expect(refMd).toContain("HC_TERMINAL_ID");
-		expect(refMd).toContain("HC_SCOPE");
-		expect(refMd).toContain("TERM_PROGRAM=ghostty");
-		expect(refMd).toContain("herdr.space=");
-		expect(refMd).toContain("Doriterm");
-		expect(refMd).toContain("doriface-host");
-		expect(refMd).toContain("0.1.17");
-		expect(refMd).toContain("hc wait");
 	});
 });

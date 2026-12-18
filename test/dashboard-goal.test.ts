@@ -1,16 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { followGoalHud, goalHudPath, readGoalHud, readHud, writeHud } from "../src/modules/dashboard/hud.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-goal-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-goal-");
 
 test("HUD publishes full native objectives and accounting in milliseconds, including spillover", () => {
 	const root = box();

@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { ASIDE_MARKERS, asideCompat, describeCompat, scanDaemon } from "../src/modules/aside/compat.ts";
 import asideModule from "../src/modules/aside/index.ts";
@@ -12,13 +12,7 @@ import { lastPage, readTranscript } from "../src/modules/chat/bridge.ts";
 import { Inbox, PresenceBoard } from "../src/modules/chat/presence.ts";
 import { imageFromDataUrl, projectCommands, projectEvent, projectMessage } from "../src/modules/chat/project.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function box(): string {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "ui-protocols-")));
-	dirs.push(dir);
-	return dir;
-}
+const box = useTempDir("ui-protocols-", { real: true });
 const answer: AssistantMessage = {
 	role: "assistant", api: "openai-completions", provider: "fixture", model: "model", stopReason: "toolUse", timestamp: 0,
 	usage: { ...ZERO_USAGE, input: 10, cacheRead: 20, cacheWrite: 5, output: 7, totalTokens: 42 },

@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDir } from "./tmp.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readBranch } from "../src/modules/dashboard/hud-extras.ts";
 import { emptyView } from "../src/modules/dashboard/log.ts";
 import { rosterAgents, rosterRunners, writeRoster } from "../src/modules/dashboard/roster.ts";
@@ -11,13 +11,7 @@ import { HEARTBEAT_MS } from "../src/modules/dashboard/config.ts";
 import { readSessionAccount } from "../src/modules/dashboard/hud.ts";
 import { sessionIdentityPath } from "../src/modules/usage/store.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function box(): string {
-	const root = mkdtempSync(join(tmpdir(), "dashboard-snapshots-"));
-	roots.push(root);
-	return root;
-}
+const box = useTempDir("dashboard-snapshots-");
 
 test("HUD account uses the model provider's session selection rather than its routing pin", () => {
 	const root = box();

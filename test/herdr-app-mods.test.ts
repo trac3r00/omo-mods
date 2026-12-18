@@ -120,8 +120,11 @@ test.each(["remote.js", "watch.js"])("every installed panel can resolve its own 
 	const machinesStore = written.indexOf(join("mods", "omo-machines", "store.js"));
 	expect(machinesStore).toBeGreaterThanOrEqual(0);
 	expect(machinesStore).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
-	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes(`from "./${name}"`));
-	expect(users.length).toBeGreaterThan(1);
+	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes(`from "./${name}"`)).sort();
+	const expected = name === "remote.js"
+		? ["omo-agent-view/main.js", "omo-agents/main.js", "omo-bots/session.js", "omo-changes/main.js", "omo-files/main.js", "omo-git/repo.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-runners/main.js", "omo-session/main.js", "omo-sidebar-agents/main.js"]
+		: ["omo-agent-view/main.js", "omo-agents/main.js", "omo-bots/session.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-session/main.js", "omo-sidebar-agents/main.js"];
+	expect(users).toEqual(expected.map(path => join("mods", path)));
 	for (const file of users) {
 		const copy = join(dirname(file), name);
 		expect(readFileSync(join(target, copy), "utf8")).toBe(shared);
