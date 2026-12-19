@@ -5,7 +5,7 @@ import { useTempDir } from "./tmp.ts";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { ASIDE_MARKERS, asideCompat, describeCompat, scanDaemon } from "../src/modules/aside/compat.ts";
 import asideModule from "../src/modules/aside/index.ts";
-import { conversationKey, decideDream, DREAM_VALVE_MS, requestKind } from "../src/modules/aside/handoff.ts";
+import { conversationKey, decideDream, DREAM_VALVE_MS, handoffAddendum, requestKind, RETURN_TOOL } from "../src/modules/aside/handoff.ts";
 import { handleMcp, within, writeMcpConfig, type McpDeps } from "../src/modules/aside/mcp.ts";
 import { AssistantCache, collectCompletion, encodeStream, parseChatRequest, toContext, ZERO_USAGE } from "../src/modules/aside/openai.ts";
 import { lastPage, readTranscript } from "../src/modules/chat/bridge.ts";
@@ -18,6 +18,12 @@ const answer: AssistantMessage = {
 	usage: { ...ZERO_USAGE, input: 10, cacheRead: 20, cacheWrite: 5, output: 7, totalTokens: 42 },
 	content: [{ type: "thinking", thinking: "private", thinkingSignature: "signature" }, { type: "text", text: "fixture-text" }, { type: "toolCall", id: "call1", name: "read", arguments: { path: "a.ts" } }],
 };
+
+test("Aside receives the terminal identity, handoff, ordered context and actual return tool", () => {
+	const info = { title: "chat-52", cwd: "/tmp/example-project", brief: "요청 18", recent: "first\nsecond" };
+	const instructions = handoffAddendum(info);
+	for (const value of [...Object.values(info), RETURN_TOOL]) expect(instructions).toContain(value);
+});
 
 test("OpenAI input parsing rejects invalid roles and translates image and tool history", () => {
 	for (const body of [{}, { messages: [{ role: "robot" }] }]) expect(() => parseChatRequest(body)).toThrow();

@@ -19,5 +19,5 @@
       "typebox": ["./.host/deps/typebox/build/index.d.mts"]
     }
   },
-  "include": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "bench/intelligence*.ts", "bench/gemini/*.ts", "bench/skills/*.ts", "bench/skills/exec/*.ts", "bench/skills/exec/*/grade.ts", "bench/skills/exec/*/*/grade.ts"]
+  "include": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "bench/intelligence*.ts", "bench/prompt-footprint.ts", "bench/gemini/*.ts", "bench/skills/*.ts", "bench/skills/exec/*.ts", "bench/skills/exec/*/grade.ts", "bench/skills/exec/*/*/grade.ts"]
 }
