@@ -1,4 +1,3 @@
-// Script the caller, not the tools. This measures transport overhead, never model quality.
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
