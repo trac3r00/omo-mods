@@ -56,7 +56,7 @@ Both Flash IDs accept no suffix, `-1214` or ` (1214)`. Fast also accepts the
 catalog spelling `deepseek-v4.1-flash-1214-fast`. Profile selection does not
 pin the provider's model revision.
 
-### 2026-12-19: OpenCode Go, OmO 5.1.154
+### 2026-12-19: OpenCode Go, OmO 5.1.154 (measured at `a28e08a`)
 
 With separate approval, `bun bench/intelligence.ts --quality-go --run --confirm-spend`
 ran 66 single-turn trials (11 decisions × 2 arms × 3 models). CPA listed
@@ -105,6 +105,14 @@ changed from `isError: false` to `true`. A Python tool result accessed with
 `bun test test/eval-errors.test.ts` also covers handled errors, cancellations
 and a subsequent successful watch. These are reproduction checks, not a
 measurement of the future failure rate.
+
+After the 66 trials, the three profiles were revised to distinguish operational
+failures from quota limits and safety checks. The new instruction stops the
+blocked action without authorizing exceptions. The live scores above do **not**
+measure this follow-up; no further subscription trials were authorized.
+The follow-up passed the ten-model offline preview. It added 276 bytes
+(69 estimated tokens) per Go profile: Ember 18,364, Flash 18,009 and Fast
+18,017 estimated tokens including the fixture.
 
 ## Where version 2 comes from
 
