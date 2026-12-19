@@ -122,7 +122,8 @@ function hooks(presets: Presets | undefined) {
 }
 
 const options = {
-	cwd: "/fixture", selectedTools: ["read"], toolSnippets: { read: "read fixture" },
+	cwd: "/fixture", selectedTools: ["read", "eval", "apply_patch"],
+	toolSnippets: { read: "read fixture", eval: "batch fixture", apply_patch: "edit fixture" },
 	promptGuidelines: ["Keep tool instructions"], contextFiles: [{ path: "/fixture/AGENTS.md", content: "PROJECT_RULE" }],
 	skills: [], appendSystemPrompt: "USER_APPEND",
 };
@@ -156,6 +157,10 @@ test("live OmO renderer preserves the suffix across preview, fallback, revert an
 		expect(result?.systemPrompt).not.toContain(core);
 		expect(result?.systemPrompt).toContain("Keep tool instructions");
 		expect(result?.systemPrompt).toContain("read fixture");
+		for (const snippet of [options.toolSnippets.eval, options.toolSnippets.apply_patch]) {
+			expect(switched?.systemPrompt.split(snippet)).toHaveLength(2);
+			expect(result?.systemPrompt.split(snippet)).toHaveLength(2);
+		}
 		expect(result?.systemPrompt.split("PROJECT_RULE")).toHaveLength(2);
 		expect(result?.systemPrompt.split("<omo-mods-intelligence ")).toHaveLength(2);
 		expect(await run("before_agent_start", { ...turn, preview: true })).toEqual(result);

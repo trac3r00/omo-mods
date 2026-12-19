@@ -38,6 +38,39 @@ restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
 
+## Version 11: batch by decision
+
+Use one `eval` for the evidence needed to make one decision. For example,
+read the entry point, callers and tests with `parallel()` and compare them
+in the cell. Keep results keyed by input. Check each tool's error flag and
+catch exceptions per item so a failed lookup cannot hide successful siblings.
+Return relevant findings and exact errors, not every successful file body.
+
+Group related edits in one standalone `apply_patch`. Verify the result before
+retrying a write. Batch independent checks, but wait for prerequisites such
+as a build before testing its output. Keep approvals and direct-only tools
+outside the cell. TX standard reinforces this workflow.
+
+This is model guidance, not a transport change. Three lookups in one cell
+still run three tools. The offline preview measures prompt size, not how
+often a model chooses to batch or how many provider requests it saves.
+
+### Offline transport check
+
+Run `bun bench/intelligence-batch.ts single` and
+`bun bench/intelligence-batch.ts bulk` on the same machine. Both launch
+OmO with a disposable home and a loopback server instead of a model.
+The server scripts three separate `eval` calls or one parallel `eval`.
+It checks the returned random file values before sending the final answer.
+The runner rejects extra requests, missing or failed calls and wrong answers.
+
+`requests` includes the final answer request. `bytes` counts request bodies,
+not headers, responses or tokens. `totalMs` runs from CLI launch to exit;
+`afterFirstRequestMs` starts when the server reads the first request.
+Neither measures inference time. These scripts force the strategy, so
+they cannot show whether a prompt changed model behavior. Never pool the
+results with model trials.
+
 ## Version 10: shorter defaults
 
 See [prompt footprint and fleet observations](prompt-footprint.md) for the

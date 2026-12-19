@@ -41,7 +41,7 @@ const MAX_CONNECTORS = 4;
  */
 export const DIRECTIVES: Record<TxTier, string> = {
 	quick: "Read only dependencies. Answer briefly or change directly and verify.",
-	standard: "Batch independent entry, caller and test reads in one eval. Follow local patterns; minimize edits. For 3+ steps close todos on evidence. Ask only for user decisions. Finish and report real-path proof.",
+	standard: "Batch entry, caller and test reads together; batch independent checks after edits. Follow local patterns; minimize edits. For 3+ steps close todos on evidence. Ask only for user decisions. Finish and report real-path proof.",
 	heavy: "Apply ultrawork in full; use the other skills for domain work.",
 };
 
