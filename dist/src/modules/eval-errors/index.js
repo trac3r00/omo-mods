@@ -1,6 +1,4 @@
 import { isRecord } from "../../shared/data.js";
-// A nested failure can be handled. Only recognize a registration rejection
-// returned verbatim as the entire response, never a log or a retried watch.
 function rejectedWatch(calls, output) {
     if (!Array.isArray(calls) || calls.length !== 1)
         return false;
@@ -17,7 +15,6 @@ export function evalErrorFlag(event) {
     const cells = event.details.cells;
     if (Array.isArray(cells) && cells.some((cell) => isRecord(cell) && cell.status === "cancelled"))
         return undefined;
-    // OmO can append a separate workspace-scan notice after the cell's output.
     const first = event.content?.[0];
     const output = first?.type === "text" ? first.text : "";
     let hint;

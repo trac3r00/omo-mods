@@ -40,7 +40,6 @@ export function compactTxSkills(payload: unknown): Record<string, unknown> | und
 		let next: unknown = content;
 		if (typeof content === "string") next = compact(content);
 		else if (Array.isArray(content)) {
-			// Providers may merge consecutive user turns into one list of text parts.
 			let parts: unknown[] | undefined;
 			for (const [j, part] of content.entries()) {
 				if (!isRecord(part) || typeof part.text !== "string" || part.thought) continue;

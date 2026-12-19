@@ -128,7 +128,6 @@ export async function routeRequest(input, catalog, classify, browsers) {
     const explicit = explicitSkills(request);
     let route;
     try {
-        // Explicit picks replace model picks below. Browser policy still needs the full inventory.
         const choices = explicit.length ? { ...catalog, skills: catalog.skills.filter(s => explicit.includes(s.name)) } : catalog;
         const raw = await classify(classifierPrompt(request, choices, history));
         const parsed = raw ? parseRoute(raw, catalog) : undefined;

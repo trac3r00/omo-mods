@@ -1,8 +1,6 @@
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@code-yeongyu/senpi";
 import { isRecord } from "../../shared/data.ts";
 
-// A nested failure can be handled. Only recognize a registration rejection
-// returned verbatim as the entire response, never a log or a retried watch.
 function rejectedWatch(calls: unknown, output: string): boolean {
 	if (!Array.isArray(calls) || calls.length !== 1) return false;
 	const call = calls[0];
@@ -18,7 +16,6 @@ export function evalErrorFlag(event: EvalResult): ToolResultEventResult | undefi
 	if (action !== undefined && action !== "run") return undefined;
 	const cells = event.details.cells;
 	if (Array.isArray(cells) && cells.some((cell) => isRecord(cell) && cell.status === "cancelled")) return undefined;
-	// OmO can append a separate workspace-scan notice after the cell's output.
 	const first = event.content?.[0];
 	const output = first?.type === "text" ? first.text : "";
 	let hint: string | undefined;

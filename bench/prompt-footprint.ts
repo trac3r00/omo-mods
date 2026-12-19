@@ -1,4 +1,3 @@
-// Offline, deterministic counts of the text owned by omo-mods. Not billed tokens.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { temporaryArtifactPrompt } from "../src/modules/artifacts/index.ts";
