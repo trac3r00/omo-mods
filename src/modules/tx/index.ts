@@ -12,6 +12,7 @@ import { routingSubject, sessionHistory, type HistoryMode, type Turn } from "./c
 import { detectTx, explicitSkills } from "./detect.ts";
 import { effort } from "./effort.ts";
 import { withTxHighlight } from "./highlight.ts";
+import { compactTxSkills } from "./skills.ts";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
 
 const CLASSIFY_TIMEOUT_MS = 10_000;
@@ -176,6 +177,7 @@ const label = (route: TxRoute): string => [
 
 export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
+	pi.on("before_provider_request", event => compactTxSkills(event.payload));
 
 	pi.on("input", async (event, ctx) => {
 		if (event.source !== "interactive" && event.source !== "rpc") return { action: "continue" };

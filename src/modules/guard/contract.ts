@@ -85,7 +85,7 @@ const EVENTS: readonly (readonly [event: string, feature: string, alsoBreaks?: r
 	["agent_end", "control", ["dashboard", "steering", "companion", "herdr", "tx"]],
 	["agent_settled", "control", ["chat", "notify", "companion"]],
 	["before_agent_start", "handoff", ["artifacts", "gemini", "intelligence"]],
-	["before_provider_request", "steering"],
+	["before_provider_request", "steering", ["tx"]],
 	["before_provider_headers", "usage"],
 	["context", "steering"],
 	["input", "control", ["steering", "tx"]],

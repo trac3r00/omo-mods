@@ -98,7 +98,7 @@ are not proof of actual delegation. The last-decision snapshots showed
 | Heavy | 31 | 42,591 | 1,836,971 | 656 → 396 |
 
 Heavy included 1,042,365 bytes of ultrawork alone. Keep the full contract
-and domain skills. No repeated skill bodies were observed; the double
+and domain skills. No duplicate skill names appeared within a single turn; the double
 `$ultrawork` prefix was reproduced separately with explicit heavy input.
 The envelope fixture counts native skill tokens before expansion, not bodies.
 The classifier fixture uses 20 repository skills, one category and one
@@ -135,3 +135,41 @@ with Node 22+ for each arm. Compare with `--min-gain 2` and the invariant
 Both byte MADs were zero. Factor 2.0155, 164 tests passed. Calibration
 detected duplicate artifact policy, delegation on quick work and lost Aside
 context. This verifies routing and rendering, not model adherence.
+
+## Heavy TX replay
+
+The same skill can recur across turns even when every individual turn is
+clean. At `before_provider_request`, TX compares complete native invocation
+blocks, including location, within the current payload only. A repeated Heavy
+block over 512 body characters retains its wrapper and a direction to reapply
+the earlier full text. The first copy, current request, images and original
+session entries stay intact. Unrecognized formats pass through unchanged.
+
+Replay grouped the 31 Heavy user messages above by session file in recorded
+order. The local implementation and a separate counter agreed on cms-mbp.
+The counter ran locally on bob-mini without transferring messages.
+
+| Host | Changed / Heavy | Original bytes | Replay bytes |
+| --- | ---: | ---: | ---: |
+| cms-mbp | 3 / 19 | 1,260,477 | 1,130,760 |
+| bob-mini | 7 / 12 | 696,878 | 420,883 |
+| Total | 10 / 31 | 1,957,355 | 1,551,643 |
+
+This 20.7% reduction is a replay scenario, **not** measured token savings.
+Real branches, history truncation and compaction can separate the copies.
+An offline OmO CLI using a loopback provider merged two fixture turns into one
+multipart user message. Both requests arrived; the full skill appeared twice
+without TX and once with it (serialized messages 33,560 → 30,604 characters).
+`bun test test/tx.test.ts` covers changed skills, paths, non-user messages,
+missing history, unchanged input, multipart messages and images.
+
+### Bop failure triage
+
+For the 789 flagged Bop Eval results above, classify only the first output
+line, not incidental strings in pasted logs. 204 began with an owner approval
+hold (82 recursive deletions, 37 Git resets, 36 unreadable commands/scripts,
+23 pre-push checks, 26 others); 16 were PR policy notices, 94 matched access
+errors, 42 were aborted and 433 remain outside those buckets. The latter
+include kernel state, shell parsing, command exits and Python/JS API mistakes.
+These are diagnostic labels, not an adjusted success rate. No permission
+checks were bypassed, failures suppressed or commands automatically retried.

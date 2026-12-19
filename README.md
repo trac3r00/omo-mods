@@ -288,6 +288,11 @@ OmO does, then hands the agent a routing brief:
   stays heavy. A long paste or question mark alone doesn't decide the tier. Thinking goes to low, medium or
   high for the turn and returns to your level afterwards; `"thinking": false` in `tx.json` turns that off.
 
+For Heavy TX, if the outgoing request already contains the same expanded skill
+at the same path, later matching invocations can refer to the full copy.
+TX never edits the saved transcript. A fresh or compacted context without
+that copy sends the full instructions again. See the [replay results](docs/prompt-footprint.md#heavy-tx-replay).
+
 **Session context.** `TX continue`, `TX ㄱㄱ` and references to earlier work can use the current branch before
 compaction. The original request still goes to OmO; the history is input to the router, not a second copy in your
 message. A bare continuation can reuse the last substantive user request even when the router is offline.

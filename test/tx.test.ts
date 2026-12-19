@@ -232,6 +232,47 @@ test("the editor rainbow marks exactly the TX that arms the message, merged with
 	expect(withTxHighlight(plain)).toBe(plain);
 });
 
+test("Heavy TX reuses only identical instructions still present in this provider request", () => {
+	const { pi, handlers } = fakePi();
+	txModule(pi as any);
+	const transform = handlers.get("before_provider_request")!;
+	const invoke = (body: string, task: string) =>
+		`The user explicitly invoked the "ultrawork" skill. Follow the instructions in <skill-instruction> as binding for this request, while respecting higher-priority instructions.\n\n<skill-instruction name="ultrawork" location="/skills/ultrawork/SKILL.md">\n${body}\n</skill-instruction>\n\n<user-request>\n${task}\n<tx-mode tier="heavy" route="no skill">\nwork\n</tx-mode>\n</user-request>`;
+	const rules = "Check the actual output. ".repeat(100);
+	const first = { role: "user", content: invoke(rules, "first") };
+	const second = { role: "user", content: invoke(rules, "second") };
+	const run = (payload: object) => transform({ payload }, {}) ?? payload;
+	const payload = { messages: [first, second], tools: ["sentinel"] };
+	const result = run(payload) as typeof payload;
+	expect(result.messages[0]).toEqual(first);
+	expect(result.tools).toEqual(payload.tools);
+	expect(result.messages[1]!.content).not.toContain(rules);
+	expect(result.messages[1]!.content).toEndWith(second.content.slice(second.content.indexOf("<user-request>")));
+	expect(second.content).toContain(rules);
+	const merged = { messages: [{ role: "user", content: [first, second].map(m => ({ type: "text", text: m.content })) }] };
+	const sent = run(merged) as typeof merged;
+	expect(sent.messages[0]!.content[0]!.text).toBe(first.content);
+	expect(sent.messages[0]!.content[1]!.text).not.toContain(rules);
+	for (const messages of [[second], [{ ...first, role: "assistant" }, second],
+		[first, { ...second, content: invoke(`${rules}changed`, "second") }],
+		[first, { ...second, content: second.content.replace('tier="heavy"', 'tier="standard"') }],
+		[first, { ...second, content: second.content.replace("/skills/", "/other/") }]]) {
+		const input = { messages };
+		expect(run(input)).toBe(input);
+	}
+	for (const key of ["input", "contents", "messages"]) {
+		const field = key === "contents" ? "parts" : "content";
+		const input = { [key]: [first, second].map(m => ({ role: m.role, [field]: [
+			{ type: key === "input" ? "input_text" : "text", text: m.content }, { type: "image", data: "keep" },
+		] })) };
+		const changed = run(input) as typeof input;
+		const block = changed[key]![1]![field]![0]!;
+		if (typeof block === "string" || !block.text) throw new Error("missing user text");
+		expect(block.text).not.toContain(rules);
+		expect(changed[key]![1]![field]![1]).toEqual(input[key]![1]![field]![1]);
+	}
+});
+
 test("session start swaps in an editor with the TX rainbow, keeping an editor another extension set, and skips headless runs", async () => {
 	const { pi, ctx, handlers } = fakePi();
 	txModule(pi as any, undefined, async () => undefined);

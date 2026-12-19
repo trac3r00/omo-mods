@@ -9,6 +9,7 @@ import { routingSubject, sessionHistory } from "./context.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { effort } from "./effort.js";
 import { withTxHighlight } from "./highlight.js";
+import { compactTxSkills } from "./skills.js";
 import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING } from "./route.js";
 const CLASSIFY_TIMEOUT_MS = 10_000;
 /** Small-model names as whole id parts, so "gemini" never reads as "mini". */
@@ -168,6 +169,7 @@ const label = (route) => [
 ].join(" · ");
 export default function txModule(pi, _hub, classify) {
     let restore;
+    pi.on("before_provider_request", event => compactTxSkills(event.payload));
     pi.on("input", async (event, ctx) => {
         if (event.source !== "interactive" && event.source !== "rpc")
             return { action: "continue" };
