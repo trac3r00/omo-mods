@@ -112,6 +112,23 @@ test("the composed message loads every chosen skill, ultrawork first only for he
 	expect(explicit.startsWith("$notes find it\n")).toBe(true);
 });
 
+test("explicit skills scope the classifier without dropping the user's task or delegation options", async () => {
+	let sent = "";
+	const request = "$ultrawork $notes audit the migration";
+	const result = await routeRequest(request, CATALOG, async prompt => {
+		sent = prompt;
+		return JSON.stringify({ tier: "heavy", skills: ["max-build"], delegation: [{ part: "trace", category: "deep" }] });
+	});
+	expect(sent).not.toContain(SKILLS[0]!.description);
+	expect(sent).toContain(SKILLS.find(s => s.name === "notes")!.description);
+	expect(sent).toContain(JSON.stringify(request));
+	expect(sent).toContain("deep: Deep lane");
+	expect(result.delegation).toHaveLength(1);
+	const body = composeMessage(request, result, explicitSkills(request));
+	expect(body.split("\n")[0]).toBe(request);
+	expect(body).not.toContain("$max-build");
+});
+
 test("routing falls back to rules when the classifier fails, and a skill the user named wins", async () => {
 	expect(await routeRequest("테스트가 너무 느려", CATALOG, async () => { throw new Error("offline"); })).toMatchObject({ via: "rules" });
 	expect(await routeRequest("QA this release", CATALOG, async () => "I think max-qa")).toMatchObject({ skills: [{ name: "max-qa" }], via: "rules" });
