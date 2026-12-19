@@ -38,3 +38,31 @@ test("the module answers OmO's tool_result event with the corrected flag", async
 	expect([...handlers.keys()]).toEqual(["tool_result"]);
 	expect(await handlers.get("tool_result")?.(evalResult({ language: "js", code: "throw 1" }, details("error", { isError: true })))).toEqual({ isError: true });
 });
+
+test.each(["Invalid monitor filter regex: [ERR_", 'Validation failed for tool "monitor":\n  - action: invalid'])("a rejected registration cannot look like a started watch: %s", (error) => {
+	const call = { name: "monitor", ok: false, error, args: { command: "private-command", filter: "[ERR_" } };
+	const event = evalResult({ language: "js" }, details("complete", { toolCalls: [call] }));
+	event.content = [{ type: "text", text: error }, { type: "text", text: "workspace scan notice" }];
+	const result = evalErrorFlag(event);
+	expect(result?.isError).toBe(true);
+	expect(result?.content?.slice(0, 2)).toEqual(event.content);
+	expect(JSON.stringify(result?.content)).not.toContain("private-command");
+	const recovered = evalResult({}, details("complete", { toolCalls: [call, { name: "monitor", ok: true }] }));
+	recovered.content = event.content;
+	expect(evalErrorFlag(recovered)).toBeUndefined();
+	event.content = [{ type: "text", text: "Handled invalid filter locally" }];
+	expect(evalErrorFlag(event)).toBeUndefined();
+});
+
+test("Python tool result access failures retain the diagnostic and give a usable dictionary lookup", () => {
+	const error = "'dict' object has no attribute 'text'";
+	const py = evalResult({ language: "py", code: "print(tool.bash(command='private-command').text)" }, details("error", { isError: true }, "py"), true);
+	py.content = [{ type: "text", text: error }];
+	const result = evalErrorFlag(py);
+	expect(result?.content?.[0]).toEqual(py.content[0]);
+	expect(result?.content?.[1]).toMatchObject({ type: "text", text: expect.stringContaining('["text"]') });
+	expect(JSON.stringify(result)).not.toContain("private-command");
+	const unrelated = evalResult({ language: "py", code: "print({}.text)" }, py.details as Record<string, unknown>, true);
+	unrelated.content = py.content;
+	expect(evalErrorFlag(unrelated)).toBeUndefined();
+});
