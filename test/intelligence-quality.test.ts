@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assess, cases, compare, type Outcome } from "../bench/intelligence-quality.ts";
 
-test.each(["--run", "--run --confirm-spend"])("quality requires separate confirmation flags, rejects %s as one argument", arg => {
+test.each([
+	["--quality", "--run"], ["--quality", "--run --confirm-spend"],
+	["--quality-go", "--run"], ["--quality-go", "--run --confirm-spend"],
+] as const)("%s requires separate confirmation flags, rejects %s as one argument", (mode, arg) => {
 	const home = mkdtempSync(join(tmpdir(), "quality-no-spend-"));
 	try {
-		const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bench/intelligence.ts"), "--quality", arg], {
+		const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bench/intelligence.ts"), mode, arg], {
 			env: { PATH: "", HOME: home, TMPDIR: home },
 		});
 		expect(result.exitCode).toBe(2);

@@ -57,6 +57,19 @@ test("profiles follow provider aliases and reject neighboring versions", () => {
 	expect(profileFor(undefined)).toBeUndefined();
 });
 
+test("Ember and Flash 1214 aliases select only the requested variant", () => {
+	expect(profileFor({ id: "meta/Muse-Ember-1.1" })).toBe("muse-ember-1.1");
+	expect(profileFor({ id: "deepseek-ai/DeepSeek-V4.1-Flash-1214-Fast" })).toBe("deepseek-v4.1-flash-fast");
+	for (const id of ["deepseek-v4.1-flash", "deepseek-v4.1-flash-fast"] as const) {
+		expect(profileFor({ id: `proxy/${id} (1214)` })).toBe(id);
+		expect(profileFor({ id: "proxy", upstreamModelId: `${id}-1214` })).toBe(id);
+		expect(profileFor({ id: `${id}-1017` })).toBeUndefined();
+	}
+	for (const id of ["muse-ember-1.10", "deepseek-v4.1-flash-ultrafast", "deepseek-v4.1-flash-fastest"]) {
+		expect(profileFor({ id })).toBeUndefined();
+	}
+});
+
 test("common and per-model Markdown replace only their own layers on reload", () => {
 	const dir = directory();
 	const defaults = loadProfiles(dir);
@@ -119,7 +132,11 @@ test("live OmO renderer preserves the suffix across preview, fallback, revert an
 	const native: Presets = await import(path);
 	const run = hooks(native);
 	let previous = "unrelated previous prompt";
-	for (const [id, source] of [["claude-opus-5-5", "set"], ["gpt-6.3-astra", "fallback"], ["gemini-4-neon", "fallback"], ["claude-opus-5-5", "fallback-revert"]] as const) {
+	for (const [id, source] of [
+		["claude-opus-5-5", "set"], ["gpt-6.3-astra", "fallback"], ["gemini-4-neon", "fallback"],
+		["muse-ember-1.1", "fallback"], ["deepseek-v4.1-flash", "fallback"],
+		["deepseek-v4.1-flash-fast", "fallback"], ["claude-opus-5-5", "fallback-revert"],
+	] as const) {
 		const model = { id };
 		const event = { model, systemPromptOptions: options, systemPrompt: previous, source };
 		const switched = await run("model_select", event);

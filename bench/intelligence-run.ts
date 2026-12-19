@@ -86,7 +86,7 @@ export async function runQuality(models: readonly string[], args: string[]): Pro
 	}
 	const local = args.length === 1 && args[0] === "--smoke";
 	if (!local && !(args.length === 2 && args[0] === "--run" && args[1] === "--confirm-spend")) {
-		console.error("Use --quality --calibrate | --smoke | --run --confirm-spend (30 live tasks)");
+		console.error(`Use --calibrate | --smoke | --run --confirm-spend (${models.length * cases.length * 2} live tasks)`);
 		return 2;
 	}
 	const dir = mkdtempSync(join(tmpdir(), "intent-bench-"));
@@ -104,7 +104,11 @@ export async function runQuality(models: readonly string[], args: string[]): Pro
 			const rows = [];
 			for (const [i, scenario] of cases.entries()) {
 				const order: Arm[] = i % 2 ? ["intelligence", "native"] : ["native", "intelligence"];
-				for (const arm of order) rows.push(await trial(dir, model, arm, scenario, local));
+				for (const arm of order) {
+					const row = await trial(dir, model, arm, scenario, local);
+					rows.push(row);
+					if (!local) console.error(`Trial ${row.model} ${row.id} ${arm}: ${row.pass ? "pass" : "fail"} ${row.ms}ms ${row.tokens ?? "unknown"} tokens`);
+				}
 			}
 			const result = compare(rows);
 			if (local) {

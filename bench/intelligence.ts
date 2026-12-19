@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { MODULE_INFO } from "../src/modules/registry.ts";
 
 const models = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.3-astra", "gemini-4-neon"];
+const goModels = ["muse-ember-1.1", "deepseek-v4.1-flash", "deepseek-v4.1-flash-fast"];
 const tag = "INTELLIGENCE_PREVIEW:";
 
 /** Loaded last in the disposable session. Inspect the actual prompt without printing its contents. */
@@ -21,7 +22,7 @@ export default function observe(pi: ExtensionAPI): void {
 	}, { previewSafe: true });
 }
 
-async function preview(root: string, model: string, enabled: boolean) {
+async function preview(root: string, model: string, enabled: boolean, expected = model) {
 	const agent = join(root, "agent");
 	const modules = join(agent, "omo-mods");
 	const keep = new Set(["artifacts", "handoff", ...(enabled ? ["intelligence", "gemini"] : [])]);
@@ -42,7 +43,7 @@ async function preview(root: string, model: string, enabled: boolean) {
 	const line = err.split("\n").find(line => line.startsWith(tag));
 	if (code || !line) throw new Error(`${model}: preview failed (${code}) ${err.slice(-800)}`);
 	const seen = JSON.parse(line.slice(tag.length));
-	if (seen.model !== (enabled ? model : undefined) || seen.cores !== Number(enabled) || seen.legacy ||
+	if (seen.model !== (enabled ? expected : undefined) || seen.cores !== Number(enabled) || seen.legacy ||
 		seen.append !== 1 || seen.workstation !== 1 || seen.skill !== 1 || seen.tools !== 1) {
 		throw new Error(`${model} enabled=${enabled}: ${line}`);
 	}
@@ -50,13 +51,15 @@ async function preview(root: string, model: string, enabled: boolean) {
 	return total;
 }
 
-if (import.meta.main && process.argv[2] === "--quality") {
+if (import.meta.main && (process.argv[2] === "--quality" || process.argv[2] === "--quality-go")) {
 	const { runQuality } = await import("./intelligence-run.ts");
-	process.exitCode = await runQuality(models, process.argv.slice(3));
+	const selected = process.argv[2] === "--quality-go" ? goModels.map(id => `opencode-go/${id}`) : models;
+	process.exitCode = await runQuality(selected, process.argv.slice(3));
 } else if (import.meta.main) {
 	const root = mkdtempSync(join(tmpdir(), "omo-intelligence-"));
 	try {
-		const previewModels = [...models, "codex"];
+		const baseline = process.argv[2] === "--baseline";
+		const previewModels = baseline ? goModels : [...models, "codex", ...goModels];
 		mkdirSync(join(root, "agent/omo-mods"), { recursive: true });
 		mkdirSync(join(root, "fixture"));
 		writeFileSync(join(root, "fixture/SKILL.md"), "---\nname: fixture\ndescription: INTELLIGENCE_SKILL_FIXTURE\n---\nRead only.\n");
@@ -65,7 +68,7 @@ if (import.meta.main && process.argv[2] === "--quality") {
 		} } }));
 		for (const model of previewModels) {
 			const native = await preview(root, model, false);
-			const intelligence = await preview(root, model, true);
+			const intelligence = await preview(root, model, true, baseline ? "common" : model);
 			console.log(JSON.stringify({ model, native, intelligence, savedBytes: native.bytes - intelligence.bytes }));
 		}
 	} finally {

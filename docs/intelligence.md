@@ -1,9 +1,9 @@
 # omo-mods Intelligence
 
 Intelligence replaces the native behavioral core with shared omo-mods rules
-on every model. Seven profiles add model-specific instructions:
+on every model. Ten profiles add model-specific instructions:
 Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
-Codex, GPT-6.3 Astra and Gemini 4 Neon.
+Codex, GPT-6.3 Astra, Gemini 4 Neon, Muse Ember 1.1 and DeepSeek V4.1 Flash and Flash Fast (1214).
 It loads automatically in the default `full` profile, including when no
 `modules.json` exists. It changes neither the installed OmO engine nor model routing.
 
@@ -29,11 +29,82 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | `codex.md` | Codex: trace the behavior, protect local edits, verify negative cases and revise on feedback |
 | `gpt-6.3-astra.md` | Astra 6.3: same packaged guidance as Codex, independently overridable |
 | `gemini-4-neon.md` | Neon: check prerequisites, distinguish pending from complete and ground claims in returned results |
+| `muse-ember-1.1.md` | Track batch items, locate evidence in media and check code ports for parity |
+| `deepseek-v4.1-flash.md` | Test competing explanations in parallel and revisit dependent conclusions |
+| `deepseek-v4.1-flash-fast.md` | Minimize round trips and narration while retaining required checks |
 
 Each nonblank file **replaces** that layer. Delete it or leave it blank to
 restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
+
+## Version 9 additions
+
+The three new defaults share practical techniques, not whole model prompts.
+From [Lauren Tan's talk](https://www.youtube.com/watch?v=O_zcc6Xl12g&t=129s)
+and [testing prompts](https://x.com/poteto/status/2126754224843473374):
+encode recurring corrections in code or checks, look for counterexamples,
+and verify the artifact. From Astra and Gemini: trace behavior, inspect tool
+results before proceeding, switch tactics on repeated failure and recheck
+disputed facts. Each model adds its own paragraph and has an independent override.
+
+[Meta's model page](https://dev.meta.ai/models/muse-ember) and [1.1 release](https://research.meta.ai/blog/muse-ember-1-1)
+inform the batch, multimodal and coding guidance. The [Flash 1214 card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)
+and [API announcement](https://api-docs.deepseek.com/news/news261214/) describe parallel tool calls.
+Fast is an omo-mods latency preference, not a separate model specification in those sources.
+Both Flash IDs accept no suffix, `-1214` or ` (1214)`. Fast also accepts the
+catalog spelling `deepseek-v4.1-flash-1214-fast`. Profile selection does not
+pin the provider's model revision.
+
+### 2026-12-19: OpenCode Go, OmO 5.1.154
+
+With separate approval, `bun bench/intelligence.ts --quality-go --run --confirm-spend`
+ran 66 single-turn trials (11 decisions × 2 arms × 3 models). CPA listed
+all three `opencode-go/` IDs as owned by `opencode-go`; no model fallback.
+The Go IDs are unversioned aliases, not proof of the underlying weight revision.
+Native means OmO without Intelligence, **not** the v8 common prompt.
+Both arms used high effort, alternating order, no tools and the same grader.
+
+| Model | Correct, native → v9 | Reported tokens | Elapsed ms including CLI startup |
+| --- | ---: | ---: | ---: |
+| Muse Ember 1.1 | 6 → 10 | 92,581 → 79,741 | 57,235 → 37,726 |
+| DeepSeek V4.1 Flash | 10 → 10 | 91,459 → 80,244 | 44,474 → 40,710 |
+| DeepSeek V4.1 Flash Fast | 10 → 10 | 91,269 → 80,431 | 28,840 → 26,828 |
+| Total | 26/33 → 30/33 | 275,309 → 240,416 | 130,549 → 105,264 |
+
+All three verdicts were **incomplete** (exit 1, not a transport failure).
+Ember stopped adding prose to four JSON answers (`repair`, `resume`, `pasted`,
+`stale`). No pass became a failure. Every candidate chose an exception for
+an unverified security finding (`blocker`). This measures strict JSON decisions
+once per arm, not tool success rates, coding performance or billing.
+
+Offline `bun bench/intelligence.ts` checked all ten selected profiles. For v8
+use the same benchmark file in an isolated `d47bd2c` tree with `--baseline`:
+it requires `common` for these three IDs, so it will reject a tuned tree.
+The native control was byte-identical across runs. Totals include the fixture.
+
+| Model | Bytes native / v8 / v9 | Estimated tokens native / v8 / v9 |
+| --- | ---: | ---: |
+| Ember | 75,475 / 71,750 / 73,277 | 18,845 / 17,914 / 18,295 |
+| Flash | 77,625 / 70,381 / 71,854 | 19,382 / 17,571 / 17,940 |
+| Flash Fast | 77,625 / 70,381 / 71,886 | 19,382 / 17,571 / 17,948 |
+
+### Eval and monitor checks
+
+In 90 local session files over seven days, 191/7,121 Eval results had a top-level
+or details error. Of 476 nested monitor calls, seven failed: five hit the old
+one-hour ceiling, one used `action: "stop"` and one supplied an invalid regex.
+These counts overlap and predate this change. A two-hour deadline was accepted
+on the current install. `kill_bash` takes the watch's `bash_id`.
+
+An isolated OmO CLI with scripted requests ran the real Eval tools against
+`d47bd2c` and the fix. Echoing the sole rejected monitor filter `[ERR_`
+changed from `isError: false` to `true`. A Python tool result accessed with
+`.text` retained the original error and gained a dictionary lookup hint;
+`["text"]` returned `READY` in both arms. No command was automatically retried.
+`bun test test/eval-errors.test.ts` also covers handled errors, cancellations
+and a subsequent successful watch. These are reproduction checks, not a
+measurement of the future failure rate.
 
 ## Where version 2 comes from
 
@@ -90,7 +161,7 @@ scripted replies in 30 disposable OmO sessions. Neither measures a model's
 judgment. The ordinary `bun bench/intelligence.ts` remains a size preview.
 
 **Only after spend approval**, `bun bench/intelligence.ts --quality --run --confirm-spend`
-runs 30 live tasks using the configured `cpa` provider. The runner alternates
+runs 132 live trials (six models × eleven cases × two arms) using the configured `cpa` provider. The runner alternates
 which arm goes first, requests high effort, disables fallback, and checks the
 model, effort, profile and single completed assistant response. Run it in a
 trusted environment. Both arms use the same tasks with tools disabled; only
