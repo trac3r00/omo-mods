@@ -38,6 +38,13 @@ restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
 
+## Version 10: shorter defaults
+
+See [prompt footprint and fleet observations](prompt-footprint.md) for the
+per-model and TX comparison. Version 10 keeps the v9 safety follow-up, moves
+quota-reset guidance into the common layer and leaves user overrides intact.
+The v9 live trials below are historical, not a quality result for v10.
+
 ## Version 9 additions
 
 The three new defaults share practical techniques, not whole model prompts.

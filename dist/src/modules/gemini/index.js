@@ -5,12 +5,9 @@ const MARKER = "<omo-mods-gemini>";
 // it: Gemini 4 spends thinking tokens on rules that conflict and tends to follow the older one. A role, an output
 // format, or "ask every question before starting" would conflict, so they are left out.
 const NOTES = {
-    hydrogen: `- State a command, build or test result only when its output is in this conversation. For anything you did not run or did not see, write "not verified".
-- When the user limits a request to one step, that step is the stop condition. Finish it and stop: do not start the next step, and do not answer a question you asked the user.`,
-    neon: `- When the user pushes back, recheck your reasoning against what they said. If they gave no fact you missed, keep your assessment and say why. If they did, change only the part that fact affects and name the fact. Keeping an assessment is not refusing: the work is still done the user's way.
-- Before changing one part of a plan, check the change against the constraints already stated, and say what it keeps and what it drops.`,
-    carbon: `- Before long work, name the check that will prove the result (a test, a script or a command) and run it once to record the starting state. Work until that check passes.
-- End every turn with a written answer, even when the work is unfinished: what is done, the evidence for it, and what is left. A long run that ends without an answer has failed.`,
+    hydrogen: `Say "not verified" unless you ran the check and saw its output here. Stop at the requested step. Never answer for the user.`,
+    neon: `Recheck objections. Name any missed fact and revise only affected claims; otherwise explain your position and still follow the user's direction. Check plan changes against constraints; state what's kept or dropped.`,
+    carbon: `Before long work name and run a baseline check. Work until it passes. End each turn, even unfinished, with results, evidence and remaining work.`,
 };
 /** Matches the model under any provider's spelling (`agy/gemini-4-carbon`, `google/gemini-4-neon`, `gemini-4-neon-fast`). */
 export function geminiVariant(model) {
@@ -21,8 +18,7 @@ export function geminiPrompt(systemPrompt, model) {
     const variant = geminiVariant(model);
     if (!variant || systemPrompt.includes(MARKER))
         return systemPrompt;
-    const name = `${variant[0]?.toUpperCase()}${variant.slice(1)}`;
-    return `${systemPrompt}\n\n${MARKER}\nNotes for Gemini 4 ${name}. They sharpen the rules above and never replace them.\n${NOTES[variant]}\n</omo-mods-gemini>`;
+    return `${systemPrompt}\n\n${MARKER}\nSupplement only: ${NOTES[variant]}\n</omo-mods-gemini>`;
 }
 /**
  * What OmO prints as "optimized system prompt applied" on a switch to one of these models. The engine announces a

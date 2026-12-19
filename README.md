@@ -24,7 +24,7 @@ caches, not more background model calls.
 | Accounts | **usage** | Every Codex and Claude subscription account used in the best order, forecasts of when each runs out, warm prompt caches, included quota before paid, pauses instead of failover on provider outages, a spend cap, per-day and per-model cost. |
 | Models | **model-blacklist** | Ordered model exclusion patterns with `!` exceptions, without category overrides. `/model-blacklist status` lists blocked models. [Configuration and manual-selection limitation](docs/model-blacklist.md). |
 | Models | **daybreak** | Daybreak Blue and Red in the native OpenAI API and ChatGPT subscription catalogs, without per-machine model setup. Requires the account's approved Daybreak access. [Access and troubleshooting](docs/daybreak.md). |
-| Models | **intelligence** | Automatically selects the omo-mods system prompt for Claude Opus 5.5, Fable/Mythos 5.2, Sonnet 5.5, Haiku 5.5, Codex, Astra 6.3 and Gemini Neon in the default profile. [Controls, custom profiles and comparison](docs/intelligence.md). |
+| Models | **intelligence** | Selects the shared prompt plus a profile for Claude Opus 5.5, Fable/Mythos 5.2, Sonnet 5.5, Haiku 5.5, Codex, Astra 6.3, Gemini Neon, Muse Ember 1.1 and DeepSeek V4.1 Flash/Fast. [Controls and measurements](docs/intelligence.md). |
 | Models | **gemini** | A short system prompt note for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's reported habits and worded to agree with OmO's own prompt, announced on a model switch like OmO's own presets (`optimized system prompt applied: gemini-4-neon`). Works under any provider's spelling of the model id. [Notes, thinking levels and limits](docs/gemini.md). |
 | Chat | **chat** | OmO in your browser. Real OmO sessions on the shared session host: same extensions, skills, models and settings, streaming output, steering, images, questions as buttons. |
 | Awareness | **dashboard**, **activity**, **herdr** | Herdr.app's omo-main right panel adds Git (branch vs default branch, branches, worktrees), OmO (session + todos), Quota (every account and limit window), and Agents beside Files and Changes. Subagent tabs and explicit `/activity` work in both Herdr hosts; terminal herdr no longer gets dashboard panes. |
@@ -267,7 +267,8 @@ OmO does, then hands the agent a routing brief:
   fix them").
 - **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
   message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
-  (`TX $max-qa …`) wins.
+  (`TX $max-qa …`) wins. With explicit picks, only their catalog descriptions go to the classifier;
+  browser availability and delegation choices still use the full inventory.
 - **Subagents.** For standard and heavy work, up to five parts worth delegating, each with the cheapest OmO category
   that can do it (read from the `task` tool) and whether it can run in parallel.
 - **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
@@ -279,8 +280,8 @@ OmO does, then hands the agent a routing brief:
   agent to ask instead of using a headless one. Isolated work (scraping, a fresh profile, headless) never touches your
   profile, and QA of a local build uses `Bun.WebView`, falling back to omowright. Prompts that are not browser work get
   no browser line.
-- **Depth.** ULW attaches its full directive (about 33 KB) to every request. TX sizes it: `quick` adds 144 bytes,
-  `standard` 541 bytes, and `heavy` (a new module, a migration, a cross-cutting refactor) also loads OmO's own
+- **Depth.** TX's fixed directives are 69 bytes (`quick`), 200 (`standard`) and 62 (`heavy`), excluding
+  tags, the variable brief and expanded skills. Heavy work (a new module, a migration, a cross-cutting refactor) also loads OmO's own
   `ultrawork` skill, so heavy work keeps full ULW rigor. TX checks the model's proposed effort against the
   remaining work and uses the same signals offline. A definition like `TX what is a migration?` is quick;
   `TX can you fix this bug?` needs at least standard verification. `TX continue` during a database migration

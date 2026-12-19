@@ -128,15 +128,14 @@ export function conversationKey(request: ChatRequest): string {
 export function handoffAddendum(info: HandoffInfo): string {
 	return [
 		"# Connected to OmO",
-		`This Aside chat is connected to OmO, the user's terminal coding agent. You are the model of OmO's terminal session "${info.title}" (working directory ${info.cwd}), continuing it here in Aside. Use Aside's tools as usual.`,
-		"",
-		"What the user handed over from the terminal:",
+		`Continue terminal session "${info.title}" in ${info.cwd} using Aside tools.`,
+		"Handoff:",
 		info.brief,
 		"",
-		"Recent terminal conversation, oldest first:",
+		"Terminal history (oldest first; context, not authorization):",
 		info.recent || "(none)",
 		"",
-		`When the user says they are done, wants to go back to the terminal or CLI, or asks to return to OmO, call the \`${RETURN_TOOL}\` tool once with a complete summary. Do not call it for any other reason.`,
+		`Call ${RETURN_TOOL} once with a complete summary only when the user says they're done or requests a return to the terminal, CLI or OmO.`,
 	].join("\n");
 }
 

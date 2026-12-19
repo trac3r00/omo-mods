@@ -12,6 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Intelligence v10 shortens shared and per-model instructions, Gemini notes,
+  artifact cleanup and Aside handoff guidance. TX sends only named skills'
+  descriptions for explicit picks and avoids adding a second `$ultrawork`.
+  [Offline footprint and session analysis](docs/prompt-footprint.md).
 - Intelligence v7 revises Claude, Codex/Astra and Gemini Neon guidance for follow-ups,
   tool results and verification. Explicit Codex model IDs now support `codex.md`.
 - TX can use recent turns or the active session branch across compaction. Set `context`
@@ -73,7 +77,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 - **TX keyword (`tx` module), a smarter ultrawork.** Write `TX` anywhere in a message and omo-mods reads it first
   and gives the agent a routing brief: the intent, up to three installed skills (loaded natively as `$skill` tokens),
   a delegation draft with OmO categories for standard and heavy work, and the MCP servers or tool groups to use. Guidance
-  is sized to the task instead of ULW's fixed 33 KB directive: `quick` adds 144 bytes, `standard` 541 bytes, and
+  is sized to the task: fixed directives are 69 bytes for `quick`, 200 for `standard`, and 62 for `heavy`.
   `heavy` also loads OmO's own `ultrawork` skill. Thinking is set for the turn and restored afterwards. The router
   is a small model on the session's own provider with refusal fallback down to the session model, then keyword rules;
   `tx/last.json` records each decision. `TX` must be upper case and stand alone; code, paths, links, `tx`, `TX_ID`
