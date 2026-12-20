@@ -179,3 +179,94 @@ test("a Windows machine is read natively and probed once through bun.exe when sh
 	expect(calls).toEqual([{ cmd: "sh", on: "desktop" }, { cmd: "bun.exe", on: "desktop" }]);
 	expect(panel.host("desktop").statuses).toHaveLength(1);
 });
+
+test("runners panel filters live/issues, searches, expands/collapses, copies SSH and triggers per-host retry", async () => {
+	const r1 = runner("omo-runner-01", "10.10.0.181", { vmid: 181 } as Partial<Runner>);
+	const r2 = runner("omo-runner-02", "10.10.0.182", { vmid: 182 } as Partial<Runner>);
+	const now = Date.UTC(2026, 11, 20, 14, 0, 0);
+	const drawn: string[] = [];
+	const clicks = new Map<string, (e: unknown, cx: unknown) => void>();
+	const copied: string[] = [];
+	const probed: (string | null)[] = [];
+	let lastId = "";
+	const chain: unknown = new Proxy(() => {}, {
+		get: (_t, key) => (key === "then" ? undefined : (...args: unknown[]) => {
+			if (key === "id") lastId = String(args[0]);
+			if (key === "on_click" && typeof args[0] === "function") clicks.set(lastId, args[0] as (e: unknown, cx: unknown) => void);
+			if (key === "when" && args[0] && typeof args[1] === "function") (args[1] as (el: unknown) => unknown)(chain);
+			for (const arg of args) if (typeof arg === "string" && key === "child") drawn.push(arg);
+			return chain;
+		}),
+		apply: () => chain,
+	});
+	const builder = (...args: unknown[]) => { for (const arg of args) if (typeof arg === "string") drawn.push(arg); return chain; };
+	let searchVal = "";
+	let onSearchChange: ((e: unknown, cx: unknown) => void) | null = null;
+	const store = new Map<string, string>();
+	const Runners = runInNewContext(`${panelSource("omo-runners/main.js")}\nRunners`, {
+		View: class {}, div: builder, svg: builder, v_flex: builder, h_flex: builder,
+		Input: { new: builder },
+		InputState: { new: () => ({ on(_ev: string, fn: (e: unknown, cx: unknown) => void) { onSearchChange = fn; }, value: () => searchVal, set_value(v: string) { searchVal = v; } }) },
+		appHome: () => "/app", home: () => "/home", settings: () => ({ font_family: "JetBrains Mono" }),
+		layout: () => ({ id: "panel", hidden: false, children: [{ id: "panel-body", active: "runners" }] }),
+		theme: () => new Proxy({}, { get: () => "#111111" }), window: () => ({ visible: true, platform: "macos" }),
+		machines: () => [], readTextFile: async () => { throw new Error("ENOENT"); },
+		exec: async () => ({ code: 0, stdout: "[]", stderr: "" }),
+		localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } },
+		Date: class extends Date { static now() { return now; } },
+	}) as new () => Record<string, unknown>;
+	const panel = new Runners();
+	const cx = { spawn() {}, notify() {}, timer: { every() {} }, write_to_clipboard(s: string) { copied.push(s); } };
+	(panel.init as (p: unknown, cx: unknown) => void)({}, cx);
+	panel.paths = { dataDir: "/home/.omo/agent/omo-mods", bunPath: "bun", cliPath: "cli.js" };
+	panel.refresh = (on: string | null) => { probed.push(on); };
+	const sessions = Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, cwd: `/src/repo-${i}`, title: `Task ${i}`, live: i === 0, lastAt: now - i * 1000 }));
+	(panel.hosts as Map<string, unknown>).set("", {
+		runners: [r1, r2], pveHost: "pve1", at: now, cacheAt: now, readAt: now, probedAt: now,
+		statuses: [
+			{ runner: r1, up: true, checkedAt: now - 10_000, cores: 8, load1: 1.2, totalMb: 8192, availMb: 4096, omoVersion: "omo 5.1.164", sessions },
+			{ runner: r2, up: false, checkedAt: now - 20_000, error: "ssh timed out", sessions: [] },
+		],
+	});
+	const draw = () => { drawn.length = 0; clicks.clear(); (panel.render as (cx: unknown) => void)(cx); return drawn.join("\n"); };
+
+	expect(draw()).toContain("omo-runner-01");
+	expect(drawn.join("\n")).toContain("1/2 up · 1 down · 1 live");
+	clicks.get("runner-filter-issues")!(null, cx);
+	const issuesText = draw();
+	expect(issuesText).toContain("omo-runner-02");
+	expect(issuesText).not.toContain("omo-runner-01");
+	const retryId = [...clicks.keys()].find((k) => k.startsWith("check-"))!;
+	clicks.get(retryId)!(null, cx);
+	expect(probed).toEqual([null]);
+
+	clicks.get("runner-filter-all")!(null, cx);
+	draw();
+	clicks.get("toggle-all")!(null, cx);
+	const expanded = draw();
+	expect(expanded).toContain("repo-0");
+	expect(expanded).not.toContain("repo-9");
+	expect([...clicks.keys()].filter((k) => k.includes("omo-runner-02") && (k.startsWith("copy-ssh-") || k.startsWith("copy-down-")))).toHaveLength(1);
+	const moreId = [...clicks.keys()].find((k) => k.startsWith("more-"))!;
+	clicks.get(moreId)!(null, cx);
+	expect(draw()).toContain("repo-9");
+	clicks.get(moreId)!(null, cx);
+	const copyId = [...clicks.keys()].find((k) => k.startsWith("copy-ssh-") && k.includes("omo-runner-01"))!;
+	clicks.get(copyId)!(null, cx);
+	expect(copied).toEqual(["ssh omo-runner-01"]);
+
+	searchVal = "repo-9";
+	onSearchChange!(null, cx);
+	const searched = draw();
+	expect(searched).toContain("omo-runner-01");
+	expect(searched).toContain("repo-9");
+	expect(searched).not.toContain("omo-runner-02");
+	(panel.hosts as Map<string, unknown>).set("", {
+		runners: [r1], pveHost: "pve1", at: now, cacheAt: now, readAt: now, probedAt: now,
+		statuses: [{ runner: r1, up: true, checkedAt: now - 10_000, cores: 8, load1: 1.2, totalMb: 8192, availMb: 4096, omoVersion: "omo 5.1.164", sessions: [] }],
+	});
+	expect(draw()).toContain('No runners matching "repo-9"');
+	expect(clicks.has("runner-search-clear")).toBe(true);
+	clicks.get("runner-search-clear")!(null, cx);
+	expect(draw()).toContain("omo-runner-01");
+});

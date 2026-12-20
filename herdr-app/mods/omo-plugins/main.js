@@ -184,8 +184,10 @@ export default class OmoPlugins extends View {
     this.adding = false;
     this.addType = "stdio";
     this.addError = null;
+    this.skillFilter = "all";
+    this.mcpFilter = "all";
     this.query = "";
-    this.search = InputState.new({ placeholder: "Search skills, servers and prompts" });
+    this.search = InputState.new({ placeholder: "Search skills, prompts, MCP…" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value(); cx.notify(); });
     this.form = {
       name: InputState.new({ placeholder: "server name" }),
@@ -371,105 +373,151 @@ export default class OmoPlugins extends View {
     const found = this.pick(cx);
     const inv = this.scope === "all" || !found ? this.inventory(cx) : null;
     const adding = this.adding && this.addingFor === slotOf(found, "");
-    const card = v_flex().id("omo-plugins").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
+    const card = v_flex().id("omo-plugins").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14);
     const p = inv ? null : found?.plugins;
     const counts = inv ? inv.counts : { skills: p?.skills?.length ?? 0, mcp: p?.mcp?.length ?? 0, prompts: p?.prompts?.length ?? 0 };
     const listed = { skills: counts.skills + counts.prompts, mcp: counts.mcp };
-    const totals = `${counts.skills} skills${counts.prompts ? ` · ${counts.prompts} prompts` : ""} · ${counts.mcp} MCP`;
+    const mcpLook = (m) => {
+      const status = String(m.status ?? "").toLowerCase();
+      if (status === "disabled" || m.enabled === false) return { text: "disabled", color: t.dim, busy: false, state: "disabled" };
+      if (status === "failed") return { text: "failed", color: t.ansi1, busy: false, state: "failed" };
+      if (status === "connecting") return { text: "connecting", color: t.ansi3, busy: true, state: "connecting" };
+      if (status === "connected") return { text: "connected", color: t.ansi2, busy: false, state: "connected" };
+      if (status === "idle") return { text: "on demand", color: t.dim, busy: false, state: "idle" };
+      if (!status) return { text: "unchecked", color: t.dim, busy: false, state: "unchecked" };
+      return { text: m.status, color: t.dim, busy: false, state: status };
+    };
+    const invMcpStates = (e) => (e.statuses.length ? e.statuses : [""]).map((status) => mcpLook({ status }).state);
+    const failedMcpCount = inv
+      ? inv.hosts.reduce((n, h) => n + h.mcp.reduce((m, g) => m + g.items.filter((e) => invMcpStates(e).includes("failed")).length, 0), 0)
+      : (p?.mcp ?? []).filter((m) => mcpLook(m).state === "failed").length;
+    const activeMcpCount = inv
+      ? inv.hosts.reduce((n, h) => n + h.mcp.reduce((m, g) => m + g.items.filter((e) => invMcpStates(e).some((st) => st === "connected" || st === "connecting")).length, 0), 0)
+      : (p?.mcp ?? []).filter((m) => { const st = mcpLook(m).state; return st === "connected" || st === "connecting"; }).length;
+    const offlineHosts = inv ? inv.hosts.filter((h) => h.layout === "unavailable").length : 0;
     const scopes = h_flex().id("plugins-scope").h(26).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12)
       .children([["session", "Session"], ["all", "All machines"]].map(([id, label]) => {
         const chosen = (id === "all") === Boolean(inv);
         const off = id === "session" && !found;
-        return div().id(`scope-${id}`).px(9).h_full().flex().items_center().bg(chosen ? t.raised : t.background).text_color(chosen ? t.foreground : t.dim)
+        return div().id(`scope-${id}`).px(8).h_full().flex().items_center().font_medium()
+          .bg(chosen ? t.raised : t.background).text_color(chosen ? t.foreground : t.dim)
           .when(off, (el) => el.tooltip("Focus a pane running OmO to see its session"))
           .when(!off, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
             .on_click((_e, cx) => { this.scope = id; localStorage.setItem("scope", id); cx.notify(); }))
           .child(label);
       }));
-    const header = h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
-      .child(div().text_size(16).font_semibold().child("Plugins"))
-      .child(scopes)
-      .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim)
-        .child(inv ? `${inv.hosts.length} machine${inv.hosts.length === 1 ? "" : "s"} · ${totals}` : p ? totals : ""));
+    const failedJump = failedMcpCount > 0
+      ? div().id("plugins-failed-jump").flex_none().px(7).h(22).flex().items_center().rounded(5).bg(t.ansi1 + "22").text_size(11.5).font_medium().text_color(t.ansi1).cursor_pointer()
+        .on_click((_e, cx) => { this.view = "mcp"; this.mcpFilter = "issues"; localStorage.setItem("view", "mcp"); cx.notify(); })
+        .child(`${failedMcpCount} failed`)
+      : null;
+    const header = h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().text_size(15).font_semibold().child("Plugins"))
+      .child(div().flex_1().min_w(0))
+      .child(scopes);
     if (!p && !inv) {
       const { address, report, job } = found;
       const todo = job?.todo;
       const message = job?.last || report.message;
-      return card.child(header).child(v_flex().id("plugins-summary").flex_1().min_h(0).p(16).gap(10).overflow_y_scrollbar()
+      return card.child(header).child(v_flex().id("plugins-summary").flex_1().min_h(0).p(14).gap(8).overflow_y_scrollbar()
         .child(div().font_semibold().child(`Read-only · ${job?.title || address}`))
-        .child(div().text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
-        .when(Boolean(todo), el => el.child(div().child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
-        .when(Boolean(message), el => el.child(div().child(message)))
-        .child(div().text_size(13).text_color(t.dim).child(report.ssh
+        .child(div().text_size(13).text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
+        .when(Boolean(todo), el => el.child(div().text_size(13).child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
+        .when(Boolean(message), el => el.child(div().text_size(13).text_color(t.muted).child(message)))
+        .child(div().text_size(12.5).text_color(t.dim).child(report.ssh
           ? "SSH provides status only. The launcher cannot list remote skills or manage the remote session’s MCP servers."
           : found.on ? remoteNotice(address, "plugin snapshot")
           : "No plugin snapshot is available. Skills and MCP controls require an OmO session publishing its plugins through omo-mods.")));
     }
-    // In the MCP view the strip ends with + (open the add form) or × (close it).
-    const addToggle = div().id("mcp-add-toggle").size(30).flex().flex_none().items_center().justify_center().rounded(8).cursor_pointer()
+    const addToggle = h_flex().id("mcp-add-toggle").h(26).px(9).gap(4).flex_none().items_center().justify_center().rounded(7).cursor_pointer().text_size(12).font_medium()
       .bg(adding ? t.raised : t.accent).text_color(adding ? t.foreground : t.accent_foreground ?? t.background)
       .when(adding, (el) => el.border_1().border_color(t.border).hover((s) => s.bg(t.hover)))
       .tooltip(adding ? "Close the add form" : "Add MCP server")
       .on_click((_e, cx) => { this.adding = !adding; this.addingFor = slotOf(found, ""); this.addError = null; cx.notify(); })
-      .child(svg(`mods/workspace-chrome/${adding ? "x" : "plus"}.svg`).size(14));
-    const tabs = h_flex().h(44).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
-      .children(VIEWS.map(([id, label]) => h_flex().id(`view-${id}`).h(30).px(12).gap(7).items_center().rounded(8)
-        .bg(this.view === id ? t.raised : t.background).text_size(13.5).text_color(this.view === id ? t.foreground : t.dim)
+      .child(svg(`mods/workspace-chrome/${adding ? "x" : "plus"}.svg`).size(12))
+      .child(adding ? "Close" : "Add");
+    const manageSessionBtn = div().id("mcp-manage-session").h(26).px(8).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(11.5).font_medium()
+      .bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Switch to Session view to add, reconnect, or remove MCP servers")
+      .on_click((_e, cx) => { this.scope = "session"; localStorage.setItem("scope", "session"); cx.notify(); })
+      .child("Manage →");
+    const tabs = h_flex().h(40).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+      .children(VIEWS.map(([id, label]) => h_flex().id(`view-${id}`).h(28).px(10).gap(6).items_center().rounded(7).cursor_pointer()
+        .bg(this.view === id ? t.raised : t.background).text_size(13).font_medium().text_color(this.view === id ? t.foreground : t.dim)
         .when(this.view === id, (el) => el.border_1().border_color(t.border))
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); })
         .child(label)
-        .child(div().px(6).h(18).flex().items_center().rounded(5).bg(t.background).text_size(11.5).text_color(t.dim).child(String(listed[id])))))
+        .child(div().px(5).h(16).flex().items_center().rounded(4).bg(t.background).text_size(11).text_color(id === "mcp" && failedMcpCount > 0 ? t.ansi1 : t.dim).child(String(listed[id])))))
       .child(div().flex_1())
+      .when(this.view === "skills" && Boolean(failedJump), (el) => el.child(failedJump))
+      .when(this.view === "skills" && !failedJump && Boolean(inv) && offlineHosts > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi3).child(`${offlineHosts} offline`)))
+      .when(this.view === "mcp" && Boolean(inv) && Boolean(found?.plugins), (el) => el.child(manageSessionBtn))
       .when(this.view === "mcp" && !inv, (el) => el.child(addToggle));
     const q = this.query.trim().toLowerCase();
     const match = (...texts) => !q || texts.some((x) => (x ?? "").toLowerCase().includes(q));
-    const button = (id, label, onClick, look) => div().id(id).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(12.5)
+    const button = (id, label, onClick, look) => div().id(id).h(26).px(9).flex().flex_none().items_center().rounded(6).text_size(12).font_medium().cursor_pointer()
       .bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 : t.raised)
       .text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.background : t.foreground)
       .hover((s) => s.bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 : t.hover)).on_click(onClick).child(label);
+    const miniBtn = (id, label, onClick, look) => div().id(id).h(22).px(7).flex().flex_none().items_center().rounded(5).text_size(11.5).font_medium().cursor_pointer()
+      .bg(look === "primary" ? t.accent : t.raised)
+      .text_color(look === "primary" ? t.accent_foreground ?? t.background : t.muted)
+      .hover((s) => s.bg(look === "primary" ? t.accent : t.hover).text_color(look === "primary" ? t.accent_foreground ?? t.background : t.foreground))
+      .on_click((e, cx) => { cx?.stop_propagation?.(); onClick(e, cx); }).child(label);
+    const filterPill = (id, label, count, active, onClick, color) => h_flex().id(id).h(24).px(8).gap(4).items_center().rounded(6).cursor_pointer().text_size(11.5).font_medium()
+      .bg(active ? (color ? color + "24" : t.raised) : t.background)
+      .border_1().border_color(active ? (color ? color + "66" : t.border) : t.border)
+      .text_color(active ? (color ?? t.foreground) : t.dim)
+      .hover((st) => st.text_color(color ?? t.foreground))
+      .on_click(onClick)
+      .child(label)
+      .when(count !== undefined, (el) => el.child(div().text_size(10.5).text_color(active ? (color ?? t.muted) : t.dim).child(String(count))));
     // The answer to the last request made from a place, if any: a spinner while the session works, then ✓ or ✗ with why.
     const outcome = (key) => {
       const o = this.outcomes.get(slotOf(found, key));
       if (!o) return null;
       const color = o.state === "bad" ? t.ansi1 : o.state === "ok" ? t.ansi2 : o.state === "queued" ? t.accent : t.dim;
-      return h_flex().gap(6).items_start().text_size(12.5).text_color(color)
-        .child(o.state === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().text_color(color).spin(900) : div().flex_none().child(o.state === "ok" ? "✓" : o.state === "queued" ? "·" : "✗"))
+      return h_flex().gap(6).items_start().text_size(12).text_color(color)
+        .child(o.state === "pending" ? svg(SPINNER).size(12).mt(2).flex_none().text_color(color).spin(900) : div().flex_none().child(o.state === "ok" ? "✓" : o.state === "queued" ? "·" : "✗"))
         .child(div().flex_1().min_w(0).child(o.text));
     };
     const withOutcome = (el, key, pad) => { const o = outcome(key); return o ? el.child(pad ? pad(o) : o) : el; };
-    const inputBox = (id, state, tall) => div().id(id).flex_1().min_w(0).h(tall ? 80 : 34).px(12).py(tall ? 8 : 0).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
+    const inputBox = (id, state, tall) => div().id(id).flex_1().min_w(0).h(tall ? 72 : 30).px(10).py(tall ? 6 : 0).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child((tall ? Textarea.new(state) : Input.new(state)).size_full().text_size(13.5).text_color(t.foreground));
-    const formRow = (label, id, state, tall) => h_flex().gap(10).items_start()
-      .child(div().w(80).flex_none().pt(8).text_size(12.5).text_color(t.dim).child(label))
+      .child((tall ? Textarea.new(state) : Input.new(state)).size_full().text_size(12.5).text_color(t.foreground));
+    const formRow = (label, id, state, tall) => h_flex().gap(8).items_start()
+      .child(div().w(62).flex_none().pt(6).text_size(12).text_color(t.dim).child(label))
       .child(inputBox(id, state, tall));
 
-    // Status dot and text from the snapshot's status/error (older sessions publish neither: enabled is all we know).
-    const mcpLook = (m) => {
-      const status = String(m.status ?? "").toLowerCase();
-      if (status === "disabled" || m.enabled === false) return { text: "disabled", color: t.dim, busy: false };
-      if (status === "failed") return { text: "failed", color: t.ansi1, busy: false };
-      if (status === "connecting") return { text: "connecting", color: t.ansi3, busy: true };
-      if (status === "connected") return { text: "connected", color: t.ansi2, busy: false };
-      if (status === "idle") return { text: "starts on first use", color: t.dim, busy: false };
-      if (!status) return { text: "not checked yet", color: t.dim, busy: false };
-      return { text: m.status, color: t.dim, busy: false };
-    };
-    const search = div().id("plugin-search").mt(12).h(34).px(12).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.surface).cursor_text()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().w_full().text_size(13.5).text_color(t.foreground));
+    const search = h_flex().id("plugin-search").mt(10).h(32).px(9).gap(7).items_center().rounded(8).border_1().border_color(t.border).bg(t.surface).cursor_text()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).h_full().flex().items_center().child(Input.new(this.search).h_full().w_full().text_size(12.5).text_color(t.foreground)))
+      .when(Boolean(q), (el) => el.child(div().id("plugin-search-clear").size(20).flex().flex_none().items_center().justify_center().rounded(5).cursor_pointer()
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => { this.query = ""; this.search.set_value(""); cx.notify(); })
+        .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(t.dim))));
     if (inv) return card.child(header).child(tabs)
       .when(found && !found.plugins, el => el.child(div().px(12).py(6).text_size(12).text_color(t.dim)
         .child(`${found.address}: no plugin snapshot from omo-mods. Showing available machines.`)))
-      .child(this.inventoryBody(inv, found, { t, mono, q, match, button, withOutcome, mcpLook, search }, cx));
+      .child(this.inventoryBody(inv, found, { t, mono, q, match, button, miniBtn, filterPill, withOutcome, mcpLook, invMcpStates, activeMcpCount, failedMcpCount, search }, cx));
 
     const skillName = (s) => s.name.replace(/^skill:/, "");
-    // Skills and prompt templates in one list, by name: a prompt is marked and shown as its /name. Opening either shows
-    // its buttons; a skill also shows its SKILL.md. Add to prompt invokes a skill, and pastes "/name " for a prompt.
-    const entries = [
+    const allEntries = [
       ...(p.skills ?? []).map((s) => ({ kind: "skill", key: `skill:${s.name}`, name: skillName(s), item: s })),
       ...(p.prompts ?? []).map((x) => ({ kind: "prompt", key: `prompt:${x.name}`, name: x.name, item: x })),
-    ].filter((e) => match(e.item.name, e.item.description)).sort((a, b) => a.name.localeCompare(b.name));
+    ].sort((a, b) => a.name.localeCompare(b.name));
+    const effectiveSkillFilter = counts.prompts > 0 ? this.skillFilter : "all";
+    const entries = allEntries
+      .filter((e) => effectiveSkillFilter === "all" || e.kind === effectiveSkillFilter)
+      .filter((e) => match(e.item.name, e.item.description, e.item.scope));
+    const skillFilterBar = counts.prompts > 0
+      ? h_flex().mt(8).gap(5).items_center().flex_wrap()
+        .child(filterPill("sf-all", "All", allEntries.length, effectiveSkillFilter === "all", (_e, cx) => { this.skillFilter = "all"; cx.notify(); }))
+        .child(filterPill("sf-skill", "Skills", counts.skills, effectiveSkillFilter === "skill", (_e, cx) => { this.skillFilter = "skill"; cx.notify(); }))
+        .child(filterPill("sf-prompt", "Prompts", counts.prompts, effectiveSkillFilter === "prompt", (_e, cx) => { this.skillFilter = "prompt"; cx.notify(); }, t.ansi5))
+      : null;
     const skills = () => entries.map((e, i) => {
       const open = this.open === e.key;
       const prompt = e.kind === "prompt";
@@ -477,36 +525,42 @@ export default class OmoPlugins extends View {
       const label = prompt ? `/${e.name}` : e.name;
       const labels = { pending: `Adding ${label} to OmO's prompt…`, ok: `${label} added to OmO's prompt (not sent)`, fail: `Could not add ${label}` };
       const body = prompt ? { action: "paste", text: `/${e.name} ` } : { action: "skill", name: e.name };
-      return v_flex().id(`skill-${i}`).mt(6).rounded(10).border_1().border_color(open ? t.accent + "66" : t.border).bg(open ? t.surface : t.background)
-        .child(h_flex().id(`skill-head-${i}`).p(12).gap(10).items_start().cursor_pointer().hover((st) => st.bg(t.hover))
+      const cardEl = v_flex().id(`skill-${i}`).mt(6).rounded(9).border_1().border_color(open ? t.accent + "66" : t.border).bg(open ? t.surface : t.background)
+        .child(v_flex().id(`skill-head-${i}`).px(10).py(8).gap(3).cursor_pointer().rounded(9).hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => { this.open = open ? null : e.key; cx.notify(); })
-          .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).mt(3).flex_none().text_color(t.dim))
-          .child(v_flex().flex_1().min_w(0).gap(3)
-            .child(h_flex().gap(8).items_center()
-              .child(div().min_w(0).text_size(14).font_semibold().font_family(mono).truncate().child(label))
-              .when(prompt, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.ansi5 + "22").text_size(11).text_color(t.ansi5).child("prompt")))
-              .when(Boolean(e.item.scope), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.raised).text_size(11).text_color(t.dim).child(e.item.scope))))
-            .when(Boolean(e.item.description), (el) => el.child(div().text_size(12.5).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))))
+          .child(h_flex().gap(7).items_center()
+            .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
+            .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().font_family(mono).truncate().child(label))
+            .when(prompt, (el) => el.child(div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(t.ansi5 + "22").text_size(10.5).text_color(t.ansi5).child("prompt")))
+            .when(!open, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
+          .when(Boolean(e.item.description) || Boolean(e.item.scope), (el) => el.child(h_flex().pl(18).gap(6).items_center()
+            .when(Boolean(e.item.description), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))
+            .when(Boolean(e.item.scope) && !open, (el) => el.child(div().flex_none().px(5).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.dim).child(e.item.scope))))));
+      const withClosedOutcome = !open ? withOutcome(cardEl, e.key, (o) => o.px(10).pl(28).pb(8)) : cardEl;
+      return withClosedOutcome
         .when(open, (el) => withOutcome(el
-          .child(h_flex().px(12).pb(10).gap(8)
+          .when(Boolean(e.item.path), (el) => el.child(div().px(10).pl(28).pb(4).font_family(mono).text_size(11).text_color(t.dim).truncate().child(shortPath(e.item.path))))
+          .child(h_flex().px(10).pb(8).gap(6).items_center().flex_wrap()
             .child(button(`skill-add-${i}`, "Add to prompt", (_e, cx) => this.ask(found, e.key, body, labels, cx), "primary"))
-            .when(Boolean(e.item.path), (el) => el.child(button(`skill-copy-${i}`, "Copy path", (_e, cx) => { cx.write_to_clipboard(e.item.path); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Path copied" }); cx.notify(); })))),
-          e.key, (o) => o.px(12).pb(10))
-          .when(!prompt, (el) => el.child(div().id(`skill-preview-${i}`).mx(12).mb(12).p(12).max_h(420).rounded(8).bg(t.background).border_1().border_color(t.border).overflow_y_scrollbar()
-            .child(text === null ? div().text_size(12.5).text_color(t.dim).child("Loading SKILL.md…")
-              : TextView.markdown(`skill-md-${e.key}`, text.replace(/^---\n[\s\S]*?\n---\n/, "")).selectable(true).text_size(13)))));
+            .when(Boolean(e.item.path), (el) => el.child(button(`skill-copy-${i}`, "Copy path", (_e, cx) => { cx.write_to_clipboard(e.item.path); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Path copied" }); cx.notify(); })))
+            .when(Boolean(e.item.scope), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.raised).text_size(11).text_color(t.dim).child(e.item.scope)))),
+          e.key, (o) => o.px(10).pb(8))
+          .when(!prompt, (el) => el.child(div().id(`skill-preview-${i}`).mx(10).mb(10).p(10).max_h(360).rounded(7).bg(t.background).border_1().border_color(t.border).overflow_y_scrollbar()
+            .child(text === null ? div().text_size(12).text_color(t.dim).child("Loading SKILL.md…")
+              : TextView.markdown(`skill-md-${e.key}`, text.replace(/^---\n[\s\S]*?\n---\n/, "")).selectable(true).text_size(12.5)))));
     });
 
-    const typeToggle = h_flex().id("mcp-add-type").h(28).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12.5)
-      .children(["stdio", "http"].map((kind) => div().id(`mcp-add-type-${kind}`).px(10).h_full().flex().items_center()
+    const typeToggle = h_flex().id("mcp-add-type").h(26).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12)
+      .children(["stdio", "http"].map((kind) => div().id(`mcp-add-type-${kind}`).px(9).h_full().flex().items_center().cursor_pointer().font_medium()
         .bg(this.addType === kind ? t.raised : t.background).text_color(this.addType === kind ? t.foreground : t.dim)
         .hover((st) => st.text_color(t.foreground))
         .on_click((_e, cx) => { this.addType = kind; this.addError = null; cx.notify(); })
         .child(kind)));
-    const addForm = v_flex().id("mcp-add").mt(6).p(12).gap(8).rounded(10).border_1().border_color(t.accent + "66").bg(t.surface)
-      .child(h_flex().gap(10).items_center().pb(2)
-        .child(div().flex_1().text_size(14).font_semibold().child("Add MCP server"))
+    const addForm = v_flex().id("mcp-add").mt(8).p(10).gap(7).rounded(9).border_1().border_color(t.accent + "66").bg(t.surface)
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().text_size(13.5).font_semibold().child("Add MCP server"))
         .child(typeToggle))
+      .child(div().text_size(11.5).text_color(t.dim).child(this.addType === "stdio" ? "Runs a local command over stdio." : "Connects to a remote HTTP/SSE MCP endpoint."))
       .child(formRow("Name", "mcp-add-name", this.form.name))
       .when(this.addType === "stdio", (el) => el
         .child(formRow("Command", "mcp-add-command", this.form.command))
@@ -515,59 +569,100 @@ export default class OmoPlugins extends View {
       .when(this.addType === "http", (el) => el
         .child(formRow("URL", "mcp-add-url", this.form.url))
         .child(formRow("Headers", "mcp-add-headers", this.form.headers, true)))
-      .when(Boolean(this.addError), (el) => el.child(div().pl(90).text_size(12.5).text_color(t.ansi1).child(this.addError)))
-      .child(h_flex().pt(2).gap(8).items_center()
-        .child(div().w(80).flex_none())
+      .when(Boolean(this.addError), (el) => el.child(div().pl(70).text_size(12).text_color(t.ansi1).child(this.addError)))
+      .child(h_flex().pt(2).gap(6).items_center()
+        .child(div().w(62).flex_none())
         .child(button("mcp-add-submit", "Add server", (_e, cx) => this.submitAdd(cx), "primary"))
         .child(button("mcp-add-cancel", "Cancel", (_e, cx) => { this.adding = false; this.addError = null; cx.notify(); })));
-    const addBar = withOutcome(h_flex().mt(10).gap(10).items_center()
-      .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.dim).child(`${counts.mcp} server${counts.mcp === 1 ? "" : "s"} in this session`)),
-      "mcp-add", (o) => o.flex_none().max_w(320));
-    const mcpRows = () => (p.mcp ?? []).filter((m) => match(m.name, m.target, m.source)).map((m, i) => {
-      const look = mcpLook(m);
+    const allMcp = (p.mcp ?? []).map((m, idx) => ({ m, idx, look: mcpLook(m) }));
+    const filteredMcp = allMcp
+      .filter(({ look }) => this.mcpFilter === "all"
+        || (this.mcpFilter === "connected" && (look.state === "connected" || look.state === "connecting"))
+        || (this.mcpFilter === "issues" && look.state === "failed"))
+      .filter(({ m }) => match(m.name, m.target, m.source));
+    const mcpFilterBar = allMcp.length > 0
+      ? withOutcome(v_flex().mt(8).gap(6)
+        .child(h_flex().gap(5).items_center().flex_wrap()
+          .child(filterPill("mf-all", "All", allMcp.length, this.mcpFilter === "all", (_e, cx) => { this.mcpFilter = "all"; cx.notify(); }))
+          .when(activeMcpCount > 0 || this.mcpFilter === "connected", (el) => el.child(filterPill("mf-connected", "Active", activeMcpCount, this.mcpFilter === "connected", (_e, cx) => { this.mcpFilter = "connected"; cx.notify(); }, t.ansi2)))
+          .when(failedMcpCount > 0 || this.mcpFilter === "issues", (el) => el.child(filterPill("mf-issues", "Issues", failedMcpCount, this.mcpFilter === "issues", (_e, cx) => { this.mcpFilter = "issues"; cx.notify(); }, t.ansi1)))),
+        "mcp-add")
+      : (outcome("mcp-add") ? v_flex().mt(8).child(outcome("mcp-add")) : null);
+    const mcpRows = () => filteredMcp.map(({ m, idx: i, look }) => {
       const key = `mcp:${m.name}`;
       const confirming = this.confirm === slotOf(found, key);
+      const isFailed = look.state === "failed";
       const send = (op, labels, cx) => this.ask(found, key, { action: "mcp", op, name: m.name }, labels, cx);
-      return v_flex().id(`mcp-${i}`).mt(6).p(12).gap(8).rounded(10).border_1().border_color(confirming ? t.ansi1 + "66" : t.border)
-        .child(h_flex().gap(10).items_start()
-          .child(look.busy ? svg(SPINNER).size(12).mt(4).flex_none().text_color(look.color).spin(900) : div().size(9).mt(5).flex_none().rounded(5).bg(look.color))
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(h_flex().gap(8).items_center()
-              .child(div().min_w(0).text_size(14).font_semibold().truncate().child(m.name))
-              .child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.ansi4 + "22").text_size(11).text_color(t.ansi4).child(m.kind ?? "mcp"))
-              .when(Boolean(look.text), (el) => el.child(div().flex_none().text_size(12).text_color(look.color).child(look.text))))
-            .when(Boolean(m.target), (el) => el.child(div().text_size(12.5).font_family(mono).text_color(t.muted).truncate().child(m.target)))
-            .child(div().text_size(11.5).text_color(t.dim).truncate().child(m.source ?? ""))
-            .when(String(m.status ?? "").toLowerCase() === "failed" && Boolean(m.error), (el) => el.child(div().pt(2).text_size(12.5).text_color(t.ansi1).child(String(m.error)))))
-          .child(confirming
-            ? h_flex().flex_none().gap(6).items_center()
-              .child(div().text_size(12.5).text_color(t.ansi1).child("Remove?"))
-              .child(button(`mcp-remove-yes-${i}`, "Remove", (_e, cx) => { this.confirm = null; send("remove", { pending: `Removing ${m.name}…`, ok: `${m.name} removed`, fail: `Could not remove ${m.name}` }, cx); }, "danger"))
-              .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); }))
-            : h_flex().flex_none().gap(6).items_center()
-              .child(button(`mcp-reconnect-${i}`, "Reconnect", (_e, cx) => send("reconnect", { pending: `Reconnecting ${m.name}…`, ok: `${m.name} reconnected`, fail: `Could not reconnect ${m.name}` }, cx)))
-              .when(m.removable !== false, (el) => el.child(button(`mcp-remove-${i}`, "Remove", (_e, cx) => { this.confirm = slotOf(found, key); cx.notify(); })))))
-        .when(Boolean(outcome(key)), (el) => el.child(outcome(key).pl(19)));
+      const sourceLabel = m.source === "engine" ? "OmO engine" : m.source ? shortPath(m.source) : "";
+      return v_flex().id(`mcp-${i}`).mt(6).p(10).gap(6).rounded(9).border_1()
+        .border_color(confirming || isFailed ? t.ansi1 + "66" : t.border)
+        .bg(isFailed ? t.ansi1 + "0c" : t.surface)
+        .child(h_flex().gap(7).items_center()
+          .child(look.busy ? svg(SPINNER).size(12).flex_none().text_color(look.color).spin(900) : div().size(8).flex_none().rounded(4).bg(look.color))
+          .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().truncate().text_color(look.state === "disabled" ? t.muted : t.foreground).child(m.name))
+          .child(div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(t.ansi4 + "22").text_size(10.5).text_color(t.ansi4).child(m.kind ?? "mcp"))
+          .child(div().flex_none().px(6).h(17).flex().items_center().rounded(4).bg(look.color + "22").text_size(10.5).font_medium().text_color(look.color).child(look.text)))
+        .when(Boolean(m.target), (el) => el.child(div().pl(15).text_size(12).font_family(mono).text_color(t.muted).truncate().child(m.target)))
+        .when(Boolean(sourceLabel), (el) => el.child(div().pl(15).text_size(11).text_color(t.dim).truncate().child(sourceLabel)))
+        .when(isFailed && Boolean(m.error), (el) => el.child(div().pl(15).text_size(12).text_color(t.ansi1).child(String(m.error))))
+        .child(h_flex().pl(15).pt(2).gap(6).items_center().flex_wrap()
+          .when(!confirming, (el) => el
+            .child(button(`mcp-reconnect-${i}`, isFailed ? "Retry connect" : "Reconnect", (_e, cx) => send("reconnect", { pending: `Reconnecting ${m.name}…`, ok: `${m.name} reconnected`, fail: `Could not reconnect ${m.name}` }, cx), isFailed ? "primary" : undefined))
+            .when(m.removable !== false, (el) => el.child(button(`mcp-remove-${i}`, "Remove", (_e, cx) => { this.confirm = slotOf(found, key); cx.notify(); }))))
+          .when(confirming, (el) => el
+            .child(div().text_size(12).text_color(t.ansi1).child("Remove?"))
+            .child(button(`mcp-remove-yes-${i}`, "Remove", (_e, cx) => { this.confirm = null; send("remove", { pending: `Removing ${m.name}…`, ok: `${m.name} removed`, fail: `Could not remove ${m.name}` }, cx); }, "danger"))
+            .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); }))))
+        .when(Boolean(outcome(key)), (el) => el.child(outcome(key).pl(15)));
     });
-    const mcp = () => [addBar, ...(adding ? [addForm] : []), ...mcpRows()];
+    const mcp = () => [...(mcpFilterBar ? [mcpFilterBar] : []), ...(adding ? [addForm] : []), ...mcpRows()];
 
-    const list = this.view === "mcp" ? mcp() : skills();
-    const empty = this.view === "mcp" ? counts.mcp === 0 : list.length === 0;
-    const body = v_flex().id("plugins-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
+    const list = this.view === "mcp" ? mcp() : [...(skillFilterBar ? [skillFilterBar] : []), ...skills()];
+    const empty = this.view === "mcp" ? filteredMcp.length === 0 && !adding : entries.length === 0;
+    const emptyMessage = q
+      ? `Nothing matches "${this.query.trim()}"`
+      : this.view === "mcp"
+        ? (allMcp.length === 0 ? "No MCP servers configured yet" : "No MCP servers match this filter")
+        : (allEntries.length === 0 ? "Nothing here in this session" : "No items match this filter");
+    const body = v_flex().id("plugins-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
       .child(search)
-      .when(empty, (el) => el.child(div().pt(14).text_size(13).text_color(t.dim).child(q ? "Nothing matches" : "Nothing here in this session")))
-      .children(list);
+      .children(list)
+      .when(empty, (el) => el.child(div().pt(12).px(4).text_size(12.5).text_color(t.dim).child(emptyMessage)));
     return card.child(header).child(tabs).child(body);
   }
 
   // Every machine, then each source on it, each folding on a click. Skills open to their SKILL.md (read on their own
   // machine) and Copy path; Add to prompt shows only where the focused session lists that very skill itself.
   inventoryBody(inv, found, ui, cx) {
-    const { t, mono, q, match, button, withOutcome, mcpLook, search } = ui;
+    const { t, mono, q, match, button, miniBtn, filterPill, withOutcome, mcpLook, invMcpStates, activeMcpCount, failedMcpCount, search } = ui;
     const view = this.view;
     const toggle = (id) => (_e, cx) => { if (!this.folded.delete(id)) this.folded.add(id); cx.notify(); };
-    const chevron = (open) => svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim);
-    const chip = (text, color) => div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(color + "22").text_size(11).text_color(color).child(text);
+    const chevron = (open) => svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim);
+    const chip = (text, color) => div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(color + "22").text_size(10.5).text_color(color).child(text);
+    const effectiveSkillFilter = inv.counts.prompts > 0 ? this.skillFilter : "all";
+    const invFilterBar = view === "mcp"
+      ? (inv.counts.mcp > 0
+        ? h_flex().mt(8).gap(5).items_center().flex_wrap()
+          .child(filterPill("inv-mf-all", "All", inv.counts.mcp, this.mcpFilter === "all", (_e, cx) => { this.mcpFilter = "all"; cx.notify(); }))
+          .when(activeMcpCount > 0 || this.mcpFilter === "connected", (el) => el.child(filterPill("inv-mf-connected", "Active", activeMcpCount, this.mcpFilter === "connected", (_e, cx) => { this.mcpFilter = "connected"; cx.notify(); }, t.ansi2)))
+          .when(failedMcpCount > 0 || this.mcpFilter === "issues", (el) => el.child(filterPill("inv-mf-issues", "Issues", failedMcpCount, this.mcpFilter === "issues", (_e, cx) => { this.mcpFilter = "issues"; cx.notify(); }, t.ansi1)))
+        : null)
+      : (inv.counts.prompts > 0
+        ? h_flex().mt(8).gap(5).items_center().flex_wrap()
+          .child(filterPill("inv-sf-all", "All", inv.counts.skills + inv.counts.prompts, effectiveSkillFilter === "all", (_e, cx) => { this.skillFilter = "all"; cx.notify(); }))
+          .child(filterPill("inv-sf-skill", "Skills", inv.counts.skills, effectiveSkillFilter === "skill", (_e, cx) => { this.skillFilter = "skill"; cx.notify(); }))
+          .child(filterPill("inv-sf-prompt", "Prompts", inv.counts.prompts, effectiveSkillFilter === "prompt", (_e, cx) => { this.skillFilter = "prompt"; cx.notify(); }, t.ansi5))
+        : null);
+    const matchesInvFilter = (e) => {
+      if (view === "mcp") {
+        if (this.mcpFilter === "all") return true;
+        const states = invMcpStates(e);
+        if (this.mcpFilter === "connected") return states.some((st) => st === "connected" || st === "connecting");
+        if (this.mcpFilter === "issues") return states.includes("failed");
+        return true;
+      }
+      return effectiveSkillFilter === "all" || e.kind === effectiveSkillFilter;
+    };
 
     const skillRow = (h, e, n) => {
       const key = `inv|${h.on ?? ""}|${e.key}`;
@@ -578,75 +673,82 @@ export default class OmoPlugins extends View {
       const text = open && !prompt ? this.preview(e.item, h.on, cx) : null;
       const body = prompt ? { action: "paste", text: `/${e.name} ` } : { action: "skill", name: e.name };
       const labels = { pending: `Adding ${label} to ${found?.address}'s prompt…`, ok: `${label} added to ${found?.address}'s prompt (not sent)`, fail: `Could not add ${label}` };
-      return v_flex().id(`inv-skill-${n}`).mt(6).rounded(10).border_1().border_color(open ? t.accent + "66" : t.border).bg(open ? t.surface : t.background)
-        .child(h_flex().id(`inv-skill-head-${n}`).p(12).gap(10).items_start().cursor_pointer().hover((st) => st.bg(t.hover))
+      const cardEl = v_flex().id(`inv-skill-${n}`).mt(5).rounded(9).border_1().border_color(open ? t.accent + "66" : t.border).bg(open ? t.surface : t.background)
+        .child(v_flex().id(`inv-skill-head-${n}`).px(10).py(8).gap(3).cursor_pointer().rounded(9).hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => { this.open = open ? null : key; cx.notify(); })
-          .child(chevron(open).mt(3))
-          .child(v_flex().flex_1().min_w(0).gap(3)
-            .child(h_flex().gap(8).items_center()
-              .child(div().min_w(0).text_size(14).font_semibold().font_family(mono).truncate().child(label))
-              .when(prompt, (el) => el.child(chip("prompt", t.ansi5)))
-              .when(Boolean(e.item.scope), (el) => el.child(chip(e.item.scope, t.dim)))
-              .child(div().flex_1())
-              .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${e.sessions.length} session${e.sessions.length === 1 ? "" : "s"}`)))
-            .when(Boolean(e.item.description), (el) => el.child(div().text_size(12.5).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))))
+          .child(h_flex().gap(6).items_center()
+            .child(chevron(open))
+            .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().font_family(mono).truncate().child(label))
+            .when(prompt, (el) => el.child(chip("prompt", t.ansi5)))
+            .when(!open && Boolean(target), (el) => el.child(miniBtn(`inv-skill-use-${n}`, "Use", (_e, cx) => this.ask(target, key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into ${found?.address}'s prompt (not sent)` : `Add ${e.name} to ${found?.address}'s prompt (not sent)`)))
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(`${e.sessions.length}s`)))
+          .when(Boolean(e.item.description), (el) => el.child(div().pl(17).text_size(12).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description))));
+      const withClosedOutcome = !open ? withOutcome(cardEl, key, (o) => o.px(10).pl(27).pb(8)) : cardEl;
+      return withClosedOutcome
         .when(open, (el) => withOutcome(el
-          .child(h_flex().px(12).pb(10).gap(8).items_center()
+          .child(h_flex().px(10).pb(8).gap(6).items_center().flex_wrap()
             .when(Boolean(target), (el) => el.child(button(`inv-skill-add-${n}`, "Add to prompt", (_e, cx) => this.ask(target, key, body, labels, cx), "primary")))
             .when(Boolean(e.item.path), (el) => el.child(button(`inv-skill-copy-${n}`, "Copy path", (_e, cx) => { cx.write_to_clipboard(e.item.path); this.outcomes.set(slotOf(found, key), { state: "ok", text: "Path copied" }); cx.notify(); })))
-            .when(!target, (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
+            .when(!target, (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim)
               .child(`To add ${label} to a prompt, focus an OmO session on ${h.on ?? "this computer"} that lists it.`)))),
-          key, (o) => o.px(12).pb(10))
-          .when(!prompt, (el) => el.child(div().id(`inv-skill-preview-${n}`).mx(12).mb(12).p(12).max_h(420).rounded(8).bg(t.background).border_1().border_color(t.border).overflow_y_scrollbar()
-            .child(text === null ? div().text_size(12.5).text_color(t.dim).child("Loading SKILL.md…")
-              : TextView.markdown(`inv-md-${key}`, text.replace(/^---\n[\s\S]*?\n---\n/, "")).selectable(true).text_size(13)))));
+          key, (o) => o.px(10).pb(8))
+          .when(!prompt, (el) => el.child(div().id(`inv-skill-preview-${n}`).mx(10).mb(10).p(10).max_h(360).rounded(7).bg(t.background).border_1().border_color(t.border).overflow_y_scrollbar()
+            .child(text === null ? div().text_size(12).text_color(t.dim).child("Loading SKILL.md…")
+              : TextView.markdown(`inv-md-${key}`, text.replace(/^---\n[\s\S]*?\n---\n/, "")).selectable(true).text_size(12.5)))));
     };
 
     // Read-only: a server's state differs per session, so each state seen is listed; changes go through Session.
     const mcpRow = (h, e, n) => {
       const looks = (e.statuses.length ? e.statuses : [""]).map((status) => mcpLook({ status }));
-      return v_flex().id(`inv-mcp-${n}`).mt(6).p(12).gap(2).rounded(10).border_1().border_color(t.border)
-        .child(h_flex().gap(8).items_center()
-          .child(div().size(9).flex_none().rounded(5).bg(looks[0].color))
-          .child(div().min_w(0).text_size(14).font_semibold().truncate().child(e.name))
+      const statuses = [...new Set(looks.map((l) => l.text))].join(" · ");
+      const hasFail = looks.some((l) => l.state === "failed");
+      const color = hasFail ? t.ansi1 : looks[0].color;
+      return v_flex().id(`inv-mcp-${n}`).mt(5).p(10).gap(4).rounded(9).border_1().border_color(hasFail ? t.ansi1 + "55" : t.border).bg(hasFail ? t.ansi1 + "0c" : t.surface)
+        .child(h_flex().gap(6).items_center()
+          .child(div().size(8).flex_none().rounded(4).bg(color))
+          .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().truncate().child(e.name))
           .child(chip(e.item.kind ?? "mcp", t.ansi4))
-          .child(div().flex_none().text_size(12).text_color(looks[0].color).child([...new Set(looks.map((l) => l.text))].join(" · ")))
-          .child(div().flex_1())
-          .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${e.sessions.length} session${e.sessions.length === 1 ? "" : "s"}`)))
-        .when(Boolean(e.item.target), (el) => el.child(div().pl(17).text_size(12.5).font_family(mono).text_color(t.muted).truncate().child(e.item.target)));
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(`${e.sessions.length}s`)))
+        .child(h_flex().pl(14).gap(6).items_center()
+          .child(div().flex_none().text_size(11.5).text_color(color).child(statuses))
+          .when(Boolean(e.item.target), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).font_family(mono).text_color(t.muted).truncate().child(e.item.target))));
     };
 
+    const filtering = Boolean(q) || (view === "mcp" ? this.mcpFilter !== "all" : effectiveSkillFilter !== "all");
     const sections = inv.hosts.map((h, hi) => {
       const hostKey = `host|${h.on ?? ""}`;
       const shown = !this.folded.has(hostKey);
       const groups = (view === "mcp" ? h.mcp : h.skills)
-        .map((g) => ({ ...g, items: g.items.filter((e) => match(e.name, e.item.description, e.item.target, g.label)) }))
+        .map((g) => ({ ...g, items: g.items.filter((e) => matchesInvFilter(e) && match(e.name, e.item.description, e.item.target, g.label)) }))
         .filter((g) => g.items.length);
+      const dotColor = h.layout === "unavailable" ? t.ansi1 : h.layout === "loading" ? t.ansi3 : h.published > 0 ? t.ansi2 : t.dim;
       const state = h.layout === "unavailable" ? "offline" : h.layout === "loading" ? "connecting"
-        : `${h.published} of ${h.sessions} OmO session${h.sessions === 1 ? "" : "s"} published`;
-      return v_flex().id(`inv-host-${hi}`).mt(12)
-        .child(h_flex().id(`inv-host-head-${hi}`).h(30).gap(8).items_center().cursor_pointer().on_click(toggle(hostKey))
+        : `${h.published}/${h.sessions} published`;
+      return v_flex().id(`inv-host-${hi}`).mt(10)
+        .child(h_flex().id(`inv-host-head-${hi}`).h(28).gap(6).items_center().cursor_pointer().on_click(toggle(hostKey))
           .child(chevron(shown))
-          .child(div().min_w(0).truncate().text_size(14.5).font_semibold().child(h.on ?? "This computer"))
+          .child(div().size(7).flex_none().rounded(4).bg(dotColor))
+          .child(div().min_w(0).truncate().text_size(13.5).font_semibold().child(h.on ?? "This computer"))
           .child(div().flex_1())
-          .child(div().flex_none().text_size(12).text_color(h.layout === "ready" ? t.dim : t.ansi3).child(state)))
-        .when(shown && Boolean(h.notice), (el) => el.child(div().pl(20).pt(2).text_size(13).text_color(t.dim).child(h.notice)))
-        .when(shown && !h.notice && !groups.length, (el) => el.child(div().pl(20).pt(2).text_size(13).text_color(t.dim)
-          .child(q ? "Nothing matches" : view === "mcp" ? "No MCP servers published" : "No skills or prompts published")))
+          .child(div().flex_none().text_size(11.5).text_color(h.layout === "ready" ? t.dim : t.ansi3).child(state)))
+        .when(shown && Boolean(h.notice), (el) => el.child(div().pl(18).pt(2).text_size(12).text_color(t.dim).child(h.notice)))
+        .when(shown && !h.notice && !groups.length, (el) => el.child(div().pl(18).pt(2).text_size(12).text_color(t.dim)
+          .child(filtering ? "Nothing matches" : view === "mcp" ? "No MCP servers published" : "No skills or prompts published")))
         .when(shown, (el) => el.children(groups.map((g, gi) => {
           const id = `group|${h.on ?? ""}|${view}|${g.label}`;
           const open = !this.folded.has(id);
-          return v_flex().id(`inv-group-${hi}-${gi}`).mt(6).pl(20)
-            .child(h_flex().id(`inv-group-head-${hi}-${gi}`).h(24).gap(8).items_center().cursor_pointer().on_click(toggle(id))
+          return v_flex().id(`inv-group-${hi}-${gi}`).mt(5).pl(14)
+            .child(h_flex().id(`inv-group-head-${hi}-${gi}`).h(22).gap(6).items_center().cursor_pointer().on_click(toggle(id))
               .child(chevron(open))
-              .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_family(mono).text_color(t.muted).child(g.label))
-              .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(g.items.length))))
+              .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono).text_color(t.muted).child(g.label))
+              .child(div().flex_none().text_size(11).text_color(t.dim).child(String(g.items.length))))
             .when(open, (el) => el.children(g.items.map((e, i) => (view === "mcp" ? mcpRow : skillRow)(h, e, `${hi}-${gi}-${i}`))));
         })));
     });
-    return v_flex().id("plugins-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
+    return v_flex().id("plugins-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
       .child(search)
-      .when(!found, (el) => el.child(div().pt(10).text_size(12.5).text_color(t.dim)
+      .when(Boolean(invFilterBar), (el) => el.child(invFilterBar))
+      .when(!found, (el) => el.child(div().pt(8).text_size(12).text_color(t.dim)
         .child("No OmO session in this tab: showing what every machine's OmO sessions publish. Focus one to change its skills or MCP servers.")))
       .children(sections);
   }

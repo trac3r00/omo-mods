@@ -204,3 +204,76 @@ test("a pending removal, an open add form and a drawn action never reach another
 	await flush();
 	expect(h.writes).toHaveLength(1);
 });
+
+test("session view supports 1-click skill use, type filters, and jumping from failed MCP pill to issues filter", async () => {
+	const h = host();
+	h.local.set(`${ROOT}/dashboard/plugins/t1.json`, snapshot("s1", {
+		mcp: [
+			{ name: "context7", kind: "stdio", target: "npx", source: `${HOME}/.omo/agent/mcp.json`, enabled: true, removable: true, status: "connected" },
+			{ name: "broken", kind: "http", target: "https://broken.local/mcp", source: `${HOME}/.omo/agent/mcp.json`, enabled: true, removable: true, status: "failed", error: "connection refused" },
+		],
+	}));
+	h.setFocus("t1");
+	await h.draw();
+	await h.click("scope-session");
+	const skillsText = await h.draw();
+	expect(skillsText).toContain("herdr skill");
+	expect(skillsText).toContain("1 failed");
+
+	await h.click("skill-use-0");
+	expect(h.writes).toHaveLength(1);
+	expect(h.writes[0]).toStartWith(`${ROOT}/dashboard/requests/t1/`);
+
+	await h.click("sf-prompt");
+	const promptsOnly = await h.draw();
+	expect(promptsOnly).toContain("/review");
+	expect(promptsOnly).not.toContain("herdr skill");
+
+	await h.click("plugins-failed-jump");
+	const issues = await h.draw();
+	expect(issues).toContain("broken");
+	expect(issues).not.toContain("context7");
+	expect(h.clicks.has("mcp-reconnect-1")).toBe(true);
+});
+
+test("plugins filters failed MCP in All machines, reconciles active/disabled counts, avoids stuck prompt filter and double empty states", async () => {
+	const h = host();
+	h.local.set(`${ROOT}/dashboard/plugins/t1.json`, snapshot("s1", {
+		prompts: [],
+		mcp: [
+			{ name: "ok-srv", kind: "stdio", target: "npx", source: `${HOME}/.omo/agent/mcp.json`, enabled: true, status: "connected" },
+			{ name: "conn-srv", kind: "stdio", target: "npx", source: `${HOME}/.omo/agent/mcp.json`, enabled: true, status: "connecting" },
+			{ name: "dis-srv", kind: "http", target: "https://x.local/mcp", source: `${HOME}/.omo/agent/mcp.json`, enabled: false, status: "failed" },
+			{ name: "bad-srv", kind: "http", target: "https://y.local/mcp", source: `${HOME}/.omo/agent/mcp.json`, enabled: true, status: "failed", error: "refused" },
+		],
+	}));
+	h.setFocus("t1");
+	const allSkills = await h.draw();
+	expect(allSkills).toContain("1 failed");
+	await h.click("plugins-failed-jump");
+	const allIssues = await h.draw();
+	expect(allIssues).toContain("bad-srv");
+	expect(allIssues).not.toContain("ok-srv");
+	expect(h.clicks.has("mcp-manage-session")).toBe(true);
+
+	await h.click("mcp-manage-session");
+	await h.draw();
+	await h.click("mf-connected");
+	const activeSession = await h.draw();
+	expect(activeSession).toContain("ok-srv");
+	expect(activeSession).toContain("conn-srv");
+	expect(activeSession).toContain("Active\n2");
+
+	h.view.view = "skills";
+	h.view.skillFilter = "prompt";
+	const skillsNoPrompts = await h.draw();
+	expect(skillsNoPrompts).toContain("herdr skill");
+
+	h.local.set(`${ROOT}/dashboard/plugins/t1.json`, snapshot("s1", { prompts: [], mcp: [] }));
+	h.view.cache.clear();
+	h.view.view = "mcp";
+	h.view.mcpFilter = "all";
+	const emptyMcp = await h.draw();
+	expect(emptyMcp).toContain("No MCP servers configured yet");
+	expect(emptyMcp).not.toContain("Nothing here in this session");
+});

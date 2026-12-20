@@ -22,7 +22,8 @@ const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
 const OPEN_MS = 4000;
 const KIND = { monitor: ["monitor", "◉"], background: ["command", "▶"], eval: ["eval", "⌁"], dag: ["DAG", "◇"] };
-const VIEWS = [["agents", "Agents"], ["runners", "Handoffs"], ["automations", "Automations"]];
+const VIEWS = [["agents", "Agents"], ["runners", "Handoffs"], ["automations", "Timers"]];
+const AUTO_PRESETS = [10, 30, 60, 120];
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
 // paths.json names the data folder; a read Herdr never answers gives up after LOAD_MS and keeps the usual folder.
@@ -49,6 +50,9 @@ const readData = (dir, on, rel) => (on
   : readTextFile(`${dir}/${rel}`)).catch(() => null);
 
 const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this session's omo-mods build has no such action yet; restart OmO on the current build" : error || "failed");
+const scopeOf = (found) => `${found?.address ?? ""}|${found?.roster?.sessionId ?? ""}`;
+const slotOf = (found, key) => `${scopeOf(found)}|${key}`;
+const sameSessionRef = (a, b) => Boolean(a?.roster && b?.roster && a.address === b.address && (!a.roster.sessionId || !b.roster.sessionId || a.roster.sessionId === b.roster.sessionId));
 
 function compact(n) {
   if (typeof n !== "number") return "";
@@ -97,7 +101,10 @@ export default class OmoAgents extends View {
     this.openRows = new Set();
     this.logs = new Set();
     this.inputs = new Map();
-    this.draft = { scope: null, input: InputState.new({ placeholder: "Describe a task for a subagent…" }) };
+    this.filter = "all";
+    this.copied = null;
+    this.draft = { scope: null, input: InputState.new({ placeholder: "Task for a new subagent…" }) };
+    this.draft.input.on("submit", (_e, cx) => this.launchDraft(cx));
     this.confirm = null;
     this.outcomes = new Map();
     this.pending = new Map();
@@ -152,11 +159,9 @@ export default class OmoAgents extends View {
         // Only the newest read of a key lands: an older one (another folder, or one read again) is dropped.
         if (this.loading.get(key) !== started) return;
         this.loading.delete(key);
-        // A read that found what is already shown redraws nothing (each mod redraw is a whole-window redraw).
         const value = parseJson(raw);
         const same = this.cache.has(key) && JSON.stringify(this.cache.get(key)) === JSON.stringify(value);
-        this.cache.set(key, value);
-        if (!same) cx.notify();
+        if (!same) { this.cache.set(key, value); cx.notify(); }
       });
     }
     return this.cache.get(key);
@@ -190,15 +195,16 @@ export default class OmoAgents extends View {
 
   // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
   ask(found, key, body, labels, cx, done) {
-    if (!found?.roster || this.pick(cx)?.roster !== found.roster) return;
-    this.outcomes.set(key, { state: "pending", text: labels.pending });
+    if (!sameSessionRef(found, this.pick(cx))) return;
+    const okey = slotOf(found, key);
+    this.outcomes.set(okey, { state: "pending", text: labels.pending });
     cx.spawn(async (cx) => {
       let result;
       try {
         const rid = await request(this.dir, found.on, found.id, body);
         result = await new Promise((resolve) => this.pending.set(rid, { on: found.on, id: found.id, resolve, at: Date.now() }));
       } catch (e) { result = { ok: false, error: e?.message ?? String(e) }; }
-      this.outcomes.set(key, result.ok
+      this.outcomes.set(okey, result.ok
         ? result.data?.queued === true ? { state: "queued", text: "Queued: runs when this turn ends" } : { state: "ok", text: labels.ok }
         : { state: "bad", text: `${labels.fail}: ${explain(result.error)}` });
       if (result.ok) done?.();
@@ -238,6 +244,39 @@ export default class OmoAgents extends View {
     cx.notify();
   }
 
+  openMessage(key, id, cx, kind = "agent") {
+    if (!this.openRows.has(key)) this.toggleRow(key, id, cx, kind);
+    else cx.notify();
+    this.inputs.get(key)?.focus?.();
+  }
+
+  launchDraft(cx) {
+    const found = this.pick(cx);
+    const roster = found?.roster;
+    if (!found || !roster?.sessionId) return;
+    const scope = `${found.address}:${roster.sessionId}`;
+    const launchKey = `spawn:${scope}`;
+    const draft = this.draft.input;
+    const text = draft.value().trim();
+    if (this.draft.resetting || this.draft.scope !== scope || this.outcomes.get(slotOf(found, launchKey))?.state === "pending") return;
+    if (!text || text.length > 20000) {
+      this.outcomes.set(slotOf(found, launchKey), { state: "bad", text: "Enter a task of 1–20,000 characters." });
+      cx.notify();
+      return;
+    }
+    this.ask(found, launchKey, { action: "agent", op: "spawn", sessionId: roster.sessionId, text },
+      { pending: "Starting…", ok: "Subagent started", fail: "Could not start subagent" }, cx, () => {
+        if (this.draft.scope === scope && draft.value().trim() === text) draft.set_value("");
+        this.folded.delete("sub");
+      });
+  }
+
+  copyText(id, value, cx) {
+    cx.write_to_clipboard(String(value));
+    this.copied = `${id}\n${value}`;
+    cx.notify();
+  }
+
   message(key, taskId, cx) {
     const found = this.pick(cx);
     const state = this.inputs.get(key);
@@ -257,8 +296,8 @@ export default class OmoAgents extends View {
   // Opens the task's monitor tab: through the session (agent open) when it answers within a few seconds, else from here
   // (an older omo-mods build has no such action, or the session is busy).
   openMonitor(found, key, name, taskId, cx) {
-    if (!taskId || !found?.roster || this.pick(cx)?.roster !== found.roster) return;
-    const okey = `agent:${key}`;
+    if (!taskId || !sameSessionRef(found, this.pick(cx))) return;
+    const okey = slotOf(found, `agent:${key}`);
     const here = () => run("tab.new", { name: name || taskId, mod: "omo-agent-view", props: { taskId, owner: found.id, machine: found.on } });
     this.outcomes.set(okey, { state: "pending", text: "Opening…" });
     cx.spawn(async (cx) => {
@@ -288,80 +327,93 @@ export default class OmoAgents extends View {
     const t = theme();
     const now = Date.now();
     const found = this.pick(cx);
-    const card = v_flex().id("omo-agents").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
-    const header = (right) => h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
-      .child(h_flex().h(30).rounded(8).border_1().border_color(t.border).overflow_hidden().text_size(14)
-        .children(VIEWS.map(([id, label]) => div().id(`view-${id}`).px(12).h_full().flex().items_center()
-          .bg(this.view === id ? t.raised : t.background).text_color(this.view === id ? t.foreground : t.dim).font_semibold()
-          .hover((st) => st.text_color(t.foreground))
-          .on_click((_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); })
-          .child(label))))
-      .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(right ?? ""));
+    const card = v_flex().id("omo-agents").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14);
+    const header = (badges = {}) => h_flex().h(46).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().h(28).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12)
+        .children(VIEWS.map(([id, label]) => {
+          const n = badges[id] ?? 0;
+          const active = this.view === id;
+          return h_flex().id(`view-${id}`).px(7).gap(4).h_full().items_center().cursor_pointer()
+            .bg(active ? t.raised : t.background).text_color(active ? t.foreground : t.dim).font_semibold()
+            .hover((st) => st.text_color(t.foreground))
+            .on_click((_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); })
+            .child(label)
+            .when(n > 0, (el) => el.child(div().px(4).h(15).flex().items_center().rounded(4)
+              .bg(active ? t.working + "28" : t.raised).text_size(10.5).text_color(active ? t.working : t.muted).child(String(n))));
+        })));
     if (!found) {
       return card.child(header()).child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
         .child(svg("mods/omo-tabs/bot.svg").size(32).text_color(t.dim))
-        .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
-        .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO to see its subagents, runners, background work and automations.")));
+        .child(div().text_size(14.5).font_medium().text_color(t.muted).child("No OmO session in this tab"))
+        .child(div().text_size(12.5).text_color(t.dim).text_center().child("Focus an OmO pane to monitor subagents, handoffs, background jobs and timers.")));
     }
     const { address, hud, roster, report, job } = found;
     if (!roster) {
       const todo = job?.todo;
       const message = job?.last || report.message || hud?.now;
-      return card.child(v_flex().id("agents-summary").flex_1().min_h(0).p(16).gap(10).overflow_y_scrollbar()
-        .child(div().text_size(16).font_semibold().child("Agents · Read-only"))
+      return card.child(v_flex().id("agents-summary").flex_1().min_h(0).p(14).gap(8).overflow_y_scrollbar()
+        .child(div().text_size(15).font_semibold().child("Agents · Read-only"))
         .child(div().font_semibold().child(job?.title || hud?.sessionName || address))
-        .child(div().text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
-        .when(Boolean(todo), el => el.child(div().child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
-        .when(Boolean(message), el => el.child(div().child(message)))
-        .child(div().text_size(13).text_color(t.dim).child(report.ssh
+        .child(div().text_size(13).text_color(t.accent).child(`${job?.runner || address} · ${job?.state || report.status || "Status unavailable"}`))
+        .when(Boolean(todo), el => el.child(div().text_size(13).child(`${todo.done}/${todo.total} tasks${todo.current ? ` · ${todo.current}` : ""}`)))
+        .when(Boolean(message), el => el.child(div().text_size(13).text_color(t.muted).child(message)))
+        .child(div().text_size(12.5).text_color(t.dim).child(report.ssh
           ? "SSH provides status only. The launcher cannot list or control the remote session’s agents or automations."
           : found.on ? remoteNotice(address, "agent roster")
           : "No agent roster is available. Agent controls require an OmO session publishing its roster through omo-mods.")));
     }
     const sameSession = (doc) => doc && (!doc.sessionId || !roster?.sessionId || doc.sessionId === roster.sessionId);
-    const button = (id, label, onClick, look) => div().id(id).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(12.5)
+    const button = (id, label, onClick, look) => div().id(id).h(26).px(9).flex().flex_none().items_center().rounded(6).text_size(12).font_medium().cursor_pointer()
       .bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 : t.raised)
       .text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.background : t.foreground)
       .hover((s) => s.bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 : t.hover)).on_click(onClick).child(label);
+    const miniBtn = (id, label, onClick, look) => div().id(id).h(22).px(7).flex().flex_none().items_center().rounded(5).text_size(11.5).font_medium().cursor_pointer()
+      .bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 + "24" : t.raised)
+      .text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.ansi1 : t.muted)
+      .hover((s) => s.bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 + "36" : t.hover).text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.ansi1 : t.foreground))
+      .on_click((e, cx) => { cx?.stop_propagation?.(); onClick(e, cx); }).child(label);
+    const hasOutcome = (key) => this.outcomes.has(slotOf(found, key));
     const outcome = (key) => {
-      const o = this.outcomes.get(key);
+      const o = this.outcomes.get(slotOf(found, key));
       if (!o) return null;
       const color = o.state === "bad" ? t.ansi1 : o.state === "ok" ? t.ansi2 : o.state === "queued" ? t.accent : t.dim;
-      return h_flex().gap(6).items_start().text_size(12.5).text_color(color)
-        .child(o.state === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().text_color(color).spin(900) : div().flex_none().child(o.state === "ok" ? "✓" : o.state === "queued" ? "·" : "✗"))
+      return h_flex().gap(6).items_start().text_size(12).text_color(color)
+        .child(o.state === "pending" ? svg(SPINNER).size(12).mt(2).flex_none().text_color(color).spin(900) : div().flex_none().child(o.state === "ok" ? "✓" : o.state === "queued" ? "·" : "✗"))
         .child(div().flex_1().min_w(0).child(o.text));
     };
-    const chip = (text, color) => div().flex_none().px(7).h(20).flex().items_center().rounded(5).bg(color + "22").text_size(11.5).text_color(color).child(text);
+    const chip = (text, color, maxW) => div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(color + "22").text_size(11).text_color(color)
+      .child(maxW ? div().max_w(maxW).min_w(0).truncate().child(text) : text);
     const stateLook = (state) => ({
       running: [null, t.working], done: ["✓", t.ansi2], failed: ["✗", t.ansi1], queued: ["◌", t.dim], cancelled: ["⊘", t.dim], interrupted: ["⏸", t.ansi3],
     })[state] ?? ["·", t.dim];
     const stateIcon = (state) => {
       const [glyph, color] = stateLook(state);
-      return glyph === null ? svg(SPINNER).size(14).flex_none().text_color(color).spin(900)
-        : div().w(14).flex_none().text_size(14).text_color(color).child(glyph);
+      return glyph === null ? svg(SPINNER).size(13).flex_none().text_color(color).spin(900)
+        : div().w(13).flex_none().text_size(13).text_color(color).child(glyph);
     };
     const fraction = (x) => (typeof x?.progress === "number" ? Math.min(1, Math.max(0, x.progress)) : x?.todo?.total > 0 ? x.todo.done / x.todo.total : null);
     const pct = (frac) => `${Math.round(frac * 100)}%`;
     // A thin meter: a known fraction fills it; unknown but running slides a segment; nothing when idle and unknown.
-    const meter = (frac, label, live, w = 56) => (frac === null && !live ? null : h_flex().flex_none().gap(6).items_center()
-      .child(div().relative().overflow_hidden().w(w).h(5).rounded(3).bg(t.raised)
+    const meter = (frac, label, live, w = 48) => (frac === null && !live ? null : h_flex().flex_none().gap(5).items_center()
+      .child(div().relative().overflow_hidden().w(w).h(4).rounded(2).bg(t.raised)
+        .when(frac !== null, (el) => el.child(div().h_full().rounded(2).bg(frac >= 1 ? t.ansi2 : t.working).w(`${(frac * 100).toFixed(1)}%`)))
+        .when(frac === null, (el) => el.child(div().absolute().top_0().h_full().w(Math.round(w / 3)).rounded(2).bg(t.working).loop("left", { from: 0, to: w - Math.round(w / 3), period: 1100 }))))
+      .when(Boolean(label) || frac !== null, (el) => el.child(div().flex_none().text_size(11.5).text_color(frac !== null && frac >= 1 ? t.ansi2 : t.dim).child(label ? String(label) : pct(frac)))));
+    const flexMeter = (frac, label, live) => (frac === null && !live ? null : h_flex().flex_1().min_w(0).gap(6).items_center()
+      .child(div().relative().overflow_hidden().flex_1().min_w(40).h(5).rounded(3).bg(t.raised)
         .when(frac !== null, (el) => el.child(div().h_full().rounded(3).bg(frac >= 1 ? t.ansi2 : t.working).w(`${(frac * 100).toFixed(1)}%`)))
-        .when(frac === null, (el) => el.child(div().absolute().top_0().h_full().w(Math.round(w / 3)).rounded(3).bg(t.working).loop("left", { from: 0, to: w - Math.round(w / 3), period: 1100 }))))
-      .child(div().flex_none().text_size(12).text_color(frac !== null && frac >= 1 ? t.ansi2 : t.dim).child(label ? String(label) : frac === null ? "" : pct(frac))));
-    const chevron = (id, open, onClick, mt = 2) => div().id(id).size(20).mt(mt).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((st) => st.bg(t.hover))
+        .when(frac === null, (el) => el.child(div().absolute().top_0().h_full().w(24).rounded(3).bg(t.working).loop("opacity", { from: 0.25, to: 0.85, period: 1100 }))))
+      .when(Boolean(label) || frac !== null, (el) => el.child(div().flex_none().text_size(12).text_color(frac !== null && frac >= 1 ? t.ansi2 : t.muted).child(label ? String(label) : pct(frac)))));
+    const chevron = (id, open, onClick, mt = 1) => div().id(id).size(20).mt(mt).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((st) => st.bg(t.hover))
+      .tooltip(open ? "Hide details" : "Show details & actions")
       .on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); })
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(t.dim));
-    const section = (label, count, id) => h_flex().id(`sec-${id}`).pt(18).pb(8).gap(8).items_center().cursor_pointer()
+    const section = (label, count, id) => h_flex().id(`sec-${id}`).pt(14).pb(6).gap(6).items_center().cursor_pointer()
       .on_click((_e, cx) => { this.folded.has(id) ? this.folded.delete(id) : this.folded.add(id); cx.notify(); })
-      .child(svg(`mods/workspace-chrome/chevron-${this.folded.has(id) ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim))
-      .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child(label))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(count))
+      .child(svg(`mods/workspace-chrome/chevron-${this.folded.has(id) ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_size(11.5).font_semibold().text_color(t.dim).child(label))
+      .child(div().flex_none().text_size(11.5).text_color(t.muted).child(count))
       .child(div().flex_1().h(1).bg(t.border));
-    const tile = (id, label, value, color, onClick) => v_flex().id(id).flex_1().min_w(0).py(10).px(12).gap(2).rounded(10).border_1()
-      .border_color(value > 0 ? color + "66" : t.border).bg(value > 0 ? color + "14" : t.surface)
-      .when(Boolean(onClick), (el) => el.cursor_pointer().hover((st) => st.bg(t.hover)).on_click(onClick))
-      .child(div().text_size(22).font_semibold().text_color(value > 0 ? color : t.dim).child(String(value)))
-      .child(div().text_size(11.5).font_medium().text_color(t.dim).child(label));
     const showView = (id) => (_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); };
 
     const allSubagents = roster.subagents ?? [];
@@ -382,11 +434,16 @@ export default class OmoAgents extends View {
     const dagLive = (d) => !d.endedAt && !/done|complete|failed|cancel/i.test(d.state ?? "");
     const dagFraction = (d) => (typeof d.progress === "number" ? Math.min(1, Math.max(0, d.progress)) : (d.nodes ?? []).length ? d.nodes.filter((n) => nodeState(n.state) === "done").length / d.nodes.length : null);
     const running = allSubagents.filter((s) => s.state === "running").length;
+    const subRunning = subagents.filter((s) => s.state === "running").length;
+    const subActive = subagents.filter((s) => s.state === "running" || s.state === "queued").length;
+    const subFailed = subagents.filter((s) => s.state === "failed").length;
     const liveDags = dags.filter(dagLive).length;
     const liveJobs = jobs.filter((j) => j.endedAt === undefined).length;
     const liveRunners = runners.filter((r) => r.live).length;
+    const autoDoc = sameSession(found.automations) ? found.automations : null;
+    const waitingAutos = (autoDoc?.items ?? []).filter((a) => a.state === "waiting").length;
+    const tabBadges = { agents: running + liveDags + liveJobs, runners: liveRunners, automations: waitingAutos };
 
-    // Everything running right now, for the strip at the top: its own meter each, and their average where known.
     const work = [
       ...allSubagents.filter((s) => s.state === "running").map((s, i) => ({ id: `sa-${s.id ?? i}`, glyph: "◆", label: s.name || s.id, frac: fraction(s), text: s.progressLabel, open: s.id ? (_e, cx) => this.openMonitor(found, s.id, s.name, s.id, cx) : showView("agents") })),
       ...dags.filter(dagLive).map((d) => ({ id: `dag-${d.id}`, glyph: "◇", label: d.name ?? d.id, frac: dagFraction(d), text: d.progressLabel, open: showView("agents") })),
@@ -395,70 +452,74 @@ export default class OmoAgents extends View {
     ];
     const known = work.filter((w) => w.frac !== null);
     const aggregate = known.length ? known.reduce((a, w) => a + w.frac, 0) / known.length : null;
-    const counts = [[running, "agent"], [liveDags, "DAG"], [liveJobs, "job"], [liveRunners, "runner"]].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}${n === 1 ? "" : "s"}`).join(" · ");
-    const strip = v_flex().id("background-strip").mt(14).p(12).gap(8).rounded(10).border_1().border_color(work.length ? t.working + "55" : t.border).bg(work.length ? t.working + "0d" : t.surface)
-      .child(h_flex().gap(10).items_center()
-        .child(work.length ? svg(SPINNER).size(14).flex_none().text_color(t.working).spin(900) : div().size(8).m(3).flex_none().rounded(4).bg(t.dim))
-        .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child("BACKGROUND"))
-        .child(div().flex_none().text_size(13.5).font_medium().text_color(work.length ? t.foreground : t.muted).child(work.length ? `${work.length} running` : "nothing running"))
-        .child(div().relative().overflow_hidden().flex_1().h(6).rounded(3).bg(t.raised)
+    const breakdown = [[running, "agent"], [liveDags, "DAG"], [liveJobs, "job"], [liveRunners, "handoff"]].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}${n === 1 ? "" : "s"}`).join(" · ");
+    const strip = v_flex().id("background-strip").mt(10).p(10).gap(7).rounded(9).border_1()
+      .border_color(work.length ? t.working + "55" : t.border).bg(work.length ? t.working + "0d" : t.surface)
+      .child(h_flex().gap(8).items_center()
+        .child(work.length ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900) : div().size(7).m(2).flex_none().rounded(4).bg(t.dim))
+        .child(div().flex_none().text_size(12.5).font_semibold().text_color(work.length ? t.foreground : t.muted).child(work.length ? `${work.length} active` : "Idle"))
+        .child(div().relative().overflow_hidden().flex_1().min_w(36).h(5).rounded(3).bg(t.raised)
           .when(aggregate !== null, (el) => el.child(div().h_full().rounded(3).bg(t.working).w(`${(aggregate * 100).toFixed(1)}%`)))
           .when(aggregate === null && work.length > 0, (el) => el.child(div().h_full().rounded(3).bg(t.working).loop("opacity", { from: 0.2, to: 0.85, period: 1300 }))))
-        .child(div().w(44).flex_none().text_right().text_size(12.5).font_medium().text_color(aggregate === null ? t.dim : t.foreground)
+        .child(div().flex_none().text_size(12).font_medium().text_color(aggregate === null ? t.dim : t.foreground)
           .tooltip(known.length ? `average of ${known.length} of ${work.length} with known progress` : "no item reports progress yet")
-          .child(aggregate === null ? (work.length ? "…" : "—") : pct(aggregate)))
-        .when(Boolean(counts), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(counts))))
-      .when(work.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(work.map((w) => h_flex().id(`bg-${w.id}`).h(24).px(8).gap(6).items_center().rounded(6).bg(t.raised).text_size(12).cursor_pointer()
+          .child(aggregate === null ? (work.length ? "…" : "—") : pct(aggregate))))
+      .when(Boolean(breakdown), (el) => el.child(div().text_size(11.5).text_color(t.dim).truncate().child(breakdown)))
+      .when(work.length > 0, (el) => el.child(h_flex().gap(5).flex_wrap().children(work.map((w) => h_flex().id(`bg-${w.id}`).max_w_full().h(22).px(6).gap(4).items_center().rounded(5).bg(t.raised).text_size(11.5).cursor_pointer()
         .hover((st) => st.bg(t.hover)).on_click(w.open)
         .child(div().flex_none().text_color(t.dim).child(w.glyph))
-        .child(div().max_w(200).min_w(0).truncate().text_color(t.foreground).child(String(w.label ?? "")))
-        .child(meter(w.frac, w.text, true, 36))))));
+        .child(div().max_w(136).min_w(0).truncate().text_color(t.foreground).child(String(w.label ?? "")))
+        .when(w.frac !== null || Boolean(w.text), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(w.text ? String(w.text) : pct(w.frac))))))));
 
-    // The card under a clicked row: what the roster knows about that agent, and how to open, message or stop it.
     const detail = (key, taskId, s, state, indent) => {
       const [glyph, color] = stateLook(state);
-      const field = (label, value) => h_flex().gap(10).items_start()
-        .child(div().w(72).flex_none().pt(1).text_size(12).text_color(t.dim).child(label))
-        .child(div().flex_1().min_w(0).text_size(13).text_color(t.muted).child(value));
+      const field = (label, value, valColor) => h_flex().gap(8).items_start()
+        .child(div().w(58).flex_none().pt(1).text_size(11.5).text_color(t.dim).child(label))
+        .child(div().flex_1().min_w(0).text_size(12.5).text_color(valColor ?? t.muted).child(value));
       const okey = `agent:${key}`;
-      const confirming = this.confirm === key;
+      const confirmKey = slotOf(found, key);
+      const confirming = this.confirm === confirmKey;
       const live = state === "running" || state === "queued";
-      return v_flex().id(`detail-${key}`).ml(indent).mr(10).mb(6).p(12).gap(6).rounded(10).border_1().border_color(t.accent + "55").bg(t.surface)
-        .child(h_flex().gap(8).items_center().pb(2)
+      const idCopied = taskId && this.copied === `tid:${key}\n${taskId}`;
+      return v_flex().id(`detail-${key}`).ml(Math.min(indent, 14)).mb(6).p(10).gap(6).rounded(9).border_1().border_color(t.accent + "55").bg(t.surface)
+        .child(h_flex().gap(6).items_center().pb(2)
           .child(stateIcon(state))
-          .child(div().text_size(13.5).font_medium().text_color(glyph === null ? t.working : color).child(state ?? "?"))
-          .when(Boolean(s?.agent), (el) => el.child(chip(s.agent, t.ansi5)))
-          .when(Boolean(taskId), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(taskId))))
+          .child(div().flex_none().text_size(12.5).font_semibold().text_color(glyph === null ? t.working : color).child(state ?? "?"))
+          .when(Boolean(s?.agent), (el) => el.child(chip(s.agent, t.ansi5, 120)))
+          .when(Boolean(taskId), (el) => el.child(div().id(`copy-id-${key}`).flex_1().min_w(0).truncate().text_right().text_size(11.5)
+            .text_color(idCopied ? t.ansi2 : t.dim).cursor_pointer().tooltip("Click to copy task ID")
+            .on_click((_e, cx) => this.copyText(`tid:${key}`, taskId, cx))
+            .child(idCopied ? "copied ✓" : taskId))))
         .child(field("Model", s?.model ?? "?"))
-        .when(Boolean(s?.activity), (el) => el.child(field("Activity", s.activity)))
-        .when(Boolean(s?.todo?.total), (el) => el.child(h_flex().gap(10).items_center()
-          .child(div().w(72).flex_none().text_size(12).text_color(t.dim).child("Todo"))
-          .child(div().flex_1().h(6).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(s.todo.done === s.todo.total ? t.ansi2 : t.working).w(`${(s.todo.done / s.todo.total * 100).toFixed(1)}%`)))
-          .child(div().flex_none().text_size(12.5).text_color(t.muted).child(`${s.todo.done}/${s.todo.total}`))))
-        .when(typeof s?.progress === "number", (el) => el.child(h_flex().gap(10).items_center()
-          .child(div().w(72).flex_none().text_size(12).text_color(t.dim).child("Progress"))
-          .child(meter(fraction(s), s.progressLabel, state === "running", 160))))
+        .when(Boolean(s?.activity), (el) => el.child(field("Activity", s.activity, state === "failed" ? t.ansi1 : undefined)))
+        .when(Boolean(s?.todo?.total), (el) => el.child(h_flex().gap(8).items_center()
+          .child(div().w(58).flex_none().text_size(11.5).text_color(t.dim).child("Todo"))
+          .child(div().flex_1().min_w(40).h(5).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(s.todo.done === s.todo.total ? t.ansi2 : t.working).w(`${(s.todo.done / s.todo.total * 100).toFixed(1)}%`)))
+          .child(div().flex_none().text_size(12).text_color(t.muted).child(`${s.todo.done}/${s.todo.total}`))))
+        .when(typeof s?.progress === "number", (el) => el.child(h_flex().gap(8).items_center()
+          .child(div().w(58).flex_none().text_size(11.5).text_color(t.dim).child("Progress"))
+          .child(flexMeter(fraction(s), s.progressLabel, state === "running"))))
         .child(field("Usage", [typeof s?.tokens === "number" ? `${compact(s.tokens)} tokens` : null, typeof s?.cost === "number" ? `$${s.cost.toFixed(2)}` : null].filter(Boolean).join(" · ") || "?"))
-        .child(field("Time", s?.startedAt ? `started ${clock(s.startedAt)} · ${s.endedAt ? `ran ${span(s.endedAt - s.startedAt)}, ended ${span(now - s.endedAt)} ago` : `${span(now - s.startedAt)} elapsed`}` : "?"))
+        .child(field("Time", s?.startedAt ? `${clock(s.startedAt)} · ${s.endedAt ? `ran ${span(s.endedAt - s.startedAt)}, ${span(now - s.endedAt)} ago` : `${span(now - s.startedAt)} elapsed`}` : "?"))
         .when(Boolean(taskId), (el) => el
-          .when(this.inputs.has(key), (el) => el.child(h_flex().pt(6).gap(8).items_center()
-            .child(div().id(`msg-${key}`).flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
+          .when(this.inputs.has(key), (el) => el.child(h_flex().pt(4).gap(6).items_center()
+            .child(div().id(`msg-${key}`).flex_1().min_w(0).h(30).px(9).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .child(Input.new(this.inputs.get(key)).h_full().w_full().text_size(13).text_color(t.foreground)))
+              .child(Input.new(this.inputs.get(key)).h_full().w_full().text_size(12.5).text_color(t.foreground)))
             .child(button(`send-${key}`, "Send", (_e, cx) => this.message(key, taskId, cx), "primary"))))
-          .child(h_flex().pt(2).gap(8).items_center()
+          .child(h_flex().pt(2).gap(6).items_center().flex_wrap()
             .child(button(`open-${key}`, "Open monitor", (_e, cx) => this.openMonitor(found, key, s?.name, taskId, cx)))
             .child(div().flex_1())
-            .when(live && !confirming, (el) => el.child(button(`stop-${key}`, "Stop", (_e, cx) => { this.confirm = key; cx.notify(); })))
+            .when(live && !confirming, (el) => el.child(button(`stop-${key}`, "Stop", (_e, cx) => { this.confirm = confirmKey; cx.notify(); })))
             .when(live && confirming, (el) => el
-              .child(div().text_size(12.5).text_color(t.ansi1).child("Stop this agent?"))
+              .child(div().text_size(12).text_color(t.ansi1).child("Stop?"))
               .child(button(`stop-yes-${key}`, "Stop", (_e, cx) => { this.confirm = null; this.ask(found, okey, { action: "agent", op: "cancel", taskId }, { pending: "Stopping…", ok: "Stop requested", fail: "Could not stop" }, cx); }, "danger"))
               .child(button(`stop-no-${key}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); })))))
-        .when(Boolean(this.outcomes.get(okey)), (el) => el.child(outcome(okey)));
+        .when(hasOutcome(okey), (el) => el.child(outcome(okey)));
     };
 
     if (this.view === "automations") {
-      const doc = sameSession(found.automations) ? found.automations : null;
+      const doc = autoDoc;
       const items = (doc?.items ?? []).slice().sort((a, b) => {
         const wa = a.state === "waiting", wb = b.state === "waiting";
         if (wa !== wb) return wa ? -1 : 1;
@@ -477,51 +538,53 @@ export default class OmoAgents extends View {
         const [glyph, color] = kindLook(a.kind);
         const okey = `auto:${a.id ?? i}`;
         const gone = a.state !== "waiting";
-        return v_flex().id(`auto-${a.id ?? i}`).mt(6).p(12).gap(6).rounded(10).border_1().border_color(gone ? t.border : color + "55").bg(gone ? t.background : t.surface)
+        return v_flex().id(`auto-${a.id ?? i}`).mt(6).p(10).gap(5).rounded(9).border_1().border_color(gone ? t.border : color + "55").bg(gone ? t.background : t.surface)
           .when(gone, (el) => el.opacity(0.7))
-          .child(h_flex().gap(10).items_start()
-            .child(div().w(18).flex_none().pt(1).text_size(15).text_color(gone ? t.dim : color).child(glyph))
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(h_flex().gap(8).items_center()
-                .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(gone ? t.muted : t.foreground).child(a.label || `${a.kind ?? "automation"}`))
-                .child(stateChip(a))
-                .when(Boolean(a.source), (el) => el.child(chip(a.source, t.ansi6))))
-              .child(div().text_size(12).text_color(t.dim).truncate().child([
-                typeof a.dueAt === "number" ? `due ${clock(a.dueAt)}` : null,
-                typeof a.createdAt === "number" ? `added ${span(now - a.createdAt)} ago` : null,
-              ].filter(Boolean).join(" · ")))
-              .when(Boolean(a.detail), (el) => el.child(div().text_size(12.5).text_color(t.muted).child(String(a.detail)))))
+          .child(h_flex().gap(8).items_center()
+            .child(div().w(16).flex_none().text_size(14).text_color(gone ? t.dim : color).child(glyph))
+            .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_medium().text_color(gone ? t.muted : t.foreground).child(a.label || `${a.kind ?? "automation"}`))
             .when(a.state === "waiting", (el) => el.child(button(`auto-cancel-${a.id ?? i}`, "Cancel", (_e, cx) =>
-              this.ask(found, okey, { action: "automation", op: "cancel", id: a.id }, { pending: "Cancelling…", ok: "Cancelled", fail: "Could not cancel" }, cx)))))
-          .when(Boolean(this.outcomes.get(okey)), (el) => el.child(outcome(okey).pl(28)));
+              this.ask(found, okey, { action: "automation", op: "cancel", automationId: a.id }, { pending: "Cancelling…", ok: "Cancelled", fail: "Could not cancel" }, cx)))))
+          .child(h_flex().pl(24).gap(6).items_center().flex_wrap()
+            .child(stateChip(a))
+            .when(Boolean(a.source), (el) => el.child(chip(a.source, t.ansi6)))
+            .child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child([
+              typeof a.dueAt === "number" ? `due ${clock(a.dueAt)}` : null,
+              typeof a.createdAt === "number" ? `added ${span(now - a.createdAt)} ago` : null,
+            ].filter(Boolean).join(" · "))))
+          .when(Boolean(a.detail), (el) => el.child(div().pl(24).text_size(12).text_color(t.muted).child(String(a.detail))))
+          .when(hasOutcome(okey), (el) => el.child(outcome(okey).pl(24)));
       });
-      const kindToggle = h_flex().id("auto-kind").h(32).flex_none().rounded(8).border_1().border_color(t.border).overflow_hidden().text_size(13)
-        .children([["stop", "Stop"], ["pause", "Pause"]].map(([kind, label]) => div().id(`auto-kind-${kind}`).px(12).h_full().flex().items_center()
-          .bg(this.addKind === kind ? t.raised : t.background).text_color(this.addKind === kind ? t.foreground : t.dim)
+      const kindToggle = h_flex().id("auto-kind").h(28).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12.5)
+        .children([["stop", "Stop"], ["pause", "Pause"]].map(([kind, label]) => div().id(`auto-kind-${kind}`).px(10).h_full().flex().items_center().cursor_pointer()
+          .bg(this.addKind === kind ? t.raised : t.background).text_color(this.addKind === kind ? t.foreground : t.dim).font_medium()
           .hover((st) => st.text_color(t.foreground))
           .on_click((_e, cx) => { this.addKind = kind; cx.notify(); })
           .child(label)));
-      const addRow = v_flex().mt(14).p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
-        .child(h_flex().gap(8).items_center()
+      const presetLabel = (m) => (m >= 60 ? `${m / 60}h` : `${m}m`);
+      const addRow = v_flex().mt(10).p(10).gap(8).rounded(9).border_1().border_color(t.border).bg(t.surface)
+        .child(h_flex().gap(6).items_center().flex_wrap()
           .child(kindToggle)
-          .child(div().flex_none().text_size(13).text_color(t.muted).child("after"))
-          .child(div().id("auto-minutes").w(84).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
+          .child(div().flex_none().text_size(12.5).text_color(t.muted).child("in"))
+          .child(div().id("auto-minutes").w(62).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .child(Input.new(this.addMinutes).h_full().w_full().text_size(13).text_color(t.foreground)))
-          .child(div().flex_none().text_size(13).text_color(t.muted).child("min"))
+            .child(Input.new(this.addMinutes).h_full().w_full().text_size(12.5).text_color(t.foreground)))
+          .child(div().flex_none().text_size(12.5).text_color(t.muted).child("min"))
           .child(div().flex_1())
-          .child(button("auto-add", "Add", (_e, cx) => this.submitAutomation(cx), "primary")))
-        .when(Boolean(this.addError), (el) => el.child(div().text_size(12.5).text_color(t.ansi1).child(this.addError)))
-        .when(Boolean(this.outcomes.get("auto:add")), (el) => el.child(outcome("auto:add")));
-      const body = v_flex().id("automations-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
-        .child(strip)
+          .child(button("auto-add", "Schedule", (_e, cx) => this.submitAutomation(cx), "primary")))
+        .child(h_flex().gap(5).items_center().flex_wrap()
+          .child(div().text_size(11.5).text_color(t.dim).child("Quick:"))
+          .children(AUTO_PRESETS.map((m) => miniBtn(`auto-preset-${m}`, presetLabel(m), (_e, cx) => { this.addMinutes.set_value(String(m)); this.addError = null; cx.notify(); }))))
+        .when(Boolean(this.addError), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.addError)))
+        .when(hasOutcome("auto:add"), (el) => el.child(outcome("auto:add")));
+      const body = v_flex().id("automations-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
         .child(addRow)
-        .child(section("AUTOMATIONS", `${waiting.length} waiting · ${items.length - waiting.length} done`, "auto"))
+        .child(section("TIMED ACTIONS", `${waiting.length} waiting · ${items.length - waiting.length} done`, "auto"))
         .when(!this.folded.has("auto"), (el) => el
-          .when(!doc, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child(found.automations ? "This session's automations belong to another session id." : "This session runs an omo-mods build that does not publish automations yet; they show here after a restart.")))
-          .when(Boolean(doc) && items.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No timed stops or pauses")))
+          .when(!doc, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child(found.automations ? "This session's automations belong to another session id." : "This session runs an omo-mods build that does not publish automations yet; they show here after a restart.")))
+          .when(Boolean(doc) && items.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No timed stops or pauses scheduled yet.")))
           .children(rows));
-      return card.child(header(`${waiting.length} waiting`)).child(body);
+      return card.child(header(tabBadges)).child(body);
     }
     this.ticking = false;
 
@@ -533,26 +596,23 @@ export default class OmoAgents extends View {
       const reachable = hosts.filter((h) => h.reachable === true).length;
       const sorted = runners.slice().sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
       const hostColor = (h) => (h.reachable === true ? t.ansi2 : h.reachable === false ? t.ansi1 : t.dim);
-      const hostChips = hosts.map((h, i) => h_flex().id(`host-${h.host ?? i}`).h(28).px(10).gap(7).flex_none().items_center().rounded(8).border_1().border_color(hostColor(h) + "55").bg(hostColor(h) + "12").text_size(12.5)
+      const hostChips = hosts.map((h, i) => h_flex().id(`host-${h.host ?? i}`).h(25).px(8).gap(6).flex_none().items_center().rounded(7).border_1().border_color(hostColor(h) + "55").bg(hostColor(h) + "12").text_size(12)
         .tooltip(h.detail ?? (h.reachable === true ? "reachable" : h.reachable === false ? "unreachable" : "reachability unknown"))
-        .child(div().size(7).flex_none().rounded(4).bg(hostColor(h)))
+        .child(div().size(6).flex_none().rounded(3).bg(hostColor(h)))
         .child(div().font_medium().text_color(h.reachable === false ? t.muted : t.foreground).child(h.host ?? "?"))
-        .child(div().text_size(11.5).text_color(t.dim).child(`${h.sessions ?? 0} session${h.sessions === 1 ? "" : "s"}`))
-        .when(h.reachable === false, (el) => el.child(div().text_size(11.5).text_color(t.ansi1).child("unreachable"))));
+        .child(div().text_size(11).text_color(h.reachable === false ? t.ansi1 : t.dim).child(h.reachable === false ? "down" : String(h.sessions ?? 0))));
       const mono = settings().font_family ?? "JetBrains Mono";
       const bad = (r) => r.failed === true || /fail|stall/i.test(String(r.state ?? ""));
       const stalled = (r) => /stall/i.test(String(r.state ?? ""));
       const runnerColor = (r) => (bad(r) ? t.ansi1 : r.live ? t.working : t.muted);
-      const runnerMark = (r) => (bad(r) ? div().w(14).flex_none().text_size(14).text_color(t.ansi1).child(stalled(r) ? "⚠" : "✗")
-        : r.live ? svg(SPINNER).size(14).flex_none().text_color(t.working).spin(900) : div().size(9).m(2).flex_none().rounded(5).border(1.5).border_color(t.dim));
-      const heartbeat = (r) => (typeof r.lastHeartbeatAt === "number" ? `heartbeat ${span(now - r.lastHeartbeatAt)} ago` : null);
-      // The card under a clicked runner: everything the roster knows about that session, and how to reach it.
+      const runnerMark = (r) => (bad(r) ? div().w(13).flex_none().text_size(13).text_color(t.ansi1).child(stalled(r) ? "⚠" : "✗")
+        : r.live ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900) : div().size(8).m(2).flex_none().rounded(4).border(1.5).border_color(t.dim));
+      const heartbeat = (r) => (typeof r.lastHeartbeatAt === "number" ? `hb ${span(now - r.lastHeartbeatAt)} ago` : null);
       const runnerDetail = (key, r) => {
         const okey = `runner:${key}`;
-        const confirming = this.confirm === key;
-        const field = (label, value, color) => h_flex().gap(10).items_start()
-          .child(div().w(72).flex_none().pt(1).text_size(12).text_color(t.dim).child(label))
-          .child(div().flex_1().min_w(0).text_size(13).text_color(color ?? t.muted).child(value));
+        const field = (label, value, color) => h_flex().gap(8).items_start()
+          .child(div().w(62).flex_none().pt(1).text_size(11.5).text_color(t.dim).child(label))
+          .child(div().flex_1().min_w(0).text_size(12.5).text_color(color ?? t.muted).child(value));
         const send = (op, labels) => (_e, cx) => this.ask(found, okey, { action: "runner", op, runnerId: r.id }, labels, cx);
         const isBad = bad(r);
         const logLines = r.logTail ? String(r.logTail).replace(/\n$/, "").split("\n").length : 0;
@@ -562,12 +622,12 @@ export default class OmoAgents extends View {
           typeof r.startedAt === "number" && r.live ? `${span(now - r.startedAt)} elapsed` : null,
           typeof r.updatedAt === "number" ? `updated ${span(now - r.updatedAt)} ago` : null,
         ].filter(Boolean).join(" · ");
-        return v_flex().id(`detail-${key}`).ml(34).mr(10).mb(6).p(12).gap(6).rounded(10).border_1().border_color(t.accent + "55").bg(t.surface)
-          .child(h_flex().gap(8).items_center().pb(2)
+        return v_flex().id(`detail-${key}`).ml(6).mb(6).p(10).gap(6).rounded(9).border_1().border_color(t.accent + "55").bg(t.surface)
+          .child(h_flex().gap(6).items_center().pb(2)
             .child(runnerMark(r))
-            .child(div().text_size(13.5).font_medium().text_color(runnerColor(r)).child(r.state ?? (r.live ? "live" : "idle")))
+            .child(div().flex_none().text_size(12.5).font_semibold().text_color(runnerColor(r)).child(r.state ?? (r.live ? "live" : "idle")))
             .child(chip(r.host ?? "?", t.ansi6))
-            .when(Boolean(r.id), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(String(r.id)))))
+            .when(Boolean(r.id), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(String(r.id)))))
           .when(Boolean(r.error), (el) => el.child(field("Error", String(r.error), t.ansi1)))
           .when(Boolean(heartbeat(r)), (el) => el.child(field("Heartbeat", heartbeat(r), stalled(r) ? t.ansi1 : undefined)))
           .when(Boolean(r.sessionId), (el) => el.child(field("Session", String(r.sessionId))))
@@ -576,166 +636,187 @@ export default class OmoAgents extends View {
           .child(field("Model", r.model ?? "?"))
           .when(Boolean(r.terminal), (el) => el.child(field("Terminal", String(r.terminal))))
           .when(Boolean(r.activity), (el) => el.child(field("Activity", String(r.activity))))
-          .when(Boolean(r.todo?.total), (el) => el.child(h_flex().gap(10).items_center()
-            .child(div().w(72).flex_none().text_size(12).text_color(t.dim).child("Todo"))
-            .child(div().flex_1().h(6).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(r.todo.done === r.todo.total ? t.ansi2 : t.working).w(`${(r.todo.done / r.todo.total * 100).toFixed(1)}%`)))
-            .child(div().flex_none().text_size(12.5).text_color(t.muted).child(`${r.todo.done}/${r.todo.total}`))))
-          .when(typeof r.progress === "number", (el) => el.child(h_flex().gap(10).items_center()
-            .child(div().w(72).flex_none().text_size(12).text_color(t.dim).child("Progress"))
-            .child(meter(fraction(r), r.progressLabel, Boolean(r.live) && !isBad, 160))))
+          .when(Boolean(r.todo?.total), (el) => el.child(h_flex().gap(8).items_center()
+            .child(div().w(62).flex_none().text_size(11.5).text_color(t.dim).child("Todo"))
+            .child(div().flex_1().min_w(40).h(5).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(r.todo.done === r.todo.total ? t.ansi2 : t.working).w(`${(r.todo.done / r.todo.total * 100).toFixed(1)}%`)))
+            .child(div().flex_none().text_size(12).text_color(t.muted).child(`${r.todo.done}/${r.todo.total}`))))
+          .when(typeof r.progress === "number", (el) => el.child(h_flex().gap(8).items_center()
+            .child(div().w(62).flex_none().text_size(11.5).text_color(t.dim).child("Progress"))
+            .child(flexMeter(fraction(r), r.progressLabel, Boolean(r.live) && !isBad))))
           .child(field("Time", time || "?"))
-          .child(v_flex().pt(4).gap(6)
-            .child(h_flex().id(`log-head-${key}`).h(24).gap(8).items_center().cursor_pointer().rounded(6).hover((st) => st.bg(t.hover))
+          .child(v_flex().pt(2).gap(5)
+            .child(h_flex().id(`log-head-${key}`).h(24).gap(6).items_center().cursor_pointer().rounded(6).hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => { logOpen ? this.logs.delete(key) : this.logs.add(key); cx.notify(); })
-              .child(svg(`mods/workspace-chrome/chevron-${logOpen ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim))
-              .child(div().flex_none().text_size(12).font_medium().text_color(t.dim).child("LOG TAIL"))
-              .child(div().flex_none().text_size(12).text_color(t.muted).child(logLines ? `${logLines} line${logLines === 1 ? "" : "s"}` : "nothing yet · Refresh log asks the session for it")))
-            .when(logOpen && logLines > 0, (el) => el.child(div().h(Math.min(260, logLines * 19 + 24)).rounded(8).border_1().border_color(t.border).bg(t.background).px(10).py(4).font_family(mono).text_size(12.5)
+              .child(svg(`mods/workspace-chrome/chevron-${logOpen ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
+              .child(div().flex_none().text_size(11.5).font_semibold().text_color(t.dim).child("LOG TAIL"))
+              .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(logLines ? `${logLines} line${logLines === 1 ? "" : "s"}` : "empty · Refresh log")))
+            .when(logOpen && logLines > 0, (el) => el.child(div().h(Math.min(240, logLines * 19 + 20)).rounded(7).border_1().border_color(t.border).bg(t.background).px(9).py(4).font_family(mono).text_size(12)
               .child(TextView.markdown(`log-${key}`, code(String(r.logTail).replace(/\n$/, ""))).selectable(true).scrollable(true)))))
           .when(Boolean(r.id), (el) => el
-            .when(this.inputs.has(key), (el) => el.child(h_flex().pt(6).gap(8).items_center()
-              .child(div().id(`msg-${key}`).flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.background).cursor_text()
+            .when(Boolean(r.live) && this.inputs.has(key), (el) => el.child(h_flex().pt(4).gap(6).items_center()
+              .child(div().id(`msg-${key}`).flex_1().min_w(0).h(30).px(9).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
                 .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .child(Input.new(this.inputs.get(key)).h_full().w_full().text_size(13).text_color(t.foreground)))
+                .child(Input.new(this.inputs.get(key)).h_full().w_full().text_size(12.5).text_color(t.foreground)))
               .child(button(`send-${key}`, "Send", (_e, cx) => this.runnerMessage(key, r.id, cx), "primary"))))
-            .child(h_flex().pt(2).gap(8).items_center().flex_wrap()
+            .child(h_flex().pt(2).gap(6).items_center().flex_wrap()
               .child(button(`open-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" })))
               .when(r.canPull === true, (el) => el.child(button(`pull-${key}`, "Pull", send("pull", { pending: "Pulling…", ok: "Pulled", fail: "Could not pull" }))))
               .when(r.canResume === true, (el) => el.child(button(`resume-${key}`, "Resume", send("resume", { pending: "Resuming…", ok: "Resume requested", fail: "Could not resume" }))))
-              .when(isBad || !r.live, (el) => el.child(button(`retry-${key}`, "Retry", send("retry", { pending: "Retrying…", ok: "Retry requested", fail: "Could not retry" }), isBad ? "primary" : undefined)))
-              .child(button(`log-${key}`, "Refresh log", (_e, cx) => { this.logs.add(key); send("log", { pending: "Fetching the log tail…", ok: "Log tail refreshed", fail: "Could not fetch the log" })(_e, cx); }))
-              .child(div().flex_1())
-              .when(!confirming, (el) => el.child(button(`stop-${key}`, "Stop", (_e, cx) => { this.confirm = key; cx.notify(); })))
-              .when(confirming, (el) => el
-                .child(div().text_size(12.5).text_color(t.ansi1).child("Stop this runner?"))
-                .child(button(`stop-yes-${key}`, "Stop", (_e, cx) => { this.confirm = null; send("stop", { pending: "Stopping…", ok: "Stop requested", fail: "Could not stop" })(_e, cx); }, "danger"))
-                .child(button(`stop-no-${key}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); })))))
-          .when(Boolean(this.outcomes.get(okey)), (el) => el.child(outcome(okey)));
+              .when(!r.live, (el) => el.child(button(`retry-${key}`, "Retry", send("retry", { pending: "Retrying…", ok: "Retry requested", fail: "Could not retry" }), isBad ? "primary" : undefined)))
+              .child(button(`log-${key}`, "Refresh log", (_e, cx) => { this.logs.add(key); send("log", { pending: "Fetching the log tail…", ok: "Log tail refreshed", fail: "Could not fetch the log" })(_e, cx); }))))
+          .when(hasOutcome(okey), (el) => el.child(outcome(okey)));
       };
       const rows = sorted.map((r, i) => {
         const key = `rn-${r.id ?? i}`;
         const open = this.openRows.has(key);
         const isBad = bad(r);
-        const sub = [r.model, r.branch, r.cwd ? String(r.cwd).replace(home(), "~") : null, heartbeat(r)].filter(Boolean);
-        return v_flex().id(`${key}-wrap`)
-          .child(h_flex().id(key).px(10).py(8).gap(10).items_start().rounded(8).cursor_pointer()
-            .when(Boolean(r.live) && !isBad, (el) => el.bg(t.working + "12"))
-            .when(isBad, (el) => el.bg(t.ansi1 + "12"))
-            .when(open, (el) => el.bg(t.accent + "14"))
-            .hover((st) => st.bg(t.hover))
+        const okey = `runner:${key}`;
+        const send = (op, labels) => (_e, cx) => this.ask(found, okey, { action: "runner", op, runnerId: r.id }, labels, cx);
+        const sub = [r.branch, r.model, r.cwd ? String(r.cwd).replace(home(), "~") : null, heartbeat(r)].filter(Boolean);
+        const quickActions = !open && Boolean(r.id) ? [
+          isBad && !r.live ? miniBtn(`rn-qretry-${key}`, "Retry", send("retry", { pending: "Retrying…", ok: "Retry requested", fail: "Could not retry" }), "primary") : null,
+          r.live ? miniBtn(`rn-qopen-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" })) : null,
+          r.canPull === true ? miniBtn(`rn-qpull-${key}`, "Pull", send("pull", { pending: "Pulling…", ok: "Pulled", fail: "Could not pull" })) : null,
+          r.canResume === true ? miniBtn(`rn-qresume-${key}`, "Resume", send("resume", { pending: "Resuming…", ok: "Resume requested", fail: "Could not resume" })) : null,
+          r.live && !isBad ? miniBtn(`rn-qmsg-${key}`, "Message", (_e, cx) => this.openMessage(key, r.id, cx, "runner")) : null,
+        ].filter(Boolean) : [];
+        return v_flex().id(`${key}-wrap`).mt(6)
+          .child(v_flex().id(key).px(10).py(8).gap(4).rounded(9).border_1()
+            .border_color(open ? t.accent + "66" : isBad ? t.ansi1 + "55" : r.live ? t.working + "44" : t.border)
+            .bg(open ? t.accent + "12" : isBad ? t.ansi1 + "0e" : r.live ? t.working + "0c" : t.surface)
+            .cursor_pointer().hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => this.toggleRow(key, r.id ?? null, cx, "runner"))
-            .child(div().pt(2).child(runnerMark(r)))
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(h_flex().gap(8).items_center()
-                .child(chip(r.host ?? "?", t.ansi6))
-                .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(isBad ? t.ansi1 : r.live ? t.foreground : t.muted).child(r.name || r.id || "runner"))
-                .when(Boolean(r.state), (el) => el.child(div().flex_none().text_size(12).text_color(isBad ? t.ansi1 : r.live ? t.working : t.dim).child(String(r.state)))))
-              .when(isBad && Boolean(r.error), (el) => el.child(div().text_size(12.5).text_color(t.ansi1).truncate().child(String(r.error))))
-              .when(Boolean(r.activity), (el) => el.child(div().text_size(12.5).text_color(t.dim).truncate().child(String(r.activity))))
-              .when(sub.length > 0, (el) => el.child(div().text_size(12).text_color(t.dim).truncate().child(sub.join(" · ")))))
-            .child(v_flex().flex_none().items_end().gap(4)
-              .child(div().text_size(12).text_color(t.dim).child(r.live && typeof r.startedAt === "number" ? span(now - r.startedAt) : typeof r.updatedAt === "number" ? `${span(now - r.updatedAt)} ago` : ""))
-              .children([meter(fraction(r), r.progressLabel, Boolean(r.live) && !isBad)].filter(Boolean)))
-            .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).mt(4).flex_none().text_color(t.dim)))
-          .when(!open && Boolean(this.outcomes.get(`runner:${key}`)), (el) => el.child(outcome(`runner:${key}`).pl(34).pb(4)))
+            .child(h_flex().gap(7).items_center()
+              .child(runnerMark(r))
+              .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(isBad ? t.ansi1 : r.live ? t.foreground : t.muted).child(r.name || r.id || "runner"))
+              .when(Boolean(r.state), (el) => el.child(chip(String(r.state), isBad ? t.ansi1 : r.live ? t.working : t.dim)))
+              .child(div().flex_none().text_size(11.5).text_color(t.dim).child(r.live && typeof r.startedAt === "number" ? span(now - r.startedAt) : typeof r.updatedAt === "number" ? `${span(now - r.updatedAt)} ago` : ""))
+              .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim)))
+            .child(h_flex().pl(20).gap(6).items_center()
+              .child(chip(r.host ?? "?", t.ansi6))
+              .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub.join(" · ")))
+              .children([meter(fraction(r), r.progressLabel, Boolean(r.live) && !isBad, 42)].filter(Boolean)))
+            .when(isBad && Boolean(r.error), (el) => el.child(div().pl(20).text_size(12).text_color(t.ansi1).truncate().child(String(r.error))))
+            .when(!isBad && Boolean(r.activity), (el) => el.child(div().pl(20).text_size(12).text_color(t.muted).truncate().child(String(r.activity))))
+            .when(quickActions.length > 0, (el) => el.child(h_flex().pl(20).pt(2).gap(5).items_center().flex_wrap()
+              .on_click((_e, cx) => cx?.stop_propagation?.())
+              .children(quickActions))))
+          .when(!open && hasOutcome(okey), (el) => el.child(outcome(okey).pl(10).pt(4)))
           .when(open, (el) => el.child(runnerDetail(key, r)));
       });
-      const body = v_flex().id("runners-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
-        .child(strip)
-        .child(h_flex().pt(12).child(button("all-runner-hosts", "All machines → Runners",
-          () => run("layout.select", { stack: "panel-body", child: "runners" }))))
-        .child(section("SESSION HOSTS", hosts.length ? `${reachable} reachable · ${hosts.length - reachable} ${hosts.some((h) => h.reachable === null || h.reachable === undefined) ? "unknown or down" : "down"}` : "none", "hosts"))
+      const body = v_flex().id("runners-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
+        .child(h_flex().pt(10).gap(8).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted)
+            .child(hosts.length ? `${reachable}/${hosts.length} hosts reachable · ${live} live` : "No runner hosts in this session"))
+          .child(button("all-runner-hosts", "All runners →",
+            () => run("layout.select", { stack: "panel-body", child: "runners" }))))
+        .child(section("SESSION HOSTS", hosts.length ? `${reachable} up · ${hosts.length - reachable} ${hosts.some((h) => h.reachable === null || h.reachable === undefined) ? "other" : "down"}` : "none", "hosts"))
         .when(!this.folded.has("hosts"), (el) => el
-          .when(hosts.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No omo-runner hosts for this session")))
-          .when(hosts.length > 0, (el) => el.child(h_flex().px(2).gap(6).flex_wrap().children(hostChips))))
-        .child(section("SESSIONS", `${live} live · ${runners.length - live} idle`, "runners"))
+          .when(hosts.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No omo-runner hosts for this session")))
+          .when(hosts.length > 0, (el) => el.child(h_flex().gap(5).flex_wrap().children(hostChips))))
+        .child(section("HANDOFF SESSIONS", `${live} live · ${runners.length - live} idle`, "runners"))
         .when(!this.folded.has("runners"), (el) => el
-          .when(runners.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No omo-runner sessions. Work handed to a runner host shows here with its host, folder, branch and progress.")))
+          .when(runners.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No runner handoffs yet. Delegated runner sessions appear here with host, branch and progress.")))
           .children(rows));
-      return card.child(header(`${live} live · ${hosts.length} host${hosts.length === 1 ? "" : "s"}`)).child(body);
+      return card.child(header(tabBadges)).child(body);
     }
 
     const pane = panes().find((p) => p.terminal === address);
 
-    const sessionRow = h_flex().id("omo-row").mt(14).p(12).gap(12).items_center().rounded(10).border_1().border_color(t.accent + "55").bg(t.accent + "10").cursor_pointer()
-      .hover((s) => s.bg(t.accent + "1c"))
+    const sessionRow = h_flex().id("omo-row").mt(8).px(10).py(8).gap(9).items_center().rounded(9).border_1().border_color(t.accent + "44").bg(t.accent + "0e").cursor_pointer()
+      .hover((s) => s.bg(t.accent + "1a"))
+      .tooltip("Click to focus this OmO terminal")
       .on_click(() => pane && run("pane.focus", { pane: pane.pane }))
-      .child(div().size(34).flex_none().rounded(8).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center()
-        .child(pane?.program?.icon ? (pane.program.tint ? svg(pane.program.icon).size(18).text_color(t.foreground) : image(pane.program.icon).size(18)) : svg("mods/omo-tabs/bot.svg").size(18)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(14.5).font_semibold().truncate().child(hud?.sessionName || "OmO session"))
-        .child(div().text_size(12.5).text_color(t.muted).truncate().child(hud?.now ?? "")))
+      .child(div().size(28).flex_none().rounded(7).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center()
+        .child(pane?.program?.icon ? (pane.program.tint ? svg(pane.program.icon).size(15).text_color(t.foreground) : image(pane.program.icon).size(15)) : svg("mods/omo-tabs/bot.svg").size(15)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().text_size(13.5).font_semibold().truncate().child(hud?.sessionName || "OmO session"))
+        .when(Boolean(hud?.now), (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(hud.now))))
       .child(chip("OmO", t.accent));
 
-    const top = Math.min(...subagents.map((s) => s.depth ?? 1));
-    const agentRows = subagents.map((s, i) => [s, Math.max(0, (s.depth ?? top) - top)]).map(([s, nest], i) => {
+    const matchFilter = (state) => this.filter === "all" || (this.filter === "running" && (state === "running" || state === "queued")) || (this.filter === "failed" && state === "failed");
+    const visibleSubagents = subagents.filter((s) => matchFilter(s.state));
+    const top = visibleSubagents.length ? Math.min(...visibleSubagents.map((s) => s.depth ?? 1)) : 1;
+    const agentRows = visibleSubagents.map((s, i) => [s, Math.max(0, (s.depth ?? top) - top)]).map(([s, nest], i) => {
       const key = s.id ?? `sa-${i}`;
       const open = this.openRows.has(key);
-      return v_flex().id(`sa-wrap-${key}`)
-        .child(h_flex().id(`sa-${key}`).pl(10 + nest * 18).pr(6).py(8).gap(10).items_start().rounded(8).cursor_pointer()
-          .when(s.state === "running", (el) => el.bg(t.working + "12"))
-          .when(open, (el) => el.bg(t.accent + "14"))
-          .hover((st) => st.bg(t.hover))
+      const live = s.state === "running" || s.state === "queued";
+      const failed = s.state === "failed";
+      const confirmKey = slotOf(found, key);
+      const confirming = this.confirm === confirmKey;
+      const okey = `agent:${key}`;
+      const meta = [s.model, typeof s.tokens === "number" ? `${compact(s.tokens)} tok` : null, typeof s.cost === "number" ? `$${s.cost.toFixed(2)}` : null].filter(Boolean).join(" · ");
+      const elapsed = s.startedAt ? (s.endedAt ? `${span(s.endedAt - s.startedAt)} · ${span(now - s.endedAt)} ago` : span(now - s.startedAt)) : "";
+      return v_flex().id(`sa-wrap-${key}`).mt(5)
+        .child(v_flex().id(`sa-${key}`).ml(Math.min(nest, 2) * 12).px(9).py(7).gap(3).rounded(8).border_1()
+          .border_color(open ? t.accent + "66" : failed ? t.ansi1 + "55" : live ? t.working + "44" : t.border)
+          .bg(open ? t.accent + "12" : failed ? t.ansi1 + "0d" : live ? t.working + "0c" : t.surface)
+          .cursor_pointer().hover((st) => st.bg(t.hover))
+          .tooltip(s.id ? "Open live monitor tab" : "Toggle details")
           .on_click((_e, cx) => (s.id ? this.openMonitor(found, key, s.name, s.id, cx) : this.toggleRow(key, s.id, cx)))
-          .when(nest > 0, (el) => el.child(div().pt(1).text_size(13).text_color(t.dim).child("└")))
-          .child(div().pt(2).child(stateIcon(s.state)))
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(h_flex().gap(8).items_center()
-              .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(s.state === "running" ? t.foreground : t.muted).child(s.name || s.id))
-              .when(Boolean(s.agent), (el) => el.child(chip(s.agent, t.ansi5))))
-            .when(Boolean(s.activity), (el) => el.child(div().text_size(12.5).text_color(t.dim).truncate().child(s.activity)))
-            .child(h_flex().gap(10).text_size(12).text_color(t.dim)
-              .when(Boolean(s.model), (el) => el.child(div().truncate().child(s.model)))
-              .when(typeof s.tokens === "number", (el) => el.child(`${compact(s.tokens)} tok`))
-              .when(typeof s.cost === "number", (el) => el.child(`$${s.cost.toFixed(2)}`))))
-          .child(v_flex().flex_none().items_end().gap(4)
-            .child(div().text_size(12).text_color(t.dim).child(s.startedAt ? (s.endedAt ? `${span(s.endedAt - s.startedAt)} · ${span(now - s.endedAt)} ago` : span(now - s.startedAt)) : ""))
-            .children([meter(fraction(s), s.progressLabel, s.state === "running")].filter(Boolean)))
-          .child(chevron(`sa-chev-${key}`, open, (_e, cx) => this.toggleRow(key, s.id, cx))))
-        .when(!open && Boolean(this.outcomes.get(`agent:${key}`)), (el) => el.child(outcome(`agent:${key}`).pl(10 + nest * 18 + 24).pb(4)))
-        .when(open, (el) => el.child(detail(key, s.id, s, s.state, 10 + nest * 18 + 24)));
+          .child(h_flex().gap(7).items_center()
+            .when(nest > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child("└")))
+            .child(stateIcon(s.state))
+            .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(failed ? t.ansi1 : live ? t.foreground : t.muted).child(s.name || s.id))
+            .when(Boolean(elapsed), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(elapsed)))
+            .child(chevron(`sa-chev-${key}`, open, (_e, cx) => this.toggleRow(key, s.id, cx), 0)))
+          .child(h_flex().pl(nest > 0 ? 30 : 20).gap(6).items_center()
+            .when(Boolean(s.agent), (el) => el.child(chip(s.agent, t.ansi5, 130)))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(meta))
+            .children([meter(fraction(s), s.progressLabel, s.state === "running", 40)].filter(Boolean)))
+          .when(Boolean(s.activity), (el) => el.child(div().pl(nest > 0 ? 30 : 20).text_size(12).text_color(failed ? t.ansi1 : t.muted).truncate().child(s.activity)))
+          .when(!open && live && Boolean(s.id), (el) => el.child(h_flex().pl(nest > 0 ? 30 : 20).pt(2).gap(5).items_center().flex_wrap()
+            .on_click((_e, cx) => cx?.stop_propagation?.())
+            .child(miniBtn(`sa-qopen-${key}`, "Monitor", (_e, cx) => this.openMonitor(found, key, s.name, s.id, cx)))
+            .child(miniBtn(`sa-qmsg-${key}`, "Message", (_e, cx) => this.openMessage(key, s.id, cx, "agent")))
+            .when(!confirming, (el) => el.child(miniBtn(`sa-qstop-${key}`, "Stop", (_e, cx) => { this.confirm = confirmKey; cx.notify(); }, "danger")))
+            .when(confirming, (el) => el
+              .child(div().text_size(11.5).text_color(t.ansi1).child("Stop?"))
+              .child(miniBtn(`sa-qstop-yes-${key}`, "Confirm", (_e, cx) => { this.confirm = null; this.ask(found, okey, { action: "agent", op: "cancel", taskId: s.id }, { pending: "Stopping…", ok: "Stop requested", fail: "Could not stop" }, cx); }, "danger"))
+              .child(miniBtn(`sa-qstop-no-${key}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); }))))))
+        .when(!open && hasOutcome(okey), (el) => el.child(outcome(okey).pl(10).pt(4)))
+        .when(open, (el) => el.child(detail(key, s.id, s, s.state, Math.min(nest, 2) * 12 + 6)));
     });
 
-    const dagCards = dags.map((d, di) => {
+    const dagCards = dags.map((d) => {
       const nodes = d.nodes ?? [];
       const doneCount = nodes.filter((n) => nodeState(n.state) === "done").length;
       const live = dagLive(d);
       const failed = /fail/i.test(d.state ?? "") || nodes.some((n) => nodeState(n.state) === "failed");
-      return v_flex().id(`dag-${d.id}`).mt(6).p(12).gap(6).rounded(10).border_1().border_color(live ? t.working + "66" : t.border).bg(live ? t.working + "0d" : t.surface)
-        .child(h_flex().gap(10).items_center()
-          .child(live ? svg(SPINNER).size(14).flex_none().text_color(t.working).spin(900) : div().w(14).flex_none().text_size(14).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
+      return v_flex().id(`dag-${d.id}`).mt(6).p(10).gap(6).rounded(9).border_1().border_color(live ? t.working + "55" : t.border).bg(live ? t.working + "0c" : t.surface)
+        .child(h_flex().gap(7).items_center()
+          .child(live ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900) : div().w(13).flex_none().text_size(13).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
           .child(chip("⋈ DAG", t.ansi5))
-          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().child(d.name ?? d.id))
-          .children([meter(dagFraction(d), d.progressLabel, live, 72)].filter(Boolean))
-          .child(div().flex_none().text_size(12).text_color(t.dim).child(d.startedAt ? (d.endedAt ? `${span(d.endedAt - d.startedAt)} · ${span(now - d.endedAt)} ago` : span(now - d.startedAt)) : d.state ?? "")))
+          .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().child(d.name ?? d.id))
+          .child(div().flex_none().text_size(11.5).text_color(t.dim).child(d.startedAt ? (d.endedAt ? `${span(d.endedAt - d.startedAt)} · ${span(now - d.endedAt)} ago` : span(now - d.startedAt)) : d.state ?? "")))
         .when(nodes.length > 0, (el) => el
-          .child(h_flex().gap(3).children(nodes.map((n) => div().flex_1().h(6).rounded(2).bg(stateLook(nodeState(n.state))[1] === t.dim ? t.raised : stateLook(nodeState(n.state))[1]))))
-          .child(div().text_size(12).text_color(t.dim).child(`${doneCount}/${nodes.length} nodes done · ${d.state ?? ""}`))
+          .child(h_flex().gap(3).children(nodes.map((n) => div().flex_1().h(5).rounded(2).bg(stateLook(nodeState(n.state))[1] === t.dim ? t.raised : stateLook(nodeState(n.state))[1]))))
+          .child(h_flex().gap(8).items_center()
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${doneCount}/${nodes.length} nodes done · ${d.state ?? ""}`))
+            .children([meter(dagFraction(d), d.progressLabel, live, 52)].filter(Boolean)))
           .children(nodes.map((n, ni) => {
             const sa = allSubagents.find((x) => (n.taskId && x.id === n.taskId) || (x.dagRunId === d.id && x.dagNodeId === n.id));
             const taskId = n.taskId ?? sa?.id ?? null;
             const key = `dag-${d.id}-${n.id ?? ni}`;
             const open = this.openRows.has(key);
             const state = sa?.state ?? nodeState(n.state);
+            const nmeta = [sa?.model, typeof sa?.tokens === "number" ? `${compact(sa.tokens)} tok` : null].filter(Boolean).join(" · ");
             return v_flex().id(`${key}-wrap`)
-              .child(h_flex().id(`${key}-row`).pl(8).pr(4).py(4).gap(9).items_start().rounded(7).cursor_pointer()
+              .child(v_flex().id(`${key}-row`).px(7).py(5).gap(2).rounded(7).cursor_pointer()
                 .when(nodeState(n.state) === "running", (el) => el.bg(t.working + "12"))
                 .when(open, (el) => el.bg(t.accent + "14"))
                 .hover((st) => st.bg(t.hover))
                 .on_click((_e, cx) => (taskId ? this.openMonitor(found, key, n.name ?? sa?.name, taskId, cx) : this.toggleRow(key, taskId, cx)))
-                .child(div().pt(2).child(stateIcon(nodeState(n.state))))
-                .child(v_flex().flex_1().min_w(0).gap(1)
-                  .child(h_flex().gap(8).items_center()
-                    .child(div().min_w(0).truncate().text_size(13.5).child(n.name ?? n.id))
-                    .when(Boolean(n.agent ?? sa?.agent), (el) => el.child(chip(n.agent ?? sa.agent, t.ansi5))))
-                  .when(Boolean(sa?.activity), (el) => el.child(div().text_size(12).text_color(t.dim).truncate().child(sa.activity)))
-                  .when(Boolean(sa?.model) || typeof sa?.cost === "number", (el) => el.child(h_flex().gap(10).text_size(11.5).text_color(t.dim)
-                    .when(Boolean(sa?.model), (el) => el.child(sa.model))
-                    .when(typeof sa?.tokens === "number", (el) => el.child(`${compact(sa.tokens)} tok`)))))
-                .children([meter(fraction(sa), sa?.progressLabel, nodeState(n.state) === "running")].filter(Boolean))
-                .child(chevron(`${key}-chev`, open, (_e, cx) => this.toggleRow(key, taskId, cx), 1)))
-              .when(!open && Boolean(this.outcomes.get(`agent:${key}`)), (el) => el.child(outcome(`agent:${key}`).pl(31).pb(4)))
-              .when(open, (el) => el.child(detail(key, taskId, sa ?? { model: n.model, agent: n.agent }, state, 31)));
+                .child(h_flex().gap(7).items_center()
+                  .child(stateIcon(nodeState(n.state)))
+                  .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(n.name ?? n.id))
+                  .when(Boolean(n.agent ?? sa?.agent), (el) => el.child(chip(n.agent ?? sa.agent, t.ansi5, 110)))
+                  .child(chevron(`${key}-chev`, open, (_e, cx) => this.toggleRow(key, taskId, cx), 0)))
+                .when(Boolean(sa?.activity) || Boolean(nmeta) || fraction(sa) !== null, (el) => el.child(h_flex().pl(20).gap(6).items_center()
+                  .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sa?.activity || nmeta))
+                  .children([meter(fraction(sa), sa?.progressLabel, nodeState(n.state) === "running", 40)].filter(Boolean)))))
+              .when(!open && hasOutcome(`agent:${key}`), (el) => el.child(outcome(`agent:${key}`).pl(20).pb(3)))
+              .when(open, (el) => el.child(detail(key, taskId, sa ?? { model: n.model, agent: n.agent }, state, 6)));
           })));
     });
 
@@ -754,20 +835,7 @@ export default class OmoAgents extends View {
       });
     }
     const draft = this.draft.input;
-    const launch = (_e, cx) => {
-      const text = draft.value().trim();
-      if (this.draft.resetting || this.draft.scope !== scope || this.outcomes.get(launchKey)?.state === "pending") return;
-      if (!text || text.length > 20000) {
-        this.outcomes.set(launchKey, { state: "bad", text: "Enter a task of 1–20,000 characters." });
-        cx.notify();
-        return;
-      }
-      this.ask(found, launchKey, { action: "agent", op: "spawn", sessionId: roster.sessionId, text },
-        { pending: "Starting…", ok: "Subagent started", fail: "Could not start subagent" }, cx, () => {
-          if (this.draft.scope === scope && draft.value().trim() === text) draft.set_value("");
-          this.folded.delete("sub");
-        });
-    };
+    const launch = (_e, cx) => this.launchDraft(cx);
     const jobRows = jobs.map((j, i) => {
       const [label, glyph] = KIND[j.kind] ?? [j.kind, "·"];
       const live = j.endedAt === undefined;
@@ -775,54 +843,75 @@ export default class OmoAgents extends View {
       const key = jobKey(j);
       const open = this.openRows.has(key);
       const toggle = (_e, cx) => this.toggleRow(key, null, cx);
-      return v_flex().id(`job-wrap-${key}`).child(h_flex().id(`job-${i}`).px(10).py(7).gap(10).items_center().rounded(8)
-        .cursor_pointer().hover(st => st.bg(t.hover)).on_click(toggle)
-        .child(chevron(`job-chevron-${i}`, open, toggle, 0))
-        .child(live ? svg(SPINNER).size(14).flex_none().text_color(t.working).spin(900)
-          : div().w(14).flex_none().text_size(14).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
-        .child(chip(`${glyph} ${label}`, live ? t.ansi4 : t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(live ? t.foreground : t.muted).child(j.description))
-        .when(j.kind === "monitor" && typeof j.fires === "number", (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${j.fires} events`)))
-        .children([meter(fraction(j), j.progressLabel, live)].filter(Boolean))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(live ? span(now - j.startedAt) : `${span(now - j.endedAt)} ago`)))
-        .when(open, el => el.child(v_flex().p(10).gap(5).rounded(8).bg(t.surface).text_size(13)
-          .child(div().child(j.description))
+      return v_flex().id(`job-wrap-${key}`).mt(4)
+        .child(v_flex().id(`job-${i}`).px(9).py(7).gap(3).rounded(8).border_1()
+          .border_color(open ? t.accent + "55" : failed ? t.ansi1 + "44" : t.border)
+          .bg(open ? t.surface : t.background)
+          .cursor_pointer().hover(st => st.bg(t.hover)).on_click(toggle)
+          .child(h_flex().gap(7).items_center()
+            .child(live ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900)
+              : div().w(13).flex_none().text_size(13).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
+            .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(live ? t.foreground : t.muted).child(j.description))
+            .child(div().flex_none().text_size(11.5).text_color(t.dim).child(live ? span(now - j.startedAt) : `${span(now - j.endedAt)} ago`))
+            .child(chevron(`job-chevron-${i}`, open, toggle, 0)))
+          .child(h_flex().pl(20).gap(6).items_center()
+            .child(chip(`${glyph} ${label}`, live ? t.ansi4 : t.dim))
+            .when(j.kind === "monitor" && typeof j.fires === "number", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${j.fires} events`)))
+            .when(typeof j.exitCode === "number" && j.exitCode !== 0, (el) => el.child(chip(`exit ${j.exitCode}`, t.ansi1)))
+            .child(div().flex_1())
+            .children([meter(fraction(j), j.progressLabel, live, 44)].filter(Boolean))))
+        .when(open, el => el.child(v_flex().mt(3).p(10).gap(4).rounded(8).border_1().border_color(t.border).bg(t.surface).text_size(12.5)
+          .child(div().text_color(t.foreground).child(j.description))
           .child(div().text_color(t.muted).child(`${j.id} · ${live ? j.paused ? "paused" : "running" : j.ended ?? "ended"}${typeof j.exitCode === "number" ? ` · exit ${j.exitCode}` : ""}`))
           .child(div().text_color(t.dim).child(`Started ${clock(j.startedAt)} · ${span((j.endedAt ?? now) - j.startedAt)}${live && j.deadlineAt ? ` · deadline ${clock(j.deadlineAt)}` : ""}`))
-          .when(Boolean(j.lastFiredAt), row => row.child(div().child(`Last event ${clock(j.lastFiredAt)}`)))));
+          .when(Boolean(j.lastFiredAt), row => row.child(div().text_color(t.dim).child(`Last event ${clock(j.lastFiredAt)}`)))));
     });
     const background = v_flex()
       .child(section("BACKGROUND", hasJobs ? `${liveJobs} live · ${jobs.length - liveJobs} ended` : "Unavailable", "bg"))
       .when(!this.folded.has("bg"), el => el
-        .when(!jobs.length, row => row.child(div().px(10).text_size(13).text_color(t.dim).child(hasJobs
+        .when(!jobs.length, row => row.child(div().px(6).text_size(12.5).text_color(t.dim).child(hasJobs
           ? "No monitors, commands, eval cells or DAG runs" : "Waiting for this session’s job feed. In OmO, use /tasks for subagents.")))
         .children(jobRows));
 
-    const body = v_flex().id("agents-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
+    const filterPill = (id, label, count, color) => {
+      const active = this.filter === id;
+      return h_flex().id(`agent-filter-${id}`).h(24).px(8).gap(4).items_center().rounded(6).cursor_pointer().text_size(12)
+        .bg(active ? (color ? color + "24" : t.raised) : t.background)
+        .border_1().border_color(active ? (color ? color + "66" : t.border) : t.border)
+        .text_color(active ? (color ?? t.foreground) : t.dim).font_medium()
+        .hover((st) => st.text_color(color ?? t.foreground))
+        .on_click((_e, cx) => { this.filter = id; cx.notify(); })
+        .child(label)
+        .when(count !== undefined, (el) => el.child(div().text_size(11).text_color(active ? (color ?? t.muted) : t.dim).child(String(count))));
+    };
+
+    const body = v_flex().id("agents-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
       .child(strip)
-      .child(h_flex().pt(12).gap(8)
-        .child(tile("t-run", "RUNNING", running, t.working))
-        .child(tile("t-sub", "SUBAGENTS", allSubagents.length, t.ansi5))
-        .child(tile("t-dag", "DAGS", liveDags, t.ansi5))
-        .child(tile("t-bg", "BACKGROUND", hasJobs ? liveJobs : "–", t.ansi4, showJobs(null)))
-        .child(tile("t-rn", "HANDOFFS", liveRunners, t.ansi6, showView("runners"))))
       .child(sessionRow)
       .when(Boolean(roster.sessionId) && !this.draft.resetting, el => el
-        .child(h_flex().mt(12).gap(8).items_center()
-          .child(div().id(`new-task-${scope}`).flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).cursor_text()
+        .child(h_flex().mt(8).gap(6).items_center()
+          .child(div().id(`new-task-${scope}`).flex_1().min_w(0).h(32).px(9).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.surface).cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .child(Input.new(draft).h_full().w_full().text_size(13).text_color(t.foreground)))
+            .child(Input.new(draft).h_full().w_full().text_size(12.5).text_color(t.foreground)))
           .child(button("spawn-agent", "Spawn", launch, "primary")))
-        .when(this.outcomes.has(launchKey), row => row.child(outcome(launchKey))))
+        .when(hasOutcome(launchKey), row => row.child(outcome(launchKey).pt(4))))
+      .when(subagents.length > 0 || liveJobs > 0 || liveRunners > 0, (el) => el.child(h_flex().mt(10).gap(5).items_center().flex_wrap()
+        .when(subagents.length > 0, (row) => row
+          .child(filterPill("all", "All", subagents.length))
+          .child(filterPill("running", "Running", subActive, t.working))
+          .when(subFailed > 0 || this.filter === "failed", (el) => el.child(filterPill("failed", "Failed", subFailed, t.ansi1))))
+        .when(liveJobs > 0, (el) => el.child(miniBtn("jump-bg", `${liveJobs} bg`, showJobs(null))))
+        .when(liveRunners > 0, (el) => el.child(miniBtn("jump-rn", `${liveRunners} handoff${liveRunners === 1 ? "" : "s"}`, showView("runners"))))))
       .when(this.jobsFirst === scope, el => el.child(background))
-      .child(section("SUBAGENTS", `${running} running · ${subagents.length - running} done`, "sub"))
+      .child(section("SUBAGENTS", `${subRunning} running · ${subagents.length - subRunning} done`, "sub"))
       .when(!this.folded.has("sub"), (el) => el
-        .when(subagents.length === 0, (el) => el.child(div().px(10).text_size(13).text_color(t.dim).child("No subagents in this session yet")))
+        .when(subagents.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No subagents yet. Type a task above and press Spawn.")))
+        .when(subagents.length > 0 && visibleSubagents.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child(`No ${this.filter} subagents.`)))
         .children(agentRows))
       .when(dags.length > 0, (el) => el.child(section("DAG RUNS", `${liveDags} running · ${dags.length - liveDags} finished`, "dag"))
         .when(!this.folded.has("dag"), (el) => el.children(dagCards)))
       .when(this.jobsFirst !== scope, el => el.child(background));
 
-    return card.child(header(`${running} running · ${hasJobs ? `${liveJobs} background` : "jobs unavailable"}`)).child(body);
+    return card.child(header(tabBadges)).child(body);
   }
 }
