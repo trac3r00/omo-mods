@@ -16,8 +16,20 @@ private npm registry; the public npm package stopped at 0.3.0.
   after mapped edits in trusted projects. Local CI checks the subscription fallback
   model alongside tests comparing its decisions to both providers' actual routing.
 
+## [1.5.0] - 2026-12-20
+
 ### Changed
 
+- **Runtime performance optimizations for Bun 1.5 and Node 26.** Accelerated ANSI clipping and dashboard
+  line fitting (`src/shared/ansi.ts`, `src/modules/dashboard/render.ts`), cached activity clock
+  formatting with single-pass task/agent counts (`src/modules/activity/render.ts`), replaced
+  character-by-character JSONC scanning with comment-token jumping (`src/shared/data.ts`), and moved
+  `Ledger.scan` line pre-filtering onto raw UTF-8 buffers with in-place aggregation and a DST-validated
+  `localDay` cache (`src/modules/usage/ledger.ts`, `src/modules/usage/util.ts`). Confirmed on a sealed
+  evaluation (−45.125 ms per fixed batch, 95% CI [23.688, 68.125] ms, zero guardrail failures) while
+  preserving Node 26 output parity.
+- **Intelligence v11.** Batches independent reads and checks per eval step and adds offline batching
+  measurement (`bench/intelligence-batch.ts`).
 - Intelligence v10 shortens shared and per-model instructions, Gemini notes,
   artifact cleanup and Aside handoff guidance. TX sends only named skills'
   descriptions for explicit picks and avoids adding a second `$ultrawork`.
@@ -1165,7 +1177,8 @@ First published release (public npm).
 - Aside browser handoff with a read-only MCP server.
 - Offline runtime repairs for OmO beta.88 and beta.90, and `omo-mods upgrade`.
 
-[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/trac3r00/omo-mods/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/trac3r00/omo-mods/compare/v0.11.0...v1.5.0
 [0.11.0]: https://github.com/trac3r00/omo-mods/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/trac3r00/omo-mods/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/trac3r00/omo-mods/compare/v0.9.0...v0.10.0

@@ -1,4 +1,4 @@
-import { color as c, pad, SPINNER, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
+import { color as c, fitLine, SPINNER, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
 import { formatDuration } from "../../shared/data.js";
 import { formatMoney, formatTokens } from "../usage/util.js";
 import { hitRate, todoProgress } from "./log.js";
@@ -48,9 +48,21 @@ function jobAge(job, now) {
 }
 const JOB_KINDS = { monitor: "watch", background: "background", eval: "eval cell", dag: "DAG run" };
 export function fit(lines, width, height) {
-    const out = lines.slice(0, height).map((line) => pad(truncateToWidth(line, width), width));
-    while (out.length < height)
-        out.push(" ".repeat(width));
+    const out = [];
+    if (height >= 0) {
+        const count = Math.min(lines.length, height);
+        for (let i = 0; i < count; i++)
+            out.push(fitLine(lines[i], width));
+    }
+    else {
+        for (const line of lines.slice(0, height))
+            out.push(fitLine(line, width));
+    }
+    if (out.length < height) {
+        const blank = " ".repeat(width);
+        while (out.length < height)
+            out.push(blank);
+    }
     return out;
 }
 function wrap(text, width, maxLines) {

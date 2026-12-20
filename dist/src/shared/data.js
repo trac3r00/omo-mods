@@ -1,8 +1,10 @@
 /** Small JSON-file, value and error helpers shared by every module; nothing here knows about accounts or quota. */
 import { timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 export function readJson(path, fallback) {
+    if (!existsSync(path))
+        return fallback;
     try {
         return JSON.parse(readFileSync(path, "utf8"));
     }
@@ -12,9 +14,17 @@ export function readJson(path, fallback) {
 }
 /** tmp + rename so concurrent readers never see a torn file. */
 export function writeJsonAtomic(path, value, mode = 0o600) {
-    mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync(tmp, JSON.stringify(value), { mode });
+    const payload = JSON.stringify(value);
+    try {
+        writeFileSync(tmp, payload, { mode });
+    }
+    catch (error) {
+        if (error.code !== "ENOENT")
+            throw error;
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(tmp, payload, { mode });
+    }
     renameSync(tmp, path);
 }
 export function num(value) {
@@ -29,31 +39,78 @@ export function num(value) {
 export function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+const TRAILING_COMMA = /,(\s*[}\]])/g;
+function skipJsonString(text, start) {
+    let j = start + 1;
+    const len = text.length;
+    while (j < len) {
+        const q = text.indexOf('"', j);
+        if (q === -1)
+            return len;
+        let bs = q - 1;
+        while (bs > start && text.charCodeAt(bs) === 0x5c)
+            bs--;
+        if (((q - 1 - bs) & 1) === 0)
+            return q;
+        j = q + 1;
+    }
+    return len;
+}
 /** Parses JSON with `//` and `/* *\/` comments and trailing commas. */
 export function parseJsonc(text) {
-    let out = "";
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (ch === '"') {
-            const start = i;
-            for (i++; i < text.length && text[i] !== '"'; i++)
-                if (text[i] === "\\")
-                    i++;
-            out += text.slice(start, i + 1);
-        }
-        else if (ch === "/" && text[i + 1] === "/") {
-            while (i < text.length && text[i] !== "\n")
-                i++;
-            out += "\n";
-        }
-        else if (ch === "/" && text[i + 1] === "*") {
-            const end = text.indexOf("*/", i + 2);
-            i = end < 0 ? text.length : end + 1;
-        }
-        else
-            out += ch;
+    let lineC = text.indexOf("//");
+    let blockC = text.indexOf("/*");
+    if (lineC === -1 && blockC === -1) {
+        return JSON.parse(text.indexOf(",") === -1 ? text : text.replace(TRAILING_COMMA, "$1"));
     }
-    return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+    let out = "";
+    let pos = 0;
+    let i = 0;
+    const len = text.length;
+    let quote = text.indexOf('"');
+    while (true) {
+        if (lineC !== -1 && lineC < i)
+            lineC = text.indexOf("//", i);
+        if (blockC !== -1 && blockC < i)
+            blockC = text.indexOf("/*", i);
+        let comment;
+        if (lineC === -1) {
+            if (blockC === -1)
+                break;
+            comment = blockC;
+        }
+        else if (blockC === -1) {
+            comment = lineC;
+        }
+        else {
+            comment = lineC < blockC ? lineC : blockC;
+        }
+        if (quote !== -1 && quote < i)
+            quote = text.indexOf('"', i);
+        if (quote !== -1 && quote < comment) {
+            i = skipJsonString(text, quote) + 1;
+            continue;
+        }
+        if (comment === lineC) {
+            out += text.slice(pos, comment) + "\n";
+            const nl = text.indexOf("\n", comment + 2);
+            i = nl < 0 ? len : nl + 1;
+            pos = i;
+        }
+        else {
+            out += text.slice(pos, comment);
+            const end = text.indexOf("*/", comment + 2);
+            i = end < 0 ? len : end + 2;
+            pos = i;
+        }
+        if (i >= len)
+            break;
+    }
+    if (pos === 0)
+        out = text;
+    else if (pos < len)
+        out += text.slice(pos);
+    return JSON.parse(out.indexOf(",") === -1 ? out : out.replace(TRAILING_COMMA, "$1"));
 }
 export function tokenMatches(expected, provided) {
     if (!provided)

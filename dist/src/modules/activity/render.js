@@ -1,6 +1,26 @@
 import { color, pad, taskIcon, truncateToWidth, visibleWidth } from "../../shared/ansi.js";
 import { formatDuration } from "../../shared/data.js";
 const c = color;
+let clockTz;
+let clockFmt;
+let lastClockSec = Number.NaN;
+let lastClockText = "";
+function formatClock(now) {
+    if (!Number.isFinite(now) || Math.abs(now) > 8.64e15) {
+        return new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    const tz = process.env.TZ ?? "";
+    const sec = Math.floor(now / 1000);
+    if (clockFmt && tz === clockTz && sec === lastClockSec)
+        return lastClockText;
+    if (!clockFmt || tz !== clockTz) {
+        clockTz = tz;
+        clockFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    lastClockSec = sec;
+    lastClockText = clockFmt.format(now);
+    return lastClockText;
+}
 function agentDot(status) {
     if (status === "working")
         return c.teal("●");
@@ -46,13 +66,23 @@ export function taskDetail(task) {
 }
 export function renderActivity(snapshot, width, frame = 0, extra = [], options = {}) {
     const now = snapshot.at;
-    const running = snapshot.tasks.filter((t) => t.state === "running");
-    const working = snapshot.agents.filter((a) => a.status === "working");
-    const stale = snapshot.tasks.filter((t) => t.state === "stale");
-    const clock = new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    let runningCount = 0;
+    let staleCount = 0;
+    for (const task of snapshot.tasks) {
+        if (task.state === "running")
+            runningCount++;
+        else if (task.state === "stale")
+            staleCount++;
+    }
+    let workingCount = 0;
+    for (const agent of snapshot.agents) {
+        if (agent.status === "working")
+            workingCount++;
+    }
+    const clock = formatClock(now);
     const lines = [];
     const title = ` ${c.accent("◆")} ${c.bold("OmO Activity")}`;
-    const stats = `${c.teal(`${running.length} running`)} ${c.faint("·")} ${c.teal(`${working.length} working`)} ${c.faint("·")} ${c.dim(clock)} `;
+    const stats = `${c.teal(`${runningCount} running`)} ${c.faint("·")} ${c.teal(`${workingCount} working`)} ${c.faint("·")} ${c.dim(clock)} `;
     lines.push(`${title}${" ".repeat(Math.max(1, width - visibleWidth(title) - visibleWidth(stats)))}${stats}`);
     lines.push(c.faint("─".repeat(width)));
     if (options.quota?.length) {
@@ -62,17 +92,19 @@ export function renderActivity(snapshot, width, frame = 0, extra = [], options =
         lines.push("");
     }
     lines.push(` ${c.bold("Background tasks")}`);
-    const live = snapshot.tasks.filter((t) => t.state !== "stale");
-    if (live.length === 0)
+    const liveCount = snapshot.tasks.length - staleCount;
+    if (liveCount === 0)
         lines.push(c.dim("   nothing running in the background"));
-    for (const task of live) {
+    for (const task of snapshot.tasks) {
+        if (task.state === "stale")
+            continue;
         const rendered = taskLine(task, now, width, frame);
         if (task.id === options.selectedTask && rendered[0])
             rendered[0] = `${c.accent("›")}${rendered[0].slice(1)}`;
         lines.push(...rendered);
     }
-    if (stale.length > 0)
-        lines.push(c.faint(`   + ${stale.length} stale record${stale.length === 1 ? "" : "s"} from sessions that are gone`));
+    if (staleCount > 0)
+        lines.push(c.faint(`   + ${staleCount} stale record${staleCount === 1 ? "" : "s"} from sessions that are gone`));
     lines.push("");
     lines.push(` ${c.bold("Agents in Herdr")}`);
     if (!snapshot.herdr)
