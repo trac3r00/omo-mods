@@ -1,6 +1,8 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { staticPrompt } from "../../shared/prompt.ts";
+import { resolveAgentDir } from "../../shared/paths.ts";
+import { configuration, recall } from "../sync/context.ts";
 
 const QUOTED_TEMPLATE = /^> (Ask: \[the user's original request\])/gm;
 
@@ -17,6 +19,19 @@ export function plainHandoffTemplate(systemPrompt: string): string {
  */
 export default function handoffModule(pi: ExtensionAPI, _hub: Hub): void {
 	staticPrompt(pi, plainHandoffTemplate);
+	if (configuration(resolveAgentDir())?.recall) {
+		let last: { id: string; content: string } | undefined;
+		pi.on("before_agent_start", (event, ctx) => {
+			if (event.preview || event.trigger !== "prompt" || !ctx.isProjectTrusted?.()
+				|| event.systemPromptOptions.customPrompt !== undefined || event.systemPromptOptions.forceSystemPrompt !== undefined) return;
+			const content = recall(ctx.agentDir, ctx.cwd, event.prompt);
+			if (!content) return;
+			const id = ctx.sessionManager.getSessionId();
+			if (last?.id === id && last.content === content) return;
+			last = { id, content };
+			return { message: { customType: "omo-mods.peer-history", content, display: false, placement: "before-prompt" } };
+		}, { previewSafe: true });
+	}
 	pi.registerCommand("workcheck", {
 		description: "Show open work, pending questions, check receipts and tokens on this session branch",
 		async handler(args, ctx) {

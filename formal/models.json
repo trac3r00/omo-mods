@@ -1,4 +1,13 @@
 {
+  "formal/sync.tla.ts": [
+    "src/modules/sync/cli.ts",
+    "src/modules/sync/pve.ts",
+    "src/modules/sync/hub.py",
+    "src/modules/sync/context.ts",
+    "src/modules/handoff/index.ts",
+    "test/sync-hub.test.ts",
+    "test/sync.test.ts"
+  ],
   "formal/subscription.tla.ts": [
     "src/modules/usage/subscription-fallback.ts",
     "src/modules/usage/pool.ts",

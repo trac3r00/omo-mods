@@ -1,4 +1,6 @@
 import { staticPrompt } from "../../shared/prompt.js";
+import { resolveAgentDir } from "../../shared/paths.js";
+import { configuration, recall } from "../sync/context.js";
 const QUOTED_TEMPLATE = /^> (Ask: \[the user's original request\])/gm;
 /** OmO's handoff template with its `> ` quote marker removed; any other text, quotes included, is left alone. */
 export function plainHandoffTemplate(systemPrompt) {
@@ -12,6 +14,22 @@ export function plainHandoffTemplate(systemPrompt) {
  */
 export default function handoffModule(pi, _hub) {
     staticPrompt(pi, plainHandoffTemplate);
+    if (configuration(resolveAgentDir())?.recall) {
+        let last;
+        pi.on("before_agent_start", (event, ctx) => {
+            if (event.preview || event.trigger !== "prompt" || !ctx.isProjectTrusted?.()
+                || event.systemPromptOptions.customPrompt !== undefined || event.systemPromptOptions.forceSystemPrompt !== undefined)
+                return;
+            const content = recall(ctx.agentDir, ctx.cwd, event.prompt);
+            if (!content)
+                return;
+            const id = ctx.sessionManager.getSessionId();
+            if (last?.id === id && last.content === content)
+                return;
+            last = { id, content };
+            return { message: { customType: "omo-mods.peer-history", content, display: false, placement: "before-prompt" } };
+        }, { previewSafe: true });
+    }
     pi.registerCommand("workcheck", {
         description: "Show open work, pending questions, check receipts and tokens on this session branch",
         async handler(args, ctx) {

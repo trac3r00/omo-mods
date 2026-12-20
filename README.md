@@ -12,6 +12,8 @@
 
 ## What it provides
 
+**[Private OmO sync](docs/sync.md)** (opt-in): exchange project conversation excerpts, selected memory notes, model preferences and activity counts through a private PVE container over SSH or a mounted folder. Recall uses local data even when the hub is offline.
+
 **Mission:** make complex ideas and features work easily and automatically so you
 can get the best performance from OmO. The extension connects native capabilities
 into practical workflows, automates approved routine work, and keeps quota,
