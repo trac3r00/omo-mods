@@ -12,6 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { loadModels, selectedModels } from "../src/modules/intelligence/formal.ts";
 
 const root = join(import.meta.dir, "..");
 // Run as a git hook, git exports GIT_DIR and GIT_WORK_TREE for this repository (a push with --work-tree sets
@@ -48,10 +49,10 @@ const hasRtk = spawnSync("rtk", ["--version"], { encoding: "utf8", timeout: 5_00
 function changedPaths(): string[] | undefined {
 	const git = (...args: string[]) => spawnSync("git", ["--git-dir=.git", "--work-tree=.", ...args], { cwd: root, encoding: "utf8", timeout: 10_000 });
 	const base = git("merge-base", "HEAD", "@{upstream}");
-	const committed = base.status === 0 ? git("diff", "--name-only", base.stdout.trim(), "HEAD") : base;
-	const local = git("status", "--porcelain", "--untracked-files=all");
+	const committed = base.status === 0 ? git("diff", "--name-only", "--no-renames", base.stdout.trim(), "HEAD") : base;
+	const local = git("status", "--porcelain", "--no-renames", "--untracked-files=all");
 	if (committed.status !== 0 || local.status !== 0) return undefined;
-	return [...committed.stdout.split("\n"), ...local.stdout.split("\n").map((line) => line.slice(3).split(" -> ").pop() ?? "")].filter(Boolean);
+	return [...committed.stdout.split("\n"), ...local.stdout.split("\n").map((line) => line.slice(3))].filter(Boolean);
 }
 
 function run(argv: string[]): Promise<{ code: number; out: string }> {
@@ -83,6 +84,8 @@ const distBeforeBuild = distSnapshot(join(root, "dist"));
 
 // The skill suites depend only on skills/ (skills are standalone) and on how this runner starts them.
 const changed = process.argv.includes("--changed") ? changedPaths() : undefined;
+const formal = selectedModels(loadModels(root), changed?.some((file) =>
+	/^(scripts\/(ci|formal)\.ts|src\/modules\/intelligence\/formal(-hook)?\.ts)$/.test(file)) ? undefined : changed);
 const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/ci\.ts$|package\.json$)/.test(path));
 const node = realNode();
 
@@ -98,6 +101,7 @@ const slopFrom = slopBase();
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
+	...(formal.length ? [{ name: `TLA-ts (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
 	{

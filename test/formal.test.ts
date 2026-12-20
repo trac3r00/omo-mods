@@ -1,0 +1,113 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ExtensionAPI } from "@code-yeongyu/senpi";
+import { checkModel, loadModels, MANIFEST, selectedModels } from "../src/modules/intelligence/formal.ts";
+import { registerFormal } from "../src/modules/intelligence/formal-hook.ts";
+import { useTempDir } from "./tmp.ts";
+
+const temp = useTempDir("formal-");
+const model = "formal/router.tla.ts";
+function project() {
+	const root = temp();
+	mkdirSync(join(root, "formal"));
+	const put = (file: string, text: string) => writeFileSync(join(root, file), text);
+	put(MANIFEST, JSON.stringify({ [model]: ["router.ts", "policy.ts"] }));
+	put(model, "export const holds = () => true;");
+	return { root, put };
+}
+
+test("select exact inputs once and fan out a manifest edit", async () => {
+	const { root, put } = project();
+	put(MANIFEST, JSON.stringify({ [model]: ["a.ts", "b.ts"], "b.tla.ts": ["other/a.ts"] }));
+	const models = loadModels(root);
+	expect(selectedModels(models, ["a.ts", "b.ts", model])).toEqual([model]);
+	expect(selectedModels(models, ["other/a.ts"])).toEqual(["b.tla.ts"]);
+	expect(selectedModels(models, [MANIFEST])).toEqual([model, "b.tla.ts"]);
+	put(MANIFEST, JSON.stringify({ "../outside.tla.ts": ["input.ts"] }));
+	expect(() => loadModels(root)).toThrow();
+	const outside = join(temp(), "outside.tla.ts");
+	writeFileSync(outside, "export const unsafe = () => false;");
+	symlinkSync(outside, join(root, "link.tla.ts"));
+	await expect(checkModel("link.tla.ts", { root })).rejects.toThrow("project-local");
+});
+
+type Handler = (event: Record<string, boolean>, ctx: unknown) => unknown;
+function session() {
+	const { root, put } = project();
+	const handlers = new Map<string, Handler>();
+	const messages: string[] = [];
+	const ran: string[] = [];
+	const pi = {
+		on: (name: string, handler: Handler) => handlers.set(name, handler),
+		sendMessage: (message: { content: string }) => messages.push(message.content),
+	} as unknown as ExtensionAPI;
+	let trust = true;
+	const ctx = {
+		cwd: root, sessionManager: { getSessionId: () => "one" },
+		isProjectTrusted: () => true, refreshProjectTrust: async () => trust,
+	};
+	registerFormal(pi, async (file) => {
+		ran.push(file);
+		return { status: "violation", detail: "firstSpent -> enableApi -> decide" };
+	});
+	const start = () => handlers.get("agent_start")?.({}, ctx);
+	const end = (event = {}) => handlers.get("agent_end")?.(event, ctx);
+	return { put, messages, ran, start, end, revoke: () => { trust = false; } };
+}
+
+test("related edits coalesce across a provider retry and report the trace once", async () => {
+	const s = session();
+	await s.start();
+	s.put("README.md", "unrelated");
+	await s.end();
+	expect(s.ran).toEqual([]);
+	await s.start();
+	s.put("policy.ts", "edit");
+	s.put("router.ts", "edit");
+	await s.end({ willRetry: true });
+	expect(s.ran).toEqual([]);
+	await s.start();
+	await s.end();
+	await s.end();
+	expect(s.ran).toEqual([model]);
+	expect(s.messages).toHaveLength(1);
+	expect(s.messages[0]).toContain("firstSpent -> enableApi -> decide");
+});
+
+test("aborts discard edits; revoked trust prevents execution", async () => {
+	const s = session();
+	await s.start();
+	s.put("router.ts", "aborted");
+	await s.end({ aborted: true });
+	await s.start();
+	await s.end();
+	await s.start();
+	s.put(model, "replaced model");
+	s.revoke();
+	await s.end();
+	expect(s.ran).toEqual([]);
+});
+
+test("partial searches are inconclusive even with exit zero and a completed queue", async () => {
+	const { root } = project();
+	const binary = join(root, "partial");
+	writeFileSync(binary, `#!/bin/sh
+echo "tla-ts calls no steps: it is a generator" >&2
+echo "Model checking completed. No error has been found."
+echo "3 states generated, 3 distinct states found, 0 states left on queue."
+`, { mode: 0o700 });
+	const result = await checkModel(model, { root, binary });
+	expect(result.status).toBe("inconclusive");
+	expect(result.detail).toContain("generator");
+});
+
+test("missing, empty and unresponsive checkers cannot pass", async () => {
+	const { root } = project();
+	const binary = join(root, "checker");
+	expect((await checkModel(model, { root, binary })).status).toBe("inconclusive");
+	writeFileSync(binary, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+	expect((await checkModel(model, { root, binary })).status).toBe("inconclusive");
+	writeFileSync(binary, "#!/bin/sh\nwhile :; do :; done\n");
+	expect((await checkModel(model, { root, binary, timeoutMs: 100 })).status).toBe("inconclusive");
+});

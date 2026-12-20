@@ -8,7 +8,6 @@ const maxAgeMs = 180_000;
 const readings = [
 	{ tier: "included", fetchedAt: now, first: model.firstIncluded, second: model.secondIncluded },
 	{ tier: "exhausted", fetchedAt: now, first: model.firstSpent, second: model.secondSpent },
-	// Stale exhaustion is not proof, even though the stored tier still says exhausted.
 	{ tier: "exhausted", fetchedAt: now - maxAgeMs - 1, first: model.firstUnproven, second: model.secondUnproven },
 ] as const;
 
@@ -19,7 +18,6 @@ function account(provider: string, name: string, reading: (typeof readings)[numb
 	};
 }
 
-// Reach either starting lane through real decisions, regardless of the preceding case.
 function selectLane(onApi: boolean): void {
 	model.enableApi();
 	if (onApi) {

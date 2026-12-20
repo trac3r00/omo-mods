@@ -1,0 +1,9 @@
+{
+  "formal/subscription.tla.ts": [
+    "src/modules/usage/subscription-fallback.ts",
+    "src/modules/usage/pool.ts",
+    "src/modules/usage/types.ts",
+    "test/formal-subscription.test.ts",
+    "test/usage-pool.test.ts"
+  ]
+}

@@ -1,11 +1,9 @@
-// One subscription lane. On the API, the router owns a matching fallback.
 let first = "unproven";
 let second = "unproven";
 let apiReady = false;
 export let onApi = false;
 export let decision = "pending";
 
-// A changed observation invalidates the decision, not the selected model.
 export function firstIncluded(): void {
 	first = "included";
 	decision = "pending";

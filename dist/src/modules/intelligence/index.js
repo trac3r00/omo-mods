@@ -1,5 +1,6 @@
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { nativePresets } from "../../shared/prompt.js";
+import { registerFormal } from "./formal-hook.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 /** Replace only a core reproduced by the engine itself. Never cut at a heading in user content. */
 function compose(presets, model, options, profile, live) {
@@ -70,4 +71,5 @@ export function registerIntelligence(pi, profiles, load = nativePresets, notes) 
 }
 export default function intelligenceModule(pi, notes) {
     registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
+    registerFormal(pi);
 }
