@@ -8,6 +8,7 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** Node's CLI has no Bun.stringWidth: use grapheme clusters with terminal wide/fullwidth ranges. */
 function cellWidth(text: string): number {
 	if (typeof Bun !== "undefined") return Bun.stringWidth(text);
+	if (text.length === 1 && text >= " " && text <= "~") return 1;
 	if (/^[\p{Mark}\p{Control}\p{Format}]*$/u.test(text)) return 0;
 	if (/\p{Emoji_Presentation}|\uFE0F/u.test(text)) return 2;
 	const cp = text.codePointAt(0) ?? 0;
@@ -23,9 +24,10 @@ function cellWidth(text: string): number {
 
 export function visibleWidth(text: string): number {
 	if (typeof Bun !== "undefined") return Bun.stringWidth(text);
-	if (ASCII_PRINTABLE.test(text)) return text.length;
+	const plain = text.includes(ESC) ? text.replace(ANSI, "") : text;
+	if (ASCII_PRINTABLE.test(plain)) return plain.length;
 	let width = 0;
-	for (const { segment } of graphemes.segment(text.replace(ANSI, ""))) width += cellWidth(segment);
+	for (const { segment } of graphemes.segment(plain)) width += cellWidth(segment);
 	return width;
 }
 
@@ -50,27 +52,21 @@ function mayBeZeroWidthAt(text: string, index: number): boolean {
 	return true;
 }
 
-let segClipped = false;
-let segCells = 0;
-
-function clipSegment(part: string, remaining: number): string {
+function clipSegment(part: string, remaining: number, line: { cells: number }): string | undefined {
 	if (ASCII_PRINTABLE.test(part)) {
 		if (part.length > remaining) {
 			const take = Math.max(0, Math.floor(remaining));
-			segClipped = true;
-			segCells = take;
+			line.cells += take;
 			return part.slice(0, take);
 		}
-		segClipped = false;
-		segCells = part.length;
-		return part;
+		line.cells += part.length;
+		return;
 	}
 	if (typeof Bun !== "undefined" && Number.isSafeInteger(remaining) && remaining > 0 && !UNSAFE_SLICE_CHARS.test(part)) {
 		const cells = Bun.stringWidth(part);
 		if (cells <= remaining) {
-			segClipped = false;
-			segCells = cells;
-			return part;
+			line.cells += cells;
+			return;
 		}
 		let prefix = Bun.sliceAnsi(part, 0, remaining);
 		let pw = Bun.stringWidth(prefix);
@@ -92,130 +88,65 @@ function clipSegment(part: string, remaining: number): string {
 				pw += c;
 			}
 		}
-		segClipped = true;
-		segCells = pw;
+		line.cells += pw;
 		return prefix;
 	}
-	let out = "";
 	let used = 0;
-	for (const { segment } of graphemes.segment(part)) {
+	for (const { segment, index } of graphemes.segment(part)) {
 		const cells = cellWidth(segment);
 		if (used + cells > remaining) {
-			segClipped = true;
-			segCells = used;
-			return out;
+			line.cells += used;
+			return part.slice(0, index);
 		}
-		out += segment;
 		used += cells;
 	}
-	segClipped = false;
-	segCells = used;
-	return out;
+	line.cells += used;
 }
 
-let lastTruncWidth = 0;
-
-function truncateCore(text: string, width: number): string {
-	if (width <= 0) {
-		lastTruncWidth = 0;
-		return "";
-	}
+function truncateCore(text: string, width: number, fill: boolean): string {
+	if (width <= 0) return "";
 	const total = visibleWidth(text);
-	if (total <= width) {
-		lastTruncWidth = total;
-		return text;
-	}
-	const firstEsc = text.indexOf(ESC);
-	if (firstEsc === -1) {
-		const res = clipSegment(text, width - 1);
-		if (segClipped) {
-			lastTruncWidth = segCells + 1;
-			return `${res}…`;
-		}
-		lastTruncWidth = segCells;
-		return res;
-	}
-	const reset = "\x1b[0m";
-	let out = "";
-	let used = 0;
+	if (total <= width) return fill && total < width ? text + " ".repeat(width - total) : text;
+
+	const line = { cells: 0 };
+	let esc = text.indexOf(ESC);
+	const suffix = esc === -1 ? "…" : "\x1b[0m…";
+	let result = text;
 	let dirtyWidth = false;
 	let pos = 0;
-	const len = text.length;
-	while (pos < len) {
-		const esc = text.indexOf(ESC, pos);
-		if (esc === -1) {
-			const res = clipSegment(text.slice(pos), width - 1 - used);
-			if (segClipped) {
-				lastTruncWidth = dirtyWidth ? -1 : used + segCells + 1;
-				return `${out}${res}${reset}…`;
-			}
-			lastTruncWidth = dirtyWidth ? -1 : used + segCells;
-			return `${out}${res}`;
-		}
-		const end = sgrEnd(text, esc);
-		if (end === -1) {
+	while (pos < text.length) {
+		const startsWithEscape = esc === pos;
+		let end = -1;
+		while (esc !== -1) {
+			end = sgrEnd(text, esc);
+			if (end !== -1) break;
 			dirtyWidth = true;
-			let next = esc + 2;
-			let nextSgr = -1;
-			while (next < len) {
-				const probe = text.indexOf(ESC, next);
-				if (probe === -1) break;
-				if (sgrEnd(text, probe) !== -1) {
-					nextSgr = probe;
-					break;
-				}
-				next = probe + 2;
-			}
-			const chunk = nextSgr === -1 ? text.slice(pos) : text.slice(pos, nextSgr);
-			if (esc === pos) {
-				out += chunk;
-				if (nextSgr === -1) {
-					lastTruncWidth = -1;
-					return out;
-				}
-				pos = nextSgr;
-				continue;
-			}
-			const res = clipSegment(chunk, width - 1 - used);
-			if (segClipped) {
-				lastTruncWidth = -1;
-				return `${out}${res}${reset}…`;
-			}
-			out += res;
-			used += segCells;
-			if (nextSgr === -1) {
-				lastTruncWidth = -1;
-				return out;
-			}
-			pos = nextSgr;
-			continue;
+			esc = text.indexOf(ESC, esc + 2);
 		}
-		if (esc > pos) {
-			const res = clipSegment(text.slice(pos, esc), width - 1 - used);
-			if (segClipped) {
-				lastTruncWidth = dirtyWidth ? -1 : used + segCells + 1;
-				return `${out}${res}${reset}…`;
+		if (!startsWithEscape) {
+			const part = esc === -1 ? text.slice(pos) : text.slice(pos, esc);
+			const prefix = clipSegment(part, width - 1 - line.cells, line);
+			if (prefix !== undefined) {
+				result = text.slice(0, pos) + prefix + suffix;
+				line.cells++;
+				break;
 			}
-			out += res;
-			used += segCells;
 		}
-		out += text.slice(esc, end);
+		if (end === -1) break;
 		pos = end;
+		esc = text.indexOf(ESC, pos);
 	}
-	lastTruncWidth = dirtyWidth ? -1 : used;
-	return out;
+	if (!fill) return result;
+	if (dirtyWidth) return pad(result, width);
+	return line.cells < width ? result + " ".repeat(width - line.cells) : result;
 }
 
 export function truncateToWidth(text: string, width: number): string {
-	return truncateCore(text, width);
+	return truncateCore(text, width, false);
 }
 
 export function fitLine(text: string, width: number): string {
-	if (width <= 0) return "";
-	const clipped = truncateCore(text, width);
-	const w = lastTruncWidth;
-	if (w < 0) return pad(clipped, width);
-	return w < width ? clipped + " ".repeat(width - w) : clipped;
+	return truncateCore(text, width, true);
 }
 
 export function pad(text: string, width: number): string {
