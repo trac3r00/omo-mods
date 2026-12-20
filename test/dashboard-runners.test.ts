@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, writeRunnerConfig } from "../src/modules/runner/config.ts";
@@ -11,7 +11,7 @@ import { applyRunnerRequest, canPullRunner, parseRunnerRequest } from "../src/mo
 import { handlePanelRequest, PanelRequests } from "../src/modules/dashboard/requests.ts";
 import { readJson } from "../src/shared/data.ts";
 import { parseProbe, PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
-import { trackedRemoteCommand } from "../src/modules/runner/launch.ts";
+import { openSpace, trackedRemoteCommand } from "../src/modules/runner/launch.ts";
 import * as fs from "node:fs";
 
 const roots: string[] = [];
@@ -253,4 +253,35 @@ test.each([0, 7])("runner launch wrapper atomically records the real process exi
 	} finally {
 		if (child.exitCode === null) { child.kill(); await child.exited; }
 	}
+});
+
+test("runner launch scopes umask 077 so new handoff and RPC directories stay private from a permissive shell", async () => {
+	const home = mkdtempSync(join(tmpdir(), "runner-mask-"));
+	roots.push(home);
+	const agent = join(home, ".omo", "agent");
+	mkdirSync(agent, { recursive: true });
+	chmodSync(agent, 0o775);
+	const child = Bun.spawn(["sh", "-c", `umask 002; ${trackedRemoteCommand('mkdir -p "$HOME/.omo/agent/rpc"', "mask", "/repo")}`], {
+		env: { ...process.env, HOME: home }, stdout: "ignore", stderr: "pipe",
+	});
+	try {
+		expect(await child.exited).toBe(0);
+		expect(statSync(join(agent, "runner-handoffs")).mode & 0o777).toBe(0o700);
+		expect(statSync(join(agent, "rpc")).mode & 0o777).toBe(0o700);
+		expect(statSync(agent).mode & 0o777).toBe(0o775);
+		expect(JSON.parse(readFileSync(join(agent, "runner-handoffs", "mask.json"), "utf8"))).toMatchObject({ id: "mask", state: "ended", exitCode: 0 });
+	} finally {
+		if (child.exitCode === null) { child.kill(); await child.exited; }
+	}
+});
+
+test("untracked runner spaces scope umask 077 to the remote shell command", async () => {
+	let launched = "";
+	const run = async (args: string[]) => {
+		if (args[0] === "workspace" && args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: "new", workspace_id: "space" } } });
+		if (args[0] === "pane" && args[1] === "run") { launched = args[3] ?? ""; return "{}"; }
+		throw new Error(`Unexpected Herdr action ${args.join(" ")}`);
+	};
+	await openSpace({ runner: { name: "r" }, cwd: "/repo", label: "r: repo", remote: "cd /repo && exec omo --session s", run });
+	expect(launched).toContain("umask 077; cd /repo && exec omo --session s");
 });

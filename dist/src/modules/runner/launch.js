@@ -62,7 +62,7 @@ export async function openSpace(options) {
     const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
     // Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
     const guarded = options.jobId && options.remoteDir ? `mkdir ${quote(join(options.remoteDir, "../..", "started"))} || exit 255; ${remote}` : remote;
-    const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(guarded)}`;
+    const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(`umask 077; ${guarded}`)}`;
     const command = options.collect ? `( c=0; ${launch} || c=$?; if [ "$c" -eq 255 ]; then echo 'SSH uncertain; job retained' >&2; exit 255; fi; ${options.collect} || exit 1; exit "$c" )` : launch;
     await run(["pane", "run", paneId, command]);
     if (options.spaces && options.remoteDir)
@@ -80,7 +80,7 @@ export function trackedRemoteCommand(command, id, cwd, sessionId) {
     const end = JSON.stringify({ ...base, state: "ended" }).slice(0, -1);
     // A closed pane or dropped SSH hangs the shell up; `:` (unlike '') is not inherited, so the command still gets
     // the signal while this shell lives on to record its exit instead of leaving a dead "running" record behind.
-    return `trap : HUP INT TERM; d="$HOME/.omo/agent/runner-handoffs"; mkdir -p "$d" || exit 1; f="$d/${id}.json"; ` +
+    return `trap : HUP INT TERM; umask 077; d="$HOME/.omo/agent/runner-handoffs"; mkdir -p "$d" || exit 1; f="$d/${id}.json"; ` +
         `printf '%s,"pid":%s,"updatedAt":%s}\\n' ${quote(start)} "$$" "$(($(date +%s)*1000))" > "$f.tmp" && mv "$f.tmp" "$f"; ` +
         `( ${command} ); c=$?; printf '%s,"exitCode":%s,"updatedAt":%s}\\n' ${quote(end)} "$c" "$(($(date +%s)*1000))" > "$f.tmp" && mv "$f.tmp" "$f"; exit "$c"`;
 }
