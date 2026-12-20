@@ -1,0 +1,16 @@
+source=t7
+history=100
+cwd=/launch
+result=81:pass
+delivery=force
+reader=doriface-host
+view=p1
+catalog=herdr-app do pane.split
+hide=tab.close
+quietSplit=yes
+moved=w1:p3
+match=both
+coreTimeout=90000
+legacyTimeout=90
+transfer=acknowledged
+outcome=fail

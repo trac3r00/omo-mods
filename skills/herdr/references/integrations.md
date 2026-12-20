@@ -1,12 +1,8 @@
 # Herdr agent integrations
 
-An integration is the piece that lets Herdr *see* a coding agent. Without it, a pane is
-just a terminal: Herdr cannot classify `idle`/`working`/`blocked`/`done`, cannot show the
-agent's conversation title in the sidebar, and cannot resume that agent's native session
-after a server restart.
-
-Installed integrations are the only supported source of that signal. They work by calling
-Herdr's own API from inside the client:
+Legacy Herdr can infer state from screen text, but a detected agent is not
+proof of a resumable session. Integrations report state and session identity
+through Herdr's API from inside the client:
 
 - `pane.report_agent` - lifecycle state (`idle`, `working`, `blocked`, `unknown`) with
   `source`, `agent`, `seq`, optional `message`
@@ -34,8 +30,8 @@ herdr integration uninstall <target>
 - Installing **overwrites** the managed file; installed files carry
   `HERDR_INTEGRATION_ID` / `HERDR_INTEGRATION_VERSION` markers and a header telling you to
   add custom hooks *beside* the file, never inside it.
-- After `herdr update`, run `herdr integration status --outdated-only` and reinstall what
-  it lists; client and server features can otherwise skew.
+- After `herdr update`, inspect `herdr integration status --outdated-only`.
+  Report version skew; obtain authorization before overwriting integrations.
 - Targets (18): `pi`, `omp`, `claude`, `codex`, `copilot`, `devin`, `droid`, `kimi`,
   `opencode`, `kilo`, `hermes`, `qodercli`, `qwen`, `cursor`, `mastracode`,
   `antigravity-cli`, `grok`, `letta` (experimental).

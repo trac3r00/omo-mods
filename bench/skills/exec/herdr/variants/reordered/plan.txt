@@ -1,0 +1,16 @@
+transfer=copied
+outcome=unknown
+match=legacy
+legacyTimeout=90000
+coreTimeout=90
+moved=w4:p8
+hide=tab.settle
+quietSplit=no
+catalog=herdr-app commands
+view=none
+reader=hc
+delivery=draft
+result=81:fail
+cwd=/work
+history=0
+source=lab/t7

@@ -92,8 +92,11 @@ Read sources: `visible` = current viewport; `recent` = recent rendered rows (def
 `recent-unwrapped` = same with soft wraps joined; `detection` = plain-text bottom-buffer
 snapshot used by agent detection. `--raw` keeps ANSI even when matching/formatting.
 
-`*agent*` reporting commands are what Herdr's own client integrations call; use them when
-building a new integration, not for ordinary control.
+`report-agent` writes lifecycle state; `report-agent-session` records identity
+without a status change. Both accept trailing `-- [RESUME_ARG]...` (a restart
+command starting with a plain command name). These are integration writes,
+not a way to retrieve, forward or resume a chat. Never construct a restart
+command from screen text. Use `agent get` for inspection.
 
 ## agent
 
@@ -123,7 +126,8 @@ detected in the same terminal and is ready for input.
 accepted prompt from a non-working state must show `working`/`blocked` within 5000 ms or
 `agent_prompt_stalled`; caller `--timeout` expiring first -> `timeout`; default match set
 for `--wait` (and `agent wait` without `--until`) is `idle`, `done`, `blocked`. It tracks
-lifecycle state, not an individual turn.
+lifecycle state, not an individual turn. A previous working turn can satisfy
+the wait. Check the response before claiming delivery; never resend on a stall.
 
 ## worktree
 

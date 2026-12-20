@@ -54,7 +54,8 @@ Never run bare `hc` (opens interactive attach picker). Piped output is JSON exce
 ```sh
 hc ls                              # all live terminals (not only yours); --all adds finished
 hc get <t>                         # one terminal's observed state, status, foreground.cwd
-hc read --lines 100 <t>            # screen + history (--lines 0: visible screen only)
+hc read --lines 0 <t>              # visible only; history may scroll the app
+hc ls --label herdr.space=sp2      # filter labeled terminals, not a layout inventory
 hc templates                       # list ~/.config/herdr-core/templates/*.md roles
 ```
 
@@ -67,25 +68,26 @@ hc templates                       # list ~/.config/herdr-core/templates/*.md ro
 hc run "cd app && bun test"
 
 # Background server or slow job
-hc run --bg --name web bun dev
+hc run --bg --no-notify --name web bun dev
 hc wait web --output "ready" --timeout 120
 
 # Background agent (always --bg; put the first task in run so startup doesn't drop it)
-hc run --bg --name review --cwd /path/to/repo reviewer "Review src/x.ts; report via hc send $HC_TERMINAL_ID"
+hc run --bg --no-notify --name review --cwd /path/to/repo reviewer "Review src/x.ts; leave findings here"
 ```
 
 - Terminals you start are your children and end when you end unless `--outlive-parent`.
 - Check `first_message.sent` when launching with a task; if `false`, `hc read <t>` and
-  resolve readiness (e.g. `hc keys <t> down enter`) before sending.
-- Clean up only helpers you started: `hc kill <t>; hc rm <t>`.
-- Use `hc keep <t>` (or `run --keep`) to recover lost terminals in place.
+  inspect the reason. Never answer a dialog or retry on uncertain delivery.
+- `hc ls --all` includes finished terminals. Remove only your finished helper
+  by ID (`hc rm <t>`); killing a running program is a separate destructive action.
+- `hc keep <t>` (or `run --keep`) can recover to a shell instead of the agent;
+  verify the program before any further interaction.
 - Codex must run with `--no-daemon` so its commands stay inside `hc`.
 
-### Talk, wait, and slash-command gotcha
+### Talk and wait (only authorized helpers)
 
 ```sh
-hc send <t> "Focus on the first bug"
-hc send --wait <t> "Recheck the fix"
+hc send --if idle --wait --timeout 180 <t> "Recheck the fix"
 hc keys <t> esc
 hc interrupt <t>                   # stop current turn, not the process
 hc wait <t> --timeout 180          # until it stops working or exits
@@ -93,11 +95,9 @@ hc wait --children any --timeout 180
 hc events                          # live event stream
 ```
 
-- **Slash-command wrapping gotcha:** From inside an `hc` terminal, `hc send` wraps text
-  as `<hc from="$HC_TERMINAL_ID">...</hc>`, which stops receiving programs from parsing
-  leading `/commands` as slash commands. If you must send a literal `/command` (only
-  with user approval, never to the user's own OmO session), unset `HC_TERMINAL_ID` for
-  that call: `env -u HC_TERMINAL_ID hc send <t> "/cmd"`.
+- `hc send` pastes and presses Enter. With notes enabled, sends from a core
+  terminal may have `<hc from="…">` tags. Don't rely on slash commands or
+  change caller identity to defeat wrapping. Draft protection may delay delivery.
 - **`blocked` status:** means a person is needed (permission/question). Read the screen
   and ask the user; do not use `hc send --force` to bypass permissions.
 - **No sleep loops:** run `hc wait` inside `tool.monitor` from OmO, or one `hc wait` per
@@ -110,10 +110,21 @@ hc events                          # live event stream
 ```sh
 hc machine ls
 hc run --on vps "cd /srv/api && bun test"
-hc exec --on vps "git status --short"
-hc file read --on vps /srv/api/config.toml
-hc put <t> ./artifact.txt
+hc exec --on vps --cwd /srv/api pwd
+hc file read --on vps --offset 1 --limit 20 /srv/api/README.md
+hc put vps/t7 ./artifact.txt
 ```
+
+`exec` takes argv, not a shell string. Its timeout ends the process tree
+(60 s default, 600 max); `run` can remain alive after timeout. `--on` defaults
+to the remote home. Preserve `machine/t…` when following up; don't fall back
+to a local ID on failure. Remote calls need authorization and connectivity.
+
+`put` copies a local file beside the terminal on its machine and prints the
+destination path. Confirm the recipient and review contents before transferring.
+Use the returned path, not the sender's path. A file copy doesn't submit a
+message or resume a conversation. `file write` and `file edit` modify files;
+neither is a discovery probe.
 
 ---
 
@@ -127,21 +138,43 @@ Never run bare `herdr-app` (opens or raises the window).
 herdr-app status                   # active space, tab, focused pane, layout, overlays, errors
 herdr-app ls                       # spaces (sp...) > tabs (tb...) > panes (p...) > terminal (t...)
 herdr-app commands                 # built-in command catalog (works even without open window)
-herdr-app shot /tmp/herdr.png      # capture current window frame without Screen Recording permission
+herdr-app shot "$private_png"      # only if requested; use a fresh private path
 ```
 
 ### Driving layout
 
 ```sh
 herdr-app do space.new --name api --folder /path/to/api --focus false
-herdr-app do tab.new --name "tests" --argv '["bun","test"]' --focus false
+herdr-app do tab.new --space sp2 --folder "$PWD" --name tests --argv '["bun","test"]' --focus false
 herdr-app do pane.split --direction right --pane p12
 herdr-app do agent.focus --terminal t7
 ```
 
-- Always resolve your pane ID (`p...`) from `herdr-app ls` by matching
-  `.terminal == "$HC_TERMINAL_ID"`; never pass `$HC_TERMINAL_ID` where a pane ID is
-  expected.
+For a known terminal in the same core session, list **all** matching views:
+
+```sh
+herdr-app ls | jq --arg t "${HC_TERMINAL_ID:?}" '
+  .spaces[] as $s | $s.tabs[] as $b | $b.terminals[]?
+  | select(.terminal == $t) | [$s.id, $b.id, .pane, .terminal]'
+```
+
+No match is not a dead process. Check `hc get` in the right session; don't
+create another terminal. Multiple matches need a space/tab discriminator.
+For the reverse lookup select `.pane == $p` with `--arg p p12` instead.
+
+| Requested effect | Arguments after `herdr-app do` | Constraint |
+|---|---|---|
+| Split | `pane.split --pane p12 --direction down` | right/down; new terminal or mod, not a second view of t7 |
+| Move divider | `pane.resize --pane p12 --direction left --px 40` | px, not legacy `--amount` |
+| Trade positions | `pane.swap --pane p12 --target p14` | same tab; use target **or** direction |
+| Zoom or focus | `pane.zoom --pane p12` / `pane.focus --pane p12` | zoom toggles; check status before repeating |
+| Show existing work | `terminal.peek --terminal t7` / `agent.focus --terminal t7` | overlay vs switching to an agent |
+| Hide without stopping | `tab.settle --id tb3` | `tab.unsettle --id tb3` restores listing |
+
+`terminal.park` removes the pane and disables keep while leaving the process
+running. `pane.close` and `tab.close` **end** terminals. Never substitute one
+for another. Recheck `ls` and `status` after each requested change.
+
 - Pass `--focus false` when creating spaces/tabs unless the user asked to switch focus.
 - To opt an `hc` terminal into a `Herdr.app` space/tab:
   `hc label <t> herdr.space=<sp_id> herdr.tab=<tb_id>`.
@@ -163,9 +196,8 @@ Doriterm (`Doriterm.app`, bundle ID `dev.omo.doriface`, web/mobile client at
   `HC_SCOPE` just like any other `hc` terminal. Use **`hc`** for all terminal, agent,
   wait, file, and remote operations.
 - **Do not assume `Herdr.app`:** Even if `Herdr.app` is also open on the same Mac, a
-  Doriterm terminal is typically **not** listed in `herdr-app ls`. Always run
-  `scripts/detect-env.sh` (which matches `$HC_TERMINAL_ID` against `herdr-app ls`) before
-  calling `herdr-app do ...`.
+  matching ID can belong to a different session. A running bridge is only
+  a hint, not evidence of which client is viewing a terminal.
 - **`doriface-host` bridge CLI** (read-only inspection only unless the user asks):
   - `doriface-host --version` / `--help`
   - `doriface-host devices list` — paired devices
@@ -174,6 +206,10 @@ Doriterm (`Doriterm.app`, bundle ID `dev.omo.doriface`, web/mobile client at
   - Flags: `--hc <path>`, `--session <name>`, `--listen <host:port>` (default
     `127.0.0.1:7766`), `--state-dir <dir>` (default `$DORIFACE_HOST_STATE_DIR` or
     `$XDG_STATE_HOME/doriface-host`), `--relay <url>`, `--no-relay`.
+
+Device and mesh queries are live, not offline discovery. Keep identifiers private.
+Never print tokens, share pairing links, or expose a plaintext listener.
+Pair/join/connect, revoke/leave, installing hc and starting a relay are not probes.
 
 ---
 
