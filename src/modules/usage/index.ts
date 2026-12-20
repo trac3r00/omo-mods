@@ -4,6 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { IndexedColor } from "@earendil-works/pi-tui";
 import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
+import { loadEngine } from "../../shared/engine.ts";
 import { truncateToWidth } from "../../shared/ansi.ts";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 import { onBeforeAgentStart } from "../../shared/preview.ts";
@@ -23,13 +24,14 @@ import { ROUTED_PROVIDERS } from "./pool.ts";
 import { ApiFallbackRouter, subscriptionLane } from "./subscription-fallback.ts";
 import { classifyFailure } from "./classify.ts";
 import type { UsageStore } from "./store.ts";
-import { UsageRuntime } from "./runtime.ts";
+import { currentCapBreach, UsageRuntime } from "./runtime.ts";
+import { registerTaskRouting } from "./task-routing.ts";
 import { StatusCache } from "./providers/status.ts";
 import { registerServerErrorPause } from "./server-pause.ts";
 import { refreshOmoVersionInfo } from "../../shared/version.ts";
 
 const STATUS_REFRESH_MS = 5 * 60_000;
-import { apiSpend, capBreach, isApiProvider } from "./insights.ts";
+import { isApiProvider } from "./insights.ts";
 import { readJson } from "../../shared/data.ts";
 
 // One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
@@ -131,6 +133,7 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		})();
 	});
 	const rt = new UsageRuntime();
+	registerTaskRouting(pi, rt);
 	const run = createUsageActions(rt);
 	// Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
 	// setSessionModel, not setModel: an automatic switch must not become the global default model.
@@ -343,13 +346,10 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 		rt.updateStatus(ctx);
 	});
 
-	function spendCapBreach(ctx: ExtensionContext): string | undefined {
+	function spendCapBreach(ctx: ExtensionContext, provider = ctx.model?.provider): string | undefined {
+		if (!provider || !isApiProvider(provider)) return undefined;
 		const { store, analytics } = rt.init(ctx).parts;
-		const provider = ctx.model?.provider;
-		const cap = store.config().spendCap ?? {};
-		if (!provider || !isApiProvider(provider) || (cap.dailyUsd === undefined && cap.monthlyUsd === undefined)) return undefined;
-		analytics.scan(Date.now(), 50);
-		const breach = capBreach(cap, apiSpend(analytics.data().models, Date.now()));
+		const breach = currentCapBreach(analytics, store.config().spendCap, Date.now());
 		if (breach) store.appendEvent({ at: Date.now(), kind: "pause", provider, reason: breach });
 		return breach;
 	}
@@ -397,6 +397,8 @@ export default function usageModule(pi: ExtensionAPI, hub: Hub): void {
 
 	// OmO selects the Codex slot before building the provider payload; publish it while this turn is running.
 	pi.on("before_provider_request", async (event, ctx) => {
+		const breach = spendCapBreach(ctx, event.model?.provider);
+		if (breach) throw new (await loadEngine()).ProviderRequestRefusedError(breach);
 		if (!isRouted(event.model?.provider) && !isRouted(ctx.model?.provider)) return;
 		rt.init(ctx);
 		try {

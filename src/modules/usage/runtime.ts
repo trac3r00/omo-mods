@@ -11,7 +11,7 @@ import { UsageEngine } from "./engine.ts";
 import { Ledger } from "./ledger.ts";
 import { Analytics } from "./analytics.ts";
 import { ExternalUsage } from "./external.ts";
-import { publicSnapshot } from "./insights.ts";
+import { apiSpend, capBreach, publicSnapshot, type SpendCap } from "./insights.ts";
 import { writeJsonAtomic } from "../../shared/data.ts";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter, ROUTED_PROVIDERS, type RegistryLike } from "./pool.ts";
 import { renderDashboard, type ThemeLike } from "./render.ts";
@@ -32,6 +32,12 @@ export interface UsageParts {
 	ledger: Ledger;
 	analytics: Analytics;
 	external: ExternalUsage;
+}
+
+export function currentCapBreach(analytics: Analytics, cap: SpendCap | undefined, now: number): string | undefined {
+	if (cap?.dailyUsd === undefined && cap?.monthlyUsd === undefined) return undefined;
+	analytics.scan(now, 50);
+	return capBreach(cap, apiSpend(analytics.data().models, now));
 }
 
 export class UsageRuntime {

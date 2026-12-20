@@ -10,7 +10,7 @@ import { UsageEngine } from "./engine.js";
 import { Ledger } from "./ledger.js";
 import { Analytics } from "./analytics.js";
 import { ExternalUsage } from "./external.js";
-import { publicSnapshot } from "./insights.js";
+import { apiSpend, capBreach, publicSnapshot } from "./insights.js";
 import { writeJsonAtomic } from "../../shared/data.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER, PoolAdapter, ROUTED_PROVIDERS } from "./pool.js";
 import { renderDashboard } from "./render.js";
@@ -20,6 +20,12 @@ import { buildDashboard, statusLine } from "./view.js";
 const STATUS_KEY = "omo-mods.usage";
 export function shortProvider(provider) {
     return provider === CODEX_PROVIDER ? "codex" : provider === ANTHROPIC_PROVIDER ? "claude" : provider;
+}
+export function currentCapBreach(analytics, cap, now) {
+    if (cap?.dailyUsd === undefined && cap?.monthlyUsd === undefined)
+        return undefined;
+    analytics.scan(now, 50);
+    return capBreach(cap, apiSpend(analytics.data().models, now));
 }
 export class UsageRuntime {
     parts;

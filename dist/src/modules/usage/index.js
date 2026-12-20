@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { readdirSync, statSync, watch } from "node:fs";
 import { emitAlert } from "../../shared/alerts.js";
+import { loadEngine } from "../../shared/engine.js";
 import { truncateToWidth } from "../../shared/ansi.js";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
@@ -19,12 +20,13 @@ import { updateModelCatalog } from "./model-catalog.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
 import { ApiFallbackRouter, subscriptionLane } from "./subscription-fallback.js";
 import { classifyFailure } from "./classify.js";
-import { UsageRuntime } from "./runtime.js";
+import { currentCapBreach, UsageRuntime } from "./runtime.js";
+import { registerTaskRouting } from "./task-routing.js";
 import { StatusCache } from "./providers/status.js";
 import { registerServerErrorPause } from "./server-pause.js";
 import { refreshOmoVersionInfo } from "../../shared/version.js";
 const STATUS_REFRESH_MS = 5 * 60_000;
-import { apiSpend, capBreach, isApiProvider } from "./insights.js";
+import { isApiProvider } from "./insights.js";
 import { readJson } from "../../shared/data.js";
 // One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
 const openGatewayNoticePrices = createPriceCache({ ttlMs: 60_000 });
@@ -129,6 +131,7 @@ export default function usageModule(pi, hub) {
         })();
     });
     const rt = new UsageRuntime();
+    registerTaskRouting(pi, rt);
     const run = createUsageActions(rt);
     // Per session: the API switch omo-mods made, so it can switch back once ChatGPT or Claude quota returns.
     // setSessionModel, not setModel: an automatic switch must not become the global default model.
@@ -368,14 +371,11 @@ export default function usageModule(pi, hub) {
         }
         rt.updateStatus(ctx);
     });
-    function spendCapBreach(ctx) {
-        const { store, analytics } = rt.init(ctx).parts;
-        const provider = ctx.model?.provider;
-        const cap = store.config().spendCap ?? {};
-        if (!provider || !isApiProvider(provider) || (cap.dailyUsd === undefined && cap.monthlyUsd === undefined))
+    function spendCapBreach(ctx, provider = ctx.model?.provider) {
+        if (!provider || !isApiProvider(provider))
             return undefined;
-        analytics.scan(Date.now(), 50);
-        const breach = capBreach(cap, apiSpend(analytics.data().models, Date.now()));
+        const { store, analytics } = rt.init(ctx).parts;
+        const breach = currentCapBreach(analytics, store.config().spendCap, Date.now());
         if (breach)
             store.appendEvent({ at: Date.now(), kind: "pause", provider, reason: breach });
         return breach;
@@ -428,6 +428,9 @@ export default function usageModule(pi, hub) {
     });
     // OmO selects the Codex slot before building the provider payload; publish it while this turn is running.
     pi.on("before_provider_request", async (event, ctx) => {
+        const breach = spendCapBreach(ctx, event.model?.provider);
+        if (breach)
+            throw new (await loadEngine()).ProviderRequestRefusedError(breach);
         if (!isRouted(event.model?.provider) && !isRouted(ctx.model?.provider))
             return;
         rt.init(ctx);

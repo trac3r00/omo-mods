@@ -14,8 +14,16 @@ export function subscriptionLane(provider) {
 }
 // A failed refresh keeps the previous good reading (`refreshError`); it still counts until it is older
 // than `maxAgeMs`. Claude's usage endpoint answers 429 to frequent polls, most often on a spent account.
-function freshReadings(accounts, provider, now, maxAgeMs) {
-    return accounts.filter((a) => a.provider === provider && !a.error && now - a.fetchedAt <= maxAgeMs);
+export function freshReading(account, now, maxAgeMs) {
+    const age = now - account.fetchedAt;
+    return !account.error && age >= 0 && age <= maxAgeMs;
+}
+/** A spent reading stops being proof at reset, even if it is still inside the polling TTL. */
+export function accountSpent(account, now, paidSpent) {
+    if (account.tier !== "exhausted" && !(paidSpent && account.tier === "paid"))
+        return false;
+    const full = account.windows.filter((window) => window.id !== "extra_usage" && window.usedPercent >= 100);
+    return full.length === 0 || full.some((window) => window.resetsAt === undefined || window.resetsAt > now);
 }
 /**
  * Every reading of the lane is fresh and spent: its windows are at 100% and its credits are not
@@ -23,18 +31,17 @@ function freshReadings(accounts, provider, now, maxAgeMs) {
  */
 export function subscriptionExhausted(accounts, provider, now, maxAgeMs, paidSpent = false) {
     const all = accounts.filter((a) => a.provider === provider);
-    const fresh = freshReadings(accounts, provider, now, maxAgeMs);
-    return all.length > 0 && fresh.length === all.length && fresh.every((a) => a.tier === "exhausted" || (paidSpent && a.tier === "paid"));
+    return all.length > 0 && all.every((a) => freshReading(a, now, maxAgeMs) && accountSpent(a, now, paidSpent));
 }
 /** Some login of the lane can serve again: window headroom (`included`) or usable credits (`paid`). */
 export function subscriptionUsable(accounts, provider, now, maxAgeMs, paidSpent = false) {
-    return freshReadings(accounts, provider, now, maxAgeMs).some((a) => a.tier === "included" || (!paidSpent && a.tier === "paid"));
+    return accounts.some((a) => a.provider === provider && freshReading(a, now, maxAgeMs) && (a.tier === "included" || (!paidSpent && a.tier === "paid")));
 }
 /**
  * Under `paid never`, a Codex login left with only credits counts as spent: on senpi 2026.11.30+ the pool still
  * probes a blocked login when every login is blocked, so a block alone cannot keep credits from being drawn.
  */
-const paidCountsAsSpent = (provider, paidPolicy) => paidPolicy === "never" && provider === CODEX_PROVIDER;
+export const paidCountsAsSpent = (provider, paidPolicy) => paidPolicy === "never" && provider === CODEX_PROVIDER;
 /**
  * One subscription lane, both directions: a session on the subscription moves to the API only once
  * every account is proven spent, and a session on the API moves back to the subscription while any
