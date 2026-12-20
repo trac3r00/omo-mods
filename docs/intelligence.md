@@ -198,6 +198,12 @@ The native control was byte-identical across runs. Totals include the fixture.
 
 ### Eval and monitor checks
 
+Version 13 asks for `summary`, `language` and `code` together before an Eval run.
+After a kernel restart, check which bindings survived before restoring anything.
+For a custom monitor deadline, use the active tool schema's `timeout_ms` maximum,
+not a limit remembered from a different engine. Run longer jobs in the background
+with a separate watch. Recovery hints never re-execute a failed cell.
+
 In 90 local session files over seven days, 191/7,121 Eval results had a top-level
 or details error. Of 476 nested monitor calls, seven failed: five hit the old
 one-hour ceiling, one used `action: "stop"` and one supplied an invalid regex.

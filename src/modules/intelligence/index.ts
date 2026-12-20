@@ -1,5 +1,6 @@
 import type { BuildSystemPromptOptions, ExtensionAPI } from "@code-yeongyu/senpi";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
+import { isRecord } from "../../shared/data.ts";
 import { nativePresets, type ModelRef, type Presets } from "../../shared/prompt.ts";
 import { registerFormal } from "./formal-hook.ts";
 import { loadProfiles, profileFor, type Profile } from "./profiles.ts";
@@ -44,6 +45,16 @@ function compose(presets: Presets, model: NonNullable<ModelRef>, options: Option
 
 type ModelNotes = (prompt: string, model: ModelRef) => string;
 
+function monitorLimit(pi: ExtensionAPI, options: Options): string {
+	if (!options.selectedTools?.includes("eval")) return "";
+	const schema: unknown = pi.getAllTools?.().find(tool => tool.name === "monitor")?.parameters;
+	const timeout = isRecord(schema) && isRecord(schema.properties) ? schema.properties.timeout_ms : undefined;
+	const maximum = isRecord(timeout) ? timeout.maximum : undefined;
+	return typeof maximum === "number" && Number.isSafeInteger(maximum) && maximum > 0
+		? `\nThis session: monitor timeout_ms <= ${maximum}. For longer jobs, use background bash and a separate watch.`
+		: "";
+}
+
 export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Profile, string>, load = nativePresets, notes?: ModelNotes): void {
 	async function render(model: ModelRef, options: Options, live?: string) {
 		if (!model?.id.trim() || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined) return;
@@ -52,7 +63,7 @@ export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Pro
 		if (!profile || live?.startsWith(profile)) return;
 		const presets = await load();
 		if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt) return;
-		const systemPrompt = compose(presets, model, options, profile, live);
+		const systemPrompt = compose(presets, model, options, profile + monitorLimit(pi, options), live);
 		if (!systemPrompt) return;
 		// Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.
 		return {

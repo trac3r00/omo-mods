@@ -107,9 +107,9 @@ test("a Gemini display alias cannot attach a second profile to an upstream Intel
 
 type Event = { model: { id: string }; systemPromptOptions: BuildSystemPromptOptions; systemPrompt: string; source?: string; preview?: boolean };
 type Hook = (event: Event, ctx: { model: Event["model"] }) => Promise<{ systemPrompt: string; systemPromptName?: string; systemPromptCache?: string } | undefined>;
-function hooks(presets: Presets | undefined) {
+function hooks(presets: Presets | undefined, maximum?: number) {
 	const handlers = new Map<string, Hook>();
-	const pi = { on: (name: string, hook: Hook, options?: { previewSafe: boolean }) => {
+	const pi = { getAllTools: () => [{ name: "monitor", parameters: { properties: { timeout_ms: { maximum } } } }], on: (name: string, hook: Hook, options?: { previewSafe: boolean }) => {
 		if (name === "before_agent_start") expect(options?.previewSafe).toBe(true);
 		handlers.set(name, hook);
 	} } as unknown as ExtensionAPI;
@@ -127,6 +127,17 @@ const options = {
 	promptGuidelines: ["Keep tool instructions"], contextFiles: [{ path: "/fixture/AGENTS.md", content: "PROJECT_RULE" }],
 	skills: [], appendSystemPrompt: "USER_APPEND",
 };
+
+test("Eval receives the active monitor limit rather than another session's limit", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const event = { model: { id: "gpt-6.3-astra" }, systemPromptOptions: options, systemPrompt: "" };
+	for (const maximum of [3600000, 86400000, 1234567]) {
+		const rendered = await hooks(native, maximum)("model_select", event);
+		expect(rendered?.systemPrompt).toContain(String(maximum));
+	}
+	const noEval = { ...event, systemPromptOptions: { ...options, selectedTools: ["read"] } };
+	expect((await hooks(native, 1234567)("model_select", noEval))?.systemPrompt).not.toContain("1234567");
+});
 
 test("live OmO renderer preserves the suffix across preview, fallback, revert and fresh turns", async () => {
 	const path = join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js");

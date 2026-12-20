@@ -1,4 +1,5 @@
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
+import { isRecord } from "../../shared/data.js";
 import { nativePresets } from "../../shared/prompt.js";
 import { registerFormal } from "./formal-hook.js";
 import { loadProfiles, profileFor } from "./profiles.js";
@@ -42,6 +43,16 @@ function compose(presets, model, options, profile, live) {
         return appendSystemPrompt ? `${rebuilt}\n\n${appendSystemPrompt}` : rebuilt;
     return replacement + live.slice(core.length);
 }
+function monitorLimit(pi, options) {
+    if (!options.selectedTools?.includes("eval"))
+        return "";
+    const schema = pi.getAllTools?.().find(tool => tool.name === "monitor")?.parameters;
+    const timeout = isRecord(schema) && isRecord(schema.properties) ? schema.properties.timeout_ms : undefined;
+    const maximum = isRecord(timeout) ? timeout.maximum : undefined;
+    return typeof maximum === "number" && Number.isSafeInteger(maximum) && maximum > 0
+        ? `\nThis session: monitor timeout_ms <= ${maximum}. For longer jobs, use background bash and a separate watch.`
+        : "";
+}
 export function registerIntelligence(pi, profiles, load = nativePresets, notes) {
     async function render(model, options, live) {
         if (!model?.id.trim() || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined)
@@ -53,7 +64,7 @@ export function registerIntelligence(pi, profiles, load = nativePresets, notes) 
         const presets = await load();
         if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt)
             return;
-        const systemPrompt = compose(presets, model, options, profile, live);
+        const systemPrompt = compose(presets, model, options, profile + monitorLimit(pi, options), live);
         if (!systemPrompt)
             return;
         // Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.
