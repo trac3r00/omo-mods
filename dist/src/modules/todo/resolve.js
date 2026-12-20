@@ -3,19 +3,24 @@ import { todosFromPayload, toolFailed } from "../dashboard/log.js";
 const TODO_STATE_ENTRY = "senpi.todo-state";
 /** The todo list as OmO's todo tool will see it: the latest list written on the branch. */
 export function latestTodos(entries) {
-    let phases = [];
-    for (const entry of entries) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i];
         if (!isRecord(entry))
             continue;
         if (entry.type === "custom" && entry.customType === TODO_STATE_ENTRY) {
-            phases = todosFromPayload(entry.data) ?? phases;
+            const phases = todosFromPayload(entry.data);
+            if (phases)
+                return phases;
             continue;
         }
         const message = entry.type === "message" && isRecord(entry.message) ? entry.message : undefined;
-        if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite") && !toolFailed(message))
-            phases = todosFromPayload(message.details) ?? phases;
+        if (message?.role === "toolResult" && (message.toolName === "todo" || message.toolName === "todowrite") && !toolFailed(message)) {
+            const phases = todosFromPayload(message.details);
+            if (phases)
+                return phases;
+        }
     }
-    return phases;
+    return [];
 }
 function normalize(text) {
     return text
