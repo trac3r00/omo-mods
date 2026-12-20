@@ -4,12 +4,9 @@ import { dirname, join } from "node:path";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../shared/paths.ts";
 
 export interface ProxyState { pid: number; port: number; startedAt: string; url: string; protocols?: readonly string[]; build?: string }
-export type ProxyProvider = "opengateway" | "opencode-go";
 
-const STATE_DIR = "proxy";
-
-export function proxyStatePath(agentDir?: string, provider: ProxyProvider = "opengateway"): string {
-	return join(extensionDataDir(agentDir ?? resolveAgentDir()), provider === "opencode-go" ? "opencode-go-proxy" : STATE_DIR, "proxy.json");
+export function proxyStatePath(agentDir?: string): string {
+	return join(extensionDataDir(agentDir ?? resolveAgentDir()), "opencode-go-proxy", "proxy.json");
 }
 
 function parseProxyState(raw: string): ProxyState | undefined {
@@ -26,23 +23,23 @@ function parseProxyState(raw: string): ProxyState | undefined {
 	}
 }
 
-export function readProxyState(agentDir?: string, provider: ProxyProvider = "opengateway"): ProxyState | undefined {
+export function readProxyState(agentDir?: string): ProxyState | undefined {
 	try {
-		return parseProxyState(readFileSync(proxyStatePath(agentDir, provider), "utf8"));
+		return parseProxyState(readFileSync(proxyStatePath(agentDir), "utf8"));
 	} catch {
 		return undefined;
 	}
 }
 
-export function writeProxyState(state: ProxyState, agentDir?: string, provider: ProxyProvider = "opengateway"): void {
-	const path = proxyStatePath(agentDir, provider);
+export function writeProxyState(state: ProxyState, agentDir?: string): void {
+	const path = proxyStatePath(agentDir);
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-export function clearProxyState(agentDir?: string, provider: ProxyProvider = "opengateway"): void {
+export function clearProxyState(agentDir?: string): void {
 	try {
-		unlinkSync(proxyStatePath(agentDir, provider));
+		unlinkSync(proxyStatePath(agentDir));
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}

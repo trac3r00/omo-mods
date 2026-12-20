@@ -5,8 +5,13 @@ import { join } from "node:path";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import { isRecord } from "../../shared/data.ts";
 import { closeServer, collectBody, json, listenServer } from "./http.ts";
-import type { ProxyServer } from "./server.ts";
 import { GO_PROXY_APIS } from "./go-routing.ts";
+
+export interface ProxyServer {
+	readonly port: number;
+	readonly host: string;
+	close(): Promise<void>;
+}
 
 export interface GoProxyServerOptions {
 	port?: number;

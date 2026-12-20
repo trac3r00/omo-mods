@@ -20,7 +20,7 @@ export function installGoProxyRouting(runtime, agentDir) {
         const path = goProxyPath(model.api);
         if (!path)
             return model;
-        const state = readProxyState(agentDir, "opencode-go");
+        const state = readProxyState(agentDir);
         if (!state || !proxyAlive(state))
             return model;
         // An older running gateway only understands the original completions endpoint.

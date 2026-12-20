@@ -1,12 +1,11 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { extensionPackageRoot } from "../../shared/paths.ts";
-import { clearProxyState, proxyAlive, proxyBuild, readProxyState, type ProxyProvider, type ProxyState } from "./state.ts";
+import { clearProxyState, proxyAlive, proxyBuild, readProxyState, type ProxyState } from "./state.ts";
 
 export interface EnsureProxyOptions {
 	agentDir?: string;
 	port?: number;
-	provider?: ProxyProvider;
 	spawnDetached?: (argv: readonly string[]) => number;
 	waitMs?: number;
 	now?: () => number;
@@ -20,34 +19,6 @@ export interface EnsureProxyOptions {
 export type EnsureProxyResult =
 	| { status: "running"; url: string; port: number; pid: number; started: boolean }
 	| { status: "unavailable"; reason: string };
-
-/** Providers that this proxy can serve today; the override is applied only to the live proxy URL. */
-export const PROXIED_PROVIDERS: readonly string[] = ["opengateway"];
-
-export interface RegistryLike {
-	registerProvider(name: string, config: { baseUrl?: string }): void;
-}
-
-/**
- * Points a provider at the live proxy so its traffic is actually gated and discounted.
- * Only the base URL is overridden: models, auth and everything else stay exactly as the
- * engine composed them. Returns the providers whose base URL changed.
- */
-export function useProxyFor(result: EnsureProxyResult, registry: RegistryLike | undefined, providers: readonly string[] = PROXIED_PROVIDERS): string[] {
-	if (!registry || result.status !== "running") return [];
-	const applied: string[] = [];
-	for (const provider of providers) {
-		try {
-			// OpenAI-compatible clients append `/chat/completions` to the base URL, so the `/v1`
-			// prefix must be part of it (the bare proxy URL produced upstream 404s).
-			registry.registerProvider(provider, { baseUrl: `${result.url}/v1` });
-			applied.push(provider);
-		} catch {
-			// An unknown provider id must not break startup; it simply keeps its direct endpoint.
-		}
-	}
-	return applied;
-}
 
 const WAIT_MS = 5_000;
 const POLL_MS = 100;
@@ -86,18 +57,17 @@ export function proxyCliEntry(): string {
 	return join(extensionPackageRoot(), "dist", "bin", "omo-mods.js");
 }
 
-export function proxyArgv(port?: number, provider: ProxyProvider = "opengateway", agentDir?: string): string[] {
-	const argv = [process.execPath, proxyCliEntry(), "proxy", "start"];
+export function proxyArgv(port?: number, agentDir?: string): string[] {
+	const argv = [process.execPath, proxyCliEntry(), "proxy", "start", "--provider", "opencode-go"];
 	if (port !== undefined) argv.push("--port", String(port));
-	if (provider !== "opengateway") argv.push("--provider", provider);
-	if (provider === "opencode-go" && agentDir !== undefined) argv.push("--agent-dir", agentDir);
+	if (agentDir !== undefined) argv.push("--agent-dir", agentDir);
 	return argv;
 }
 
-async function waitForLive(agentDir: string | undefined, provider: ProxyProvider, waitMs: number, now: () => number, signal: AbortSignal | undefined): Promise<ProxyState | undefined> {
+async function waitForLive(agentDir: string | undefined, waitMs: number, now: () => number, signal: AbortSignal | undefined): Promise<ProxyState | undefined> {
 	const deadline = now() + waitMs;
 	for (;;) {
-		const state = readProxyState(agentDir, provider);
+		const state = readProxyState(agentDir);
 		if (state && proxyAlive(state)) return state;
 		if (signal?.aborted || now() >= deadline) return undefined;
 		await delay(POLL_MS, signal);
@@ -116,25 +86,24 @@ async function replaced(state: ProxyState, options: EnsureProxyOptions): Promise
 }
 
 /**
- * Starts the local proxy unless one of this build is already live, so a session loaded after install or an update
+ * Starts the Go proxy unless one of this build is already live, so a session loaded after install or an update
  * has it without any manual step. Never throws: an unusable proxy must leave the
  * session itself working.
  */
-export async function ensureProxy(options: EnsureProxyOptions = {}): Promise<EnsureProxyResult> {
-	const provider = options.provider ?? "opengateway";
-	const existing = readProxyState(options.agentDir, provider);
+export async function ensureGoProxy(options: EnsureProxyOptions = {}): Promise<EnsureProxyResult> {
+	const existing = readProxyState(options.agentDir);
 	if (existing && proxyAlive(existing)) {
 		const build = options.build === undefined ? proxyBuild() : options.build;
 		if (!build || existing.build === build || !await replaced(existing, options)) {
 			return { status: "running", url: existing.url, port: existing.port, pid: existing.pid, started: false };
 		}
-		clearProxyState(options.agentDir, provider);
+		clearProxyState(options.agentDir);
 	}
 	if (options.signal?.aborted) return { status: "unavailable", reason: SESSION_ENDED };
 	try {
-		const pid = (options.spawnDetached ?? spawnScriptDetached)(proxyArgv(options.port, provider, options.agentDir));
+		const pid = (options.spawnDetached ?? spawnScriptDetached)(proxyArgv(options.port, options.agentDir));
 		if (pid === 0) return { status: "unavailable", reason: "spawn reported no pid" };
-		const state = await waitForLive(options.agentDir, provider, options.waitMs ?? WAIT_MS, options.now ?? Date.now, options.signal);
+		const state = await waitForLive(options.agentDir, options.waitMs ?? WAIT_MS, options.now ?? Date.now, options.signal);
 		if (!state) return { status: "unavailable", reason: options.signal?.aborted ? SESSION_ENDED : "no live state file appeared" };
 		return { status: "running", url: state.url, port: state.port, pid: state.pid, started: true };
 	} catch (error) {

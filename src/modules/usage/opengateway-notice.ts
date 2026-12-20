@@ -1,7 +1,6 @@
-import type { ModelPrice } from "../proxy/pricing.ts";
-import { currentTier, discountPercentOff, findModelPrice, percentLabel, type PriceTier } from "../proxy/pricing.ts";
-import { formatChangeTime } from "../proxy/time.ts";
-import type { WindowTransition } from "../proxy/window-monitor.ts";
+import { currentTier, discountPercentOff, findModelPrice, percentLabel, type ModelPrice, type PriceTier } from "./opengateway-pricing.ts";
+import { formatChangeTime } from "./opengateway-time.ts";
+import type { WindowTransition } from "./opengateway-windows.ts";
 
 export interface WindowNotice {
 	message: string;

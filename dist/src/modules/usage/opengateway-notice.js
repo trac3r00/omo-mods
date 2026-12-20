@@ -1,5 +1,5 @@
-import { currentTier, discountPercentOff, findModelPrice, percentLabel } from "../proxy/pricing.js";
-import { formatChangeTime } from "../proxy/time.js";
+import { currentTier, discountPercentOff, findModelPrice, percentLabel } from "./opengateway-pricing.js";
+import { formatChangeTime } from "./opengateway-time.js";
 /** Price-table keys name the serving provider ("sionic-ai/..."); the model picker shows the model name. */
 function displayName(model) {
     return model.slice(model.lastIndexOf("/") + 1);

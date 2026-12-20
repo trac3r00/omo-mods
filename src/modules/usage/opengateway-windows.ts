@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
-import { createPriceCache, currentTier, discountPercentOff, percentLabel, type ModelPrice, type PriceTier } from "./pricing.ts";
+import { createPriceCache, currentTier, discountPercentOff, percentLabel, type ModelPrice, type PriceTier } from "./opengateway-pricing.ts";
 
 export interface WindowSnapshot {
 	tier: PriceTier;
@@ -40,10 +40,8 @@ const FAILURE_RETRY_MS = 10 * 60_000;
 const STALE_RETRY_MS = 60_000;
 const PRICES_TTL_MS = 5 * 60_000;
 
-const STATE_DIR = "proxy";
-
 export function windowStatePath(agentDir?: string): string {
-	return join(extensionDataDir(agentDir ?? resolveAgentDir()), STATE_DIR, "windows.json");
+	return join(extensionDataDir(agentDir ?? resolveAgentDir()), "usage", "opengateway-windows.json");
 }
 
 function parseWindowState(raw: string): WindowState | undefined {
@@ -84,7 +82,6 @@ export function nextWindowCheckAt(prices: Map<string, ModelPrice>, now: number):
 	let next: number | undefined;
 	for (const [, price] of scheduledPrices(prices)) {
 		const at = price.next?.at === undefined ? Number.NaN : Date.parse(price.next.at);
-		// A change instant already behind us means the table has not rolled over yet; idling would miss the window for hours.
 		if (Number.isFinite(at) && at <= now) return now + STALE_RETRY_MS;
 		if (Number.isFinite(at) && (next === undefined || at < next)) next = at;
 	}

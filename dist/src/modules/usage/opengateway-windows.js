@@ -1,15 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
-import { createPriceCache, currentTier, discountPercentOff, percentLabel } from "./pricing.js";
+import { createPriceCache, currentTier, discountPercentOff, percentLabel } from "./opengateway-pricing.js";
 const IDLE_CHECK_MS = 4 * 60 * 60_000;
 const TRANSITION_SLACK_MS = 30_000;
 const FAILURE_RETRY_MS = 10 * 60_000;
 const STALE_RETRY_MS = 60_000;
 const PRICES_TTL_MS = 5 * 60_000;
-const STATE_DIR = "proxy";
 export function windowStatePath(agentDir) {
-    return join(extensionDataDir(agentDir ?? resolveAgentDir()), STATE_DIR, "windows.json");
+    return join(extensionDataDir(agentDir ?? resolveAgentDir()), "usage", "opengateway-windows.json");
 }
 function parseWindowState(raw) {
     try {
@@ -48,7 +47,6 @@ export function nextWindowCheckAt(prices, now) {
     let next;
     for (const [, price] of scheduledPrices(prices)) {
         const at = price.next?.at === undefined ? Number.NaN : Date.parse(price.next.at);
-        // A change instant already behind us means the table has not rolled over yet; idling would miss the window for hours.
         if (Number.isFinite(at) && at <= now)
             return now + STALE_RETRY_MS;
         if (Number.isFinite(at) && (next === undefined || at < next))

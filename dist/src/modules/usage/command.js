@@ -3,8 +3,7 @@ import { accountChoices } from "./account-choices.js";
 import { classifyFailure, compilePattern } from "./classify.js";
 import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.js";
 import { finishOpenGatewayLogin, openOpenGatewayLogin } from "./providers/opengateway.js";
-import { createPriceCache } from "../proxy/pricing.js";
-import { proxyAlive, readProxyState } from "../proxy/state.js";
+import { createPriceCache } from "./opengateway-pricing.js";
 import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.js";
 import { shortProvider } from "./runtime.js";
 import { statusLine } from "./view.js";
@@ -83,14 +82,8 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                 await run("refresh", {});
                 return ctx.ui.notify(rt.renderPlain(), "info");
             }
-            if (rest[0] === "proxy") {
-                const state = readProxyState();
-                return ctx.ui.notify(state && proxyAlive(state)
-                    ? `OpenGateway proxy: running at ${state.url}`
-                    : "OpenGateway proxy: not running (omo-mods proxy start)", "info");
-            }
             if (rest[0] !== undefined && rest[0] !== "status" && rest[0] !== "prices") {
-                throw new Error("usage: /usage opengateway login | status | prices [filter] | proxy");
+                throw new Error("usage: /usage opengateway login | status | prices [filter]");
             }
             {
                 let prices;
@@ -105,7 +98,6 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                     return ctx.ui.notify(formatOpenGatewayPrices(prices, rest[1]), "info");
                 const dashboard = rt.dashboard().api.find((entry) => entry.provider === "opengateway");
                 const credits = dashboard?.credits;
-                const state = readProxyState();
                 return ctx.ui.notify(formatOpenGatewayStatus({
                     lines: openGatewayWindowLines(prices),
                     balance: dashboard && credits?.balance !== undefined && credits.currency ? {
@@ -114,7 +106,6 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
                         plan: dashboard.plan,
                         ...((dashboard.refreshError) ? { stale: true } : {}),
                     } : undefined,
-                    proxy: { running: Boolean(state && proxyAlive(state)), url: state?.url },
                 }), "info");
             }
         case "paid":
@@ -226,7 +217,7 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
 export function registerUsageCommand(pi, rt, run, hub) {
     pi.registerCommand("usage", {
         description: "Quota, usage and account routing dashboard (omo-mods)",
-        argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]|proxy]",
+        argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]]",
         getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
         handler: async (args, ctx) => {
             rt.init(ctx);

@@ -92,7 +92,7 @@ export function parseModelPrices(raw) {
     }
     return prices;
 }
-/** Resolve a request model id against the price table: exact key, then owner/model or provider/model, then a unique bare name. */
+/** Resolve a selected model against the price table: exact key, then owner/model or provider/model, then a unique bare name. */
 export function findModelPrice(prices, modelId) {
     const id = modelId.trim();
     if (id.length === 0)
@@ -187,8 +187,7 @@ export async function fetchModelPrices(options = {}) {
 }
 /**
  * TTL cache over fetchModelPrices; concurrent callers share one fetch and a failed fetch is retried.
- * When a refresh fails, the last table keeps serving for up to `maxStaleMs`, so a brief outage of
- * the public price endpoint does not take every proxied request down with it.
+ * A failed refresh retains the last reading for up to `maxStaleMs`.
  */
 export function createPriceCache(options = {}) {
     const ttlMs = options.ttlMs ?? 60_000;

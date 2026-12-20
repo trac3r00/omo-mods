@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
-const STATE_DIR = "proxy";
-export function proxyStatePath(agentDir, provider = "opengateway") {
-    return join(extensionDataDir(agentDir ?? resolveAgentDir()), provider === "opencode-go" ? "opencode-go-proxy" : STATE_DIR, "proxy.json");
+export function proxyStatePath(agentDir) {
+    return join(extensionDataDir(agentDir ?? resolveAgentDir()), "opencode-go-proxy", "proxy.json");
 }
 function parseProxyState(raw) {
     try {
@@ -24,22 +23,22 @@ function parseProxyState(raw) {
         return undefined;
     }
 }
-export function readProxyState(agentDir, provider = "opengateway") {
+export function readProxyState(agentDir) {
     try {
-        return parseProxyState(readFileSync(proxyStatePath(agentDir, provider), "utf8"));
+        return parseProxyState(readFileSync(proxyStatePath(agentDir), "utf8"));
     }
     catch {
         return undefined;
     }
 }
-export function writeProxyState(state, agentDir, provider = "opengateway") {
-    const path = proxyStatePath(agentDir, provider);
+export function writeProxyState(state, agentDir) {
+    const path = proxyStatePath(agentDir);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
 }
-export function clearProxyState(agentDir, provider = "opengateway") {
+export function clearProxyState(agentDir) {
     try {
-        unlinkSync(proxyStatePath(agentDir, provider));
+        unlinkSync(proxyStatePath(agentDir));
     }
     catch (error) {
         if (error.code !== "ENOENT")

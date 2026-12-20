@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPriceCache, currentTier, fetchModelPrices, findModelPrice, parseModelPrices, PricingUnavailableError, secondsUntilNextChange } from "../src/modules/proxy/pricing.ts";
-import { checkOpenGatewayWindows, diffWindowTiers, nextWindowCheckAt, readWindowState } from "../src/modules/proxy/window-monitor.ts";
+import { createPriceCache, currentTier, fetchModelPrices, findModelPrice, parseModelPrices, PricingUnavailableError, secondsUntilNextChange } from "../src/modules/usage/opengateway-pricing.ts";
+import { checkOpenGatewayWindows, diffWindowTiers, nextWindowCheckAt, readWindowState } from "../src/modules/usage/opengateway-windows.ts";
 import { formatActiveModelNotice, formatWindowBanner, formatWindowNotice } from "../src/modules/usage/opengateway-notice.ts";
-import { openGatewayWindowLines } from "../src/modules/usage/opengateway-status.ts";
+import { formatOpenGatewayStatus, openGatewayWindowLines } from "../src/modules/usage/opengateway-status.ts";
 
 const NOW = Date.UTC(2026, 9, 25, 3);
 const AT = new Date(NOW + 3600000).toISOString();
@@ -113,13 +113,16 @@ test("window checks persist transitions once, skip early polls and retain state 
 		expect(readWindowState(dir)).toMatchObject({ nextCheckAt: NOW + 4600000, windows: { [ID]: { tier: "discounted" } } });
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test("notices and status expose window severity, next instant and numeric retry delay", () => {
+test("notices and status expose window severity, next instant and countdown alongside the balance", () => {
 	const peak = parseModelPrices({ [ID]: entry(1.5e-7, 3e-8) });
 	const offPeak = parseModelPrices({ [ID]: entry(3e-8, 1.5e-7) });
 	expect(formatActiveModelNotice(ID, peak)).toMatchObject({ urgent: true, level: "error" });
 	expect(formatActiveModelNotice(ID, offPeak)).toMatchObject({ urgent: false, level: "info" });
 	expect(formatWindowBanner(ID, peak, NOW + 3600001)?.tone).toBe("success");
-	expect(openGatewayWindowLines(peak, [], NOW)[0]).toMatchObject({ model: ID, tier: "normal", retryAfterSeconds: 3600, nextChangeAt: AT });
+	const lines = openGatewayWindowLines(peak, NOW);
+	expect(lines[0]).toMatchObject({ model: ID, tier: "normal", secondsUntilChange: 3600, nextChangeAt: AT });
+	const status = formatOpenGatewayStatus({ lines, balance: { currency: "USD", balance: 29.02 }, timeZone: "UTC" });
+	expect(status.split("\n")).toEqual(["Balance: USD 29.02", expect.stringContaining("then -90% at 04:00 UTC (in 1h 00m)")]);
 	expect(formatWindowNotice([])).toBeUndefined();
 	expect(formatActiveModelNotice("missing", peak)).toBeUndefined();
 });

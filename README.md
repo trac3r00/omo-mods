@@ -200,7 +200,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | Command | What it does |
 | --- | --- |
 | `/mods [tab]` | Opens the console in your browser (tabs: chat, usage, skills, activity, setup); `/mods health` lists engine checks and background errors; `/mods update` updates and reloads; `/mods modules [list\|lite\|full\|on <id>\|off <id>]` chooses which modules load; `list` shows each module's state in this session (on, off, failed at import/init/startup) and what a reload will change |
-| `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. `/usage opengateway login` sets up its isolated balance-monitor profile; `/usage opengateway status` shows each scheduled model's live discount and next change (local time), `prices [filter]` lists live prices, and `proxy` reports the local price gate; the background watch posts one notice per window change listing every scheduled model that changed, red while any is off its deepest scheduled discount (the peak window), and a selected scheduled OpenGateway model keeps a `PEAK PRICE` (red) or `DEEP DISCOUNT` (green) line above the editor. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
+| `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. `/usage opengateway login` sets up its isolated balance-monitor profile; `/usage opengateway status` shows the balance and each scheduled model's live discount and next change (local time), and `prices [filter]` lists live prices. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
 | `/notify` | Phone push through ntfy or Pushover, plus shell hooks per event; `/notify ntfy <topic>`, `pushover <user> <token>`, `events <list>`, `hook <event> <command>`, `test` |
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
 | `/backlog` | Tasks that start by themselves as `/parallel` agents when subscription quota would reset unused; `/backlog add [--model p/m] <task>`, `run <n>`, `remove <n>`, `auto on\|off [min%]` |
@@ -249,7 +249,7 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods hotfix apply\|revert [--engine-root PATH]` | Apply matching edits or restore known bytes. The tool-refresh fix preserves ongoing summaries on senpi 2026.12.19-12; replay-history is limited to 2026.12.14-5. |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
 | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
-| `omo-mods proxy start\|stop\|status [--provider opencode-go] [--port N]` | OpenGateway proxy: forwards scheduled ultrafast models at any discount, returns `429` + `Retry-After` at list price or above; `--provider opencode-go` selects the independent Go recovery gateway |
+| `omo-mods proxy start\|stop\|status --provider opencode-go [--port N]` | Manage the OpenCode Go recovery gateway |
 | `omo-mods activity [--watch]` | Background tasks and Herdr agents |
 | `omo-mods timer [--watch]` | The running OmO timer |
 | `omo-mods herdr doctor\|recover\|watch` | Check a Herdr window for a freeze, end a frozen one, or watch continuously; under Herdr.app, `doctor` reports herdr-core health |
@@ -430,49 +430,44 @@ The page is on this Mac only (`127.0.0.1`).
 
 It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes native OAuth tokens itself or copies native credentials. Chrome retains the OpenGateway website login only in the dedicated monitor profile. Account labels never show an email address.
 
-### proxy: OpenGateway (and other providers) at discounted prices
+**Task model selection.** Before a task starts, the usage module checks its local snapshot without making a provider request. Category planning skips models with fresh evidence of exhaustion across applicable accounts. An explicit model pin follows the configured fallback chain, not an arbitrary paid model; a blocked pin with no eligible fallback stops before spawning. Unknown, stale or reset readings are not proof of exhaustion. The spend cap and subscription preference still apply.
 
-OpenGateway bills its ultrafast models at two discounts: a smaller one during peak hours and a deeper one when idle. The [promo page](https://opengateway.ai/promo) puts peak at 10:00-24:00 KST on weekdays (21:00-11:00 EDT, 20:00-10:00 EST) and idle at 00:00-10:00 KST plus all of Saturday and Sunday KST; DeepSeek V4.1 Flash UltraFast is -50% / -90% and GLM-5.3 Flash UltraFast -30% / -70% against the table's list price, until Oct 31. A request is billed at the price in force when it is dispatched. The live table is public at `https://opengateway.ai/api/model-prices`, and each scheduled model's `pricing.next.at` says exactly when the next change starts, so the window is detected from data rather than a hardcoded clock. `omo-mods proxy` runs a local OpenAI-compatible proxy in front of those models:
+### OpenGateway price monitoring
 
-- `omo-mods proxy start` listens on `http://127.0.0.1:44771` (override `OMO_PROXY_PORT`). Both scheduled windows are below list price, so both are forwarded; a scheduled (or `gatedModels`) model that would bill list price or more gets `429` with `Retry-After` until its next discount instead, so OmO's fallback chains pick another model. Models without a schedule, `/v1/models`, health checks and other traffic stream through untouched.
-- `omo-mods proxy status` reports the running endpoint and how many models are gated; `omo-mods proxy stop` ends it.
-
-- The upstream key comes from `OPENGATEWAY_API_KEY` or the `opengateway` entry in OmO's `auth.json` and is never logged. `OMO_PROXY_PRICES_URL` overrides the price table and `OMO_PROXY_UPSTREAM` the data plane.
-- Point any OpenAI-compatible client at `http://127.0.0.1:44771/v1` instead of `https://apis.opengateway.ai/v1`.
+OmO sends requests directly to your configured OpenGateway endpoint. If you previously
+set a local base URL manually, restore the provider endpoint (`https://apis.opengateway.ai/v1`).
+The [public price table](https://opengateway.ai/api/model-prices) supplies the schedule
+for notices only. Prices do not block requests or trigger a model switch.
 
 - Nothing to ask for by hand: the extension watches the schedule in the background - it checks only around a real transition, roughly twice a day per model, and re-reads within a minute if the table has not rolled over yet - and posts one session notification listing every scheduled model that changed. It's red when any listed model is off its deepest scheduled discount (the peak window) or has left the schedule, and each line says when its next change is. `/notify` can hook the `window` event to a phone or a script.
 - While a scheduled OpenGateway model is selected, a line above the editor shows its window: a solid red `PEAK PRICE` badge at the peak price, a green `DEEP DISCOUNT` badge in the deep one, with the price, when it changes and what comes next. It updates on its own when the window changes.
 - Times are shown in your system time zone with a countdown, and name the weekday when the change is not today (e.g. `Sun 21:00 EDT (in 21h 47m)`).
 
-Inside OmO, `/usage opengateway status` shows the balance, the proxy state and each scheduled model's current discount with the next change in local time; `/usage opengateway prices [filter]` lists live prices.
+Inside OmO, `/usage opengateway status` shows the balance and each scheduled model's current discount with the next change in local time; `/usage opengateway prices [filter]` lists live prices.
 
 ### OpenCode Go recovery gateway
 
-`omo-mods proxy start --provider opencode-go` starts an independent local gateway
+`omo-mods proxy start --provider opencode-go` starts a local gateway
 on `http://127.0.0.1:44772` by default (`OMO_GO_PROXY_PORT` overrides the port).
 Its local `/v1/...` routes forward to
 `https://opencode.ai/inference/go/openai/v1/...`; for example,
 `/v1/chat/completions` reaches the official DeepSeek chat endpoint. Set
 `OMO_GO_PROXY_UPSTREAM` to override the upstream base
-(`https://opencode.ai/inference/go/openai` by default). When caller authorization
+(`https://opencode.ai/inference/go` by default). When caller authorization
 is absent, the Go credential comes from `OPENCODE_GO_API_KEY`, then
 `OPENCODE_API_KEY`, then the `opencode-go` entry in OmO's `auth.json`.
 Use `omo-mods proxy status --provider opencode-go` to inspect it and
 `omo-mods proxy stop --provider opencode-go` to stop it.
-OpenGateway retains its own listener, state and
-pricing gate; Go requests are never routed through it.
 
 In interactive sessions, when an `opencode-go` model is present in the registry
-or catalog, startup waits for the Go gateway before returning from the session
-startup handler, in the background so it does not delay other modules. All four
+or catalog, the Go gateway starts in the background without delaying other modules. All four
 supported Go APIs use the gateway when it advertises their capabilities:
 OpenAI Completions, OpenAI Responses, Anthropic Messages and Google Generative AI.
 Models retain their native API handlers and catalog metadata. The native Go provider still supplies request
 authentication, `User-Agent` and `x-opencode-session`; the gateway adds its
 configured key only when caller authorization is absent. JSON mode does not
 auto-start or redirect the gateway. If startup fails, a warning says Go traffic
-remains direct; periodic recovery restarts the Go proxy when needed without
-changing OpenGateway pricing.
+remains direct; periodic recovery restarts the Go proxy when needed.
 
 Before response data begins, the gateway makes at most two attempts, each with a
 35-second total deadline for normal turns. Native auxiliary requests such as
