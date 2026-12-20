@@ -19,7 +19,7 @@ export interface RoutingState {
 
 export interface UsageEvent {
 	at: number;
-	kind: "switch" | "pause" | "block" | "clear" | "manual" | "error";
+	kind: "switch" | "pause" | "block" | "clear" | "manual" | "error" | "retry";
 	provider?: string;
 	from?: string;
 	to?: string;

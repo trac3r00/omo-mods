@@ -40,7 +40,7 @@ const EVENTS = [
     ["session_info_changed", "herdr"],
     ["session_resumed", "notify", ["companion"]],
     ["agent_start", "control", ["server-pause", "dashboard", "chat", "notify", "aside", "intelligence"]],
-    ["agent_end", "control", ["dashboard", "steering", "companion", "herdr", "tx", "intelligence"]],
+    ["agent_end", "control", ["dashboard", "steering", "companion", "herdr", "tx", "intelligence", "server-pause"]],
     ["agent_settled", "control", ["chat", "notify", "companion"]],
     ["before_agent_start", "handoff", ["artifacts", "gemini", "intelligence"]],
     ["before_provider_request", "steering", ["tx"]],

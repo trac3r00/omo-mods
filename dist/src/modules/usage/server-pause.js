@@ -52,18 +52,18 @@ export function registerServerErrorPause(pi, rt) {
         if (!health.enabled("server-pause") || !store.config().pauseOnServerError)
             return undefined;
         const failure = classifyFailure(errorMessage, store.config().errorPatterns);
-        if (failure !== "server" && failure !== "timeout")
+        if (failure !== "server")
             return undefined;
         const provider = typeof message.provider === "string" ? message.provider : undefined;
         // No response headers means the request never reached a healthy upstream;
         // leave transient connection recovery to the engine rather than freezing the turn.
         const preHeaderFailure = /upstream connect error or disconnect\/reset before headers/i.test(errorMessage);
-        const page = failure === "server" && !preHeaderFailure ? statusPageFor(provider) : undefined;
+        const page = !preHeaderFailure ? statusPageFor(provider) : undefined;
         if (!page) {
-            const label = preHeaderFailure ? "pre-header connection failure" : failure === "timeout" ? "stream timeout" : "server error without a status page";
+            const label = preHeaderFailure ? "pre-header connection failure" : "server error without a status page";
             store.appendEvent({ at: Date.now(), kind: "error", ...(provider ? { provider } : {}), reason: `${label} - not pausing: ${errorMessage.replace(/\s+/g, " ").slice(0, 140)}` });
             if (ctx.hasUI)
-                ctx.ui.notify(`${failure === "timeout" ? "Provider stream timed out" : `Provider ${provider ?? "server"} error`}; not pausing, so the engine can retry or switch models.`, "info");
+                ctx.ui.notify(`Provider ${provider ?? "server"} error; not pausing, so the engine can retry or switch models.`, "info");
             return undefined;
         }
         store.appendEvent({
@@ -80,6 +80,24 @@ export function registerServerErrorPause(pi, rt) {
         safeTimeout("incident lookup", () => lookUpIncident(page, ctx), 0);
         const replacement = { ...message, errorMessage: pausedErrorMessage(errorMessage) };
         return { message: replacement };
+    });
+    pi.on("agent_end", (event, ctx) => {
+        const last = event.messages.at(-1);
+        if (event.aborted || last?.role !== "assistant" || last.stopReason !== "error" || !last.errorMessage || last.errorMessage.startsWith(TURN_RETRY_SUPPRESSION_PREFIX))
+            return;
+        const { store } = rt.init(ctx).parts;
+        const config = store.config();
+        if (!health.enabled("server-pause") || !config.pauseOnServerError)
+            return;
+        const failure = classifyFailure(last.errorMessage, config.errorPatterns);
+        const connection = failure === "other" && /^connection error\.?$/i.test(last.errorMessage.trim());
+        if (failure !== "timeout" && !connection)
+            return;
+        const retry = event.willRetry === true;
+        const reason = connection ? "Provider connection failed" : "Provider stream timed out";
+        store.appendEvent({ at: Date.now(), kind: retry ? "retry" : "error", provider: last.provider, reason });
+        if (ctx.hasUI)
+            ctx.ui.notify(`${reason}. ${retry ? "OmO will retry or switch models." : "No automatic retry confirmed. Check the last result before retrying."}`, retry ? "info" : "warning");
     });
     pi.on("agent_start", async () => {
         pending = undefined;
