@@ -386,6 +386,72 @@ test("a monitor state dir removed by a racing rm no longer fails kill_bash, whil
 	await expect(fixed.removeMonitorStateDir("/t", "mon_C")).rejects.toMatchObject({ code: "EPERM" });
 });
 
+test("hotfix CLI validates engine identity and flag positions before inspecting or writing", () => {
+	const f = fixture();
+	const cli = new URL("../bin/omo-mods.ts", import.meta.url).pathname;
+	const run = (...args: string[]) => Bun.spawnSync([process.execPath, cli, "hotfix", ...args], {
+		env: { ...process.env, HOME: f.root, OMO_CODING_AGENT_DIR: join(f.root, "agent") },
+	});
+	const engine = ["--engine-root", f.engineRoot];
+	for (const args of [["--json", ...engine], [...engine, "--json"]]) {
+		const result = run("status", ...args);
+		expect(result.exitCode).toBe(0);
+		expect(JSON.parse(result.stdout.toString()).engine).toBe(recipe.engineVersion);
+	}
+	for (const args of [["--engine-root", "--json", f.engineRoot], ["--json", "--json", ...engine]]) {
+		expect(run("status", ...args).exitCode).toBe(1);
+	}
+	const other = join(f.root, "project");
+	put(join(other, "package.json"), JSON.stringify({ name: "not-senpi", version: recipe.engineVersion }));
+	const watch = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline")!;
+	put(join(other, watch.dir, "chunk.js"), `var ${watch.edits[0]!.before}{};`);
+	const original = tree(other);
+	for (const action of ["status", "apply", "revert"]) {
+		expect(run(action, "--engine-root", other).exitCode).toBe(1);
+	}
+	expect(tree(other)).toEqual(original);
+	const snapshot = join(f.root, "agent/runtime/other");
+	put(join(snapshot, "runtime-snapshot.json"), JSON.stringify({ installPackageDir: f.engineRoot }));
+	put(join(snapshot, "package.json"), JSON.stringify({ name: "not-senpi", version: recipe.engineVersion }));
+	put(join(f.engineRoot, watch.dir, "chunk.js"), `var ${watch.edits[0]!.before}{};`);
+	const beforeApply = tree(f.engineRoot);
+	expect(run("apply", ...engine).exitCode).toBe(1);
+	expect(tree(f.engineRoot)).toEqual(beforeApply);
+});
+
+test("current MCP refresh preserves running summaries and still invalidates idle snapshots", async () => {
+	const f = fixture();
+	const fix = HOTFIXES.find((entry) => entry.id === "compaction-tool-refresh")!;
+	const path = join(f.engineRoot, fix.dir, "session-worker.js");
+	const stock = `export function refresh(activeToolNamesChanged) {
+		activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&(this._noteCompactionInvalidated(),this.abortCompaction(),this._incrementMessageRevision());
+	}`;
+	put(path, stock);
+	expect((await hotfixStatus(f.engineRoot, fix)).state).toBe("not-applicable");
+	put(join(f.engineRoot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.19-12" }));
+	const options = { stateRoot: f.stateRoot };
+	await applyHotfix(f.engineRoot, fix, options);
+	const { refresh } = await import(path);
+	for (const owner of ["_compactionAbortController", "_autoCompactionAbortController"]) {
+		const controller = new AbortController();
+		const session = {
+			[owner]: controller, invalidated: false, revision: 2,
+			_noteCompactionInvalidated() { this.invalidated = true; },
+			abortCompaction() { controller.abort(); },
+			_incrementMessageRevision() { this.revision++; },
+		};
+		refresh.call(session, true);
+		expect([session.invalidated, controller.signal.aborted, session.revision]).toEqual([false, false, 2]);
+		session.abortCompaction();
+		expect(controller.signal.aborted).toBe(true);
+		Reflect.deleteProperty(session, owner);
+		refresh.call(session, true);
+		expect([session.invalidated, session.revision]).toEqual([true, 3]);
+	}
+	await revertHotfix(f.engineRoot, fix, options);
+	expect(readFileSync(path, "utf8")).toBe(stock);
+});
+
 test("late MCP registration cannot cancel a paused turn or stale its summary", async () => {
 	const f = fixture();
 	const path = join(f.engineRoot, "dist/bundle/chunks/session-worker.js");

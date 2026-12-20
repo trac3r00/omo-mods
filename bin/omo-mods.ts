@@ -153,7 +153,8 @@ function printHelp(): void {
   omo-mods import-setup <FILE|DIR> [--dry-run] [--with-credentials]  Apply such a bundle: backs up what it changes, never overwrites your skills or providers
   omo-mods upgrade [version|latest|beta|installed|reviewed] [--no-wait|--force|--when-idle] [--allow-unreviewed]  Update OmO and apply reviewed repairs; explicit --allow-unreviewed permits stock OmO without repairs
   omo-mods repair status|apply|recover|revert [--engine-root PATH]   Offline runtime repairs (stop OmO first)
-  omo-mods hotfix status|apply|revert [--engine-root PATH]   Engine performance hotfixes; applied automatically at session start and again after every OmO update
+  omo-mods hotfix status [--json] [--engine-root PATH]    Inspect engine fixes and runtime copies without applying changes
+  omo-mods hotfix apply|revert [--engine-root PATH]       Manage engine fixes; applied automatically at session start and after OmO updates
   omo-mods slack chats|unread|open [CHAT]|read|draft|send|clear|status-set|status-clear|dnd|login|logout|status [--json] Slack API + desktop control; sends/status/DND changes need approval
   omo-mods discord chats|read|draft|send|clear|login|logout|status [--json]   Discord: bot API, desktop app as fallback; sends only an approved draft
   omo-mods proxy start|stop|status [--port N]           Local OpenAI-compatible proxy for OpenGateway that only forwards scheduled ultrafast models while their discounted price is active (peak hours get 429 + Retry-After until the discount starts)

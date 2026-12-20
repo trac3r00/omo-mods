@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 // These are the emitted names in this release, not a pattern for future builds.
-const version = "2026.12.14-5";
+export const replayVersion = "2026.12.14-5";
 function replay(message = "message", text = "text") {
     const before = `function describeReplayHistory(${message}){return ${message}.content.some(block=>block.type==="text"&&block.text.includes(replayMarker))?{...${message},content:${message}.content.map(block=>{if(block.type!=="text")return block;let ${text}=describeReplayText(block.text);return ${text}===block.text?block:{type:"text",${text === "text" ? "text" : `text:${text}`}}})}:${message}}`;
     const after = before.replace('block.type==="text"&&block.text.includes(replayMarker)', 'block.type==="thinking"&&typeof block.thinking!=="string"||block.type==="text"&&(typeof block.text!=="string"||block.text.includes(replayMarker))')
@@ -64,7 +64,7 @@ function matches(root, name) {
     if (!existsSync(path))
         return false;
     const pkg = JSON.parse(readFileSync(path, "utf8"));
-    return pkg.name === `@code-yeongyu/${name}` && pkg.version === version;
+    return pkg.name === `@code-yeongyu/${name}` && pkg.version === replayVersion;
 }
 export function replayTargets(root) {
     if (!matches(root, "senpi"))

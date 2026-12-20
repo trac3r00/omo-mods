@@ -133,6 +133,17 @@ the network. `--json` emits machine-readable results; `--engine-root PATH` check
 a particular installation. `omo-mods status` also checks for extension updates.
 Both exit 1 when something needs attention; an untested version alone is advisory.
 
+For bundle patches, `omo-mods hotfix status --json` checks the installed engine
+and its runtime snapshots. `--engine-root` points to the **senpi** directory
+containing `package.json`, not the parent `omo-ai` package. A manual `revert`
+is not a permanent opt-out: startup or an OmO update can reapply matching fixes.
+
+On OmO 5.1.164, `replay-history: not-applicable` means the patch targets an
+older build. The native replay reader skips missing text, but the token
+estimator still expects strings in text and thinking blocks. If an imported
+history fails during token estimation, check those fields in the source export
+instead of forcing the old patch onto a new bundle.
+
 `omo-mods doctor --fleet` runs the same read-only checks on this computer and on every machine
 `hc machine ls` reaches (through `hc exec`) and lists what differs: the OmO engine version, which `omo` a
 non-interactive login shell (scripts, `hc exec`, Herdr launches) runs compared with an interactive one, whether
@@ -234,6 +245,8 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods import-setup <FILE\|DIR> [--dry-run] [--with-credentials]` | Apply an exported setup: backs up what it changes, never overwrites your skills or providers, lists values to fill in |
 | `omo-mods upgrade [version\|latest\|beta\|installed\|reviewed] [--no-wait\|--force\|--when-idle] [--allow-unreviewed]` | Update OmO and apply reviewed repairs; explicit manual opt-in permits a stock unreviewed release |
 | `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
+| `omo-mods hotfix status [--json] [--engine-root PATH]` | Inspect bundle fixes and runtime copies without writing. JSON lists the engine, targets and each fix's state, detail and matching file paths. `not-applicable` means a different target version or no matching code, not proof of an upstream fix. |
+| `omo-mods hotfix apply\|revert [--engine-root PATH]` | Apply matching edits or restore known bytes. The tool-refresh fix preserves ongoing summaries on senpi 2026.12.19-12; replay-history is limited to 2026.12.14-5. |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
 | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
 | `omo-mods proxy start\|stop\|status [--provider opencode-go] [--port N]` | OpenGateway proxy: forwards scheduled ultrafast models at any discount, returns `429` + `Retry-After` at list price or above; `--provider opencode-go` selects the independent Go recovery gateway |

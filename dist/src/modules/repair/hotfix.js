@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { replayTargets } from "./replay-history.js";
+import { replayTargets, replayVersion } from "./replay-history.js";
 const run = promisify(execFile);
 /**
  * Parses without running. Under Bun the in-process transpiler; elsewhere `node --check`, but never through a
@@ -21,6 +21,14 @@ export async function parseCheck(path) {
     if (stdout.trim() !== "undefined")
         throw new Error("no parser available: `node` on PATH is Bun");
     await run("node", ["--check", path]);
+}
+function toolRefresh(invalidate) {
+    const changed = "activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0";
+    const update = `&&(${invalidate}this.abortCompaction(),this._incrementMessageRevision())`;
+    return {
+        before: changed + update,
+        after: changed + "&&this._compactionAbortController===void 0&&this._autoCompactionAbortController===void 0" + update,
+    };
 }
 export const HOTFIXES = [
     {
@@ -82,14 +90,8 @@ export const HOTFIXES = [
         id: "compaction-tool-refresh",
         summary: "Keep a running summary and its continuation when late MCP registration refreshes the active tools",
         dir: join("dist", "bundle", "chunks"),
-        edits: [
-            {
-                // Tool registration changes neither the transcript nor its model. During compaction
-                // even a revision bump alone rejects the summary. Keep idle snapshot invalidation.
-                before: "activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&(this.abortCompaction(),this._incrementMessageRevision())",
-                after: "activeToolNamesChanged&&this._extensionBindingPromptReadiness===void 0&&this._compactionAbortController===void 0&&this._autoCompactionAbortController===void 0&&(this.abortCompaction(),this._incrementMessageRevision())",
-            },
-        ],
+        edits: [toolRefresh("")],
+        versionEdits: { "2026.12.19-12": [toolRefresh("this._noteCompactionInvalidated(),")] },
     },
     {
         id: "mcp-schema-cache",
@@ -115,7 +117,8 @@ export const HOTFIXES = [
     },
     {
         id: "replay-history",
-        summary: "Keep follow-up turns, rendering and context estimates working with missing text or thinking in Senpi 2026.12.14-5",
+        summary: `Keep follow-up turns, rendering and context estimates working with missing text or thinking in Senpi ${replayVersion}`,
+        onlyVersion: replayVersion,
         dir: ".",
         edits: [],
         targets: replayTargets,
@@ -153,12 +156,19 @@ export function classify(text, edits) {
 }
 function engineVersion(engineRoot) {
     try {
-        const version = JSON.parse(readFileSync(join(engineRoot, "package.json"), "utf8")).version;
-        return typeof version === "string" ? version : "unknown";
+        const { name, version } = JSON.parse(readFileSync(join(engineRoot, "package.json"), "utf8"));
+        return name === "@code-yeongyu/senpi" && typeof version === "string" && version.trim() ? version : "unknown";
     }
     catch {
         return "unknown";
     }
+}
+function bundleEdits(root, hotfix) {
+    const variants = hotfix.versionEdits;
+    if (!variants)
+        return hotfix.edits;
+    const version = engineVersion(root);
+    return Object.hasOwn(variants, version) ? variants[version] : hotfix.edits;
 }
 async function scan(engineRoot, hotfix) {
     const dir = join(engineRoot, hotfix.dir);
@@ -166,8 +176,9 @@ async function scan(engineRoot, hotfix) {
     const conflicts = [];
     if (!existsSync(dir))
         return { files, conflicts };
+    const editsForBuild = bundleEdits(engineRoot, hotfix);
     const targets = hotfix.targets?.(engineRoot) ?? readdirSync(dir).filter((entry) => entry.endsWith(".js")).sort()
-        .map((name) => ({ path: join(dir, name), edits: hotfix.edits }));
+        .map((name) => ({ path: join(dir, name), edits: editsForBuild }));
     for (const { path, edits } of targets) {
         if (hotfix.targets && !existsSync(path)) {
             conflicts.push(path);
@@ -185,12 +196,19 @@ async function scan(engineRoot, hotfix) {
     return { files, conflicts };
 }
 export async function hotfixStatus(engineRoot, hotfix) {
-    const { files, conflicts } = await scan(engineRoot, hotfix);
+    return scanStatus(engineRoot, hotfix, await scan(engineRoot, hotfix));
+}
+function scanStatus(engineRoot, hotfix, { files, conflicts }) {
     const listed = files.map(({ path, pending }) => ({ path, pending }));
     if (conflicts.length)
         return { id: hotfix.id, state: "conflict", detail: `unexpected code in ${conflicts.map((path) => basename(path)).join(", ")}; left unchanged`, files: listed };
-    if (files.length === 0)
-        return { id: hotfix.id, state: "not-applicable", detail: `engine ${engineVersion(engineRoot)} does not contain the code this hotfix changes`, files: listed };
+    if (files.length === 0) {
+        const version = engineVersion(engineRoot);
+        const detail = hotfix.onlyVersion && hotfix.onlyVersion !== version
+            ? `legacy fix for ${hotfix.onlyVersion} only; installed ${version}`
+            : `no matching code in ${version}; upstream fix not verified`;
+        return { id: hotfix.id, state: "not-applicable", detail, files: listed };
+    }
     const pending = files.filter((file) => file.pending.length > 0);
     if (pending.length === 0)
         return { id: hotfix.id, state: "applied", detail: `applied to ${files.map((file) => basename(file.path)).join(", ")}`, files: listed };
@@ -204,10 +222,11 @@ function backupPath(stateRoot, engineRoot, path, hotfix) {
 export async function applyHotfix(engineRoot, hotfix, options = {}) {
     const stateRoot = options.stateRoot ?? defaultHotfixStateRoot();
     const check = options.check ?? parseCheck;
-    const { files, conflicts } = await scan(engineRoot, hotfix);
-    if (conflicts.length)
-        return hotfixStatus(engineRoot, hotfix);
-    for (const file of files.filter((entry) => entry.pending.length > 0)) {
+    const scanned = await scan(engineRoot, hotfix);
+    const pending = scanned.files.filter((entry) => entry.pending.length > 0);
+    if (scanned.conflicts.length || !pending.length)
+        return scanStatus(engineRoot, hotfix, scanned);
+    for (const file of pending) {
         const backup = backupPath(stateRoot, engineRoot, file.path, hotfix);
         mkdirSync(dirname(backup), { recursive: true, mode: 0o700 });
         if (!existsSync(backup))
@@ -243,10 +262,11 @@ export async function revertHotfix(engineRoot, hotfix, options = {}) {
         for (const sibling of HOTFIXES) {
             if (hotfix.targets || sibling.targets || sibling.id === hotfix.id || sibling.dir !== hotfix.dir)
                 continue;
-            const live = classify(file.text, sibling.edits);
+            const edits = bundleEdits(engineRoot, sibling);
+            const live = classify(file.text, edits);
             if (!live || live === "conflict" || live.pending.length)
                 continue;
-            const base = classify(restored, sibling.edits);
+            const base = classify(restored, edits);
             if (!base || base === "conflict")
                 continue;
             for (const edit of base.pending)
@@ -303,9 +323,17 @@ function combine(id, entries) {
     const activeState = ["conflict", "pending", "applied"].find((state) => active.some(({ status }) => status.state === state)) ?? "not-applicable";
     const state = activeState === "not-applicable" && older.some(({ status }) => status.state === "applied") ? "stale" : activeState;
     const summary = entries.map(({ root, status }, index) => `${index === 0 ? "install" : basename(root)}=${status.state}`).join(", ");
-    const detail = active.filter(({ status }) => status.state === activeState).map(({ status }) => status.detail).join("; ");
+    const detail = [...new Set(active.filter(({ status }) => status.state === activeState).map(({ status }) => status.detail))].join("; ");
     const copies = entries.length === 1 ? "1 engine copy" : `${entries.length} copies: ${summary}`;
     return { id, state, detail: `${detail} (${copies})`, files };
+}
+function checkedTargets(engineRoot, agentDir) {
+    const targets = hotfixTargets(engineRoot, agentDir);
+    for (const target of targets) {
+        if (engineVersion(target) === "unknown")
+            throw new Error(`Expected a versioned @code-yeongyu/senpi package in ${target}; check the engine root and runtime snapshots`);
+    }
+    return targets;
 }
 export async function forTargets(targets, hotfix, action) {
     const entries = [];
@@ -320,7 +348,7 @@ export async function forTargets(targets, hotfix, action) {
  */
 export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}) {
     const stampPath = join(dataDir, "hotfix.json");
-    const targets = hotfixTargets(engineRoot, agentDir);
+    const targets = checkedTargets(engineRoot, agentDir);
     const stamp = () => targets.flatMap((root) => HOTFIXES.map((hotfix) => {
         if (hotfix.targets)
             return `${root}/${hotfix.id}:` + hotfix.targets(root).map(({ path }) => {
@@ -328,7 +356,8 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
                 return `${path}:${stat?.mtimeMs}:${stat?.size}`;
             }).join(",");
         const dir = join(root, hotfix.dir);
-        return `${root}/${hotfix.id}:${existsSync(dir) ? statSync(dir).mtimeMs : 0}`;
+        const variant = hotfix.versionEdits ? digest(JSON.stringify(bundleEdits(root, hotfix))) : "";
+        return `${root}/${hotfix.id}:${variant}:${existsSync(dir) ? statSync(dir).mtimeMs : 0}`;
     })).join("|");
     try {
         const saved = JSON.parse(readFileSync(stampPath, "utf8"));
@@ -346,23 +375,31 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
     return statuses;
 }
 export async function hotfixCommand(argv, locate, agentDir) {
-    const usage = "omo-mods hotfix status|apply|revert [--engine-root PATH]";
-    const [action, flag, root, ...extra] = argv;
-    if (!action || !["status", "apply", "revert"].includes(action) || (flag !== undefined && (flag !== "--engine-root" || !root)) || extra.length) {
+    const usage = "omo-mods hotfix status [--json] [--engine-root PATH] | hotfix apply|revert [--engine-root PATH]";
+    const [action, ...args] = argv;
+    const json = action === "status" && (args[0] === "--json" || args.at(-1) === "--json");
+    if (json)
+        args.splice(args[0] === "--json" ? 0 : -1, 1);
+    const [flag, root, ...extra] = args;
+    if (!action || !["status", "apply", "revert"].includes(action) || (flag !== undefined && (flag !== "--engine-root" || !root || root.startsWith("--"))) || extra.length) {
         process.stderr.write(`${usage}\n`);
         return 1;
     }
     try {
         const engineRoot = root ?? locate();
-        const targets = hotfixTargets(engineRoot, agentDir);
+        const targets = checkedTargets(engineRoot, agentDir);
+        const hotfixes = [];
         let failed = false;
         for (const hotfix of action === "revert" ? [...HOTFIXES].reverse() : HOTFIXES) {
             const status = await forTargets(targets, hotfix, action === "apply" ? (target, fix) => applyHotfix(target, fix) : action === "revert" ? (target, fix) => revertHotfix(target, fix) : hotfixStatus);
-            process.stdout.write(`${hotfix.id}: ${status.state} - ${status.detail}\n`);
+            if (json)
+                hotfixes.push({ id: hotfix.id, state: status.state, detail: status.detail, files: status.files.map(({ path }) => path) });
+            else
+                process.stdout.write(`${hotfix.id}: ${status.state} - ${status.detail}\n`);
             if (status.state === "conflict" || (action === "apply" && status.state === "pending"))
                 failed = true;
         }
-        process.stdout.write(`Engine: ${targets.join("\n        ")}\n`);
+        process.stdout.write(json ? `${JSON.stringify({ engine: engineVersion(engineRoot), targets, hotfixes })}\n` : `Engine: ${targets.join("\n        ")}\n`);
         return failed ? 2 : 0;
     }
     catch (error) {
