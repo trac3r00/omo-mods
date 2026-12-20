@@ -179,6 +179,16 @@
         { "value": "letter", "label": "Letter" }
       ]
     },
+    "unreachable_spaces": {
+      "kind": "choice",
+      "label": "Unreachable spaces",
+      "description": "Whether spaces on unreachable machines show in the sidebar. They reappear when the machine reconnects.",
+      "default": "show",
+      "choices": [
+        { "value": "show", "label": "Show" },
+        { "value": "hide", "label": "Hide" }
+      ]
+    },
     "helpers": {
       "kind": "choice",
       "label": "Helpers",

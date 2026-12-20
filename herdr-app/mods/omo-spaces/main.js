@@ -1,15 +1,248 @@
-// Workspace spaces (omo-spaces): bigger colored avatars, left accent bars, aggregate agent status pills,
-// unseen-done/blocked badges, branch and dirty/ahead/behind marks, collapsible machine groups with health dots,
-// hover actions (new tab, rename, close with confirm), worktree nesting, drag reorder, and dynamic sidebar sizing.
-
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, checking } from "herdr";
+import { spaces, machines, panes, agents, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, checking } from "herdr";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => window()?.visible === false;
 
 const FILTER_KEY = "omo-sidebar.filter";
+const HIDE_UNREACHABLE_STORAGE_KEY = "spaces.hideUnreachable";
+const HIDE_UNREACHABLE_SHARED_KEY = "omo-spaces.hideUnreachable";
+const AGENT_STATES_SHARED_KEY = "omo.agentStates";
+const AGENT_STATE_TTL_MS = 180_000;
+
+const readMachines = () => (typeof machines === "function" ? machines() : []) ?? [];
+const readTerminals = () => (typeof terminals === "function" ? terminals() : []) ?? [];
+const readLayoutOptions = () => (typeof layoutOptions === "function" ? layoutOptions() : {}) ?? {};
+const norm = (value) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+const hostOf = (address) => {
+  if (typeof address !== "string") return null;
+  const idx = address.indexOf("/");
+  return idx === -1 ? null : address.slice(0, idx);
+};
+
+function safeParseJson(raw, fallback) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function layoutUnreachableChoice(options = readLayoutOptions()) {
+  const val = options?.unreachable_spaces;
+  return val === "hide" || val === "show" ? val : null;
+}
+
+function parseHidePref(raw) {
+  if (raw === true || raw === "true") return { hide: true, baseLayout: null, at: 0 };
+  if (raw === false || raw === "false") return { hide: false, baseLayout: null, at: 0 };
+  if (typeof raw === "string") return parseHidePref(safeParseJson(raw, null));
+  if (raw && typeof raw === "object" && typeof raw.hide === "boolean") {
+    const baseLayout = raw.baseLayout === "hide" || raw.baseLayout === "show" ? raw.baseLayout : null;
+    const at = typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0;
+    return { hide: raw.hide, baseLayout, at };
+  }
+  return null;
+}
+
+/** @typedef {{hide: boolean, at: number, baseLayout: string | null}} HidePreference */
+/** @param {{layoutChoice?: string, localPref?: HidePreference, sharedPref?: HidePreference}} options */
+function currentPreference({ layoutChoice = null, localPref = null, sharedPref = null }) {
+  const pick = (pref) => {
+    if (!pref) return null;
+    if (layoutChoice !== null && pref.baseLayout !== null && pref.baseLayout !== layoutChoice) return null;
+    return pref;
+  };
+  const a = pick(localPref);
+  const b = pick(sharedPref);
+  return a && b ? (b.at > a.at ? b : a) : a ?? b;
+}
+
+/** @param {Parameters<typeof currentPreference>[0]} options */
+export function resolveHideUnreachablePref(options = {}) {
+  return currentPreference(options)?.hide ?? (options.layoutChoice === "hide");
+}
+
+/** @param {string} key @param {unknown} fallback */
+function readSetting(key, fallback) {
+  try {
+    return safeParseJson(localStorage.getItem(key), fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+/** @param {string} key @param {unknown} value */
+function saveSetting(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    console.warn(`Spaces: ${key} will only apply in this window.`);
+  }
+}
+
+export function isRebuiltMachine(machine) {
+  return norm(machine?.state) === "unreachable" && /^a different core answers there \("[^"]+"\)$/.test(machine?.why ?? "");
+}
+
+/**
+ * Resolves live reachability for a machine (`null` = this computer).
+ * Live `machines()` layout state takes precedence over the 15s polled `hc machine ls` snapshot
+ * so reconnected machines reappear immediately and dropped ones hide immediately.
+ */
+export function machineReachability(name, liveMachines = [], polledMachines = [], reconnecting = {}) {
+  if (!name) {
+    return { reachable: true, state: "connected", connecting: false, rebuilt: false, needsLogin: false, reason: null };
+  }
+  const live = (liveMachines ?? []).find((m) => m?.name === name) ?? null;
+  const configured = polledMachines.find((m) => m?.name === name);
+  const saved = reconnecting[name];
+  const repair = configured && !saved?.busy ? null : saved;
+  const info = configured ?? repair?.machine;
+  const rawState = norm(info?.state);
+  const rebuilt = isRebuiltMachine(info) || Boolean(repair);
+  const needsLogin = rawState === "needs_login";
+
+  if (live?.layout === "ready") {
+    return { reachable: true, state: "connected", connecting: false, rebuilt: false, needsLogin: false, reason: null };
+  }
+  if (repair?.busy) {
+    return { reachable: true, state: "reconnecting", connecting: true, rebuilt, needsLogin: false, reason: repair.error ?? null };
+  }
+  if (live?.layout === "loading") {
+    return { reachable: true, state: "loading", connecting: true, rebuilt: false, needsLogin: false, reason: null };
+  }
+  if (live?.layout === "unavailable") {
+    const state = rawState && rawState !== "connected" && rawState !== "online" ? rawState : "unreachable";
+    return { reachable: false, state, connecting: false, rebuilt, needsLogin, reason: info?.why ?? null };
+  }
+  if (rawState === "connected" || rawState === "online") {
+    return { reachable: true, state: "connected", connecting: false, rebuilt: false, needsLogin: false, reason: null };
+  }
+  if (rawState === "connecting" || rawState === "reconnecting") {
+    return { reachable: true, state: rawState, connecting: true, rebuilt, needsLogin: false, reason: info?.why ?? null };
+  }
+  if (rawState) {
+    return { reachable: false, state: rawState, connecting: false, rebuilt, needsLogin, reason: info?.why ?? null };
+  }
+  return { reachable: true, state: "unknown", connecting: false, rebuilt: false, needsLogin: false, reason: null };
+}
+
+export function spaceReachability(space, liveMachines = [], polledMachines = [], reconnecting = {}) {
+  if (space?.unreachable === true) {
+    return { reachable: false, state: "unreachable", connecting: false, rebuilt: false, needsLogin: false, reason: space.unreachableReason ?? null };
+  }
+  return machineReachability(space?.machine ?? null, liveMachines, polledMachines, reconnecting);
+}
+
+function liveChildStatuses(allTerminals, parentAddress, listedStatuses, visited = new Set([parentAddress])) {
+  const out = [];
+  for (const term of allTerminals ?? []) {
+    if (!term || term.state !== "live" || term.parent !== parentAddress || !term.address || visited.has(term.address)) continue;
+    visited.add(term.address);
+    const s = listedStatuses.has(term.address) ? listedStatuses.get(term.address) : term.status === "error" ? "blocked" : term.status === "done" ? "idle" : term.status;
+    out.push(s);
+    out.push(...liveChildStatuses(allTerminals, term.address, listedStatuses, visited));
+  }
+  return out;
+}
+
+/**
+ * Computes an identity-safe, accurate work/session summary for one Space.
+ * Uses `shared("omo.agentStates")` only when address, space, machine, and timestamp match.
+ * Never shows live working spinners on an unreachable space.
+ */
+export function spaceWorkSummary(space, liveAgents = [], liveTerminals = [], publishedStates = null, reachable = true, now = Date.now()) {
+  const spaceMachine = space?.machine ?? null;
+  const mine = (liveAgents ?? []).filter((a) => a && a.space === space.id && (hostOf(a.address) ?? null) === spaceMachine);
+  if (!reachable) {
+    return { status: "unreachable", blocked: 0, done: 0, working: 0, yourTurn: 0, paused: 0, idle: 0, total: mine.length, reachable: false };
+  }
+  const listedStatuses = new Map((liveAgents ?? []).map((a) => [a.address, a.status]));
+  const summary = { status: null, blocked: 0, done: 0, working: 0, yourTurn: 0, paused: 0, idle: 0, total: mine.length, reachable: true };
+  for (const a of mine) {
+    const pub = publishedStates && typeof publishedStates === "object" ? publishedStates[a.address] : null;
+    const validPub =
+      pub &&
+      typeof pub === "object" &&
+      pub.address === a.address &&
+      pub.space === space.id &&
+      pub.seq === a.seq &&
+      pub.sourceStatus === a.status &&
+      pub.status !== "unreachable" &&
+      (pub.machine ?? null) === spaceMachine &&
+      typeof pub.updatedAt === "number" &&
+      Number.isFinite(pub.updatedAt) &&
+      now - pub.updatedAt < AGENT_STATE_TTL_MS &&
+      pub.updatedAt <= now + 60_000
+        ? pub
+        : null;
+
+    const childStatuses = liveChildStatuses(liveTerminals, a.address, listedStatuses);
+    const childBlocked = childStatuses.includes("blocked") || (validPub?.blockedChildren ?? 0) > 0;
+    const rawStatus = validPub?.status ?? a.status;
+
+    if (rawStatus === "blocked" || childBlocked) {
+      summary.blocked += 1;
+    } else if (rawStatus === "done") {
+      summary.done += 1;
+    } else if (rawStatus === "working") {
+      summary.working += 1;
+    } else {
+      summary.idle += 1;
+      if (validPub?.paused) summary.paused += 1;
+      else if (validPub?.yourTurn) summary.yourTurn += 1;
+    }
+  }
+  if (summary.total > 0) {
+    summary.status =
+      summary.blocked > 0
+        ? "blocked"
+        : summary.done > 0
+          ? "done"
+          : summary.working > 0
+            ? "working"
+            : summary.paused > 0
+              ? "paused"
+              : summary.yourTurn > 0
+                ? "your_turn"
+                : "idle";
+  } else {
+    summary.status = space?.status ?? null;
+    if (space?.status === "blocked") summary.blocked = 1;
+    else if (space?.status === "done") summary.done = 1;
+    else if (space?.status === "working") summary.working = 1;
+  }
+  return summary;
+}
+
+export function spaceAccessibleLabel(w, summary, g, reach, preservedActive = false) {
+  const parts = [w.name];
+  if (w.active) parts.push("selected");
+  if (w.machine) parts.push(`on ${w.machine}`);
+  if (!reach.reachable) {
+    parts.push(preservedActive ? `host ${reach.state.replace(/_/g, " ")}, kept visible because selected` : `host ${reach.state.replace(/_/g, " ")}`);
+  } else if (summary) {
+    if (summary.blocked > 0) parts.push(`${summary.blocked} agent${summary.blocked === 1 ? "" : "s"} need${summary.blocked === 1 ? "s" : ""} you`);
+    if (summary.done > 0) parts.push(`${summary.done} finished unseen`);
+    if (summary.working > 0) parts.push(`${summary.working} working`);
+    if (!summary.blocked && !summary.done && !summary.working) {
+      if (summary.paused > 0) parts.push("paused");
+      else if (summary.yourTurn > 0) parts.push("your turn");
+      else if (summary.total > 0) parts.push("idle");
+    }
+  }
+  if (g?.branch) parts.push(`branch ${g.branch}`);
+  if (g?.dirty > 0) parts.push(`${g.dirty} uncommitted change${g.dirty === 1 ? "" : "s"}`);
+  if (g?.ahead > 0) parts.push(`${g.ahead} ahead`);
+  if (g?.behind > 0) parts.push(`${g.behind} behind`);
+  return parts.join(", ");
+}
+
+function isActivateKey(e) {
+  return !Object.values(e?.modifiers ?? {}).some(Boolean) && ["enter", "space", " "].includes(e?.key);
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -49,7 +282,7 @@ function spaceMark(space, t, compact = false) {
   const color = (colors && typeof colors === "object" && Reflect.get(colors, space.id)) || "ansi6";
   const custom = /^#[0-9a-f]{6}$/i.test(color);
   const fill = custom ? color : t[color] ?? t.ansi6;
-  if (layoutOptions().space_marks !== "letter") {
+  if (readLayoutOptions().space_marks !== "letter") {
     return div().size(compact ? 12 : 10).flex_none().rounded(4).bg(fill);
   }
   // The theme swatches can be pale under white lettering. Use a stronger
@@ -57,7 +290,7 @@ function spaceMark(space, t, compact = false) {
   const darkInk = custom && lightSwatch(color);
   return h_flex().size(22).flex_none().rounded(6).bg(MARK[color] ?? fill)
     .items_center().justify_center().text_size(compact ? 11.5 : 12).font_bold()
-    .text_color(darkInk ? "#1b1b1b" : "#ffffff").child([...space.name][0]?.toUpperCase() ?? "?");
+    .text_color(darkInk ? "#1b1b1b" : (t.accent_foreground ?? "#ffffff")).child([...space.name][0]?.toUpperCase() ?? "?");
 }
 
 export function glyph(status) {
@@ -75,7 +308,7 @@ export default class OmoSpaces extends View {
     this.unsure = new Set();
     this.pending = new Set();
     this.busy = {};
-    this.ready = {};
+    this.ready = new Map();
     this.at = {};
     this.watching = new Set();
     this.shown = new Set(spaces().map((s) => s.id));
@@ -84,28 +317,75 @@ export default class OmoSpaces extends View {
     this.over = null;
     this.hovered = null;
     this.confirmClose = null;
+    this.copiedLogin = null;
     this.lastDesiredPx = null;
+    this.handle = typeof cx?.focus_handle === "function" ? cx.focus_handle() : null;
+    /** @type {Array<{name: string, state: string, target: string, why?: string, session?: string, via?: boolean}>} */
     this.machines = [];
-    this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
-    for (const state of Object.values(this.reconnecting)) state.busy = false;
-    this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
+    this.reconnecting = Object.create(null);
+    const savedReconnecting = readSetting("machines.reconnecting", {});
+    for (const [name, state] of Object.entries(savedReconnecting ?? {})) {
+      if (state?.removed === true && state.machine?.name === name && typeof state.machine.target === "string" && state.machine.target) {
+        this.reconnecting[name] = { ...state, busy: false };
+      }
+    }
+    const savedFolded = readSetting("machines.folded", []);
+    this.folded = new Set(Array.isArray(savedFolded) ? savedFolded : []);
+    this.lastLayoutChoice = layoutUnreachableChoice();
+    this.hidePref = parseHidePref(readSetting(HIDE_UNREACHABLE_STORAGE_KEY, null));
+    this.reconcileHideUnreachable();
     this.refreshMachines(cx);
     cx.timer.every(15000, (cx) => windowHidden() || this.refreshMachines(cx));
     cx.timer.every(250, (cx) => windowHidden() || this.checkNew(cx));
+  }
+
+  reconcileHideUnreachable() {
+    const layoutChoice = layoutUnreachableChoice();
+    if (layoutChoice !== null && layoutChoice !== this.lastLayoutChoice) {
+      return this.setHideUnreachable(layoutChoice === "hide");
+    }
+    this.lastLayoutChoice = layoutChoice;
+    const sharedPref = parseHidePref(shared(HIDE_UNREACHABLE_SHARED_KEY));
+    const active = currentPreference({ layoutChoice, localPref: this.hidePref, sharedPref });
+    if (active && active !== this.hidePref) {
+      this.hidePref = active;
+      saveSetting(HIDE_UNREACHABLE_STORAGE_KEY, active);
+    }
+    this.hideUnreachable = active?.hide ?? (layoutChoice === "hide");
+  }
+
+  setHideUnreachable(next, cx = null) {
+    const value = Boolean(next);
+    const layoutChoice = layoutUnreachableChoice();
+    const record = { hide: value, baseLayout: layoutChoice, at: Date.now() };
+    this.lastLayoutChoice = layoutChoice;
+    this.hidePref = record;
+    this.hideUnreachable = value;
+    saveSetting(HIDE_UNREACHABLE_STORAGE_KEY, record);
+    setShared(HIDE_UNREACHABLE_SHARED_KEY, record);
+    cx?.notify();
   }
 
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    const due = this.due(now, sp, panes());
+    const live = readMachines();
+    const reconnected = live.some((m) => m.name && m.layout === "ready" && !this.ready.get(m.name) &&
+      this.machines.some((k) => k.name === m.name && !["connected", "online"].includes(norm(k.state))));
+    const due = this.due(now, sp, panes(), live);
+    if (reconnected) this.refreshMachines(cx);
     if (due.size) this.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
+    if (reconnected || sp.some((s) => !this.shown.has(s.id))) cx.notify();
   }
 
-  due(now, sp, ps) {
+  due(now, sp, ps, live = readMachines()) {
+    /** @type {Record<string, string>} */
     const at = {};
-    for (const s of sp) at[s.id] = where(s, ps);
+    for (const s of sp) {
+      const reach = spaceReachability(s, live, this.machines, this.reconnecting);
+      if (reach.state === "connected") at[s.id] = where(s, ps);
+    }
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
     const due = new Set([...keys].filter((k) => !(k in this.git)));
     for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
@@ -116,15 +396,17 @@ export default class OmoSpaces extends View {
     for (const p of ps) {
       if (!p.terminal || !spaceOf[p.tab]) continue;
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
+      const key = at[spaceOf[p.tab].id];
+      if (keys.has(key) && this.busy[p.pane] && !busy[p.pane]) this.sameRepo(key, keys).forEach((k) => due.add(k));
     }
     this.busy = busy;
-    for (const m of machines()) {
-      const ready = m.layout === "ready";
-      if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
-      this.ready[m.name] = ready;
+    for (const m of live) {
+      const key = m?.name ?? null;
+      const ready = m?.layout === "ready";
+      if (ready && this.ready.get(key) === false) for (const k of keys) if (JSON.parse(k)[0] === key) due.add(k);
+      this.ready.set(key, ready);
     }
-    if (window().active) {
+    if (window()?.active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
         if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
@@ -139,18 +421,31 @@ export default class OmoSpaces extends View {
   }
 
   refreshMachines(cx) {
-    if (checking()) return;
+    if (checking() || this.polling) return;
+    this.polling = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await hc(["machine", "ls", "--json"]);
-        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
-      } catch {}
+        this.machines = await this.machineList();
+        for (const m of this.machines) {
+          if (this.reconnecting[m.name] && !this.reconnecting[m.name].busy) {
+            delete this.reconnecting[m.name];
+            saveSetting("machines.reconnecting", this.reconnecting);
+          }
+        }
+      } catch {
+        this.machines.length = 0;
+      } finally {
+        this.polling = false;
+      }
       cx.notify();
     });
   }
 
-  rebuilt(machine) {
-    return machine?.state === "unreachable" && /^a different core answers there \("[^"]+"\)$/.test(machine.why ?? "");
+  async machineList() {
+    const r = await hc(["machine", "ls", "--json"]);
+    const list = r.code === 0 && safeParseJson(r.stdout, null)?.machines;
+    if (!Array.isArray(list)) throw new Error("Cannot verify the current machine list.");
+    return list.filter((m) => !m.temporary);
   }
 
   reconnect(machine, cx) {
@@ -159,7 +454,6 @@ export default class OmoSpaces extends View {
     const state = (this.reconnecting[name] ??= { machine, removed: false });
     state.busy = true;
     state.error = null;
-    localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -171,10 +465,15 @@ export default class OmoSpaces extends View {
             throw new Error(error || r.stderr || r.stdout || "Couldn't connect.");
           }
         };
+        const current = (await this.machineList()).find((m) => m.name === name);
+        if (state.removed ? current : !isRebuiltMachine(current) || current.target !== machine.target ||
+          current.via !== machine.via || current.session !== machine.session || current.why !== machine.why) {
+          throw new Error("Machine changed. Review it in Manage machine.");
+        }
         if (!state.removed) {
           await ask(["machine", "rm", name]);
           state.removed = true;
-          localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
+          saveSetting("machines.reconnecting", this.reconnecting);
         }
         const args = ["machine", "add"];
         if (machine.via) args.push("--via", machine.target);
@@ -184,13 +483,13 @@ export default class OmoSpaces extends View {
         if (machine.temporary) args.push("--temp");
         await ask(args);
         this.folded.delete(name);
-        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+        saveSetting("machines.folded", [...this.folded]);
         delete this.reconnecting[name];
       } catch (e) {
         state.error = String(e.message ?? e);
         state.busy = false;
       }
-      localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
+      saveSetting("machines.reconnecting", this.reconnecting);
       this.refreshMachines(cx);
       cx.notify();
     });
@@ -267,19 +566,32 @@ export default class OmoSpaces extends View {
     openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
-  ordered(filterText = "") {
+  ordered(filterText = "", liveMachines = readMachines()) {
     const sp = spaces(), ps = panes();
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
+    const ready = (w, reach) =>
+      this.shown.has(w.id) || !place(w, ps) || !reach.reachable || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     const q = filterText.trim().toLowerCase();
     const matches = (w, g) => {
       if (!q) return true;
       const hay = [w.name, w.machine ?? "local", w.branch ?? "", g?.name ?? "", g?.branch ?? ""].join(" ").toLowerCase();
       return hay.includes(q);
     };
-    const list = sp
-      .map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }))
-      .filter((r) => this.shown.has(r.w.id) && matches(r.w, r.g));
+    const allShown = sp
+      .map((w, i) => {
+        const reach = spaceReachability(w, liveMachines, this.machines, this.reconnecting);
+        if (!this.shown.has(w.id) && ready(w, reach)) this.shown.add(w.id);
+        const hiddenByReach = this.hideUnreachable && !reach.reachable && !w.active;
+        const preservedActive = this.hideUnreachable && !reach.reachable && Boolean(w.active);
+        return { w, i, g: this.git[where(w, ps)] ?? null, reach, hiddenByReach, preservedActive };
+      })
+      .filter((r) => this.shown.has(r.w.id));
+
+    const matched = allShown.filter((r) => matches(r.w, r.g));
+    const hiddenMatchingSpaces = matched.filter((r) => r.hiddenByReach).length;
+    const unreachableSpacesTotal = allShown.filter((r) => !r.reach.reachable).length;
+    const hiddenUnreachableSpaces = allShown.filter((r) => r.hiddenByReach).length;
+    const list = matched.filter((r) => !r.hiddenByReach);
+
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
     const out = [];
@@ -292,25 +604,23 @@ export default class OmoSpaces extends View {
       const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
-    return out;
+    return { rows: out, hiddenMatchingSpaces, unreachableSpacesTotal, hiddenUnreachableSpaces };
   }
 
-  // Per-space aggregate agent counts
-  spaceAgentStats() {
+  spaceAgentStats(sp = spaces(), liveMachines = readMachines()) {
+    const liveAgents = agents();
+    const liveTerminals = readTerminals();
+    const published = shared(AGENT_STATES_SHARED_KEY);
+    const now = Date.now();
     const map = new Map();
-    for (const a of agents()) {
-      const cur = map.get(a.space) ?? { blocked: 0, done: 0, working: 0, idle: 0, total: 0 };
-      cur.total += 1;
-      if (a.status === "blocked") cur.blocked += 1;
-      else if (a.status === "done") cur.done += 1;
-      else if (a.status === "working") cur.working += 1;
-      else cur.idle += 1;
-      map.set(a.space, cur);
+    for (const s of sp) {
+      const reach = spaceReachability(s, liveMachines, this.machines, this.reconnecting);
+      map.set(s.id, spaceWorkSummary(s, liveAgents, liveTerminals, published, reach.reachable, now));
     }
     return map;
   }
 
-  chip(t, text, color, spin = false) {
+  chip(t, text, color, spin = false, label = text) {
     return h_flex()
       .h(20)
       .px(6)
@@ -322,6 +632,8 @@ export default class OmoSpaces extends View {
       .text_size(11)
       .font_semibold()
       .text_color(color)
+      .role("status")
+      .accessibility_label(label)
       .when(spin, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(color).spin(900)))
       .child(text);
   }
@@ -338,7 +650,10 @@ export default class OmoSpaces extends View {
       .bg(danger ? t.blocked + "24" : t.raised)
       .text_color(danger ? t.blocked : t.muted)
       .cursor_pointer()
-      .hover((s) => s.bg(danger ? t.blocked : t.hover).text_color(danger ? "#ffffff" : t.foreground))
+      .role("button")
+      .tab_index(0)
+      .accessibility_label(tip)
+      .hover((s) => s.bg(danger ? t.blocked : t.hover).text_color(danger ? (t.accent_foreground ?? "#ffffff") : t.foreground))
       .tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
@@ -346,33 +661,90 @@ export default class OmoSpaces extends View {
         cx.stop_propagation();
         onClick(e, cx);
       })
+      .on_key_down((e, cx) => {
+        if (!isActivateKey(e)) return;
+        cx.stop_propagation();
+        onClick(e, cx);
+      })
       .child(child);
   }
 
-  grouped(t, collapsed, rows, statsMap) {
-    const draw = (r) => (collapsed ? this.compact(r, t, statsMap) : this.row(r, t, statsMap));
-    const remote = [...new Set([...rows.map((r) => r.w.machine).filter(Boolean), ...this.machines.map((m) => m.name), ...Object.keys(this.reconnecting)])].sort();
+  grouped(t, collapsed, rows, statsMap, liveMachines = readMachines()) {
+    const totalRows = rows.length;
+    const posOf = new Map(rows.map((r, idx) => [r.w.id, idx + 1]));
+    const draw = (r) => (collapsed ? this.compact(r, t, statsMap, posOf.get(r.w.id), totalRows) : this.row(r, t, statsMap, posOf.get(r.w.id), totalRows));
+    const allRemote = [
+      ...new Set([
+        ...spaces().map((s) => s.machine).filter(Boolean),
+        ...liveMachines.map((m) => m.name).filter(Boolean),
+        ...this.machines.map((m) => m.name).filter(Boolean),
+        ...Object.keys(this.reconnecting),
+      ]),
+    ].sort();
     const loading = (m) => {
-      const l = machines().find((k) => k.name === m)?.layout;
+      const l = liveMachines.find((k) => k.name === m)?.layout;
       return (
         l === "loading" ||
-        (!l && this.machines.some((k) => k.name === m && k.state === "connected")) ||
+        (!l && this.machines.some((k) => k.name === m && norm(k.state) === "connected")) ||
         spaces().some((s) => (s.machine ?? null) === m && !this.shown.has(s.id))
       );
     };
     const loadingRow = (m) =>
-      div().id(`machine-loading-${m ?? "local"}`).h(30).flex_none().px(10).flex().items_center().text_size(12.5).text_color(t.dim).child(collapsed ? "…" : "Loading spaces…");
-    if (!remote.length) return { elements: loading(null) && !rows.length ? [loadingRow(null)] : rows.map(draw), contentPx: rows.reduce((s, r) => s + rowHeight(r) + 2, 0) };
+      div()
+        .id(`machine-loading-${m ?? "local"}`)
+        .h(30)
+        .flex_none()
+        .px(10)
+        .flex()
+        .items_center()
+        .text_size(12.5)
+        .text_color(t.dim)
+        .role("status")
+        .accessibility_label(`Loading spaces on ${m ?? "this computer"}`)
+        .child(collapsed ? "…" : "Loading spaces…");
 
-    const machineNames = [null, ...remote];
+    let unreachableMachinesTotal = 0;
+    let hiddenUnreachableMachines = 0;
+    const visibleRemote = [];
+    for (const m of allRemote) {
+      const reach = machineReachability(m, liveMachines, this.machines, this.reconnecting);
+      const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+      if (!reach.reachable) unreachableMachinesTotal += 1;
+      if (this.hideUnreachable && !reach.reachable && mine.length === 0) {
+        hiddenUnreachableMachines += 1;
+        continue;
+      }
+      visibleRemote.push(m);
+    }
+
+    if (!visibleRemote.length) {
+      return {
+        elements: loading(null) && !rows.length ? [loadingRow(null)] : rows.map(draw),
+        contentPx: rows.reduce((s, r) => s + rowHeight(r) + 2, 0),
+        hasRemote: allRemote.length > 0,
+        unreachableMachinesTotal,
+        hiddenUnreachableMachines,
+      };
+    }
+
+    const machineNames = [null, ...visibleRemote];
     let contentPx = 0;
     const elements = machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find((k) => k.name === m) ?? repair?.machine;
-      const connected = !m || machine?.state === "connected";
-      const rebuilt = this.rebuilt(machine) || !!repair;
+      const reach = machineReachability(m, liveMachines, this.machines, this.reconnecting);
+      const connected = reach.state === "connected";
+      const rebuilt = reach.rebuilt;
+      const login = !reach.reachable && reach.needsLogin ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
+      const machineLabel = m ?? "This computer";
+      const stateText = connected ? "connected" : rebuilt ? "rebuilt, needs reconnect" : reach.state.replace(/_/g, " ");
+      const toggleFold = (_e, cx) => {
+        folded ? this.folded.delete(m) : this.folded.add(m);
+        saveSetting("machines.folded", [...this.folded]);
+        cx.notify();
+      };
       contentPx += 30;
       const head = h_flex()
         .id(`machine-${m ?? "local"}`)
@@ -385,19 +757,24 @@ export default class OmoSpaces extends View {
         .items_center()
         .text_size(12)
         .font_medium()
-        .text_color(t.muted)
+        .text_color(connected ? t.muted : t.dim)
         .cursor_pointer()
+        .role("button")
+        .tab_index(0)
+        .accessibility_label(`${machineLabel}, ${mine.length} space${mine.length === 1 ? "" : "s"}, ${stateText}, ${folded ? "collapsed" : "expanded"}`)
+        .tooltip(`${machineLabel} · ${stateText}`)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => {
-          folded ? this.folded.delete(m) : this.folded.add(m);
-          localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-          cx.notify();
+        .on_click(toggleFold)
+        .on_key_down((e, cx) => {
+          if (!isActivateKey(e)) return;
+          cx.stop_propagation();
+          toggleFold(e, cx);
         })
         .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(connected ? t.muted : t.dim))
-        .when(collapsed, (el) => el.child(div().size(6).rounded(3).flex_none().bg(connected ? t.done : rebuilt ? t.blocked : t.dim)))
+        .when(collapsed, (el) => el.child(div().size(6).rounded(3).flex_none().bg(connected ? t.done : rebuilt ? t.blocked : reach.connecting ? t.working : t.dim)))
         .when(!collapsed, (el) =>
           el
-            .child(div().flex_1().min_w(0).truncate().child(m ?? "This computer"))
+            .child(div().flex_1().min_w(0).truncate().child(machineLabel))
             .child(div().text_size(11.5).text_color(t.dim).flex_none().child(String(mine.length)))
             .when(!connected && !rebuilt, (el) =>
               el.child(
@@ -405,13 +782,13 @@ export default class OmoSpaces extends View {
                   .px(5)
                   .h(18)
                   .rounded(4)
-                  .bg(t.raised)
+                  .bg(reach.connecting ? t.working + "22" : t.raised)
                   .text_size(10.5)
-                  .text_color(t.dim)
+                  .text_color(reach.connecting ? t.working : t.dim)
                   .flex()
                   .items_center()
                   .flex_none()
-                  .child((machine?.state ?? "asleep").replace(/_/g, " ")),
+                  .child(reach.state.replace(/_/g, " ")),
               ),
             )
             .when(rebuilt, (el) =>
@@ -430,9 +807,18 @@ export default class OmoSpaces extends View {
                       .bg(t.accent + "24")
                       .text_size(11)
                       .text_color(repair?.error ? t.blocked : t.accent)
-                      .hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
+                      .cursor_pointer()
+                      .role("button")
+                      .tab_index(0)
+                      .accessibility_label(`Reconnect to rebuilt machine ${m}`)
+                      .hover((s) => s.bg(t.accent).text_color(t.accent_foreground ?? "#ffffff"))
                       .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
                       .on_click((_e, cx) => {
+                        cx.stop_propagation();
+                        this.reconnect(machine, cx);
+                      })
+                      .on_key_down((e, cx) => {
+                        if (!isActivateKey(e)) return;
                         cx.stop_propagation();
                         this.reconnect(machine, cx);
                       })
@@ -451,9 +837,18 @@ export default class OmoSpaces extends View {
                   .justify_center()
                   .rounded(5)
                   .text_color(t.dim)
+                  .cursor_pointer()
+                  .role("button")
+                  .tab_index(0)
+                  .accessibility_label(`New space on ${m ?? "this computer"}`)
                   .hover((s) => s.bg(t.raised).text_color(t.foreground))
                   .tooltip(`New space on ${m ?? "this computer"}`)
                   .on_click((_e, cx) => {
+                    cx.stop_propagation();
+                    run("space.new", { machine: m ?? "" });
+                  })
+                  .on_key_down((e, cx) => {
+                    if (!isActivateKey(e)) return;
                     cx.stop_propagation();
                     run("space.new", { machine: m ?? "" });
                   })
@@ -465,11 +860,59 @@ export default class OmoSpaces extends View {
                 .size(7)
                 .rounded(4)
                 .flex_none()
-                .bg(connected ? t.done : rebuilt ? t.blocked : t.dim)
-                .tooltip(connected ? "Connected" : rebuilt ? "Needs reconnect" : (machine?.state ?? "Offline")),
+                .bg(connected ? t.done : rebuilt ? t.blocked : reach.connecting ? t.working : t.dim)
+                .tooltip(connected ? "Connected" : rebuilt ? "Needs reconnect" : reach.state.replace(/_/g, " ")),
             )
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim)),
         );
+      const loginGuide = !collapsed && login
+        ? [
+            v_flex()
+              .px(8)
+              .pb(6)
+              .gap(3)
+              .flex_none()
+              .child(div().text_size(11).text_color(t.blocked).child("Needs login: run"))
+              .child(
+                h_flex()
+                  .gap(5)
+                  .items_center()
+                  .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
+                  .child(
+                    div()
+                      .id(`machine-login-copy-${m}`)
+                      .flex_none()
+                      .px(6)
+                      .h(20)
+                      .rounded(4)
+                      .flex()
+                      .items_center()
+                      .text_size(11)
+                      .text_color(t.foreground)
+                      .bg(t.raised)
+                      .cursor_pointer()
+                      .role("button")
+                      .tab_index(0)
+                      .accessibility_label(`Copy login command for ${m}`)
+                      .hover((s) => s.bg(t.hover))
+                      .on_click((_e, cx) => {
+                        cx.stop_propagation();
+                        cx.write_to_clipboard?.(login);
+                        this.copiedLogin = login;
+                        cx.notify();
+                      })
+                      .on_key_down((e, cx) => {
+                        if (!isActivateKey(e)) return;
+                        cx.stop_propagation();
+                        cx.write_to_clipboard?.(login);
+                        this.copiedLogin = login;
+                        cx.notify();
+                      })
+                      .child(this.copiedLogin === login ? "Copied" : "Copy"),
+                  ),
+              ),
+          ]
+        : [];
       const empty = h_flex()
         .id(`machine-new-${m ?? "local"}`)
         .h(30)
@@ -481,18 +924,31 @@ export default class OmoSpaces extends View {
         .text_size(12.5)
         .text_color(t.dim)
         .cursor_pointer()
+        .role("button")
+        .tab_index(0)
+        .accessibility_label(`New space on ${m ?? "this computer"}`)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
+        .on_key_down((e, cx) => {
+          if (!isActivateKey(e)) return;
+          cx.stop_propagation();
+          run("space.new", { machine: m ?? "" });
+        })
         .child(svg("mods/workspace-chrome/plus.svg").size(13))
         .when(!collapsed, (el) => el.child("New space here"));
-      if (!collapsed && rebuilt) return [head];
+      if (!collapsed && rebuilt && mine.length === 0) return [head];
       if (!folded) {
+        if (loginGuide.length) contentPx += 38;
         if (mine.length) contentPx += mine.reduce((s, r) => s + rowHeight(r) + 2, 0);
-        else contentPx += 32;
+        else if (reach.reachable) contentPx += 32;
       }
-      return [head, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : empty])];
+      return [
+        head,
+        ...loginGuide,
+        ...(folded ? [] : mine.length ? mine.map(draw) : reach.reachable ? [loading(m) ? loadingRow(m) : empty] : []),
+      ];
     });
-    return { elements, contentPx };
+    return { elements, contentPx, hasRemote: allRemote.length > 0, unreachableMachinesTotal, hiddenUnreachableMachines };
   }
 
   gitTail(g, tree, name, t) {
@@ -526,11 +982,28 @@ export default class OmoSpaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_size(11.5).font_medium().text_color(t.blocked).child(`↓${g.behind}`)));
   }
 
-  statusBadges(w, stats, t) {
-    const blocked = stats?.blocked || (w.status === "blocked" ? 1 : 0);
-    const done = stats?.done || (w.status === "done" ? 1 : 0);
-    const working = stats?.working || (w.status === "working" ? 1 : 0);
-    if (!blocked && !done && !working) return null;
+  statusBadges(w, stats, reach, t) {
+    if (!reach.reachable) {
+      const stateWord = reach.state.replace(/_/g, " ");
+      return h_flex()
+        .flex_none()
+        .h(20)
+        .px(6)
+        .items_center()
+        .rounded(5)
+        .bg(t.raised)
+        .text_size(10.5)
+        .font_medium()
+        .text_color(t.dim)
+        .tooltip(`${w.machine ? `${w.machine} is ` : ""}${stateWord}`)
+        .child(reach.rebuilt ? "Rebuilt" : "Offline");
+    }
+    const blocked = stats?.blocked ?? 0;
+    const done = stats?.done ?? 0;
+    const working = stats?.working ?? 0;
+    const paused = stats?.paused ?? 0;
+    const yourTurn = stats?.yourTurn ?? 0;
+    if (!blocked && !done && !working && !paused && !yourTurn) return null;
     return h_flex()
       .flex_none()
       .gap(4)
@@ -585,27 +1058,62 @@ export default class OmoSpaces extends View {
             .child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900))
             .when(working > 1, (b) => b.child(String(working))),
         ),
+      )
+      .when(!blocked && !done && !working && paused > 0, (el) =>
+        el.child(
+          h_flex()
+            .h(20)
+            .px(6)
+            .items_center()
+            .rounded(5)
+            .bg(t.raised)
+            .text_size(10.5)
+            .font_medium()
+            .text_color(t.muted)
+            .tooltip(`${paused} paused session${paused === 1 ? "" : "s"}`)
+            .child("Paused"),
+        ),
+      )
+      .when(!blocked && !done && !working && !paused && yourTurn > 0, (el) =>
+        el.child(
+          h_flex()
+            .h(20)
+            .px(6)
+            .items_center()
+            .rounded(5)
+            .bg(t.raised)
+            .text_size(10.5)
+            .font_medium()
+            .text_color(t.muted)
+            .tooltip(`${yourTurn} session${yourTurn === 1 ? "" : "s"} waiting for your turn`)
+            .child("Your turn"),
+        ),
       );
   }
 
-  row({ w, i, g, tree }, t, statsMap) {
-    const on = w.active;
+  row({ w, i, g, tree, reach, preservedActive }, t, statsMap, pos = 1, total = 1) {
+    const on = Boolean(w.active);
     const isHovered = this.hovered === w.id;
     const confirming = this.confirmClose === w.id;
     const stats = statsMap.get(w.id);
+    const st = stats?.status ?? (reach.reachable ? w.status : "unreachable");
+    const fromIndex = this.pressed === null ? -1 : spaces().findIndex((s) => s.id === this.pressed);
     const barColor =
-      w.status === "blocked"
+      st === "blocked"
         ? t.blocked
-        : w.status === "done"
+        : st === "done"
           ? t.done
-          : w.status === "working"
+          : st === "working"
             ? t.working
             : on
               ? t.accent
-              : null;
+              : st === "unreachable"
+                ? t.dim
+                : null;
 
-    const tail = this.gitTail(g, tree, w.name, t);
-    const badges = this.statusBadges(w, stats, t);
+    const tail = reach.reachable ? this.gitTail(g, tree, w.name, t) : null;
+    const badges = this.statusBadges(w, stats, reach, t);
+    const a11yLabel = spaceAccessibleLabel(w, stats, g, reach, preservedActive);
 
     return v_flex()
       .relative()
@@ -618,9 +1126,15 @@ export default class OmoSpaces extends View {
       .justify_center()
       .rounded(8)
       .cursor_pointer()
+      .role(tree ? "tree_item" : "list_item")
+      .aria_selected(on)
+      .set_position(pos, total)
+      .tab_index(0)
+      .accessibility_label(a11yLabel)
       .when(on, (el) => el.bg(t.selected))
-      .when(!on && w.status === "blocked", (el) => el.bg(t.blocked + "10"))
+      .when(!on && st === "blocked", (el) => el.bg(t.blocked + "10"))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!reach.reachable && !on, (el) => el.opacity(0.75))
       .when(Boolean(barColor), (el) =>
         el.child(
           div()
@@ -633,8 +1147,8 @@ export default class OmoSpaces extends View {
             .bg(barColor),
         ),
       )
-      .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
-      .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) =>
+      .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
+      .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) =>
         el.child(
           div()
             .absolute()
@@ -642,8 +1156,8 @@ export default class OmoSpaces extends View {
             .right(0)
             .h(2)
             .bg(t.accent)
-            .when(this.pressed < i, (line) => line.bottom(0))
-            .when(this.pressed > i, (line) => line.top(0)),
+            .when(fromIndex !== -1 && fromIndex < i, (line) => line.bottom(0))
+            .when(fromIndex !== -1 && fromIndex > i, (line) => line.top(0)),
         ),
       )
       .on_hover((hovered, cx) => {
@@ -656,12 +1170,12 @@ export default class OmoSpaces extends View {
         cx.notify();
       })
       .on_mouse_down("left", () => {
-        this.pressed = i;
-        this.over = i;
+        this.pressed = w.id;
+        this.over = w.id;
       })
       .on_mouse_move((_e, cx) => {
-        const source = spaces()[this.pressed];
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
+        const source = spaces().find((s) => s.id === this.pressed);
+        const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
         if (this.pressed !== null && this.over !== over) {
           this.over = over;
           cx.notify();
@@ -672,9 +1186,27 @@ export default class OmoSpaces extends View {
         const over = this.over;
         this.pressed = null;
         this.over = null;
-        if (from !== null && over === i && from !== i) run("space.move", { id: spaces()[from].id, index: i + 1 });
-        else if (from === i) run("space.select", { id: w.id });
+        const live = spaces();
+        const targetIndex = live.findIndex((s) => s.id === w.id);
+        const source = live.find((s) => s.id === from);
+        if (from !== null && over === w.id && from !== w.id && source && targetIndex !== -1 && (source.machine ?? null) === (w.machine ?? null)) {
+          run("space.move", { id: from, index: targetIndex + 1 });
+        } else if (from === w.id && targetIndex !== -1) {
+          run("space.select", { id: w.id });
+        }
         cx.notify();
+      })
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && this.confirmClose === w.id) {
+          cx.stop_propagation();
+          this.confirmClose = null;
+          cx.notify();
+          return;
+        }
+        if (isActivateKey(e)) {
+          cx.stop_propagation();
+          if (spaces().some((s) => s.id === w.id)) run("space.select", { id: w.id });
+        }
       })
       .on_mouse_down("right", () => this.menu(w))
       .child(
@@ -694,9 +1226,9 @@ export default class OmoSpaces extends View {
               .min_w(0)
               .truncate()
               .text_size(tree ? 13 : 14)
-              .when(on || w.status === "blocked" || w.status === "done", (el) => el.font_semibold())
-              .when(!on && w.status !== "blocked" && w.status !== "done", (el) => el.font_medium())
-              .text_color(on ? t.foreground : tree ? t.muted : t.foreground)
+              .when(on || st === "blocked" || st === "done", (el) => el.font_semibold())
+              .when(!on && st !== "blocked" && st !== "done", (el) => el.font_medium())
+              .text_color(!reach.reachable ? t.muted : on ? t.foreground : tree ? t.muted : t.foreground)
               .child(w.name),
           )
           .when(!isHovered && !confirming && Boolean(tail), (el) => el.child(tail))
@@ -709,15 +1241,19 @@ export default class OmoSpaces extends View {
                 .items_center()
                 .when(!confirming, (act) =>
                   act
-                    .child(
-                      this.hoverBtn(t, `sp-tab-${w.id}`, svg("mods/workspace-chrome/plus.svg").size(12), "New tab in space", () => {
-                        run("space.select", { id: w.id });
-                        run("tab.new", { space: w.id });
-                      }),
+                    .when(reach.reachable, (r) =>
+                      r.child(
+                        this.hoverBtn(t, `sp-tab-${w.id}`, svg("mods/workspace-chrome/plus.svg").size(12), `New tab in ${w.name}`, () => {
+                          run("space.select", { id: w.id });
+                          run("tab.new", { space: w.id });
+                        }),
+                      ),
                     )
-                    .child(
-                      this.hoverBtn(t, `sp-ren-${w.id}`, svg("mods/workspace-chrome/square-pen.svg").size(12), "Rename space", () =>
-                        run("space.rename", { id: w.id }),
+                    .when(reach.reachable, (r) =>
+                      r.child(
+                        this.hoverBtn(t, `sp-ren-${w.id}`, svg("mods/workspace-chrome/square-pen.svg").size(12), `Rename ${w.name}`, () =>
+                          run("space.rename", { id: w.id }),
+                        ),
                       ),
                     )
                     .child(
@@ -725,7 +1261,7 @@ export default class OmoSpaces extends View {
                         t,
                         `sp-cls-${w.id}`,
                         svg("mods/workspace-chrome/x.svg").size(12),
-                        "Close space…",
+                        `Close ${w.name}…`,
                         (_e, cx) => {
                           this.confirmClose = w.id;
                           cx.notify();
@@ -744,10 +1280,13 @@ export default class OmoSpaces extends View {
                         .bg(t.blocked)
                         .text_size(11)
                         .font_semibold()
-                        .text_color("#ffffff")
+                        .text_color(t.accent_foreground ?? "#ffffff")
                         .flex()
                         .items_center()
                         .cursor_pointer()
+                        .role("button")
+                        .tab_index(0)
+                        .accessibility_label(`Confirm closing space ${w.name} and its terminals`)
                         .tooltip("Confirm closing this space and its terminals")
                         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
                         .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
@@ -757,10 +1296,17 @@ export default class OmoSpaces extends View {
                           run("space.close", { id: w.id, confirmed: true });
                           cx.notify();
                         })
+                        .on_key_down((e, cx) => {
+                          if (!isActivateKey(e)) return;
+                          cx.stop_propagation();
+                          this.confirmClose = null;
+                          run("space.close", { id: w.id, confirmed: true });
+                          cx.notify();
+                        })
                         .child("Close?"),
                     )
                     .child(
-                      this.hoverBtn(t, `sp-cancel-${w.id}`, svg("mods/workspace-chrome/x.svg").size(11), "Cancel", (_e, cx) => {
+                      this.hoverBtn(t, `sp-cancel-${w.id}`, svg("mods/workspace-chrome/x.svg").size(11), "Cancel close", (_e, cx) => {
                         this.confirmClose = null;
                         cx.notify();
                       }),
@@ -771,10 +1317,11 @@ export default class OmoSpaces extends View {
       );
   }
 
-  compact({ w, i }, t, statsMap) {
+  compact({ w, i, reach, preservedActive }, t, statsMap, pos = 1, total = 1) {
     const stats = statsMap.get(w.id);
-    const st = stats?.blocked ? "blocked" : stats?.done ? "done" : stats?.working ? "working" : w.status;
-    const dotColor = st && st !== "idle" ? tone(t, st) : null;
+    const st = stats?.status ?? (reach.reachable ? w.status : "unreachable");
+    const dotColor = st === "unreachable" ? t.dim : st && st !== "idle" && st !== "your_turn" && st !== "paused" ? tone(t, st) : null;
+    const a11yLabel = spaceAccessibleLabel(w, stats, null, reach, preservedActive);
 
     return h_flex()
       .relative()
@@ -788,10 +1335,21 @@ export default class OmoSpaces extends View {
       .gap(4)
       .rounded(7)
       .cursor_pointer()
-      .tooltip(`${i + 1}. ${w.name}${st ? ` (${st})` : ""}`)
+      .role("list_item")
+      .aria_selected(Boolean(w.active))
+      .set_position(pos, total)
+      .tab_index(0)
+      .accessibility_label(a11yLabel)
+      .tooltip(`${i + 1}. ${a11yLabel}`)
       .when(w.active, (el) => el.bg(t.selected))
+      .when(!reach.reachable && !w.active, (el) => el.opacity(0.75))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
+      .on_key_down((e, cx) => {
+        if (!isActivateKey(e)) return;
+        cx.stop_propagation();
+        run("space.select", { id: w.id });
+      })
       .child(spaceMark(w, t, true))
       .when(Boolean(dotColor), (el) =>
         el.child(
@@ -812,12 +1370,96 @@ export default class OmoSpaces extends View {
     }
   }
 
+  unreachableToggle(t, collapsed, hiddenCount, unreachableCount, cx) {
+    const on = this.hideUnreachable;
+    const label = on
+      ? hiddenCount > 0
+        ? `${hiddenCount} hidden`
+        : "Online only"
+      : unreachableCount > 0
+        ? `Hide ${unreachableCount} offline`
+        : "Hide offline";
+    const tip = on
+      ? hiddenCount > 0
+        ? `Hiding ${hiddenCount} unreachable item${hiddenCount === 1 ? "" : "s"}. Reconnected spaces reappear automatically. Click to show all.`
+        : "Hide unreachable spaces is on. Reconnected spaces reappear automatically. Click to show all."
+      : unreachableCount > 0
+        ? `Hide ${unreachableCount} unreachable item${unreachableCount === 1 ? "" : "s"}. They reappear automatically when reconnected.`
+        : "Hide unreachable spaces automatically when a remote host disconnects.";
+    const a11y = `Hide unreachable spaces: ${on ? "on" : "off"}${hiddenCount > 0 ? `, ${hiddenCount} hidden` : unreachableCount > 0 ? `, ${unreachableCount} unreachable` : ""}. ${tip}`;
+    const toggle = (_e, cx) => {
+      cx.stop_propagation();
+      this.setHideUnreachable(!on, cx);
+    };
+    if (collapsed) {
+      return div()
+        .id("spaces-toggle-unreachable")
+        .size(24)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(6)
+        .bg(on ? t.accent + "24" : t.raised)
+        .text_size(10.5)
+        .font_semibold()
+        .text_color(on ? t.accent : t.muted)
+        .cursor_pointer()
+        .role("switch")
+        .aria_selected(on)
+        .tab_index(0)
+        .accessibility_label(a11y)
+        .tooltip(tip)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(toggle)
+        .on_key_down((e, cx) => {
+          if (!isActivateKey(e)) return;
+          toggle(e, cx);
+        })
+        .child(hiddenCount > 0 ? String(hiddenCount) : on ? "●" : "○");
+    }
+    return h_flex()
+      .id("spaces-toggle-unreachable")
+      .h(20)
+      .px(6)
+      .gap(4)
+      .flex_none()
+      .items_center()
+      .rounded(5)
+      .bg(on ? t.accent + "22" : t.raised)
+      .text_size(11)
+      .font_medium()
+      .text_color(on ? t.accent : t.muted)
+      .cursor_pointer()
+      .role("switch")
+      .aria_selected(on)
+      .tab_index(0)
+      .accessibility_label(a11y)
+      .tooltip(tip)
+      .hover((s) => s.bg(on ? t.accent + "30" : t.hover).text_color(on ? t.accent : t.foreground))
+      .on_click(toggle)
+      .on_key_down((e, cx) => {
+        if (!isActivateKey(e)) return;
+        toggle(e, cx);
+      })
+      .child(label);
+  }
+
   render(cx) {
     const t = theme();
     const collapsed = narrow();
+    this.reconcileHideUnreachable();
+
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
+    const liveMachines = readMachines();
     const ids = new Set(sp.map((p) => p.id));
+    if (this.confirmClose && !ids.has(this.confirmClose)) this.confirmClose = null;
+    if (this.pressed && !ids.has(this.pressed)) {
+      this.pressed = null;
+      this.over = null;
+    }
+
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
@@ -829,25 +1471,34 @@ export default class OmoSpaces extends View {
     if (changed) setShared("space.colors", kept);
 
     const filterText = typeof shared(FILTER_KEY) === "string" ? String(shared(FILTER_KEY)) : "";
-    const rows = this.ordered(filterText);
-    const statsMap = this.spaceAgentStats();
-    const { elements, contentPx } = this.grouped(t, collapsed, rows, statsMap);
-    this.syncHeight(contentPx, cx);
+    const { rows, hiddenMatchingSpaces, unreachableSpacesTotal, hiddenUnreachableSpaces } = this.ordered(filterText, liveMachines);
+    const statsMap = this.spaceAgentStats(sp, liveMachines);
+    const { elements, contentPx, hasRemote, unreachableMachinesTotal, hiddenUnreachableMachines } = this.grouped(t, collapsed, rows, statsMap, liveMachines);
+    const hiddenTotal = hiddenUnreachableSpaces > 0 ? hiddenUnreachableSpaces : hiddenUnreachableMachines;
+    const unreachableTotal = unreachableSpacesTotal > 0 ? unreachableSpacesTotal : unreachableMachinesTotal;
+    const showFilterToggle = hasRemote || unreachableTotal > 0 || this.hideUnreachable;
+    const extraBannerPx = !collapsed && rows.length === 0 && Boolean(filterText.trim()) ? 36 : 0;
+    this.syncHeight(contentPx + extraBannerPx, cx);
 
-    // Aggregate header counts across spaces
-    let blockedSpaces = 0, workingSpaces = 0, doneSpaces = 0;
+    let blockedSpaces = 0, workingSpaces = 0, doneSpaces = 0, reachableCount = 0;
     for (const s of sp) {
       const st = statsMap.get(s.id);
-      if (st?.blocked || s.status === "blocked") blockedSpaces += 1;
-      else if (st?.done || s.status === "done") doneSpaces += 1;
-      else if (st?.working || s.status === "working") workingSpaces += 1;
+      if (!st?.reachable) continue;
+      reachableCount += 1;
+      if (st.status === "blocked") blockedSpaces += 1;
+      else if (st.status === "done") doneSpaces += 1;
+      else if (st.status === "working") workingSpaces += 1;
     }
+    const headerCount = this.hideUnreachable ? rows.length : sp.length;
 
     return v_flex()
       .size_full()
       .min_h(0)
       .bg(t.chrome)
       .text_size(13.5)
+      .role("region")
+      .accessibility_label("Spaces")
+      .when(Boolean(this.handle), (el) => el.track_focus(this.handle))
       .child(
         h_flex()
           .h(38)
@@ -864,7 +1515,7 @@ export default class OmoSpaces extends View {
                 .items_center()
                 .min_w(0)
                 .flex_1()
-                .child(div().text_size(12.5).font_semibold().text_color(t.muted).child("Spaces"))
+                .child(div().text_size(12.5).font_semibold().text_color(t.muted).role("heading").aria_level(2).child("Spaces"))
                 .child(
                   div()
                     .px(6)
@@ -876,32 +1527,96 @@ export default class OmoSpaces extends View {
                     .text_color(t.dim)
                     .flex()
                     .items_center()
-                    .child(String(sp.length)),
+                    .tooltip(this.hideUnreachable && hiddenUnreachableSpaces > 0 ? `${reachableCount} reachable of ${sp.length} spaces` : `${sp.length} spaces`)
+                    .child(String(headerCount)),
                 )
-                .when(blockedSpaces > 0, (h) => h.child(this.chip(t, `${blockedSpaces} blocked`, t.blocked)))
-                .when(doneSpaces > 0, (h) => h.child(this.chip(t, `${doneSpaces} done`, t.done)))
-                .when(workingSpaces > 0 && blockedSpaces === 0, (h) => h.child(this.chip(t, `${workingSpaces} active`, t.working, true))),
+                .when(blockedSpaces > 0, (h) => h.child(this.chip(t, `${blockedSpaces} blocked`, t.blocked, false, `${blockedSpaces} space${blockedSpaces === 1 ? "" : "s"} need you`)))
+                .when(doneSpaces > 0, (h) => h.child(this.chip(t, `${doneSpaces} done`, t.done, false, `${doneSpaces} space${doneSpaces === 1 ? "" : "s"} finished unseen`)))
+                .when(workingSpaces > 0 && blockedSpaces === 0, (h) => h.child(this.chip(t, `${workingSpaces} active`, t.working, true, `${workingSpaces} space${workingSpaces === 1 ? "" : "s"} working`))),
             ),
           )
           .child(
-            div()
-              .id("space-new")
-              .size(26)
-              .flex_none()
-              .flex()
+            h_flex()
+              .gap(4)
               .items_center()
-              .justify_center()
-              .rounded(6)
-              .text_color(t.muted)
-              .cursor_pointer()
-              .tooltip("New space")
-              .hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_click(() => run("space.new"))
-              .child(svg("mods/workspace-chrome/plus.svg").size(14)),
+              .flex_none()
+              .when(showFilterToggle, (el) => el.child(this.unreachableToggle(t, collapsed, hiddenTotal, unreachableTotal, cx)))
+              .child(
+                div()
+                  .id("space-new")
+                  .size(26)
+                  .flex_none()
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(6)
+                  .text_color(t.muted)
+                  .cursor_pointer()
+                  .role("button")
+                  .tab_index(0)
+                  .accessibility_label("New space")
+                  .tooltip("New space")
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_click(() => run("space.new"))
+                  .on_key_down((e, cx) => {
+                    if (!isActivateKey(e)) return;
+                    cx.stop_propagation();
+                    run("space.new");
+                  })
+                  .child(svg("mods/workspace-chrome/plus.svg").size(14)),
+              ),
           ),
       )
       .when(rows.length === 0 && Boolean(filterText.trim()) && !collapsed, (el) =>
-        el.child(div().px(14).py(8).text_size(12.5).text_color(t.dim).child(`No spaces matching "${filterText.trim()}"`)),
+        el.child(
+          h_flex()
+            .px(14)
+            .py(8)
+            .gap(8)
+            .items_center()
+            .justify_between()
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .truncate()
+                .text_size(12.5)
+                .text_color(t.dim)
+                .child(
+                  hiddenMatchingSpaces > 0
+                    ? `No reachable spaces matching "${filterText.trim()}" (${hiddenMatchingSpaces} unreachable hidden)`
+                    : `No spaces matching "${filterText.trim()}"`,
+                ),
+            )
+            .when(hiddenMatchingSpaces > 0, (b) =>
+              b.child(
+                div()
+                  .id("spaces-show-unreachable")
+                  .h(22)
+                  .px(8)
+                  .flex_none()
+                  .flex()
+                  .items_center()
+                  .rounded(5)
+                  .bg(t.accent + "22")
+                  .text_size(11)
+                  .font_semibold()
+                  .text_color(t.accent)
+                  .cursor_pointer()
+                  .role("button")
+                  .tab_index(0)
+                  .accessibility_label("Show hidden unreachable spaces")
+                  .hover((s) => s.bg(t.accent).text_color(t.accent_foreground ?? "#ffffff"))
+                  .on_click((_e, cx) => this.setHideUnreachable(false, cx))
+                  .on_key_down((e, cx) => {
+                    if (!isActivateKey(e)) return;
+                    cx.stop_propagation();
+                    this.setHideUnreachable(false, cx);
+                  })
+                  .child("Show unreachable"),
+              ),
+            ),
+        ),
       )
       .child(
         v_flex()
@@ -912,8 +1627,11 @@ export default class OmoSpaces extends View {
           .pb(8)
           .overflow_y_scrollbar()
           .mode("scrolling")
+          .role("list")
+          .accessibility_label("Spaces list")
           .on_mouse_up("left", (_e, cx) => {
             this.pressed = null;
+            this.over = null;
             cx.notify();
           })
           .children(elements),

@@ -8,9 +8,21 @@ const tabs = ["files", "changes", "git", "omo", "quota", "omo-agents", "runners"
 const key = (id: string) => `panel_${id === "omo-agents" ? "agents" : id}`;
 
 test("omo-main exposes valid Look choices followed by one default-on switch per panel child", () => {
-	const choices = { pane_gaps: ["off", "4", "8", "12"], sidebar_button: ["rail", "hide"], space_marks: ["color", "letter"], helpers: ["show", "folded"] };
+	const choices = {
+		pane_gaps: ["off", "4", "8", "12"],
+		sidebar_button: ["rail", "hide"],
+		space_marks: ["color", "letter"],
+		unreachable_spaces: ["show", "hide"],
+		helpers: ["show", "folded"],
+	};
 	// omo-spaces always drew letter marks, so omo-main keeps that look by default; the rest follow stock Herdr.
-	const defaults: Record<string, string> = { pane_gaps: "off", sidebar_button: "rail", space_marks: "letter", helpers: "show" };
+	const defaults: Record<string, string> = {
+		pane_gaps: "off",
+		sidebar_button: "rail",
+		space_marks: "letter",
+		unreachable_spaces: "show",
+		helpers: "show",
+	};
 	type Node = { id: string; children?: Node[] };
 	function childrenOfPanel(node: Node): string[] {
 		return node.id === "panel-body" ? (node.children ?? []).map(child => child.id) : (node.children ?? []).flatMap(childrenOfPanel);
@@ -190,4 +202,72 @@ test("explicit helper choices survive new defaults and reloads, but blocked help
 	h.helper.status = "blocked";
 	reload();
 	expect(h.clicks.has("sub-child")).toBe(true);
+});
+
+test("unreachable_spaces Look choice hides unreachable spaces live and reconciles with in-panel toggles", () => {
+	const h = host();
+	const remoteSpace = { id: "imac/s2", name: "remote-work", machine: "imac", active: false, tabs: [{ id: "imac/t2", name: "Shell" }] };
+	let machineList = [{ name: null as string | null, layout: "ready" }, { name: "imac", layout: "unavailable" }];
+	const spacesList = [{ id: "s", name: "delta", machine: null as string | null, active: true, tabs: [{ id: "t", name: "Shell" }] }, remoteSpace];
+	const options = h.options;
+	const storage = h.storage;
+	const shared = new Map<string, unknown>();
+	const clicks = new Map<string, () => void>();
+	const ids = new Set<string>();
+	const cx = { spawn() {}, timer: { after() {}, every() {} }, stop_propagation() {}, notify() {} };
+	function element() {
+		let id = "";
+		const chain: object = new Proxy({}, {
+			get: (_, method) => (arg: unknown, fn: unknown) => {
+				if (method === "when" && arg && typeof fn === "function") fn(chain);
+				if (method === "id") { id = String(arg); ids.add(id); }
+				if (method === "on_click" && typeof arg === "function") clicks.set(id, () => arg({}, cx));
+				return chain;
+			},
+		});
+		return chain;
+	}
+	function mount() {
+		const view = runInNewContext(`${panelSource("omo-spaces/main.js")}\nnew OmoSpaces()`, {
+			View: class {}, div: element, h_flex: element, v_flex: element, svg: element,
+			theme: () => ({ ansi6: "#22a99a", accent: "#3f7fe8", accent_foreground: "#ffffff", blocked: "#ff5a4f", done: "#2fd27a", working: "#f5b544", dim: "#6e7482", muted: "#a3a8b3", foreground: "#eef0f4", raised: "#282d37", hover: "#ffffff10", selected: "#3f7fe82e", chrome: "#121419" }),
+			props: () => ({}), window: () => ({ platform: "macos", visible: true }),
+			layout: () => ({ children: [{ id: "sidebar", size: { px: 310 } }] }),
+			layoutOptions: () => options,
+			spaces: () => spacesList, panes: () => [], agents: () => [], terminals: () => [],
+			machines: () => machineList, checking: () => true,
+			shared: shared.get.bind(shared), setShared: shared.set.bind(shared), run() {},
+			localStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) },
+		});
+		view.init({}, cx);
+		return () => {
+			ids.clear();
+			clicks.clear();
+			view.render(cx);
+			return new Set(ids);
+		};
+	}
+
+	options.unreachable_spaces = "show";
+	const render = mount();
+	expect(render().has("space-imac/s2")).toBe(true);
+
+	options.unreachable_spaces = "hide";
+	expect(render().has("space-imac/s2")).toBe(false);
+
+	machineList = [{ name: null, layout: "ready" }, { name: "imac", layout: "ready" }];
+	expect(render().has("space-imac/s2")).toBe(true);
+
+	machineList = [{ name: null, layout: "ready" }, { name: "imac", layout: "unavailable" }];
+	expect(render().has("space-imac/s2")).toBe(false);
+
+	clicks.get("spaces-toggle-unreachable")!();
+	expect(render().has("space-imac/s2")).toBe(true);
+	const reloaded = mount();
+	expect(reloaded().has("space-imac/s2")).toBe(true);
+
+	options.unreachable_spaces = "show";
+	expect(reloaded().has("space-imac/s2")).toBe(true);
+	options.unreachable_spaces = "hide";
+	expect(reloaded().has("space-imac/s2")).toBe(false);
 });
