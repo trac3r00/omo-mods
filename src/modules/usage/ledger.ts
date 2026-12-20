@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { TokenAggregate } from "./types.ts";
 import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.ts";
@@ -76,9 +76,7 @@ function parseHandoffMetric(line: string): ParsedUsageLine | undefined {
 	};
 }
 
-export function parseUsageLine(line: string): ParsedUsageLine | undefined {
-	if (line.includes('"type":"metric"')) return parseHandoffMetric(line);
-	if (!line.includes('"usage"') || !line.includes('"assistant"')) return undefined;
+function parseAssistantUsage(line: string): ParsedUsageLine | undefined {
 	let entry: unknown;
 	try {
 		entry = JSON.parse(line);
@@ -108,31 +106,60 @@ export function parseUsageLine(line: string): ParsedUsageLine | undefined {
 	};
 }
 
-function listJsonl(dir: string): string[] {
+export function parseUsageLine(line: string): ParsedUsageLine | undefined {
+	if (line.includes('"type":"metric"')) return parseHandoffMetric(line);
+	if (!line.includes('"usage"') || !line.includes('"assistant"')) return undefined;
+	return parseAssistantUsage(line);
+}
+
+const METRIC_BYTES = Buffer.from('"type":"metric"');
+const USAGE_BYTES = Buffer.from('"usage"');
+const ASSISTANT_BYTES = Buffer.from('"assistant"');
+
+function listJsonl(dir: string, out: string[] = []): string[] {
 	let entries: import("node:fs").Dirent[];
 	try {
 		entries = readdirSync(dir, { withFileTypes: true });
 	} catch {
-		return [];
+		return out;
 	}
-	return entries.flatMap((entry) => {
+	for (const entry of entries) {
 		const full = join(dir, entry.name);
-		if (entry.isDirectory()) return entry.name.endsWith("-artifacts") ? [] : listJsonl(full);
-		return entry.isFile() && entry.name.endsWith(".jsonl") ? [full] : [];
-	});
+		if (entry.isDirectory()) {
+			if (!entry.name.endsWith("-artifacts")) listJsonl(full, out);
+		} else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+			out.push(full);
+		}
+	}
+	return out;
 }
 
-function readFrom(path: string, offset: number, size: number): string {
+function readBytesFrom(path: string, offset: number, size: number): Buffer {
 	const length = size - offset;
-	if (length <= 0) return "";
-	const buffer = Buffer.alloc(length);
+	if (length <= 0) return Buffer.alloc(0);
+	if (offset === 0) {
+		const buf = readFileSync(path);
+		return buf.length > size ? buf.subarray(0, size) : buf;
+	}
+	const buffer = Buffer.allocUnsafe(length);
 	const fd = openSync(path, "r");
+	let bytesRead = 0;
 	try {
-		readSync(fd, buffer, 0, length, offset);
+		bytesRead = readSync(fd, buffer, 0, length, offset);
 	} finally {
 		closeSync(fd);
 	}
-	return buffer.toString("utf8");
+	return bytesRead === length ? buffer : buffer.subarray(0, bytesRead);
+}
+
+function addInto(target: TokenAggregate, source: TokenAggregate): void {
+	target.messages += source.messages;
+	target.input += source.input;
+	target.output += source.output;
+	target.cacheRead += source.cacheRead;
+	target.cacheWrite += source.cacheWrite;
+	target.total += source.total;
+	target.cost += source.cost;
 }
 
 export class Ledger {
@@ -197,23 +224,45 @@ export class Ledger {
 				continue;
 			}
 			if (size === state.size) continue;
-			const chunk = readFrom(path, state.offset, size);
-			const lastNewline = chunk.lastIndexOf("\n");
+			const chunk = readBytesFrom(path, state.offset, size);
+			const lastNewline = chunk.lastIndexOf(0x0a);
 			if (lastNewline === -1) {
 				this.doc.files[rel] = { ...state, size };
 				changed = true;
 				continue;
 			}
-			for (const line of chunk.slice(0, lastNewline).split("\n")) {
-				const parsed = parseUsageLine(line);
+			let metricHit = chunk.indexOf(METRIC_BYTES);
+			let usageHit = chunk.indexOf(USAGE_BYTES);
+			let pos = 0;
+			while (pos <= lastNewline) {
+				if (metricHit !== -1 && metricHit < pos) metricHit = chunk.indexOf(METRIC_BYTES, pos);
+				if (usageHit !== -1 && usageHit < pos) usageHit = chunk.indexOf(USAGE_BYTES, pos);
+				const hasMetric = metricHit !== -1 && metricHit < lastNewline;
+				const hasUsage = usageHit !== -1 && usageHit < lastNewline;
+				if (!hasMetric && !hasUsage) break;
+				const hit = hasMetric && (!hasUsage || metricHit <= usageHit) ? metricHit : usageHit;
+				const lineStart = hit === 0 ? 0 : chunk.lastIndexOf(0x0a, hit - 1) + 1;
+				let lineEnd = chunk.indexOf(0x0a, hit);
+				if (lineEnd === -1 || lineEnd > lastNewline) lineEnd = lastNewline;
+				pos = lineEnd + 1;
+				let parsed: ParsedUsageLine | undefined;
+				if (hasMetric && metricHit < lineEnd) {
+					parsed = parseHandoffMetric(chunk.toString("utf8", lineStart, lineEnd));
+				} else {
+					const assistHit = chunk.indexOf(ASSISTANT_BYTES, lineStart);
+					if (assistHit === -1 || assistHit >= lineEnd) continue;
+					parsed = parseAssistantUsage(chunk.toString("utf8", lineStart, lineEnd));
+				}
 				if (!parsed || seen.has(parsed.key)) continue;
 				seen.add(parsed.key);
 				state.keys.push(parsed.key);
 				const day = (state.days[parsed.day] ??= {});
-				day[parsed.bucket] = addAggregate(day[parsed.bucket] ?? emptyAggregate(), parsed.aggregate);
+				const existing = day[parsed.bucket];
+				if (existing) addInto(existing, parsed.aggregate);
+				else day[parsed.bucket] = parsed.aggregate;
 				newMessages++;
 			}
-			this.doc.files[rel] = { ...state, size, offset: state.offset + Buffer.byteLength(chunk.slice(0, lastNewline + 1)) };
+			this.doc.files[rel] = { ...state, size, offset: state.offset + lastNewline + 1 };
 			changed = true;
 		}
 		if (changed) {

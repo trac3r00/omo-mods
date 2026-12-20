@@ -30,9 +30,30 @@ export function resetCreditText(credits: { resetCredits?: number; resetCreditsAp
 	return `${credits.resetCreditsApplicable}/${available} reset credit${suffix} applicable`;
 }
 
+let cachedDayTz: string | undefined;
+let cachedDayStart = Number.NaN;
+let cachedDayEnd = Number.NaN;
+let cachedDayStr = "";
+
 export function localDay(epochMs: number): string {
+	const tz = process.env.TZ ?? "";
+	if (tz === cachedDayTz && epochMs >= cachedDayStart && epochMs < cachedDayEnd) return cachedDayStr;
 	const d = new Date(epochMs);
-	const mm = String(d.getMonth() + 1).padStart(2, "0");
-	const dd = String(d.getDate()).padStart(2, "0");
-	return `${d.getFullYear()}-${mm}-${dd}`;
+	const y = d.getFullYear();
+	const m = d.getMonth();
+	const day = d.getDate();
+	const mm = m < 9 ? `0${m + 1}` : String(m + 1);
+	const dd = day < 10 ? `0${day}` : String(day);
+	const formatted = `${y}-${mm}-${dd}`;
+	if (Number.isFinite(epochMs)) {
+		const start = new Date(y, m, day, 0, 0, 0, 0).getTime();
+		const end = new Date(y, m, day + 1, 0, 0, 0, 0).getTime();
+		if (start < end && new Date(start).getDate() === day && new Date(end - 1).getDate() === day) {
+			cachedDayTz = tz;
+			cachedDayStart = start;
+			cachedDayEnd = end;
+			cachedDayStr = formatted;
+		}
+	}
+	return formatted;
 }
