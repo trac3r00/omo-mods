@@ -3,10 +3,11 @@ import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { exec, theme, props, closeOverlay, run, updates } from "herdr";
 import {
   buildAddCommand,
-  candidateNetwork,
+  candidateDisplayName,
   formatConnectTarget,
   hostSubtitle,
   isRebuilt,
+  machineDisplayName,
   machineStatus,
   olderCore,
   shellArg,
@@ -110,15 +111,27 @@ export default class OmoMachines extends View {
 
   openCustomComposer(candidate, cx) {
     const isCand = Boolean(candidate);
+    const isNearby = Boolean(isCand && candidate.networkKind === "local" && candidate.hostKeys);
     const user = isCand ? String(candidate.user ?? "") : "";
     const host = isCand ? String(candidate.host || candidate.alias || "") : this.typed.trim();
     const port = isCand ? String(candidate.port || "22") : "22";
-    const suggestedName = isCand && candidate.source === "ssh-config" ? candidate.alias : "";
+    const useAlias = isNearby
+      ? (candidate.useAlias ?? null)
+      : isCand && candidate.source === "ssh-config"
+        ? candidate.alias
+        : null;
+    const suggestedName = isNearby
+      ? String(candidate.name ?? "")
+      : isCand && candidate.source === "ssh-config"
+        ? candidate.alias
+        : "";
+    const session = isNearby ? String(candidate.session ?? "") : "";
+    const install = isNearby ? Boolean(candidate.install) : false;
     this.customOpen = true;
     this.customSpec = {
-      sourceLabel: isCand ? candidate.alias : null,
+      sourceLabel: isNearby ? (candidate.hostname || candidate.name || candidate.host) : isCand ? candidate.alias : null,
       stateKey: "__custom__",
-      useAlias: isCand && candidate.source === "ssh-config" ? candidate.alias : null,
+      useAlias,
       origHost: host,
       origUser: user,
       origPort: port,
@@ -126,16 +139,16 @@ export default class OmoMachines extends View {
       host,
       port,
       name: suggestedName,
-      session: "",
+      session,
       via: "",
-      install: false,
+      install,
     };
     delete this.store.addState.__custom__;
     this.cUserInput.set_value(user);
     this.cHostInput.set_value(host);
     this.cPortInput.set_value(port);
     this.cNameInput.set_value(suggestedName);
-    this.cSessionInput.set_value("");
+    this.cSessionInput.set_value(session);
     if (isCand && !user) this.cUserInput.focus();
     else if (!host) this.cHostInput.focus();
     else this.cNameInput.focus();
@@ -151,7 +164,13 @@ export default class OmoMachines extends View {
 
   startCandidateConnect(candidate, cx) {
     if (candidate.hasExplicitUser) {
-      this.store.add(formatConnectTarget(candidate), cx, candidate.id);
+      this.store.add(formatConnectTarget(candidate), cx, candidate.id, {
+        useAlias: candidate.source === "ssh-config" ? candidate.alias : null,
+        host: candidate.host,
+        user: candidate.user,
+        port: candidate.port,
+        proxyJump: candidate.proxyJump,
+      });
       return;
     }
     this.openCustomComposer(candidate, cx);
@@ -164,9 +183,20 @@ export default class OmoMachines extends View {
       cx.notify();
       return;
     }
+    const spec = { ...this.customSpec };
     this.store.runAddCommand(built.args, built.target, built.command, "__custom__", cx, {
-      name: () => this.customSpec.name?.trim(),
+      name: () => spec.name?.trim(),
       close: () => { this.customOpen = false; },
+      meta: {
+        useAlias: spec.useAlias && built.target === spec.useAlias ? spec.useAlias : null,
+        host: spec.host?.trim(),
+        user: spec.user?.trim(),
+        port: spec.port?.trim() || "22",
+        name: spec.name?.trim(),
+        session: spec.session?.trim(),
+        via: spec.via?.trim(),
+        install: Boolean(spec.install),
+      },
     });
   }
 
@@ -408,6 +438,7 @@ export default class OmoMachines extends View {
     const needsUpdate = olderCore(m.version, localVersion);
     const sub = [m.target, m.version ? `hc ${m.version}` : null].filter(Boolean).join(" · ");
     const net = this.store.connectedNetworks[m.name] ?? null;
+    const displayName = machineDisplayName(m, net);
 
     const controls = h_flex().gap(4).items_center().flex_none();
     if (busy) {
@@ -503,7 +534,7 @@ export default class OmoMachines extends View {
                   .gap(6)
                   .items_center()
                   .min_w(0)
-                  .child(div().text_size(12.5).font_medium().text_color(t.foreground).truncate().child(m.name))
+                  .child(div().text_size(12.5).font_medium().text_color(t.foreground).truncate().tooltip(displayName).child(displayName))
                   .when(Boolean(net), (el) => el.child(this.netBadge(t, net)))
                   .when(!status.connected, (el) =>
                     el.child(
@@ -607,10 +638,12 @@ export default class OmoMachines extends View {
       );
   }
 
-  candidateRow(t, c, probe, muted = false) {
+  candidateRow(t, c, probe) {
     const st = this.store.addState[c.id];
     const adding = st === "adding";
     const isMismatch = probe?.status === "mismatch";
+    const canConnect = probe?.connectable && !isMismatch;
+    const rowKey = c.port === "22" ? c.alias : `${c.alias}:${c.port}`;
     const dotColor =
       probe?.status === "verified"
         ? t.done
@@ -631,10 +664,14 @@ export default class OmoMachines extends View {
               : c.source === "known-hosts"
                 ? "history"
                 : null;
+    const displayName = candidateDisplayName(c, probe);
     const sub =
       c.source === "ssh-config"
         ? hostSubtitle(c)
-        : [probe?.resolvedIp && probe.resolvedIp !== c.alias ? probe.resolvedIp : null, c.port && c.port !== "22" ? `port ${c.port}` : null]
+        : [
+            probe?.resolvedIp && !displayName.includes(probe.resolvedIp) ? probe.resolvedIp : null,
+            c.port && c.port !== "22" ? `port ${c.port}` : null,
+          ]
             .filter(Boolean)
             .join(" · ");
 
@@ -643,17 +680,18 @@ export default class OmoMachines extends View {
       .gap(4)
       .child(
         h_flex()
-          .id(`om-avail-${c.alias}`)
-          .h(32)
+          .id(`om-avail-${rowKey}`)
+          .h(sub ? 42 : 32)
           .px(8)
           .gap(6)
           .items_center()
           .rounded(6)
-          .when(!isMismatch, (el) => el.hover((s) => s.bg(t.hover)))
-          .when(!adding && !isMismatch, (el) => el.cursor_pointer().on_click((_e, cx) => this.startCandidateConnect(c, cx)))
+          .when(canConnect, (el) => el.hover((s) => s.bg(t.hover)))
+          .when(!adding && canConnect, (el) => el.cursor_pointer().on_click((_e, cx) => this.startCandidateConnect(c, cx)))
           .child(div().size(6).rounded(3).flex_none().bg(dotColor).tooltip(probe?.reason ?? (c.source === "known-hosts" ? "Previously connected via SSH" : "SSH alias")))
-          .child(div().flex_none().text_size(12.5).font_medium().text_color(muted || isMismatch ? t.muted : t.foreground).child(c.alias))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_size(12.5).font_medium().text_color(canConnect ? t.foreground : t.muted).tooltip(displayName).child(displayName))
+            .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).tooltip(sub).child(sub))))
           .when(Boolean(tag), (el) =>
             el.child(
               div()
@@ -671,12 +709,12 @@ export default class OmoMachines extends View {
           )
           .when(!isMismatch && !adding, (el) =>
             el.child(
-              this.chipBtn(t, `om-custom-${c.alias}`, "Custom", (_e, cx) => this.openCustomComposer(c, cx), {
+              this.chipBtn(t, `om-custom-${rowKey}`, "Custom", (_e, cx) => this.openCustomComposer(c, cx), {
                 tip: `Customize user, port, label or options for ${c.alias}`,
               }),
             ),
           )
-          .when(!isMismatch, (el) =>
+          .when(canConnect, (el) =>
             el.child(
               adding
                 ? h_flex()
@@ -687,7 +725,7 @@ export default class OmoMachines extends View {
                     .text_color(t.muted)
                     .child(svg(I("spinner")).size(11).text_color(t.working).spin(900))
                     .child("Connecting…")
-                : this.chipBtn(t, `om-add-${c.alias}`, "Connect", (_e, cx) => this.startCandidateConnect(c, cx), {
+                : this.chipBtn(t, `om-add-${rowKey}`, "Connect", (_e, cx) => this.startCandidateConnect(c, cx), {
                     tone: c.hasExplicitUser ? "accent" : "neutral",
                     tip: c.hasExplicitUser ? `Connect ${c.alias}` : `Choose SSH user & connect ${c.alias}`,
                   }),
@@ -699,6 +737,92 @@ export default class OmoMachines extends View {
       row.child(div().px(4).pb(2).child(this.addMessage(t, c.id, c.alias)));
     }
     return row;
+  }
+
+  quickReconnectCard(t, qr) {
+    const st = this.store.addState.__quick_reconnect__;
+    const busy = st === "adding" || Boolean(qr.existing && this.store.busy[qr.existing.name]);
+    const sub = [qr.target, qr.record.session ? `session ${qr.record.session}` : null, qr.reason]
+      .filter(Boolean)
+      .join(" · ");
+
+    return v_flex()
+      .id("om-quick-reconnect-card")
+      .flex_none()
+      .px(10)
+      .py(7)
+      .gap(6)
+      .rounded(8)
+      .bg(t.done + "10")
+      .border_1()
+      .border_color(t.done + "40")
+      .child(
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(div().size(7).rounded(4).flex_none().bg(t.done).tooltip(qr.reason))
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w(0)
+              .gap(1)
+              .child(
+                h_flex()
+                  .gap(6)
+                  .items_center()
+                  .min_w(0)
+                  .child(
+                    div()
+                      .px(5)
+                      .h(16)
+                      .flex()
+                      .items_center()
+                      .rounded(4)
+                      .bg(t.done + "1c")
+                      .text_size(10)
+                      .font_medium()
+                      .text_color(t.done)
+                      .flex_none()
+                      .child("Last nearby"),
+                  )
+                  .child(div().text_size(12.5).font_medium().text_color(t.foreground).truncate().child(qr.displayName))
+                  .child(this.netBadge(t, qr.network)),
+              )
+              .child(div().text_size(11).text_color(t.dim).truncate().child(sub)),
+          )
+          .child(
+            busy
+              ? h_flex()
+                  .gap(5)
+                  .items_center()
+                  .flex_none()
+                  .text_size(11)
+                  .text_color(t.muted)
+                  .child(svg(I("spinner")).size(11).text_color(t.working).spin(900))
+                  .child("Reconnecting…")
+              : h_flex()
+                  .gap(6)
+                  .items_center()
+                  .flex_none()
+                  .child(
+                    this.chipBtn(t, "om-quick-reconnect-custom", "Custom", (_e, cx) => this.openCustomComposer(qr.record, cx), {
+                      tip: `Customize options for ${qr.displayName}`,
+                    }),
+                  )
+                  .child(
+                    this.chipBtn(t, "om-quick-reconnect", "Quick reconnect", (_e, cx) => this.store.quickReconnect(cx, qr), {
+                      tone: "accent",
+                      tip: qr.existing ? `Verify, remove the offline entry ${qr.existing.name}, then reconnect` : qr.command,
+                    }),
+                  )
+                  .child(
+                    this.chipBtn(t, "om-quick-reconnect-dismiss", "Dismiss", (_e, cx) => this.store.dismissQuickReconnect(cx), {
+                      tip: "Hide quick reconnect for this session",
+                    }),
+                  ),
+          ),
+      )
+      .when(Boolean(st && st !== "adding"), (el) => el.child(this.addMessage(t, "__quick_reconnect__", qr.target)));
   }
 
   customComposer(t) {
@@ -819,15 +943,33 @@ export default class OmoMachines extends View {
     const { configured, available, other, mismatched, groups, counts } = splitMachines(this.store.added ?? [], this.store.hosts ?? [], this.filter, {
       knownEntries: this.store.knownEntries,
       probeResults: this.store.probeResults,
+      connectedNetworks: this.store.connectedNetworks,
       hiddenConnectedIds: this.store.hiddenConnectedIds,
       dedupedIds: this.store.dedupedIds,
       netFilter: this.netFilter,
     });
     const q = this.filter.trim().toLowerCase();
     const showLocal = !q || "this computer local".includes(q);
+    const quickReconnect = this.store.getQuickReconnect();
+    const showQuickReconnect =
+      Boolean(quickReconnect) &&
+      (this.netFilter === "all" || this.netFilter === "local") &&
+      (!q ||
+        [
+          quickReconnect.displayName,
+          quickReconnect.target,
+          quickReconnect.record.name,
+          quickReconnect.record.hostname,
+          quickReconnect.record.host,
+          quickReconnect.record.ip,
+          quickReconnect.network?.resolvedIp,
+          "last nearby local",
+        ].some((v) => String(v ?? "").toLowerCase().includes(q)));
     const failedReconnects = Object.values(this.store.failedReconnects);
     const showingOther = this.showAll || Boolean(q && available.length === 0 && other.length > 0);
-    const matchCount = configured.length + available.length + (showingOther ? other.length : 0) + (showLocal ? 1 : 0);
+    const extraCount = counts.totalOther + counts.totalMismatched;
+    const matchCount = configured.length + available.length + (showingOther ? other.length : 0) +
+      (this.showAll ? mismatched.length : 0) + Number(showLocal) + Number(showQuickReconnect);
     const typedTarget = this.typed.trim();
 
     const pill = (dotColor, text, tone = "neutral") =>
@@ -892,9 +1034,9 @@ export default class OmoMachines extends View {
               )
               .child(div().text_size(10.5).font_semibold().text_color(t.muted).child(g.label))
               .child(div().text_size(10).text_color(t.dim).child(String(g.items.length))),
-            ...g.items.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], false)),
+            ...g.items.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id])),
           ])
-        : available.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], false));
+        : available.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id]));
 
     return v_flex()
       .id("omo-machines")
@@ -917,7 +1059,7 @@ export default class OmoMachines extends View {
           .child(pill(this.store.probing ? t.working : counts.totalAvailable > 0 ? t.accent : t.dim, this.store.probing ? "Scanning…" : `${counts.totalAvailable} detected`))
           .when(counts.totalMismatched > 0, (el) =>
             el.child(
-              pill(t.blocked, `${counts.totalMismatched} mismatched hidden`, "warn").tooltip(
+              pill(t.blocked, `${counts.totalMismatched} mismatched ${this.showAll ? "blocked" : "hidden"}`, "warn").tooltip(
                 "Private/known host(s) answered with a different SSH host key (likely another network sharing the same IP range) and were blocked.",
               ),
             ),
@@ -1002,6 +1144,7 @@ export default class OmoMachines extends View {
               ),
           ),
       )
+      .when(showQuickReconnect, (el) => el.child(this.quickReconnectCard(t, quickReconnect)))
       .child(
         div()
           .flex()
@@ -1102,7 +1245,7 @@ export default class OmoMachines extends View {
                   .child(div().text_size(12).font_semibold().text_color(t.foreground).child("Detected & connectable"))
                   .child(div().px(5).h(17).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted).child(String(counts.totalAvailable)))
                   .child(div().flex_1())
-                  .when(counts.totalOther > 0, (el) =>
+                  .when(extraCount > 0, (el) =>
                     el.child(
                       div()
                         .id("om-toggle-other")
@@ -1120,10 +1263,10 @@ export default class OmoMachines extends View {
                           this.showAll = !this.showAll;
                           cx.notify();
                         })
-                        .child(this.showAll ? "Hide offline" : `Offline / unverified (${counts.totalOther})`),
+                        .child(this.showAll ? "Hide others" : `Offline / unverified (${extraCount})`),
                     ),
                   )
-                  .when(counts.totalOther === 0, (el) =>
+                  .when(extraCount === 0, (el) =>
                     el.child(div().text_size(11).text_color(t.dim).child(this.store.probing ? "Verifying host keys…" : "SSH aliases & history")),
                   ),
               )
@@ -1162,7 +1305,7 @@ export default class OmoMachines extends View {
                     ),
                   )
                   .when(Boolean(this.store.probeError), (el) =>
-                    el.child(div().px(8).py(4).text_size(11).text_color(t.working).child(`${this.store.probeError} Showing unprobed SSH aliases.`)),
+                    el.child(div().px(8).py(4).text_size(11).text_color(t.working).child(`${this.store.probeError} Rescan or review offline entries.`)),
                   )
                   .children(groupedRows)
                   .when(this.store.hosts !== null && !this.store.probing && available.length === 0 && !showingOther, (el) =>
@@ -1195,7 +1338,7 @@ export default class OmoMachines extends View {
                           .text_color(t.dim)
                           .child(`Offline or unverified on this network (${other.length})`),
                       )
-                      .children(other.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], true))),
+                      .children(other.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id]))),
                   )
                   .when(this.showAll && mismatched.length > 0, (el) =>
                     el
@@ -1209,7 +1352,7 @@ export default class OmoMachines extends View {
                           .text_color(t.blocked)
                           .child(`Blocked — host key mismatch (${mismatched.length})`),
                       )
-                      .children(mismatched.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id], true))),
+                      .children(mismatched.map((c) => this.candidateRow(t, c, this.store.probeResults?.[c.id]))),
                   ),
               ),
           ),

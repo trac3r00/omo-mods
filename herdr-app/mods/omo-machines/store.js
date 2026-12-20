@@ -3,7 +3,31 @@
 // main.js draws it and owns the inputs, focus and composer; it hands in `hooks` for the few places an action
 // reaches back: clearTyped(target) when a typed target connected.
 import { appHome, hc, exec, home, readTextFile } from "herdr";
-import { mergeCandidates, needsInteractiveAuth, parseKnownHosts, parseSshConfig, shellArg, validateTarget } from "./machines.js";
+import {
+  buildNearbyRecord,
+  evaluateLastNearby,
+  isIpAddress,
+  machineStatus,
+  mergeCandidates,
+  needsInteractiveAuth,
+  parseKnownHosts,
+  parseLastNearby,
+  parseSshConfig,
+  parseTargetParts,
+  shellArg,
+  validateTarget,
+} from "./machines.js";
+
+const LAST_NEARBY_KEY = "omo-machines.lastNearby";
+
+function readStoredLastNearby() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return parseLastNearby(localStorage.getItem(LAST_NEARBY_KEY));
+  } catch {
+    return null;
+  }
+}
 
 async function expandGlob(pattern) {
   const glob = /^[a-z]:/i.test(pattern) ? pattern.replace(/\\/g, "/") : pattern;
@@ -29,6 +53,9 @@ export class MachineStore {
     this.loadError = null;
     this.probeResults = null;
     this.connectedNetworks = {};
+    this.lastNearby = readStoredLastNearby();
+    this.lastNearbyProbe = null;
+    this.quickReconnectDismissed = false;
     this.hiddenConnectedIds = new Set();
     this.dedupedIds = new Set();
     this.probing = false;
@@ -58,6 +85,7 @@ export class MachineStore {
 
   async loadAll(cx) {
     this.refreshing = true;
+    this.clearScan();
     try {
       const [configText, knownText] = await Promise.all([
         readTextFile(`${home()}/.ssh/config`).catch(() => null),
@@ -78,45 +106,142 @@ export class MachineStore {
     }
   }
 
+  clearScan() {
+    this.probeResults = null;
+    this.connectedNetworks = {};
+    this.lastNearbyProbe = null;
+    this.hiddenConnectedIds.clear();
+    this.dedupedIds.clear();
+  }
+
   async runProbe() {
     if (this.probing) return;
+    this.clearScan();
     this.probing = true;
     this.probeError = null;
     try {
       const candidates = mergeCandidates(this.hosts ?? [], this.knownEntries, this.added ?? []);
-      if (candidates.length === 0 && !(this.added ?? []).length) {
+      if (candidates.length === 0 && !(this.added ?? []).length && !this.lastNearby) {
         this.probeResults = {};
-        this.connectedNetworks = {};
-        this.hiddenConnectedIds = new Set();
-        this.dedupedIds = new Set();
         return;
       }
       const p = await loadPaths();
       const bunBin = p.bunPath || `${home()}/.bun/bin/bun`;
       const probeScript = `${appHome()}/mods/omo-machines/probe.mjs`;
+      const record = this.lastNearby;
+      const inventory = this.added;
       const payload = JSON.stringify({
         home: home(),
         connected: this.added ?? [],
         knownHostsPath: `${home()}/.ssh/known_hosts`,
         sshConfigPath: `${home()}/.ssh/config`,
+        lastNearby: this.lastNearby
+          ? {
+              host: this.lastNearby.host,
+              port: this.lastNearby.port,
+              user: this.lastNearby.user,
+              ip: this.lastNearby.ip || null,
+              useAlias: this.lastNearby.useAlias || null,
+              hostKeys: this.lastNearby.hostKeys ?? [],
+            }
+          : null,
       });
       const r = await exec(bunBin, [probeScript, payload], { timeout: 10000 }).catch(() => null);
       if (r?.code === 0 && r.stdout) {
         const parsed = JSON.parse(r.stdout);
         this.probeResults = parsed.results ?? {};
-        this.connectedNetworks = parsed.connectedNetworks ?? {};
+        if (inventory === this.added) this.connectedNetworks = parsed.connectedNetworks ?? {};
+        if (record === this.lastNearby) this.lastNearbyProbe = parsed.lastNearbyProbe ?? null;
         this.hiddenConnectedIds = new Set(parsed.hiddenConnectedIds ?? []);
         this.dedupedIds = new Set(parsed.dedupedIds ?? []);
       } else {
         this.probeError = "Local reachability scan unavailable.";
-        this.probeResults = null;
       }
     } catch {
       this.probeError = "Local reachability scan failed.";
-      this.probeResults = null;
+      this.clearScan();
     } finally {
       this.probing = false;
     }
+  }
+
+  recordSuccessfulConnect(target, composer = null) {
+    const meta = composer?.meta;
+    const name = composer?.name?.() || meta?.name;
+    const machine = this.added?.find((m) => m.target === target && (!name || m.name === name));
+    if (this.loadError || !machine || machine.via || meta?.via || !machineStatus(machine).connected) return;
+    const net = this.connectedNetworks[machine.name];
+    if (net?.kind !== "local" || !net.hostKeys?.length) return;
+    const parsed = parseTargetParts(target);
+    const sshEntry = this.hosts?.find((h) => h.alias === parsed.host || h.aliases.includes(parsed.host));
+    const rec = buildNearbyRecord({
+      target,
+      name: name || machine.name,
+      hostname: machine.host && !isIpAddress(machine.host) ? machine.host : net.resolvedHostname,
+      host: sshEntry?.hostname || parsed.host,
+      user: parsed.user || sshEntry?.user || "",
+      port: parsed.port !== "22" ? parsed.port : sshEntry?.port || "22",
+      session: meta?.session || machine.session,
+      install: Boolean(meta?.install),
+      useAlias: sshEntry && target === parsed.host ? target : null,
+      proxyJump: sshEntry?.proxyJump || meta?.proxyJump || null,
+      network: net,
+      hostKeys: net.hostKeys,
+    });
+    if (!rec) return;
+    this.lastNearby = rec;
+    this.lastNearbyProbe = null;
+    this.quickReconnectDismissed = false;
+    try {
+      localStorage.setItem(LAST_NEARBY_KEY, JSON.stringify(rec));
+    } catch {
+      this.notice = { ok: false, message: "Connected, but could not save this machine for quick reconnect." };
+    }
+  }
+
+  getQuickReconnect() {
+    if (this.quickReconnectDismissed || !this.lastNearby) return null;
+    if (this.probing || this.loadError || !this.lastNearbyProbe) return null;
+    const connectedLiveKeys = new Set();
+    for (const m of this.added ?? []) {
+      if (!machineStatus(m).connected) continue;
+      for (const k of this.connectedNetworks[m.name]?.hostKeys ?? []) connectedLiveKeys.add(k);
+    }
+    const verdict = evaluateLastNearby(this.lastNearby, this.lastNearbyProbe, {
+      added: this.added ?? [],
+      knownEntries: this.knownEntries,
+      connectedLiveKeys,
+    });
+    return verdict.eligible ? verdict : null;
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  quickReconnect(cx, shown = this.getQuickReconnect()) {
+    if (this.verifying || this.probing) return;
+    this.verifying = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (shown) await this.loadAll(cx);
+        const qr = this.getQuickReconnect();
+        if (!qr || qr.record !== shown?.record || qr.existing?.name !== shown.existing?.name) {
+          this.notice = { ok: false, message: "Machine changed or could not be verified. Rescan before reconnecting." };
+          return;
+        }
+        if (qr.existing) this.reconnect(qr.existing, cx);
+        else this.runAddCommand(qr.args, qr.target, qr.command, "__quick_reconnect__", cx, {
+          name: () => qr.record.name, meta: qr.record,
+        });
+      } finally {
+        this.verifying = false;
+        cx.notify();
+      }
+    });
+  }
+
+  dismissQuickReconnect(cx) {
+    this.quickReconnectDismissed = true;
+    delete this.addState.__quick_reconnect__;
+    cx.notify();
   }
 
   async refreshMachines() {
@@ -125,7 +250,11 @@ export class MachineStore {
       if (r.code !== 0) throw new Error((r.stderr || r.stdout || "Couldn't read machines.").trim());
       const list = JSON.parse(r.stdout).machines;
       if (!Array.isArray(list)) throw new Error("Couldn't read machines.");
-      this.added = list.filter((m) => !m.temporary);
+      const next = list.filter((m) => !m.temporary);
+      for (const m of this.added ?? []) {
+        if (!next.some((n) => n.name === m.name && n.target === m.target && n.via === m.via)) delete this.connectedNetworks[m.name];
+      }
+      this.added = next;
       this.loadError = null;
     } catch (e) {
       this.loadError = String(e?.message ?? e);
@@ -153,7 +282,7 @@ export class MachineStore {
     if (os === "Darwin") this.macs[m.name] = { name: m.name, core: core || "~/.local/bin/herdr-core" };
   }
 
-  add(rawTarget, cx, stateKey = null) {
+  add(rawTarget, cx, stateKey = null, meta = null) {
     const checked = validateTarget(rawTarget);
     const key = stateKey ?? (checked.ok ? checked.target : String(rawTarget ?? "").trim());
     if (!checked.ok) {
@@ -166,7 +295,7 @@ export class MachineStore {
     const target = checked.target;
     const args = ["machine", "add", target];
     const cmd = `hc machine add ${shellArg(target)}`;
-    this.runAddCommand(args, target, cmd, key, cx, null);
+    this.runAddCommand(args, target, cmd, key, cx, meta ? { name: () => "", close: () => {}, meta } : null);
   }
 
   /**
@@ -194,12 +323,13 @@ export class MachineStore {
       if (!why) {
         delete this.addState[key];
         this.hooks.clearTyped(target);
-        composer?.close();
+        composer?.close?.();
         this.notice = { ok: true, message: `Connected ${composer?.name() || target}.` };
         await this.refreshMachines();
         await this.checkMac(target);
         cx.notify();
         await this.runProbe();
+        this.recordSuccessfulConnect(target, composer);
       } else {
         if (needsInteractiveAuth(why)) {
           this.pending.set(target, key);
@@ -271,7 +401,14 @@ export class MachineStore {
     const command = `hc ${displayArgs.map(shellArg).join(" ")}`;
     cx.spawn(async (cx) => {
       let removed = Boolean(opts.skipRemove);
+      let reconnected = false;
       try {
+        await this.refreshMachines();
+        const current = this.added.find((m) => m.name === name);
+        if (this.loadError || (removed ? current : !current || current.target !== machine.target ||
+          current.session !== machine.session || current.via !== machine.via || current.state !== machine.state)) {
+          throw new Error("Machine changed or unavailable. Rescan before reconnecting.");
+        }
         if (!removed) {
           const rm = await hc(["machine", "rm", name]);
           if (rm.code !== 0) throw { message: (rm.stderr || rm.stdout || "Could not remove stale entry.").trim() };
@@ -286,6 +423,7 @@ export class MachineStore {
         delete this.failedReconnects[name];
         this.results[name] = { message: `Reconnected ${name}.`, ok: true };
         this.notice = { ok: true, message: `Reconnected ${name}.` };
+        reconnected = true;
       } catch (e) {
         const why = typeof e === "object" && e !== null ? e : { message: String(e) };
         const detail = String(why.message ?? e);
@@ -302,6 +440,19 @@ export class MachineStore {
       }
       await this.refreshMachines();
       cx.notify();
+      if (reconnected) {
+        await this.runProbe();
+        this.recordSuccessfulConnect(machine.target, {
+          name: () => machine.name || "",
+          close: () => {},
+          meta: {
+            name: machine.name || "",
+            session: machine.session || "",
+            via: machine.via ? machine.target : "",
+          },
+        });
+        cx.notify();
+      }
     });
   }
 }

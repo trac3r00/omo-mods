@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { runInNewContext } from "node:vm";
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -47,12 +48,50 @@ type Machine = {
 	logout_linger_user?: string | null;
 };
 
+type NearbyRecord = {
+	version: number;
+	target: string;
+	args: string[];
+	command: string;
+	name: string;
+	hostname: string;
+	host: string;
+	ip: string;
+	user: string;
+	port: string;
+	session: string;
+	install: boolean;
+	useAlias: string | null;
+	networkKind: "local";
+	hostKeys: string[];
+	connectedAt: number;
+};
+
+type NearbyVerdict = {
+	eligible: boolean;
+	status: string;
+	reason: string;
+	record?: NearbyRecord;
+	existing?: Machine | null;
+	mode?: "add" | "reconnect";
+	displayName?: string;
+	network?: { kind: string; label: string; resolvedIp?: string | null };
+	target?: string;
+	args?: string[];
+	command?: string;
+};
+
 type MachineHelpers = {
 	shellArg: (target: string) => string;
 	validateTarget: (raw: string) => { ok: true; target: string } | { ok: false; error: string };
 	validateUser: (raw: string) => { ok: true; user: string } | { ok: false; error: string };
 	validatePort: (raw: string) => { ok: true; port: string } | { ok: false; error: string };
 	buildAddCommand: (spec: Record<string, unknown>) => { ok: true; target: string; args: string[]; command: string } | { ok: false; error: string };
+	isIpAddress: (value: string | null | undefined) => boolean;
+	formatHostIp: (hostname: string | null | undefined, ip: string | null | undefined) => string;
+	parseTargetParts: (rawTarget: string, defaultPort?: string) => { user: string; host: string; port: string };
+	machineDisplayName: (machine: Machine | undefined, net?: { resolvedIp?: string | null; resolvedHostname?: string | null } | null) => string;
+	candidateDisplayName: (candidate: Partial<Candidate>, probe?: Record<string, unknown> | null) => string;
 	isTailscaleHost: (host: string) => boolean;
 	isPrivateHost: (host: string) => boolean;
 	classifyNetwork: (host: string, resolvedIp?: string | null, iface?: string | null, proxyJump?: string | null) => { kind: string; label: string };
@@ -103,10 +142,14 @@ type MachineHelpers = {
 	isRebuilt: (machine: Machine | undefined) => boolean;
 	machineStatus: (machine: Machine | undefined) => { label: string; tone: string; connected: boolean };
 	needsInteractiveAuth: (why: { kind?: string; message?: string } | null) => boolean;
+	buildNearbyRecord: (input: Record<string, unknown>) => NearbyRecord | null;
+	parseLastNearby: (raw: unknown) => NearbyRecord | null;
+	findMatchingMachine: (record: NearbyRecord | null, added: Machine[]) => Machine | null;
+	evaluateLastNearby: (record: NearbyRecord | null, probe: Record<string, unknown> | null, opts?: Record<string, unknown>) => NearbyVerdict;
 };
 
 const helpers = runInNewContext(
-	`${stripModule("omo-machines/machines.js")}\n({ shellArg, validateTarget, validateUser, validatePort, buildAddCommand, isTailscaleHost, isPrivateHost, classifyNetwork, groupCandidatesByNetwork, isExcludedKnownHost, parseKnownHosts, resolveIncludePaths, parseSshConfig, hostTarget, hostSubtitle, isHostAdded, mergeCandidates, evaluateProbe, resolveProxyJumpStatus, dedupeByHostKeys, formatConnectTarget, splitMachines, olderCore, isRebuilt, machineStatus, needsInteractiveAuth })`,
+	`${stripModule("omo-machines/machines.js")}\n({ shellArg, validateTarget, validateUser, validatePort, buildAddCommand, isIpAddress, formatHostIp, parseTargetParts, machineDisplayName, candidateDisplayName, isTailscaleHost, isPrivateHost, classifyNetwork, groupCandidatesByNetwork, isExcludedKnownHost, parseKnownHosts, resolveIncludePaths, parseSshConfig, hostTarget, hostSubtitle, isHostAdded, mergeCandidates, evaluateProbe, resolveProxyJumpStatus, dedupeByHostKeys, formatConnectTarget, splitMachines, olderCore, isRebuilt, machineStatus, needsInteractiveAuth, buildNearbyRecord, parseLastNearby, findMatchingMachine, evaluateLastNearby })`,
 	{},
 ) as MachineHelpers;
 
@@ -127,6 +170,7 @@ function makeFakeHost(opts: {
 	execHandler?: (cmd: string, args: string[], o?: unknown) => Promise<{ code: number; stdout: string; stderr: string }>;
 	probeOutput?: Record<string, unknown> | null;
 	files?: Record<string, string>;
+	storage?: Record<string, string>;
 	layoutMachines?: { name: string | null; layout: string }[];
 	sidebarWidth?: number;
 	coreVersion?: string;
@@ -140,6 +184,7 @@ function makeFakeHost(opts: {
 	const closed: string[] = [];
 	const clipboard: string[] = [];
 	const inputs: FakeInput[] = [];
+	const storage = opts.storage ?? {};
 	let lastId = "";
 	let notified = 0;
 
@@ -171,9 +216,15 @@ function makeFakeHost(opts: {
 		return chain;
 	};
 
+	const pendingSpawns = new Set<Promise<unknown>>();
 	const cx = {
 		spawn: (fn: (c: unknown) => Promise<unknown>) => {
-			void fn(cx).catch(() => {});
+			const p = Promise.resolve()
+				.then(() => fn(cx))
+				.finally(() => {
+					pendingSpawns.delete(p);
+				});
+			pendingSpawns.add(p);
 		},
 		notify: () => {
 			notified++;
@@ -184,6 +235,11 @@ function makeFakeHost(opts: {
 			clipboard.push(text);
 		},
 		timer: { every: () => {}, after: () => {} },
+	};
+	const waitIdle = async () => {
+		while (pendingSpawns.size > 0) {
+			await Promise.all([...pendingSpawns]);
+		}
 	};
 
 	const files = opts.files ?? {};
@@ -248,6 +304,11 @@ function makeFakeHost(opts: {
 		spaces: () => [],
 		agents: () => [],
 		machines: () => opts.layoutMachines ?? [{ name: null, layout: "ready" }],
+		localStorage: {
+			getItem: (k: string) => (k in storage ? storage[k] : null),
+			setItem: (k: string, v: string) => { storage[k] = String(v); },
+			removeItem: (k: string) => { delete storage[k]; },
+		},
 		console,
 	};
 
@@ -270,7 +331,9 @@ function makeFakeHost(opts: {
 		closed,
 		clipboard,
 		inputs,
+		storage,
 		cx,
+		waitIdle,
 		resetRender,
 		get notified() { return notified; },
 		loadChrome() {
@@ -558,6 +621,192 @@ describe("omo-machines pure helpers", () => {
 		expect(helpers.needsInteractiveAuth({ kind: "other", message: "Permission denied (publickey)" })).toBe(true);
 		expect(helpers.needsInteractiveAuth({ kind: "other", message: "Connection refused" })).toBe(false);
 	});
+
+	test("formats hostname (IP) cleanly for configured machines and detected candidates without trusting mismatched IP hostnames", () => {
+		expect(helpers.isIpAddress("192.168.100.84")).toBe(true);
+		expect(helpers.isIpAddress("256.1.1.1")).toBe(false);
+		expect(helpers.isIpAddress("fe80::1")).toBe(true);
+		expect(helpers.isIpAddress("[fe80::1]")).toBe(true);
+		expect(helpers.isIpAddress("imac.local")).toBe(false);
+		expect(helpers.isIpAddress("dead:22")).toBe(false);
+
+		expect(helpers.formatHostIp("chodae-avs-imac", "192.168.100.84")).toBe("chodae-avs-imac (192.168.100.84)");
+		expect(helpers.formatHostIp("192.168.100.84", "192.168.100.84")).toBe("192.168.100.84");
+		expect(helpers.formatHostIp("bob-mini", null)).toBe("bob-mini");
+		expect(helpers.formatHostIp("mac.local", "[fe80::1]")).toBe("mac.local (fe80::1)");
+
+		expect(
+			helpers.machineDisplayName(
+				{ name: "192.168.100.84", host: "chodae-avs-imac", target: "av@192.168.100.84" },
+				{ resolvedIp: "192.168.100.84" },
+			),
+		).toBe("chodae-avs-imac (192.168.100.84)");
+		expect(
+			helpers.machineDisplayName(
+				{ name: "bob-mini", host: "bob-mini", target: "bob@bob-mini" },
+				{ resolvedIp: "100.76.152.116" },
+			),
+		).toBe("bob-mini (100.76.152.116)");
+		expect(
+			helpers.machineDisplayName(
+				{ name: "192.168.100.84", target: "av@192.168.100.84" },
+				{ resolvedIp: "192.168.100.84", resolvedHostname: "studio-imac.local" },
+			),
+		).toBe("studio-imac.local (192.168.100.84)");
+		expect(helpers.machineDisplayName({ name: "192.168.100.84", target: "av@192.168.100.84" }, null)).toBe("192.168.100.84");
+		expect(helpers.machineDisplayName({ name: "stale-box", host: "stale-box", target: "ops@stale-box" }, null)).toBe("stale-box");
+
+		expect(
+			helpers.candidateDisplayName(
+				{ alias: "pve", host: "pve", hostname: "pve", source: "ssh-config" },
+				{ status: "verified", connectable: true, resolvedIp: "100.68.105.19" },
+			),
+		).toBe("pve (100.68.105.19)");
+		expect(
+			helpers.candidateDisplayName(
+				{ alias: "imac", host: "192.168.100.84", hostname: "192.168.100.84", source: "ssh-config" },
+				null,
+			),
+		).toBe("imac (192.168.100.84)");
+		expect(
+			helpers.candidateDisplayName(
+				{ alias: "192.168.100.208", host: "192.168.100.208", hostname: "192.168.100.208", source: "known-hosts" },
+				{ status: "verified", connectable: true, resolvedIp: "192.168.100.208", resolvedHostname: "studio-imac.local" },
+			),
+		).toBe("studio-imac.local (192.168.100.208)");
+		expect(
+			helpers.candidateDisplayName(
+				{ alias: "192.168.100.208", host: "192.168.100.208", hostname: "192.168.100.208", source: "known-hosts" },
+				{ status: "mismatch", connectable: false, resolvedIp: "192.168.100.208", resolvedHostname: "studio-imac.local" },
+			),
+		).toBe("192.168.100.208");
+		expect(
+			helpers.candidateDisplayName(
+				{ alias: "192.168.100.208", host: "192.168.100.208", hostname: "192.168.100.208", source: "known-hosts" },
+				{ status: "unverified", connectable: false, resolvedIp: "192.168.100.208", resolvedHostname: "studio-imac.local" },
+			),
+		).toBe("192.168.100.208");
+	});
+
+	test("buildNearbyRecord and evaluateLastNearby enforce local network, verified host key identity, and reject IP reuse", () => {
+		const homeKey = "ssh-ed25519 AAAA_HOME_IMAC";
+		const cafeKey = "ssh-ed25519 AAAA_CAFE_PRINTER";
+
+		expect(
+			helpers.buildNearbyRecord({
+				target: "bob@bob-mini",
+				host: "100.76.152.116",
+				ip: "100.76.152.116",
+				network: { kind: "vpn", label: "Tailscale / VPN" },
+				hostKeys: [homeKey],
+			}),
+		).toBeNull();
+		expect(
+			helpers.buildNearbyRecord({
+				target: "av@192.168.100.84",
+				host: "192.168.100.84",
+				ip: "192.168.100.84",
+				network: { kind: "local", label: "Local / LAN" },
+				hostKeys: [],
+			}),
+		).toBeNull();
+		expect(
+			helpers.buildNearbyRecord({
+				target: "ssh -p 2222 box",
+				name: "box",
+				host: "192.168.100.84",
+				via: "ssh -p 2222 box",
+				network: { kind: "local", label: "Local / LAN" },
+				hostKeys: [homeKey],
+			}),
+		).toBeNull();
+
+		const saved = helpers.buildNearbyRecord({
+			target: "av@192.168.100.84",
+			name: "church-imac",
+			hostname: "chodae-avs-imac",
+			host: "192.168.100.84",
+			ip: "192.168.100.84",
+			user: "av",
+			port: "22",
+			session: "work",
+			network: { kind: "local", label: "Local / LAN" },
+			hostKeys: [homeKey],
+			connectedAt: 1766188800000,
+		})!;
+		expect(saved).not.toBeNull();
+		expect(saved.command).toBe("hc machine add av@192.168.100.84 --name church-imac --session work");
+		expect(helpers.parseLastNearby(JSON.stringify(saved))).toEqual(saved);
+		expect(helpers.parseLastNearby("{bad json")).toBeNull();
+
+		const ok = helpers.evaluateLastNearby(saved, {
+			liveKeys: [homeKey],
+			resolvedIp: "192.168.100.84",
+			iface: "en0",
+			network: { kind: "local", label: "Local / LAN" },
+		});
+		expect(ok).toMatchObject({
+			eligible: true,
+			status: "verified",
+			mode: "add",
+			displayName: "church-imac (192.168.100.84)",
+			target: "av@192.168.100.84",
+			command: "hc machine add av@192.168.100.84 --name church-imac --session work",
+		});
+
+		const reconnectMode = helpers.evaluateLastNearby(
+			saved,
+			{ liveKeys: [homeKey], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+			{ added: [{ name: "church-imac", target: "av@192.168.100.84", state: "unreachable" }] },
+		);
+		expect(reconnectMode).toMatchObject({ eligible: true, mode: "reconnect" });
+
+		expect(
+			helpers.evaluateLastNearby(
+				saved,
+				{ liveKeys: [homeKey], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+				{ added: [{ name: "church-imac", target: "av@192.168.100.84", state: "connected" }] },
+			),
+		).toMatchObject({ eligible: false, status: "already-connected" });
+
+		const knownWithCafe = helpers.parseKnownHosts(`192.168.100.84 ${cafeKey}\n`).entries;
+		expect(
+			helpers.evaluateLastNearby(
+				saved,
+				{ liveKeys: [cafeKey], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+				{ knownEntries: knownWithCafe },
+			),
+		).toMatchObject({ eligible: false, status: "mismatch" });
+
+		const knownRevoked = helpers.parseKnownHosts(`@revoked 192.168.100.84 ${homeKey}\n`).entries;
+		expect(
+			helpers.evaluateLastNearby(
+				saved,
+				{ liveKeys: [homeKey], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+				{ knownEntries: knownRevoked },
+			),
+		).toMatchObject({ eligible: false, status: "mismatch" });
+
+		expect(
+			helpers.evaluateLastNearby(saved, {
+				liveKeys: [homeKey],
+				resolvedIp: "192.168.100.84",
+				iface: "wg0",
+				network: { kind: "vpn", label: "Tailscale / VPN" },
+			}),
+		).toMatchObject({ eligible: false, status: "wrong-network" });
+
+		expect(helpers.evaluateLastNearby(saved, null)).toMatchObject({ eligible: false, status: "pending" });
+		expect(
+			helpers.evaluateLastNearby(saved, { liveKeys: [], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } }),
+		).toMatchObject({ eligible: false, status: "unreachable" });
+		expect(
+			helpers.evaluateLastNearby(
+				{ ...saved, hostKeys: [] },
+				{ liveKeys: [homeKey], resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+			),
+		).toMatchObject({ eligible: false, status: "unverified" });
+	});
 });
 
 describe("omo-chrome sidebar footer", () => {
@@ -594,6 +843,103 @@ describe("omo-chrome sidebar footer", () => {
 });
 
 describe("omo-machines dialog view", () => {
+	const target = "ops@10.0.0.1";
+	const key = "ssh-ed25519 HOME";
+	const saved = helpers.buildNearbyRecord({ target, name: "desk", hostKeys: [key], session: "work" });
+	const nearby = { liveKeys: [key], resolvedIp: "10.0.0.1", iface: "en0" };
+
+	test("quick reconnect refuses conflicting labels, accounts, sessions and routes", () => {
+		for (const conflict of [
+			{ target: "ops@10.0.0.2" }, { target: "OPS@10.0.0.1" }, { target: "10.0.0.1" },
+			{ target, via: true }, { target, session: "other" }, { target: "ops@10.0.0.1:2222" },
+		]) {
+			const added = [{ name: "desk", state: "unreachable", ...conflict }];
+			expect(helpers.evaluateLastNearby(saved, nearby, { added }).eligible).toBe(false);
+		}
+	});
+
+	test("saved route must agree with the target and verification must include live keys", () => {
+		expect(helpers.parseLastNearby({ ...saved, target: "old-alias" })).toBeNull();
+		expect(helpers.evaluateLastNearby(saved, { status: "verified", verifiedSavedKey: true }).eligible).toBe(false);
+	});
+
+	test("custom IPv6 targets retain their final hextet and explicit port", () => {
+		expect(helpers.buildAddCommand({ user: "ops", host: "fd00::123", port: "2222" })).toMatchObject({ target: "ops@[fd00::123]:2222" });
+	});
+
+	test.each(["device", "inventory", "scan"])("rechecks a changed %s before removing a configured machine", async (change) => {
+		let changed = false;
+		const actions: string[][] = [];
+		const h = makeFakeHost({
+			storage: { "omo-machines.lastNearby": JSON.stringify(saved) },
+			hcHandler: async (args) => {
+				if (args[1] !== "ls") actions.push(args);
+				const machines = [{ name: "desk", target, session: "work", state: "unreachable" }];
+				return { code: changed && change === "inventory" ? 1 : 0, stdout: JSON.stringify({ machines }), stderr: "" };
+			},
+			execHandler: async () => ({
+				code: changed && change === "scan" ? 1 : 0, stderr: "",
+				stdout: JSON.stringify({ lastNearbyProbe: changed && change === "device" ? { ...nearby, liveKeys: ["ssh-ed25519 OTHER"] } : nearby }),
+			}),
+		});
+		const dialog = h.loadMachines();
+		await h.waitIdle();
+		dialog.render();
+		const click = h.clicks.get("om-quick-reconnect");
+		expect(click).toBeDefined();
+		changed = true;
+		click?.({}, h.cx);
+		await h.waitIdle();
+		expect(actions).toEqual([]);
+		h.resetRender();
+		dialog.render();
+		expect(h.clicks.has("om-quick-reconnect")).toBe(false);
+	});
+
+	test("a failed scan does not advertise history as detected or offer one-click connection", async () => {
+		const h = makeFakeHost({
+			files: { "/Users/tester/.ssh/known_hosts": `10.0.0.2 ${key}` },
+			machinesList: [{ name: "10.0.0.1", target, state: "unreachable" }],
+			probeOutput: null,
+		});
+		const dialog = h.loadMachines();
+		await h.waitIdle();
+		dialog.render();
+		expect(h.clicks.has("om-add-10.0.0.2")).toBe(false);
+		expect(h.drawn).not.toContain("10.0.0.2");
+		h.clicks.get("om-toggle-other")?.({}, h.cx);
+		h.resetRender();
+		dialog.render();
+		expect(h.clicks.has("om-custom-10.0.0.2")).toBe(true);
+		expect(h.clicks.has("om-add-10.0.0.2")).toBe(false);
+	});
+
+	test("a mismatched-only list can reveal the blocked row without enabling connection", async () => {
+		const h = makeFakeHost({
+			files: { "/Users/tester/.ssh/known_hosts": `10.0.0.2 ${key}` },
+			probeOutput: { results: { "kh:10.0.0.2:22": { status: "mismatch", connectable: false } } },
+		});
+		const dialog = h.loadMachines();
+		await h.waitIdle();
+		dialog.render();
+		h.clicks.get("om-toggle-other")?.({}, h.cx);
+		h.resetRender();
+		dialog.render();
+		expect(h.drawn).toContain("key mismatch");
+		expect(h.clicks.has("om-add-10.0.0.2")).toBe(false);
+		expect(h.clicks.has("om-custom-10.0.0.2")).toBe(false);
+	});
+
+	test("opening the dialog does not seed a remembered identity from a passive scan", async () => {
+		const h = makeFakeHost({
+			machinesList: [{ name: "desk", target, state: "connected" }],
+			probeOutput: { connectedNetworks: { desk: { kind: "local", resolvedIp: "10.0.0.1", hostKeys: [key] } } },
+		});
+		h.loadMachines();
+		await h.waitIdle();
+		expect(h.storage["omo-machines.lastNearby"]).toBeUndefined();
+	});
+
 	test("shows verified detected machines only, hides mismatched site IP, and prompts for user on known_hosts entries without defaulting to bop", async () => {
 		const calls: string[][] = [];
 		const h = makeFakeHost({
@@ -631,7 +977,8 @@ describe("omo-machines dialog view", () => {
 		expect(h.drawn).toContain("Local / LAN");
 		expect(h.drawn).toContain("Tailscale / VPN");
 		expect(h.drawn).toContain("VPN");
-		expect(h.drawn).toContain("pve");
+		expect(h.drawn).toContain("bob-mini (100.76.152.116)");
+		expect(h.drawn).toContain("pve (100.68.105.19)");
 		expect(h.drawn).toContain("192.168.100.208");
 		expect(h.drawn).not.toContain("nas");
 		expect(h.drawn).toContain("1 mismatched hidden");
@@ -641,12 +988,12 @@ describe("omo-machines dialog view", () => {
 		h.resetRender();
 		view.render();
 		expect(h.drawn).toContain("192.168.100.208");
-		expect(h.drawn).not.toContain("pve");
+		expect(h.drawn).not.toContain("pve (100.68.105.19)");
 
 		h.clicks.get("om-net-vpn")?.({}, h.cx);
 		h.resetRender();
 		view.render();
-		expect(h.drawn).toContain("pve");
+		expect(h.drawn).toContain("pve (100.68.105.19)");
 		expect(h.drawn).not.toContain("192.168.100.208");
 
 		h.clicks.get("om-net-all")?.({}, h.cx);
@@ -875,5 +1222,424 @@ describe("omo-machines dialog view", () => {
 		h.resetRender();
 		view.render();
 		expect(h.drawn.some((s) => s.includes("Target cannot start with '-'"))).toBe(true);
+	});
+
+	test("displays hostname (IP) for connected IP-named and detected reverse-resolved hosts, and filters by hostname or IP", async () => {
+		const h = makeFakeHost({
+			machinesList: [
+				{ name: "192.168.100.84", host: "chodae-avs-imac", target: "av@192.168.100.84", state: "connected", version: "0.1.23" },
+				{ name: "bob-mini", host: "bob-mini", target: "bob@bob-mini", state: "connected", version: "0.1.23" },
+			],
+			files: {
+				"/Users/tester/.ssh/config": "Host pve\n  HostName pve\n  User root\n",
+				"/Users/tester/.ssh/known_hosts": "192.168.100.208 ssh-ed25519 AAAA_208\n",
+			},
+			probeOutput: {
+				results: {
+					"cfg:pve": { status: "verified", connectable: true, reason: "Host key verified", resolvedIp: "100.68.105.19", network: { kind: "vpn", label: "Tailscale / VPN" } },
+					"kh:192.168.100.208:22": {
+						status: "verified",
+						connectable: true,
+						reason: "Host key verified",
+						resolvedIp: "192.168.100.208",
+						resolvedHostname: "studio-imac.local",
+						network: { kind: "local", label: "Local / LAN" },
+					},
+				},
+				connectedNetworks: {
+					"192.168.100.84": { kind: "local", label: "Local / LAN", resolvedIp: "192.168.100.84", hostKeys: ["ssh-ed25519 AAAA_84"] },
+					"bob-mini": { kind: "vpn", label: "Tailscale / VPN", resolvedIp: "100.76.152.116", hostKeys: ["ssh-ed25519 AAAA_BOB"] },
+				},
+				hiddenConnectedIds: [],
+				dedupedIds: [],
+			},
+		});
+		const view = h.loadMachines();
+		await flush();
+		await flush();
+		await flush();
+		h.resetRender();
+		view.render();
+
+		expect(h.drawn).toContain("chodae-avs-imac (192.168.100.84)");
+		expect(h.drawn).toContain("bob-mini (100.76.152.116)");
+		expect(h.drawn).toContain("pve (100.68.105.19)");
+		expect(h.drawn).toContain("studio-imac.local (192.168.100.208)");
+
+		const filterInput = h.inputs[0]!;
+		filterInput.set_value("100.76.152.116");
+		filterInput.emit("change", h.cx);
+		h.resetRender();
+		view.render();
+		expect(h.drawn).toContain("bob-mini (100.76.152.116)");
+		expect(h.drawn).not.toContain("chodae-avs-imac (192.168.100.84)");
+
+		filterInput.set_value("studio-imac");
+		filterInput.emit("change", h.cx);
+		h.resetRender();
+		view.render();
+		expect(h.drawn).toContain("studio-imac.local (192.168.100.208)");
+		expect(h.drawn).not.toContain("pve (100.68.105.19)");
+	});
+
+	test("records last successful nearby machine, never auto-connects on reopen, and allows explicit quick reconnect when verified on LAN", async () => {
+		const storage: Record<string, string> = {};
+		const homeKey = "ssh-ed25519 AAAA_HOME_IMAC";
+		const vpnKey = "ssh-ed25519 AAAA_VPN_PVE";
+		let machines: Machine[] = [];
+		const calls1: string[][] = [];
+
+		const h1 = makeFakeHost({
+			storage,
+			files: {
+				"/Users/tester/.ssh/config": "Host pve\n  HostName pve\n  User root\n",
+				"/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\npve ${vpnKey}\n`,
+			},
+			hcHandler: async (args) => {
+				calls1.push(args);
+				if (args[1] === "ls") return { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
+				if (args[1] === "add" && args[2] === "av@192.168.100.84") {
+					machines = [...machines, { name: "church-imac", host: "chodae-avs-imac", target: "av@192.168.100.84", session: "work", state: "connected" }];
+				}
+				if (args[1] === "add" && args[2] === "pve") {
+					machines = [...machines, { name: "pve", host: "pve", target: "pve", state: "connected" }];
+				}
+				return { code: 0, stdout: "{}", stderr: "" };
+			},
+			execHandler: async (_cmd, args) => {
+				if (args[0]?.endsWith("probe.mjs")) {
+					return {
+						code: 0,
+						stdout: JSON.stringify({
+							results: {
+								"cfg:pve": { status: "verified", connectable: true, reason: "Verified", resolvedIp: "100.68.105.19", network: { kind: "vpn", label: "Tailscale / VPN" } },
+								"kh:192.168.100.84:22": { status: "verified", connectable: true, reason: "Verified", resolvedIp: "192.168.100.84", network: { kind: "local", label: "Local / LAN" } },
+							},
+							connectedNetworks: {
+								"church-imac": { kind: "local", label: "Local / LAN", resolvedIp: "192.168.100.84", hostKeys: [homeKey] },
+								pve: { kind: "vpn", label: "Tailscale / VPN", resolvedIp: "100.68.105.19", hostKeys: [vpnKey] },
+							},
+							hiddenConnectedIds: [],
+							dedupedIds: [],
+						}),
+						stderr: "",
+					};
+				}
+				return { code: 1, stdout: "", stderr: "" };
+			},
+		});
+		const v1 = h1.loadMachines();
+		await h1.waitIdle();
+		h1.resetRender();
+		v1.render();
+
+		h1.clicks.get("om-add-192.168.100.84")?.({}, h1.cx);
+		h1.resetRender();
+		v1.render();
+		h1.inputs[3]!.set_value("av");
+		h1.inputs[3]!.emit("change", h1.cx);
+		h1.inputs[6]!.set_value("church-imac");
+		h1.inputs[6]!.emit("change", h1.cx);
+		h1.inputs[7]!.set_value("work");
+		h1.inputs[7]!.emit("change", h1.cx);
+		h1.clicks.get("om-custom-submit")?.({}, h1.cx);
+		await h1.waitIdle();
+
+		const savedAfterLan = helpers.parseLastNearby(storage["omo-machines.lastNearby"]);
+		expect(savedAfterLan).toMatchObject({
+			target: "av@192.168.100.84",
+			name: "church-imac",
+			hostname: "chodae-avs-imac",
+			host: "192.168.100.84",
+			ip: "192.168.100.84",
+			user: "av",
+			session: "work",
+			networkKind: "local",
+			hostKeys: [homeKey],
+		});
+
+		h1.resetRender();
+		v1.render();
+		h1.clicks.get("om-add-pve")?.({}, h1.cx);
+		await h1.waitIdle();
+		expect(helpers.parseLastNearby(storage["omo-machines.lastNearby"])?.target).toBe("av@192.168.100.84");
+
+		const calls2: string[][] = [];
+		const probePayloads: Record<string, unknown>[] = [];
+		let machines2: Machine[] = [];
+		const h2 = makeFakeHost({
+			storage,
+			files: {
+				"/Users/tester/.ssh/config": "",
+				"/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\n`,
+			},
+			hcHandler: async (args) => {
+				calls2.push(args);
+				if (args[1] === "ls") return { code: 0, stdout: JSON.stringify({ machines: machines2 }), stderr: "" };
+				if (args[1] === "add") {
+					machines2 = [{ name: "church-imac", host: "chodae-avs-imac", target: "av@192.168.100.84", session: "work", state: "connected" }];
+				}
+				return { code: 0, stdout: "{}", stderr: "" };
+			},
+			execHandler: async (_cmd, args) => {
+				if (args[0]?.endsWith("probe.mjs")) {
+					probePayloads.push(JSON.parse(args[1] ?? "{}"));
+					return {
+						code: 0,
+						stdout: JSON.stringify({
+							results: {
+								"kh:192.168.100.84:22": {
+									status: "verified",
+									connectable: true,
+									reason: "Host key verified",
+									resolvedIp: "192.168.100.84",
+									network: { kind: "local", label: "Local / LAN" },
+								},
+							},
+							connectedNetworks: {},
+							lastNearbyProbe: {
+								status: "verified",
+								connectable: true,
+								reason: "Host key verified",
+								verifiedSavedKey: true,
+								liveKeys: [homeKey],
+								revokedKeys: [],
+								knownExpectedKeys: [homeKey],
+								resolvedIp: "192.168.100.84",
+								resolvedHostname: "chodae-avs-imac.local",
+								iface: "en0",
+								network: { kind: "local", label: "Local / LAN" },
+							},
+							hiddenConnectedIds: [],
+							dedupedIds: [],
+						}),
+						stderr: "",
+					};
+				}
+				return { code: 1, stdout: "", stderr: "" };
+			},
+		});
+		const v2 = h2.loadMachines();
+		await h2.waitIdle();
+		h2.resetRender();
+		v2.render();
+
+		expect(calls2.some((c) => c[1] === "add")).toBe(false);
+		expect(probePayloads[0]?.lastNearby).toMatchObject({ host: "192.168.100.84", port: "22", hostKeys: [homeKey] });
+		expect(h2.drawn).toContain("Last nearby");
+		expect(h2.drawn).toContain("church-imac (192.168.100.84)");
+		expect(h2.drawn).toContain("Quick reconnect");
+		expect(h2.tooltips["om-quick-reconnect"]).toBe("hc machine add av@192.168.100.84 --name church-imac --session work");
+
+		h2.clicks.get("om-quick-reconnect-custom")?.({}, h2.cx);
+		h2.resetRender();
+		v2.render();
+		expect(h2.inputs[3]!.value()).toBe("av");
+		expect(h2.inputs[4]!.value()).toBe("192.168.100.84");
+		expect(h2.inputs[6]!.value()).toBe("church-imac");
+		expect(h2.inputs[7]!.value()).toBe("work");
+		h2.clicks.get("om-custom-close")?.({}, h2.cx);
+
+		h2.resetRender();
+		v2.render();
+		h2.clicks.get("om-quick-reconnect")?.({}, h2.cx);
+		await h2.waitIdle();
+		expect(calls2).toContainEqual(["machine", "add", "av@192.168.100.84", "--name", "church-imac", "--session", "work", "--json"]);
+		h2.resetRender();
+		v2.render();
+		expect(h2.drawn).not.toContain("Quick reconnect");
+
+		const calls3: string[][] = [];
+		const h3 = makeFakeHost({
+			storage,
+			files: { "/Users/tester/.ssh/config": "", "/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\n` },
+			hcHandler: async (args) => {
+				calls3.push(args);
+				if (args[1] === "ls") return { code: 0, stdout: JSON.stringify({ machines: [] }), stderr: "" };
+				return { code: 0, stdout: "{}", stderr: "" };
+			},
+			probeOutput: {
+				results: {},
+				connectedNetworks: {},
+				lastNearbyProbe: {
+					status: "verified",
+					connectable: true,
+					reason: "Host key verified",
+					verifiedSavedKey: true,
+					liveKeys: [homeKey],
+					revokedKeys: [],
+					knownExpectedKeys: [homeKey],
+					resolvedIp: "192.168.100.84",
+					resolvedHostname: null,
+					iface: "en0",
+					network: { kind: "local", label: "Local / LAN" },
+				},
+				hiddenConnectedIds: [],
+				dedupedIds: [],
+			},
+		});
+		const v3 = h3.loadMachines();
+		await h3.waitIdle();
+		h3.resetRender();
+		v3.render();
+		expect(h3.drawn).toContain("Quick reconnect");
+		h3.clicks.get("om-quick-reconnect-dismiss")?.({}, h3.cx);
+		h3.resetRender();
+		v3.render();
+		expect(h3.drawn).not.toContain("Quick reconnect");
+		expect(calls3.some((c) => c[1] === "add")).toBe(false);
+	});
+
+	test("blocks quick reconnect and refuses trust on IP reuse, wrong network, or probe failure", async () => {
+		const homeKey = "ssh-ed25519 AAAA_HOME_IMAC";
+		const cafeKey = "ssh-ed25519 AAAA_CAFE_HOST";
+		const saved = helpers.buildNearbyRecord({
+			target: "av@192.168.100.84",
+			name: "church-imac",
+			hostname: "chodae-avs-imac",
+			host: "192.168.100.84",
+			ip: "192.168.100.84",
+			user: "av",
+			port: "22",
+			network: { kind: "local", label: "Local / LAN" },
+			hostKeys: [homeKey],
+		})!;
+		const baseStorage = () => ({ "omo-machines.lastNearby": JSON.stringify(saved) });
+
+		const callsMismatch: string[][] = [];
+		const hMismatch = makeFakeHost({
+			storage: baseStorage(),
+			files: { "/Users/tester/.ssh/config": "", "/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\n` },
+			hcHandler: async (args) => {
+				callsMismatch.push(args);
+				if (args[1] === "ls") return { code: 0, stdout: JSON.stringify({ machines: [] }), stderr: "" };
+				return { code: 0, stdout: "{}", stderr: "" };
+			},
+			probeOutput: {
+				results: {
+					"kh:192.168.100.84:22": {
+						status: "mismatch",
+						connectable: false,
+						reason: "Different host key (other network/site)",
+						resolvedIp: "192.168.100.84",
+						network: { kind: "local", label: "Local / LAN" },
+					},
+				},
+				connectedNetworks: {},
+				lastNearbyProbe: {
+					status: "mismatch",
+					connectable: false,
+					reason: "Different host key (other network/site)",
+					verifiedSavedKey: false,
+					liveKeys: [cafeKey],
+					revokedKeys: [],
+					knownExpectedKeys: [homeKey],
+					resolvedIp: "192.168.100.84",
+					resolvedHostname: null,
+					iface: "en0",
+					network: { kind: "local", label: "Local / LAN" },
+				},
+				hiddenConnectedIds: [],
+				dedupedIds: [],
+			},
+		});
+		const vMismatch = hMismatch.loadMachines();
+		await flush();
+		await flush();
+		await flush();
+		hMismatch.resetRender();
+		vMismatch.render();
+		expect(hMismatch.drawn).not.toContain("Quick reconnect");
+		expect(hMismatch.drawn).not.toContain("church-imac (192.168.100.84)");
+		expect(hMismatch.drawn).not.toContain("chodae-avs-imac (192.168.100.84)");
+		expect(hMismatch.drawn).toContain("1 mismatched hidden");
+		expect(callsMismatch.some((c) => c[1] === "add")).toBe(false);
+		vMismatch.store.quickReconnect(hMismatch.cx);
+		await flush();
+		expect(callsMismatch.some((c) => c[1] === "add")).toBe(false);
+		expect(vMismatch.store.notice).toMatchObject({ ok: false });
+
+		const hVpn = makeFakeHost({
+			storage: baseStorage(),
+			files: { "/Users/tester/.ssh/config": "", "/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\n` },
+			probeOutput: {
+				results: {},
+				connectedNetworks: {},
+				lastNearbyProbe: {
+					status: "verified",
+					connectable: false,
+					reason: "Host key verified",
+					verifiedSavedKey: true,
+					liveKeys: [homeKey],
+					revokedKeys: [],
+					knownExpectedKeys: [homeKey],
+					resolvedIp: "192.168.100.84",
+					resolvedHostname: null,
+					iface: "wg0",
+					network: { kind: "vpn", label: "Tailscale / VPN" },
+				},
+				hiddenConnectedIds: [],
+				dedupedIds: [],
+			},
+		});
+		const vVpn = hVpn.loadMachines();
+		await flush();
+		await flush();
+		await flush();
+		hVpn.resetRender();
+		vVpn.render();
+		expect(hVpn.drawn).not.toContain("Quick reconnect");
+
+		const hFail = makeFakeHost({
+			storage: baseStorage(),
+			files: { "/Users/tester/.ssh/config": "", "/Users/tester/.ssh/known_hosts": `192.168.100.84 ${homeKey}\n` },
+			probeOutput: null,
+		});
+		const vFail = hFail.loadMachines();
+		await flush();
+		await flush();
+		await flush();
+		hFail.resetRender();
+		vFail.render();
+		expect(hFail.drawn).not.toContain("Quick reconnect");
+	});
+
+	test("probe.mjs fails closed on unreachable lastNearby and emits structured lastNearbyProbe contract", async () => {
+		const payload = {
+			home: "/fixture",
+			connected: [{ name: "10.0.0.2", host: "10.0.0.3", target: "user@10.0.0.1" }],
+			lastNearby: { host: "10.0.0.1", port: "22", hostKeys: ["ssh-ed25519 HOME"] },
+		};
+		const destinations: string[] = [];
+		let stdout = "", stderr = "";
+		const proc = {
+			argv: ["bun", "fixture", JSON.stringify(payload)],
+			stdout: { write(text: string) { stdout += text; } },
+			stderr: { write(text: string) { stderr += text; } },
+			exit(code: number) { throw new Error(`Probe exited ${code}: ${stderr}`); },
+		};
+		const net = {
+			isIP,
+			createConnection({ host }: { host: string }) {
+				destinations.push(host);
+				return {
+					setTimeout() {},
+					once(event: string, fn: () => void) { if (event === "error") fn(); },
+					destroy() {},
+				};
+			},
+		};
+		await runInNewContext(`${stripModule("omo-machines/machines.js")}\n${stripModule("omo-machines/probe.mjs")}`, {
+			net, process: proc, readFileSync: () => "",
+		});
+		expect(stderr).toBe("");
+		expect(JSON.parse(stdout).lastNearbyProbe).toMatchObject({
+			status: "unreachable",
+			connectable: false,
+			verifiedSavedKey: false,
+			liveKeys: [],
+			resolvedHostname: null,
+		});
+		expect(destinations).toEqual(["10.0.0.1"]);
 	});
 });

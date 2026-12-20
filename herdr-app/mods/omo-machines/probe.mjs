@@ -6,10 +6,12 @@ import {
   classifyNetwork,
   dedupeByHostKeys,
   evaluateProbe,
+  isIpAddress,
   isPrivateHost,
   mergeCandidates,
   parseKnownHosts,
   parseSshConfig,
+  parseTargetParts,
   resolveProxyJumpStatus,
 } from "./machines.js";
 
@@ -80,6 +82,24 @@ async function resolveIp(host) {
   }
 }
 
+async function resolveHostname(ip) {
+  if (!ip || !net.isIP(ip)) return null;
+  try {
+    const names = await Promise.race([
+      dns.reverse(ip),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 400)),
+    ]);
+    const first = Array.isArray(names)
+      ? names
+          .map((n) => String(n ?? "").trim().replace(/\.$/, ""))
+          .find((n) => n && !net.isIP(n) && !/\.in-addr\.arpa$|\.ip6\.arpa$/i.test(n))
+      : null;
+    return first || null;
+  } catch {
+    return null;
+  }
+}
+
 async function routeInterface(ip) {
   if (!ip || !net.isIP(ip)) return null;
   if (process.platform === "darwin") {
@@ -133,20 +153,9 @@ async function mapPool(items, concurrency, fn) {
   return results;
 }
 
-function parseHostPort(raw, defaultPort = "22") {
-  const s = String(raw ?? "").trim();
-  const at = s.lastIndexOf("@");
-  const rest = at >= 0 ? s.slice(at + 1) : s;
-  const bracketed = rest.match(/^\[(.+)\]:(\d+)$/);
-  if (bracketed) return { host: bracketed[1], port: bracketed[2] };
-  if (rest.startsWith("[") && rest.endsWith("]")) return { host: rest.slice(1, -1), port: defaultPort };
-  const singleColon = rest.indexOf(":") === rest.lastIndexOf(":") ? rest.match(/^([^:]+):(\d+)$/) : null;
-  return singleColon ? { host: singleColon[1], port: singleColon[2] } : { host: rest, port: defaultPort };
-}
-
 function resolveJumpSpec(proxyJump, sshByAlias) {
   const first = String(proxyJump ?? "").split(",")[0].trim();
-  const parsed = parseHostPort(first, "22");
+  const parsed = parseTargetParts(first);
   const entry = sshByAlias.get(parsed.host.toLowerCase());
   return {
     alias: parsed.host,
@@ -179,6 +188,13 @@ async function main() {
 
   const knownText = knownHostsPath ? (safeRead(knownHostsPath) ?? "") : "";
   const { entries: knownEntries, hashedCount } = parseKnownHosts(knownText);
+  const knownHostnameByKey = new Map();
+  for (const rec of knownEntries.values()) {
+    if (!rec.host || isIpAddress(rec.host)) continue;
+    for (const k of rec.keys) {
+      if (!knownHostnameByKey.has(k)) knownHostnameByKey.set(k, rec.host);
+    }
+  }
 
   const cfgText = sshConfigPath ? safeRead(sshConfigPath) : null;
   const sshHosts = await parseSshConfig(cfgText, async (p) => safeRead(p), expandGlobPosix, homeDir);
@@ -213,11 +229,27 @@ async function main() {
 
   const connectedTargets = [];
   for (const m of connected) {
-    const parsed = parseHostPort(m.target, "22");
-    const hostsToCheck = [...new Set([parsed.host, m.name, m.host].filter(Boolean))];
-    for (const h of hostsToCheck) {
-      connectedTargets.push({ name: m.name, host: h, port: parsed.port });
-      addTarget(h, parsed.port);
+    if (m.via || !m.target) continue;
+    const parsed = parseTargetParts(m.target);
+    const aliasEntry = sshByAlias.get(parsed.host.toLowerCase());
+    if (aliasEntry?.proxyJump) continue;
+    const resolvedHost = aliasEntry?.hostname || parsed.host;
+    const resolvedPort = parsed.port !== "22" ? parsed.port : String(aliasEntry?.port || "22");
+    connectedTargets.push({ name: m.name, host: resolvedHost, port: resolvedPort, alias: parsed.host });
+    addTarget(resolvedHost, resolvedPort);
+  }
+
+  const lastNearby = payload.lastNearby && typeof payload.lastNearby === "object" && payload.lastNearby.host ? payload.lastNearby : null;
+  let lastNearbyTarget = null;
+  if (lastNearby) {
+    const aliasName = lastNearby.useAlias ? String(lastNearby.useAlias).toLowerCase() : null;
+    const aliasEntry = sshByAlias.get(aliasName || String(lastNearby.host).toLowerCase());
+    const probeHost = String(aliasEntry?.hostname || lastNearby.host).trim();
+    const probePort = String(lastNearby.port || aliasEntry?.port || "22");
+    if (probeHost && !aliasEntry?.proxyJump && (!aliasName || (aliasEntry &&
+      String(aliasEntry.port || "22") === probePort && (aliasEntry.user || "") === lastNearby.user))) {
+      lastNearbyTarget = { host: probeHost, port: probePort };
+      addTarget(probeHost, probePort);
     }
   }
 
@@ -225,6 +257,7 @@ async function main() {
   const liveByTarget = new Map();
   const ipByHost = new Map();
   const ifaceByIp = new Map();
+  const hostnameByIp = new Map();
 
   await mapPool(targetList, CONCURRENCY, async ([key, t]) => {
     const hostKey = t.host.toLowerCase();
@@ -239,6 +272,9 @@ async function main() {
     liveByTarget.set(key, keys);
     if (ip && isPrivateHost(ip) && !ifaceByIp.has(ip)) {
       ifaceByIp.set(ip, await routeInterface(ip));
+    }
+    if (ip && keys.length > 0 && !hostnameByIp.has(ip)) {
+      hostnameByIp.set(ip, await resolveHostname(ip));
     }
   });
 
@@ -264,18 +300,32 @@ async function main() {
     return { expected, revoked };
   };
 
+  const verifiedHostnameFor = (liveKeys, ip) => {
+    for (const k of liveKeys ?? []) {
+      const khName = knownHostnameByKey.get(k);
+      if (khName) return khName;
+    }
+    return ip ? (hostnameByIp.get(ip) ?? null) : null;
+  };
+
   const connectedKeys = new Set();
-  const connectedNetworks = {};
+  const connectedNetworks = Object.create(null);
   for (const ct of connectedTargets) {
     const key = `${ct.host.toLowerCase()}:${ct.port}`;
-    for (const k of liveByTarget.get(key) ?? []) connectedKeys.add(k);
-    const rec = knownEntries.get(key);
-    if (rec) for (const k of rec.keys) connectedKeys.add(k);
-    if (!connectedNetworks[ct.name]) {
-      const ip = ipByHost.get(ct.host.toLowerCase()) ?? null;
-      const iface = ip ? (ifaceByIp.get(ip) ?? null) : null;
-      connectedNetworks[ct.name] = { ...classifyNetwork(ct.host, ip, iface, null), resolvedIp: ip };
-    }
+    /** @type {string[]} */
+    const liveKeys = liveByTarget.get(key) ?? [];
+    const ip = ipByHost.get(ct.host.toLowerCase()) ?? null;
+    const iface = ip ? (ifaceByIp.get(ip) ?? null) : null;
+    const { expected, revoked } = await collectExpectedForNames([ct.host, ct.alias], ct.port);
+    const verified = evaluateProbe(ct, liveKeys, expected, revoked, ip).status === "verified";
+    const hostKeys = verified ? liveKeys.filter((k) => expected.has(k)) : [];
+    for (const k of hostKeys) connectedKeys.add(k);
+    connectedNetworks[ct.name] = {
+      ...classifyNetwork(ct.host, ip, iface, null),
+      resolvedIp: ip,
+      resolvedHostname: verified ? verifiedHostnameFor(hostKeys, ip) : null,
+      hostKeys,
+    };
   }
 
   const probeById = {};
@@ -290,7 +340,8 @@ async function main() {
     const { expected, revoked } = await collectExpectedForNames(lookupNames, c.port);
     const verdict = evaluateProbe(c, liveKeys, expected, revoked, ip);
     const network = classifyNetwork(c.host, ip, iface, null);
-    const result = { ...verdict, liveKeys, resolvedIp: ip, iface, network };
+    const resolvedHostname = verdict.connectable ? verifiedHostnameFor(liveKeys, ip) : null;
+    const result = { ...verdict, liveKeys, resolvedIp: ip, resolvedHostname, iface, network };
     probeById[c.id] = result;
     for (const n of lookupNames) probeByAlias[n.toLowerCase()] = result;
   });
@@ -307,8 +358,35 @@ async function main() {
     }
     const verdict = resolveProxyJumpStatus(c, jumpProbe);
     const network = classifyNetwork(c.host, null, null, c.proxyJump);
-    probeById[c.id] = { ...verdict, liveKeys: [], resolvedIp: null, iface: null, network };
+    probeById[c.id] = { ...verdict, liveKeys: [], resolvedIp: null, resolvedHostname: null, iface: null, network };
   });
+
+  let lastNearbyProbe = null;
+  if (lastNearby && lastNearbyTarget) {
+    const key = `${lastNearbyTarget.host.toLowerCase()}:${lastNearbyTarget.port}`;
+    const liveKeys = liveByTarget.get(key) ?? [];
+    const ip = ipByHost.get(lastNearbyTarget.host.toLowerCase()) ?? null;
+    const iface = ip ? (ifaceByIp.get(ip) ?? null) : null;
+    const network = classifyNetwork(lastNearbyTarget.host, ip, iface, null);
+    const lookupNames = [...new Set([lastNearbyTarget.host, lastNearby.host, lastNearby.ip, ip, lastNearby.useAlias].filter(Boolean))];
+    const { expected, revoked } = await collectExpectedForNames(lookupNames, lastNearbyTarget.port);
+    const savedKeys = Array.isArray(lastNearby.hostKeys) ? lastNearby.hostKeys.filter(Boolean) : [];
+    const savedVerdict = evaluateProbe({ host: lastNearbyTarget.host }, liveKeys, savedKeys, revoked, ip);
+    const verifiedSavedKey = savedKeys.length > 0 && savedVerdict.status === "verified";
+    lastNearbyProbe = {
+      status: savedVerdict.status,
+      connectable: verifiedSavedKey && network.kind === "local",
+      reason: savedVerdict.reason,
+      verifiedSavedKey,
+      liveKeys,
+      revokedKeys: [...revoked],
+      knownExpectedKeys: [...expected],
+      resolvedIp: ip,
+      resolvedHostname: verifiedSavedKey ? verifiedHostnameFor(liveKeys, ip) : null,
+      iface,
+      network,
+    };
+  }
 
   const { hiddenConnectedIds, dedupedIds } = dedupeByHostKeys(candidates, probeById, connectedKeys);
 
@@ -320,6 +398,7 @@ async function main() {
       reason: r.reason,
       keyCount: r.liveKeys?.length ?? 0,
       resolvedIp: r.resolvedIp ?? null,
+      resolvedHostname: r.resolvedHostname ?? null,
       iface: r.iface ?? null,
       network: r.network,
     };
@@ -330,6 +409,7 @@ async function main() {
       scannedAt: Date.now(),
       results,
       connectedNetworks,
+      lastNearbyProbe,
       hiddenConnectedIds: [...hiddenConnectedIds],
       dedupedIds: [...dedupedIds],
     }),

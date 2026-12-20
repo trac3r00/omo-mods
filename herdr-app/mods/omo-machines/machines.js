@@ -64,18 +64,15 @@ export function buildAddCommand(spec = {}) {
 
     if (sameAsAlias) {
       target = String(spec.useAlias);
-    } else if (checkedHost.target.includes("@") && !checkedUser.user) {
-      target =
-        checkedPort.port !== "22" && !/:\d+$/.test(checkedHost.target)
-          ? `${checkedHost.target}:${checkedPort.port}`
-          : checkedHost.target;
+      if (!validateTarget(target).ok) return { ok: false, error: "Invalid SSH alias." };
     } else {
-      const hostPart = checkedHost.target.includes("@")
-        ? checkedHost.target.slice(checkedHost.target.lastIndexOf("@") + 1)
-        : checkedHost.target;
-      const cleanHost = hostPart.replace(/:\d+$/, "");
-      const withUser = checkedUser.user ? `${checkedUser.user}@${cleanHost}` : cleanHost;
-      target = checkedPort.port !== "22" ? `${withUser}:${checkedPort.port}` : withUser;
+      const parts = parseTargetParts(checkedHost.target);
+      const user = checkedUser.user || parts.user;
+      const port = validatePort(checkedPort.port === "22" ? parts.port : checkedPort.port);
+      if (!port.ok) return port;
+      if (!validateTarget(parts.host).ok || !validateUser(user).ok) return { ok: false, error: "Invalid SSH target." };
+      const host = parts.host.includes(":") && port.port !== "22" ? `[${parts.host}]` : parts.host;
+      target = `${user ? `${user}@` : ""}${host}${port.port === "22" ? "" : `:${port.port}`}`;
     }
     args.push(target);
     if (name) args.push("--name", name);
@@ -316,6 +313,86 @@ export async function parseSshConfig(text, readFile, expandGlob, homeDir) {
   return hosts.map(({ _hostDefBlock, ...rest }) => rest);
 }
 
+export function isIpAddress(value) {
+  const s = String(value ?? "").trim().replace(/^\[|\]$/g, "");
+  if (!s) return false;
+  const v4 = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) return v4.slice(1).every((o) => Number(o) <= 255);
+  return (s.match(/:/g)?.length ?? 0) >= 2 && /^[0-9a-f:.]+$/i.test(s);
+}
+
+export function formatHostIp(hostname, ip) {
+  const rawName = String(hostname ?? "").trim();
+  const rawIp = String(ip ?? "").trim().replace(/^\[|\]$/g, "");
+  const cleanIp = isIpAddress(rawIp) ? rawIp : "";
+  if (!rawName || isIpAddress(rawName)) {
+    return cleanIp || rawName;
+  }
+  if (!cleanIp || norm(rawName) === norm(cleanIp)) {
+    return rawName;
+  }
+  return `${rawName} (${cleanIp})`;
+}
+
+export function parseTargetParts(rawTarget, defaultPort = "22") {
+  const s = String(rawTarget ?? "").trim();
+  if (!s) return { user: "", host: "", port: String(defaultPort || "22") };
+  const at = s.lastIndexOf("@");
+  const user = at >= 0 ? s.slice(0, at) : "";
+  const rest = at >= 0 ? s.slice(at + 1) : s;
+  const bracketed = rest.match(/^\[(.+)\]:(\d+)$/);
+  if (bracketed) return { user, host: bracketed[1], port: bracketed[2] };
+  if (rest.startsWith("[") && rest.endsWith("]")) return { user, host: rest.slice(1, -1), port: String(defaultPort || "22") };
+  const singleColon = rest.indexOf(":") === rest.lastIndexOf(":") ? rest.match(/^([^:]+):(\d+)$/) : null;
+  if (singleColon) return { user, host: singleColon[1], port: singleColon[2] };
+  return { user, host: rest, port: String(defaultPort || "22") };
+}
+
+export function machineDisplayName(machine, net = null) {
+  const name = String(machine?.name ?? "").trim();
+  const host = String(machine?.host ?? "").trim();
+  const parsed = parseTargetParts(machine?.target, "22");
+  const ip =
+    (isIpAddress(net?.resolvedIp) ? net.resolvedIp : null) ||
+    (isIpAddress(parsed.host) ? parsed.host : null) ||
+    (isIpAddress(host) ? host : null) ||
+    (isIpAddress(name) ? name : null);
+  const resolvedHost = String(net?.resolvedHostname ?? "").trim();
+  const label =
+    (name && !isIpAddress(name) ? name : null) ||
+    (host && !isIpAddress(host) ? host : null) ||
+    (resolvedHost && !isIpAddress(resolvedHost) ? resolvedHost : null) ||
+    (parsed.host && !isIpAddress(parsed.host) ? parsed.host : null) ||
+    name ||
+    host ||
+    ip ||
+    "";
+  return formatHostIp(label, ip);
+}
+
+export function candidateDisplayName(candidate, probe = null) {
+  const alias = String(candidate?.alias ?? "").trim();
+  const host = String(candidate?.host ?? "").trim();
+  const hostname = String(candidate?.hostname ?? "").trim();
+  const trustedProbe = Boolean(probe?.connectable && probe?.status !== "mismatch" && probe?.status !== "unverified");
+  const resolvedIp = isIpAddress(probe?.resolvedIp) ? probe.resolvedIp : null;
+  const staticIp = isIpAddress(host) ? host : isIpAddress(hostname) ? hostname : isIpAddress(alias) ? alias : null;
+  const ip = resolvedIp || staticIp;
+  const resolvedHostname =
+    trustedProbe && probe?.resolvedHostname && !isIpAddress(probe.resolvedHostname)
+      ? String(probe.resolvedHostname).trim()
+      : "";
+  const label =
+    (alias && !isIpAddress(alias) ? alias : null) ||
+    (resolvedHostname || null) ||
+    (hostname && !isIpAddress(hostname) ? hostname : null) ||
+    (host && !isIpAddress(host) ? host : null) ||
+    alias ||
+    ip ||
+    "";
+  return formatHostIp(label, ip);
+}
+
 export function hostTarget(h) {
   if (!h) return "";
   const host = h.hostname || (h.user || (h.port && h.port !== "22") ? h.alias : "");
@@ -332,20 +409,6 @@ export function hostSubtitle(h) {
 
 const norm = (v) => String(v ?? "").trim().toLowerCase();
 
-function parseMachineTarget(target) {
-  const raw = String(target ?? "").trim();
-  if (!raw) return { user: "", host: "", port: "" };
-  const at = raw.lastIndexOf("@");
-  const user = at >= 0 ? raw.slice(0, at) : "";
-  const rest = at >= 0 ? raw.slice(at + 1) : raw;
-  const portMatch = rest.match(/^(.+):(\d+)$/);
-  return {
-    user: norm(user),
-    host: norm(portMatch ? portMatch[1] : rest),
-    port: portMatch ? portMatch[2] : "",
-  };
-}
-
 export function isHostAdded(h, added) {
   const alias = norm(h?.alias);
   const aliases = (h?.aliases ?? []).map(norm);
@@ -359,13 +422,12 @@ export function isHostAdded(h, added) {
     const mName = norm(m.name);
     const mTarget = norm(m.target);
     const mHost = norm(m.host);
-    const mp = parseMachineTarget(m.target);
+    const mp = parseTargetParts(mTarget);
 
     if (hUser && mp.user && hUser !== mp.user) continue;
-    if (hPort && mp.port && hPort !== mp.port) continue;
-
     if (alias && (mTarget === alias || mName === alias || mHost === alias)) return true;
     if (aliases.some((a) => a && (mTarget === a || mName === a))) return true;
+    if ((hPort || "22") !== mp.port) continue;
     if (formatted && mTarget === formatted) return true;
     if (!hUser && !mp.user && plainHost && (mTarget === plainHost || mName === plainHost)) return true;
     if (plainHost && mp.host === plainHost && (!hUser || !mp.user || hUser === mp.user) && (hPort || "22") === (mp.port || "22")) {
@@ -426,6 +488,7 @@ export function mergeCandidates(sshHosts, knownEntries, added = []) {
   return candidates;
 }
 
+/** @param {Iterable<string>} revokedKeys */
 export function evaluateProbe(candidate, liveKeys, expectedKeys, revokedKeys = [], resolvedIp = null) {
   const live = [...new Set(liveKeys ?? [])].filter(Boolean);
   if (live.length === 0) {
@@ -564,26 +627,12 @@ export function splitMachines(added, sshHosts, query = "", opts = {}) {
 
   const knownEntries = opts.knownEntries ?? null;
   const probeResults = opts.probeResults ?? null;
+  const connectedNetworks = opts.connectedNetworks ?? null;
   const hiddenConnectedIds = opts.hiddenConnectedIds ?? new Set();
   const dedupedIds = opts.dedupedIds ?? new Set();
   const netFilter = opts.netFilter ?? "all";
 
-  const rawCandidates = knownEntries
-    ? mergeCandidates(sshHosts, knownEntries, live)
-    : (sshHosts ?? [])
-        .filter((h) => !isHostAdded(h, live))
-        .map((h) => ({
-          id: `cfg:${h.alias}`,
-          alias: h.alias,
-          aliases: h.aliases ?? [],
-          host: h.hostname || h.alias,
-          hostname: h.hostname ?? null,
-          user: h.user ?? null,
-          port: h.port ? String(h.port) : "22",
-          proxyJump: h.proxyJump ?? null,
-          source: "ssh-config",
-          hasExplicitUser: Boolean(h.user),
-        }));
+  const rawCandidates = mergeCandidates(sshHosts, knownEntries, live);
 
   const visibleCandidates = rawCandidates
     .filter((c) => !hiddenConnectedIds.has(c.id) && !dedupedIds.has(c.id))
@@ -602,9 +651,22 @@ export function splitMachines(added, sshHosts, query = "", opts = {}) {
     if (!q) return true;
     const p = probeResults?.[c.id];
     const net = candidateNetwork(c, p);
-    return [c.alias, ...(c.aliases ?? []), c.user, c.host, c.hostname, c.port, c.proxyJump, hostTarget(c), net.label, net.kind, p?.resolvedIp].some((v) =>
-      norm(v).includes(q),
-    );
+    const trustedHost = p?.connectable && p?.status !== "mismatch" && p?.status !== "unverified" ? p?.resolvedHostname : null;
+    return [
+      c.alias,
+      ...(c.aliases ?? []),
+      c.user,
+      c.host,
+      c.hostname,
+      c.port,
+      c.proxyJump,
+      hostTarget(c),
+      candidateDisplayName(c, p),
+      net.label,
+      net.kind,
+      p?.resolvedIp,
+      trustedHost,
+    ].some((v) => norm(v).includes(q));
   };
 
   const matchesNet = (c) => {
@@ -613,20 +675,24 @@ export function splitMachines(added, sshHosts, query = "", opts = {}) {
   };
 
   const configured = q
-    ? sortedConfigured.filter((m) =>
-        [m.name, m.target, m.host, m.state, m.version].some((v) => norm(v).includes(q)),
-      )
+    ? sortedConfigured.filter((m) => {
+        const net = connectedNetworks?.[m.name] ?? null;
+        return [
+          m.name,
+          m.target,
+          m.host,
+          m.state,
+          m.version,
+          machineDisplayName(m, net),
+          net?.resolvedIp,
+          net?.resolvedHostname,
+        ].some((v) => norm(v).includes(q));
+      })
     : sortedConfigured;
 
-  const detectedAll = probeResults
-    ? visibleCandidates.filter((c) => Boolean(probeResults[c.id]?.connectable))
-    : visibleCandidates;
-  const otherAll = probeResults
-    ? visibleCandidates.filter((c) => !probeResults[c.id]?.connectable && probeResults[c.id]?.status !== "mismatch")
-    : [];
-  const mismatchedAll = probeResults
-    ? visibleCandidates.filter((c) => probeResults[c.id]?.status === "mismatch")
-    : [];
+  const detectedAll = visibleCandidates.filter((c) => probeResults?.[c.id]?.connectable);
+  const otherAll = visibleCandidates.filter((c) => !probeResults?.[c.id]?.connectable && probeResults?.[c.id]?.status !== "mismatch");
+  const mismatchedAll = visibleCandidates.filter((c) => probeResults?.[c.id]?.status === "mismatch");
 
   const byNetwork = { local: 0, vpn: 0, jump: 0, remote: 0 };
   for (const c of detectedAll) {
@@ -687,4 +753,190 @@ export function needsInteractiveAuth(why) {
     ["hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why?.kind) ||
     /password|passphrase|host key|permission denied|login/i.test(why?.message ?? "")
   );
+}
+
+export function buildNearbyRecord(input = {}) {
+  if (!input || input.via || input.proxyJump) return null;
+  const keys = input.hostKeys;
+  if (!Array.isArray(keys)) return null;
+  const hostKeys = [...new Set(keys.filter((k) => typeof k === "string" && k.trim()))];
+  if (hostKeys.length === 0) return null;
+
+  const rawTarget = String(input.target ?? "").trim();
+  const parsed = parseTargetParts(rawTarget, input.port || "22");
+  const useAlias = input.useAlias ? String(input.useAlias).trim() : null;
+  const host = String(input.host || parsed.host || "").trim();
+  if (!host) return null;
+
+  const user = String(input.user ?? parsed.user ?? "").trim();
+  const portCheck = validatePort(input.port ?? parsed.port ?? "22");
+  if (!portCheck.ok) return null;
+  const port = portCheck.port;
+  const name = String(input.name ?? "").trim();
+  const session = String(input.session ?? "").trim();
+  const install = Boolean(input.install);
+
+  const ip =
+    (isIpAddress(input.ip) ? String(input.ip).trim().replace(/^\[|\]$/g, "") : null) ||
+    (isIpAddress(input.network?.resolvedIp) ? String(input.network.resolvedIp).trim().replace(/^\[|\]$/g, "") : null) ||
+    (isIpAddress(host) ? host.replace(/^\[|\]$/g, "") : null);
+
+  const network = input.network?.kind
+    ? input.network
+    : classifyNetwork(host, ip, input.iface ?? null, input.proxyJump ?? null);
+  if (network.kind !== "local") return null;
+
+  const built = buildAddCommand({
+    useAlias,
+    origHost: useAlias ? host : "",
+    origUser: useAlias ? user : "",
+    origPort: useAlias ? port : "22",
+    host,
+    user,
+    port,
+    name,
+    session,
+    install,
+  });
+  if (!built.ok || (rawTarget && built.target !== rawTarget)) return null;
+
+  const rawHostname = String(input.hostname ?? "").trim();
+  const hostname =
+    (rawHostname && !isIpAddress(rawHostname) ? rawHostname : "") ||
+    (name && !isIpAddress(name) ? name : "") ||
+    (useAlias && !isIpAddress(useAlias) ? useAlias : "") ||
+    (!isIpAddress(host) ? host : "");
+
+  return {
+    version: 1,
+    target: built.target,
+    args: built.args,
+    command: built.command,
+    name,
+    hostname,
+    host,
+    ip: ip ?? "",
+    user,
+    port,
+    session,
+    install,
+    useAlias,
+    networkKind: "local",
+    hostKeys,
+    connectedAt: Number.isFinite(input.connectedAt) ? input.connectedAt : Date.now(),
+  };
+}
+
+export function parseLastNearby(raw) {
+  if (!raw) return null;
+  let obj = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (obj?.version !== 1 || obj.networkKind !== "local" || !obj.host || !validateTarget(obj.target).ok) return null;
+  return buildNearbyRecord({ ...obj, network: null, install: obj.install === true });
+}
+
+export function findMatchingMachine(record, added) {
+  if (!record) return null;
+  const matches = (added ?? []).filter((m) => !m.temporary && !m.via && m.target === record.target &&
+    (!record.name || m.name === record.name) && (!m.session || m.session === record.session));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function evaluateLastNearby(record, probe, opts = {}) {
+  if (!record) {
+    return { eligible: false, status: "none", reason: "No last nearby machine recorded" };
+  }
+  if (record.networkKind !== "local") {
+    return { eligible: false, status: "wrong-network", reason: "Last machine was not on Local / LAN" };
+  }
+  const savedKeys = [...new Set((record.hostKeys ?? []).map((k) => String(k ?? "").trim()).filter(Boolean))];
+  if (savedKeys.length === 0) {
+    return { eligible: false, status: "unverified", reason: "No verified host key recorded for last nearby machine" };
+  }
+
+  const added = opts.added ?? [];
+  const existing = findMatchingMachine(record, added);
+  for (const m of added) {
+    if (!existing && !m.temporary && (m.target === record.target || (record.name && m.name === record.name))) {
+      return { eligible: false, status: "conflict", reason: "The configured machine has changed" };
+    }
+  }
+  if (existing) {
+    const st = machineStatus(existing);
+    if (st.connected) {
+      return { eligible: false, status: "already-connected", reason: "Already connected", existing };
+    }
+    if (st.tone === "working") {
+      return { eligible: false, status: "connecting", reason: "Already connecting", existing };
+    }
+  }
+
+  const connectedLiveKeys = opts.connectedLiveKeys instanceof Set ? opts.connectedLiveKeys : new Set(opts.connectedLiveKeys ?? []);
+  if (savedKeys.some((k) => connectedLiveKeys.has(k))) {
+    return { eligible: false, status: "already-connected", reason: "Already connected" };
+  }
+
+  if (!probe) {
+    return { eligible: false, status: "pending", reason: "Waiting for local reachability and host key verification" };
+  }
+
+  const ip =
+    (isIpAddress(probe.resolvedIp) ? String(probe.resolvedIp).trim().replace(/^\[|\]$/g, "") : null) ||
+    (isIpAddress(record.host) ? record.host.replace(/^\[|\]$/g, "") : null);
+  const network = probe.network?.kind
+    ? { ...probe.network, resolvedIp: ip ?? probe.network.resolvedIp ?? null }
+    : { ...classifyNetwork(record.host, ip, probe.iface ?? null, null), resolvedIp: ip };
+  if (network.kind !== "local") {
+    return { eligible: false, status: "wrong-network", reason: `Host is on ${network.label}, not Local / LAN`, network };
+  }
+
+  const revoked = new Set(probe.revokedKeys ?? []);
+  const knownExpected = new Set(probe.knownExpectedKeys ?? []);
+  if (opts.knownEntries instanceof Map) {
+    const port = String(record.port || "22");
+    for (const lookup of [record.host, ip, record.useAlias].filter(Boolean)) {
+      const rec = opts.knownEntries.get(`${norm(lookup)}:${port}`);
+      if (!rec) continue;
+      for (const k of rec.keys ?? []) knownExpected.add(k);
+      for (const k of rec.revoked ?? []) revoked.add(k);
+    }
+  }
+
+  if (!Array.isArray(probe.liveKeys) || probe.connectable === false || probe.verifiedSavedKey === false) {
+    return { eligible: false, status: probe.status || "unverified", reason: probe.reason || "Host key could not be verified", network };
+  }
+  for (const expected of [savedKeys, ...(knownExpected.size ? [knownExpected] : [])]) {
+    const verdict = evaluateProbe(record, probe.liveKeys, expected, revoked, ip);
+    if (verdict.status !== "verified") return { eligible: false, status: verdict.status, reason: verdict.reason, network };
+  }
+
+  const resolvedHostname =
+    probe.resolvedHostname && !isIpAddress(probe.resolvedHostname) ? String(probe.resolvedHostname).trim() : "";
+  const bestLabel =
+    (record.name && !isIpAddress(record.name) ? record.name : null) ||
+    (record.hostname && !isIpAddress(record.hostname) ? record.hostname : null) ||
+    (resolvedHostname || null) ||
+    (record.useAlias && !isIpAddress(record.useAlias) ? record.useAlias : null) ||
+    record.host;
+  const bestIp = ip || (isIpAddress(record.ip) ? record.ip : null);
+
+  return {
+    eligible: true,
+    status: "verified",
+    reason: "Host key verified on Local / LAN",
+    record,
+    existing: existing ?? null,
+    mode: existing ? "reconnect" : "add",
+    displayName: formatHostIp(bestLabel, bestIp),
+    network,
+    target: record.target,
+    args: record.args,
+    command: record.command,
+  };
 }
