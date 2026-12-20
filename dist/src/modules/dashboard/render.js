@@ -21,13 +21,6 @@ export function progressBar(done, total, width) {
     const filled = Math.round((done / total) * width);
     return `${c.ok("▰".repeat(filled))}${c.faint("▱".repeat(width - filled))}`;
 }
-function tokensOf(task) {
-    const u = task.view?.usage;
-    const fromLog = u && u.turns > 0 ? u.input + u.cacheRead + u.cacheWrite + u.output : undefined;
-    const total = fromLog ?? task.stats?.totalTokens;
-    const cost = u && u.costUsd > 0 ? u.costUsd : task.stats?.costUsd;
-    return { ...(total === undefined ? {} : { total }), ...(cost === undefined ? {} : { cost }) };
-}
 function elapsed(task, now) {
     return task.state === "running" || task.state === "queued" ? formatDuration(now - (task.startedAt ?? task.updatedAt)) : `${formatDuration(now - task.updatedAt)} ago`;
 }
@@ -49,15 +42,9 @@ function jobAge(job, now) {
 const JOB_KINDS = { monitor: "watch", background: "background", eval: "eval cell", dag: "DAG run" };
 export function fit(lines, width, height) {
     const out = [];
-    if (height >= 0) {
-        const count = Math.min(lines.length, height);
-        for (let i = 0; i < count; i++)
-            out.push(fitLine(lines[i], width));
-    }
-    else {
-        for (const line of lines.slice(0, height))
-            out.push(fitLine(line, width));
-    }
+    const count = height >= 0 ? Math.min(lines.length, height) : lines.slice(0, height).length;
+    for (let i = 0; i < count; i++)
+        out.push(fitLine(lines[i], width));
     if (out.length < height) {
         const blank = " ".repeat(width);
         while (out.length < height)
@@ -65,39 +52,40 @@ export function fit(lines, width, height) {
     }
     return out;
 }
-function wrap(text, width, maxLines) {
-    const out = [];
+function appendReply(lines, text, width) {
+    const limit = lines.length + 6;
     for (const raw of text.split("\n")) {
-        let rest = raw.replace(/\s+$/, "");
-        if (!rest.trim())
-            continue;
-        while (rest.length > width) {
-            const cut = rest.lastIndexOf(" ", width);
+        let rest = raw.trimEnd();
+        while (rest) {
+            if (lines.length === limit) {
+                lines[limit - 1] = `${String(lines[limit - 1]).slice(0, width + 1)}…`;
+                return;
+            }
+            const cut = rest.length > width ? rest.lastIndexOf(" ", width) : width;
             const at = cut > width / 2 ? cut : width;
-            out.push(rest.slice(0, at));
+            lines.push(`  ${rest.slice(0, at)}`);
             rest = rest.slice(at).trimStart();
         }
-        out.push(rest);
     }
-    return out.length > maxLines ? [...out.slice(0, maxLines - 1), `${(out[maxLines - 1] ?? "").slice(0, Math.max(0, width - 1))}…`] : out;
 }
 function feedLines(feed, width, frame) {
     const lines = [];
     const inner = Math.max(10, width - 4);
     feed.forEach((item, index) => {
         if (item.kind === "text") {
-            for (const line of wrap(item.text, inner, 6))
-                lines.push(`  ${line}`);
+            appendReply(lines, item.text, inner);
         }
         else if (item.kind === "user") {
-            lines.push(truncateToWidth(`  ${c.accent("↳")} ${c.accent(item.text)}`, width));
+            lines.push(() => truncateToWidth(`  ${c.accent("↳")} ${c.accent(item.text)}`, width));
         }
         else {
-            const icon = item.status === "running" ? c.teal(SPINNER[frame % SPINNER.length] ?? "▸") : item.status === "error" ? c.bad("✗") : c.ok("✓");
-            lines.push(truncateToWidth(`  ${icon} ${c.teal(item.name)} ${c.dim(item.preview)}`, width));
-            const latest = index === feed.length - 1;
-            if (item.result && (item.status === "error" || latest))
-                lines.push(truncateToWidth(`      ${item.status === "error" ? c.bad(item.result) : c.faint(item.result)}`, width));
+            lines.push(() => {
+                const icon = item.status === "running" ? c.teal(SPINNER[frame % SPINNER.length] ?? "▸") : item.status === "error" ? c.bad("✗") : c.ok("✓");
+                return truncateToWidth(`  ${icon} ${c.teal(item.name)} ${c.dim(item.preview)}`, width);
+            });
+            const result = item.result;
+            if (result && (item.status === "error" || index === feed.length - 1))
+                lines.push(() => truncateToWidth(`      ${item.status === "error" ? c.bad(result) : c.faint(result)}`, width));
         }
     });
     return lines;
@@ -122,12 +110,14 @@ export function renderAgentPane(input, width, height, frame = 0) {
     if (!task)
         return { lines: finish([` ${c.accent("◆")} ${c.bold("Subagent")}`, "", c.dim(" waiting for the next subagent of this session…")]), maxScroll: 0 };
     const u = task.view?.usage;
-    const { total, cost } = tokensOf(task);
+    const label = agentLabel(task);
+    const total = u && u.turns > 0 ? u.input + u.cacheRead + u.cacheWrite + u.output : task.stats?.totalTokens;
+    const cost = u && u.costUsd > 0 ? u.costUsd : task.stats?.costUsd;
     const hit = u ? hitRate(u) : undefined;
     const ctx = task.live?.contextPercent !== undefined ? `ctx ${Math.round(task.live.contextPercent)}%` : u?.contextTokens !== undefined ? `ctx ${formatTokens(u.contextTokens)}` : "";
     const header = [
-        spread(` ${taskIcon(task.state, frame)} ${c.bold(task.summary || agentLabel(task))}`, `${c.dim(`${task.state} · ${elapsed(task, input.now)}`)} `, width),
-        truncateToWidth(` ${c.dim([agentLabel(task) === task.summary ? "" : agentLabel(task), task.category, task.model ?? u?.model].filter(Boolean).join(" · "))}  ${[
+        spread(` ${taskIcon(task.state, frame)} ${c.bold(task.summary || label)}`, `${c.dim(`${task.state} · ${elapsed(task, input.now)}`)} `, width),
+        truncateToWidth(` ${c.dim([label === task.summary ? "" : label, task.category, task.model ?? u?.model].filter(Boolean).join(" · "))}  ${[
             total === undefined ? "" : `${formatTokens(total)} tok`,
             cost === undefined ? "" : formatMoney(cost),
             hit === undefined ? "" : hitColor(hit, `hit ${percent(hit)}`),
@@ -145,7 +135,7 @@ export function renderAgentPane(input, width, height, frame = 0) {
     const scroll = Math.min(input.scroll, maxScroll);
     const rule = scroll > 0 ? spread(c.faint("─".repeat(3)), c.warn(` ↑ ${scroll} lines back · G live `), width) : c.faint("─".repeat(width));
     const body = feed.length === 0 ? [c.dim(task.view ? "  no output yet" : "  its session log is not available yet")] : feed.slice(Math.max(0, feed.length - rows - scroll), feed.length - scroll);
-    return { lines: finish([...header, rule, ...body]), maxScroll };
+    return { lines: finish([...header, rule, ...body.map(line => typeof line === "string" ? line : line())]), maxScroll };
 }
 const clockTime = (at, seconds = true) => new Date(at).toTimeString().slice(0, seconds ? 8 : 5);
 /** A background job's tab: what it runs and watches for, whether it is still live, and what it reported to OmO. */

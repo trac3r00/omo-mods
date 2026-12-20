@@ -16,10 +16,27 @@ import { readJobs } from "../src/modules/dashboard/jobs.ts";
 import { Hub } from "../src/hub/hub.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { Screen } from "../src/shared/screen.ts";
+import { renderAgentPane } from "../src/modules/dashboard/render.ts";
 
 const NOW = Date.parse("2026-10-01T04:00:00Z");
 const box = useTempDir("ui-dashboard-");
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+
+test("agent scroll counts six rows per reply and marks only actual overflow", () => {
+	const view = emptyView();
+	const task = { id: "w", name: "worker", summary: "work", state: "running" as const, updatedAt: NOW, depth: 1, sessions: [], view };
+	const pane = (scroll: number) => renderAgentPane({ task, now: NOW, scroll }, 20, 10);
+	const reply = "a\nb\nc\nd\ne\n1234567890123456";
+	view.feed.push({ kind: "text", text: `${reply}\n  \n` });
+	expect(pane(0).lines[8]).toBe("  1234567890123456  ");
+	view.feed[0] = { kind: "text", text: `${reply}\n\nlast` };
+	view.feed.push({ kind: "text", text: "next" });
+	expect(pane(0).maxScroll).toBe(1);
+	expect(pane(0).lines[8]?.trim()).toBe("next");
+	expect(pane(99).lines[8]).toBe("  123456789012345…  ");
+	view.feed[0] = { kind: "text", text: `a\nb\nc\nd\ne\n${"x".repeat(1000)}` };
+	expect(pane(1).lines[8]).toBe(`  ${"x".repeat(15)}…  `);
+});
 const message = (value: unknown) => ({ type: "message", message: value });
 const strip = (lines: readonly string[]) => lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 
