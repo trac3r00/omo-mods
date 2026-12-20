@@ -1,11 +1,10 @@
-// Run one public workload per process: TZ=UTC bun bench/runtime.ts activity|dashboard|settings|usage
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderActivity } from "../src/modules/activity/render.ts";
-import { fit } from "../src/modules/dashboard/render.ts";
+import { fit as fitLines } from "../src/modules/dashboard/render.ts";
 import { Ledger } from "../src/modules/usage/ledger.ts";
 import { color } from "../src/shared/ansi.ts";
 import { parseJsonc } from "../src/shared/data.ts";
@@ -40,7 +39,7 @@ switch (process.argv[2]) {
 	}
 	case "dashboard": {
 		const rows = Array.from({ length: 32 }, (_, i) => color.teal(`  ${i}  `) + color.bold(summaries[i % summaries.length]!));
-		measure(960, i => fit(rows, i % 2 ? 44 : 72, 30));
+		measure(960, i => fitLines(rows, i % 2 ? 44 : 72, 30));
 		break;
 	}
 	case "settings": {

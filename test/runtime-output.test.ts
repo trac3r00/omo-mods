@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fit } from "../src/modules/dashboard/render.ts";
+import { fit as fitLines } from "../src/modules/dashboard/render.ts";
 import { truncateToWidth, visibleWidth } from "../src/shared/ansi.ts";
 import { parseJsonc } from "../src/shared/data.ts";
 
@@ -9,7 +9,7 @@ test("clipping resets styles before the ellipsis without leaking them to the nex
 	expect(truncateToWidth(styled, 6)).toBe(styled);
 	expect(truncateToWidth(styled, 4)).toBe("\x1b[32mabc\x1b[0m…");
 	expect(truncateToWidth("aa\x1b[1mbb\x1b[0mCC", 3)).toBe("aa\x1b[1m\x1b[0m…");
-	expect(fit([styled, "a界bcd", "ok"], 3, 4)).toEqual(["\x1b[32mab\x1b[0m…", "a… ", "ok ", "   "]);
+	expect(fitLines([styled, "a界bcd", "ok"], 3, 4)).toEqual(["\x1b[32mab\x1b[0m…", "a… ", "ok ", "   "]);
 });
 
 test("clipping never spends the ellipsis cell on half a character", () => {
