@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectDoctor } from "../src/modules/doctor.ts";
@@ -23,6 +23,11 @@ test("status never suggests going back to an older OmO, and a scoped recipe read
 	const native = report({ repair: "pristine", repairScope: "account-management", nativeRouting: true });
 	expect(native).not.toContain("account-routing repairs are not covered");
 	expect(native).toContain("account routing runs through OmO's own account order");
+	for (const [repair, repairDetail] of [["recovery-needed", "stop OmO; run repair recover"], ["unsupported", "Invalid repair journal"]] as const) {
+		const failure = report({ repair, repairDetail });
+		expect(failure).toContain(repairDetail);
+		expect(failure).not.toContain("stock OmO remains usable");
+	}
 });
 import { updateExtension } from "../src/modules/update.ts";
 
@@ -101,6 +106,36 @@ test.each([
 	expect(report.extension.registered).toBe(packages);
 	expect(report.latest).toEqual({ version: "0.4.2", registry: "fixture", newer: true });
 	expect(report.omo).toMatchObject({ engine: "2026.10.10-6", tested: true, repair: state, repairScope: scope, accountRouting: scope === "account-management" ? "unsupported" : state });
+	expect(report.omo).toMatchObject({ reviewed: true });
+});
+
+test("doctor checks the same installation through a link even when the next lookup would differ", async () => {
+	const f = fixture();
+	const link = join(f.root, "linked-engine");
+	symlinkSync(f.engine, link, "dir");
+	const bin = join(f.engine, "../../omo-ai/bin");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "omo.js"), "");
+	let next = link;
+	const report = await collectDoctor({
+		...f, engineRoot: () => next,
+		repair: (engineRoot) => {
+			next = join(f.root, "missing");
+			return { engineRoot, state: "patched", scope: "account-routing", changed: 0, detail: "" };
+		},
+	});
+	expect(report.status.omo).toMatchObject({ version: "5.1.24", reviewed: true });
+	expect(report.checks.find((check) => check.id === "path:omo-bin")?.ok).toBe(true);
+});
+
+test("doctor reports a missing engine once instead of probing every contract", async () => {
+	const f = fixture();
+	const missing = join(f.root, "absent");
+	const report = await collectDoctor({ ...f, engineRoot: () => missing,
+		repair: (engineRoot) => ({ engineRoot, state: "unsupported", changed: 0, detail: "" }),
+	});
+	expect(report.status.omo).toMatchObject({ error: expect.stringContaining(missing) });
+	expect(report.checks).toEqual([]);
 });
 
 test("status contains corrupt registration and missing engine errors", async () => {

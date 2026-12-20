@@ -51,19 +51,21 @@ function namedRoot(entry, name) {
         dir = dirname(dir);
     }
 }
-/**
- * omo.js inside the global bun and npm package directories. `bun add -g` puts only a shell shim on PATH, so
- * the PATH entries alone never reach omo-ai. Kept local (not src/shared) so the offline CLI stays self-contained.
- */
-function globalOmoEntries() {
-    const roots = [join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules")];
+/** Only ask npm after the launcher, PATH and Bun install have all missed. */
+function* omoEntries() {
+    if (process.argv[1])
+        yield process.argv[1];
+    for (const dir of (process.env.PATH ?? "").split(delimiter))
+        if (dir)
+            yield join(dir, "omo");
+    yield join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules", "omo-ai", "bin", "omo.js");
     try {
-        roots.push(execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim());
+        const root = execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim();
+        yield join(root, "omo-ai", "bin", "omo.js");
     }
     catch {
-        // npm absent: the bun location is the remaining candidate.
+        return;
     }
-    return roots.map((root) => join(root, "omo-ai", "bin", "omo.js"));
 }
 /** Resolve from the real omo executable and Node's dependency search, never from .host. */
 export function locateRepairEngine(entry) {
@@ -73,12 +75,7 @@ export function locateRepairEngine(entry) {
         manifest(join(pinned, "package.json"), ENGINE);
         return realpathSync(pinned);
     }
-    const entries = entry ? [entry] : [
-        ...(process.argv[1] ? [process.argv[1]] : []),
-        ...(process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => join(dir, "omo")),
-        ...globalOmoEntries(),
-    ];
-    for (const candidate of entries) {
+    for (const candidate of entry ? [entry] : omoEntries()) {
         if (!existsSync(candidate))
             continue;
         const omo = namedRoot(candidate, "omo-ai");

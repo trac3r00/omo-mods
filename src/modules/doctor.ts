@@ -1,8 +1,8 @@
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
 import { evaluateContract, type ContractResult } from "./guard/contract.ts";
-import { RECIPES } from "./repair/catalog.ts";
-import { locateRepairEngine, repairStatus } from "./repair/engine.ts";
+import { locateRepairEngine } from "./repair/engine.ts";
 import { collectStatus, renderStatus, type StatusDeps, type StatusReport } from "./status.ts";
 
 export interface DoctorReport {
@@ -14,12 +14,21 @@ export interface DoctorReport {
 
 /** Read-only diagnostics: actual engine contracts, not membership in a version allowlist. */
 export async function collectDoctor(deps: StatusDeps): Promise<DoctorReport> {
-	const status = await collectStatus(deps);
+	let root: string | undefined;
+	const status = await collectStatus({
+		...deps,
+		engineRoot: () => {
+			const path = deps.engineRoot();
+			if (!existsSync(join(path, "package.json"))) throw new Error(`No engine package.json in ${path}; check --engine-root`);
+			root = realpathSync(path);
+			return root;
+		},
+	});
 	let checks: readonly ContractResult[] = [];
 	let probeError: string | undefined;
-	if (status.omo && !("error" in status.omo)) {
+	if (root && status.omo && !("error" in status.omo)) {
 		try {
-			checks = evaluateContract(deps.engineRoot());
+			checks = evaluateContract(root);
 		} catch (error) {
 			probeError = error instanceof Error ? error.message : String(error);
 		}
@@ -64,7 +73,6 @@ export async function doctorCommand(argv: readonly string[], overrides: Partial<
 		const report = await collectDoctor({
 			root: extensionPackageRoot(), agentDir: resolveAgentDir(),
 			engineRoot: () => engineRoot ?? locateRepairEngine(),
-			repair: (root) => repairStatus({ engineRoot: root, recipes: RECIPES }),
 			...overrides,
 		});
 		if (argv.includes("--json")) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -72,10 +80,10 @@ export async function doctorCommand(argv: readonly string[], overrides: Partial<
 			const failed = report.checks.filter((check) => !check.ok);
 			const lines = [
 				...renderStatus(report.status),
-				`Engine contracts: ${report.checks.length - failed.length}/${report.checks.length} present`,
+				...(report.checks.length ? [`Engine contracts: ${report.checks.length - failed.length}/${report.checks.length} present`] : []),
 				...failed.map((check) => `  ! ${check.id} (${[check.feature, ...(check.alsoBreaks ?? [])].join(", ")}): ${check.detail}`),
 				...(report.probeError ? [`  ! Engine checks failed: ${report.probeError}`] : []),
-				report.problems ? `${report.problems} issue(s) need attention; no files changed.` : "Healthy; no files changed.",
+				report.problems ? "No files changed." : "Healthy; no files changed.",
 			];
 			process.stdout.write(`${lines.join("\n")}\n`);
 		}

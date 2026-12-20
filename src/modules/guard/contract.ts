@@ -148,8 +148,11 @@ const rest: readonly ContractItem[] = [
 
 export const CONTRACT: readonly ContractItem[] = [...seams, ...events, ...ctx, ...rest];
 
-function matches(text: string, needle: string | RegExp | undefined): boolean {
-	return needle === undefined || (typeof needle === "string" ? text.includes(needle) : needle.test(text));
+function matches(text: string | Buffer, needle: string | RegExp | undefined): boolean {
+	if (needle === undefined) return true;
+	if (typeof needle === "string" && (typeof text === "string" || /^[\x00-\x7f]*$/.test(needle))) return text.includes(needle);
+	const decoded = text.toString();
+	return typeof needle === "string" ? decoded.includes(needle) : needle.test(decoded);
 }
 
 function baseDir(base: ContractBase, engineDir: string): string | undefined {
@@ -163,11 +166,7 @@ function baseDir(base: ContractBase, engineDir: string): string | undefined {
 
 /** Evaluates every file-checkable item (all but `recipe`), reading each file once. */
 export function evaluateContract(engineDir: string, items: readonly ContractItem[] = CONTRACT): ContractResult[] {
-	const cache = new Map<string, string | undefined>();
-	const read = (path: string): string | undefined => {
-		if (!cache.has(path)) cache.set(path, existsSync(path) ? readFileSync(path, "utf8") : undefined);
-		return cache.get(path);
-	};
+	const cache = new Map<string, string | Buffer | undefined>();
 	const roots = new Map<ContractBase, string | undefined>();
 	const root = (base: ContractBase): string | undefined => {
 		if (!roots.has(base)) roots.set(base, baseDir(base, engineDir));
@@ -175,7 +174,13 @@ export function evaluateContract(engineDir: string, items: readonly ContractItem
 	};
 	const present = (item: ContractItem, location: ContractLocation): boolean => {
 		const dir = root(location.base ?? item.base ?? "engine");
-		const text = dir ? read(join(dir, location.file)) : undefined;
+		if (!dir) return false;
+		const path = join(dir, location.file);
+		if (!cache.has(path)) {
+			const encoding = location.file === WORKER ? null : "utf8";
+			cache.set(path, existsSync(path) ? readFileSync(path, { encoding }) : undefined);
+		}
+		const text = cache.get(path);
 		return text !== undefined && matches(text, location.needle);
 	};
 	return items.filter((item) => item.kind !== "recipe" && item.file !== undefined).map((item) => {

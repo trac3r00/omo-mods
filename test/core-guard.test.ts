@@ -77,6 +77,17 @@ test("bundled engines are checked in the session worker with definition-level ne
 	expect(evaluateContract(root, bundled).filter((result) => result.ok).map((result) => result.id)).toEqual([]);
 });
 
+test("worker probes preserve UTF-8 and regular expressions alongside ASCII definitions", () => {
+	const root = engine();
+	const file = "bundle/chunks/session-worker.js";
+	mkdirSync(dirname(join(root, "dist", file)), { recursive: true });
+	writeFileSync(join(root, "dist", file), "한글 🌲 async getAuth(");
+	const items = ["async getAuth(", "한글", /🌲\s+async/u, "없는", "í•œ"].map((needle): ContractItem => ({
+		id: String(needle), name: "worker", kind: "seam", feature: "steering", file, needle,
+	}));
+	expect(evaluateContract(root, items).map((item) => item.ok)).toEqual([true, true, true, false, false]);
+});
+
 test("input source accepts both supported engines but not an unknown channel", () => {
 	const root = engine("seam:input-source");
 	const file = join(root, "dist/core/extensions/types.d.ts");

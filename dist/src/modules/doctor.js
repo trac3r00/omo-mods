@@ -1,17 +1,27 @@
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
 import { evaluateContract } from "./guard/contract.js";
-import { RECIPES } from "./repair/catalog.js";
-import { locateRepairEngine, repairStatus } from "./repair/engine.js";
+import { locateRepairEngine } from "./repair/engine.js";
 import { collectStatus, renderStatus } from "./status.js";
 /** Read-only diagnostics: actual engine contracts, not membership in a version allowlist. */
 export async function collectDoctor(deps) {
-    const status = await collectStatus(deps);
+    let root;
+    const status = await collectStatus({
+        ...deps,
+        engineRoot: () => {
+            const path = deps.engineRoot();
+            if (!existsSync(join(path, "package.json")))
+                throw new Error(`No engine package.json in ${path}; check --engine-root`);
+            root = realpathSync(path);
+            return root;
+        },
+    });
     let checks = [];
     let probeError;
-    if (status.omo && !("error" in status.omo)) {
+    if (root && status.omo && !("error" in status.omo)) {
         try {
-            checks = evaluateContract(deps.engineRoot());
+            checks = evaluateContract(root);
         }
         catch (error) {
             probeError = error instanceof Error ? error.message : String(error);
@@ -56,7 +66,6 @@ export async function doctorCommand(argv, overrides = {}) {
         const report = await collectDoctor({
             root: extensionPackageRoot(), agentDir: resolveAgentDir(),
             engineRoot: () => engineRoot ?? locateRepairEngine(),
-            repair: (root) => repairStatus({ engineRoot: root, recipes: RECIPES }),
             ...overrides,
         });
         if (argv.includes("--json"))
@@ -65,10 +74,10 @@ export async function doctorCommand(argv, overrides = {}) {
             const failed = report.checks.filter((check) => !check.ok);
             const lines = [
                 ...renderStatus(report.status),
-                `Engine contracts: ${report.checks.length - failed.length}/${report.checks.length} present`,
+                ...(report.checks.length ? [`Engine contracts: ${report.checks.length - failed.length}/${report.checks.length} present`] : []),
                 ...failed.map((check) => `  ! ${check.id} (${[check.feature, ...(check.alsoBreaks ?? [])].join(", ")}): ${check.detail}`),
                 ...(report.probeError ? [`  ! Engine checks failed: ${report.probeError}`] : []),
-                report.problems ? `${report.problems} issue(s) need attention; no files changed.` : "Healthy; no files changed.",
+                report.problems ? "No files changed." : "Healthy; no files changed.",
             ];
             process.stdout.write(`${lines.join("\n")}\n`);
         }

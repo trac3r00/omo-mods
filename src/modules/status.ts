@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
 import { engineVersions, ordersAccountsNatively } from "./guard/seams.ts";
-import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./repair/catalog.ts";
+import { loadRecipes } from "./repair/index.ts";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
 import { registeredEntries } from "./setup.ts";
 
@@ -41,7 +41,7 @@ export interface StatusDeps {
 	/** The newest version on the checkout's upstream branch and where it was read; undefined skips the check. */
 	latest?: () => Promise<{ version: string; registry: string }>;
 	engineRoot: () => string;
-	repair: (engineRoot: string) => RepairStatus;
+	repair?: (engineRoot: string) => RepairStatus;
 }
 
 export interface StatusReport {
@@ -56,7 +56,8 @@ function errorText(error: unknown): string {
 }
 
 export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
-	const version = packageVersion(deps.root);
+	const pkg = manifest(deps.root);
+	const version = pkg.version ?? "unknown";
 	// OmO's settings list resolved paths (as setup registers them), so a symlinked install must compare by its real path.
 	const root = realpathSync(deps.root);
 	let extension: StatusReport["extension"] = { version, root, registered: false, otherCopies: [] };
@@ -79,9 +80,10 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 	try {
 		const engineRoot = deps.engineRoot();
 		const versions = engineVersions(engineRoot);
-		const tested = (manifest(deps.root).omoMods?.testedWith ?? []).includes(versions.senpi);
-		const reviewed = ACCOUNT_ROUTING_RECIPES.some((recipe) => recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
-		const repair = deps.repair(engineRoot);
+		const tested = (pkg.omoMods?.testedWith ?? []).includes(versions.senpi);
+		const recipes = await loadRecipes(engineRoot);
+		const reviewed = recipes.some((recipe) => recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
+		const repair = deps.repair?.(engineRoot) ?? repairStatus({ engineRoot, recipes });
 		const nativeRouting = ordersAccountsNatively(engineRoot);
 		omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
 	} catch (error) {
@@ -105,15 +107,16 @@ export function renderStatus(report: StatusReport): string[] {
 	else if (latest?.newer) lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or install.sh again`));
 	else if (latest) lines.push(ok(`up to date (latest on ${latest.registry} is ${latest.version})`));
 	if (!omo || "error" in omo) {
-		lines.push(`OmO: not found`, warn(omo && "error" in omo ? omo.error : "no OmO installation found"));
+		lines.push(warn(`OmO: ${omo && "error" in omo ? omo.error : "no installation found"}`));
 		return lines;
 	}
 	lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
-	lines.push(omo.tested ? ok("tested with this extension") : warn("not in this extension's tested list; the startup guard switches off only what changed"));
+	lines.push(omo.tested ? ok("tested with this extension") : "  Untested build; the guard checks each feature.");
 	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
-	// Reviewed builds are older OmO releases, so pointing at them would mean a downgrade; only newer recipes are offered.
-	else if (!omo.reviewed && omo.repairScope === undefined) lines.push(warn(`no reviewed runtime repairs for this OmO (${omo.repair}); stock OmO remains usable. Run omo-mods update to get new recipes`));
-	else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
+	else if (omo.repair === "unsupported" && !omo.reviewed && !omo.repairScope
+		&& (!omo.repairDetail || omo.repairDetail.startsWith("Unsupported engine/dependency version:"))) {
+		lines.push(warn(`no reviewed runtime repairs for this OmO (unsupported); ${omo.nativeRouting ? "OmO handles account routing" : "using stock OmO"}`));
+	} else if (omo.repair === "pristine" || omo.repair === "outdated") lines.push(warn(`runtime repairs ${omo.repair}; re-applied automatically once every OmO window is closed, or close OmO and run: omo-mods repair apply`));
 	else lines.push(warn(`runtime repairs ${omo.repair}: ${omo.repairDetail}`));
 	if (omo.repairScope === "account-management") {
 		lines.push(omo.nativeRouting
@@ -149,7 +152,6 @@ export async function statusCommand(argv: readonly string[], overrides: Partial<
 			agentDir: resolveAgentDir(),
 			...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
 			engineRoot: () => locateRepairEngine(),
-			repair: (engineRoot) => repairStatus({ engineRoot, recipes: RECIPES }),
 			...overrides,
 		});
 		process.stdout.write(argv.includes("--json") ? `${JSON.stringify(report, null, 2)}\n` : `${renderStatus(report).join("\n")}\n`);

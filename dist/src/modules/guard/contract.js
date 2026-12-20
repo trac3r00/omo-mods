@@ -101,7 +101,12 @@ const rest = [
 ];
 export const CONTRACT = [...seams, ...events, ...ctx, ...rest];
 function matches(text, needle) {
-    return needle === undefined || (typeof needle === "string" ? text.includes(needle) : needle.test(text));
+    if (needle === undefined)
+        return true;
+    if (typeof needle === "string" && (typeof text === "string" || /^[\x00-\x7f]*$/.test(needle)))
+        return text.includes(needle);
+    const decoded = text.toString();
+    return typeof needle === "string" ? decoded.includes(needle) : needle.test(decoded);
 }
 function baseDir(base, engineDir) {
     if (base === "omo")
@@ -115,11 +120,6 @@ function baseDir(base, engineDir) {
 /** Evaluates every file-checkable item (all but `recipe`), reading each file once. */
 export function evaluateContract(engineDir, items = CONTRACT) {
     const cache = new Map();
-    const read = (path) => {
-        if (!cache.has(path))
-            cache.set(path, existsSync(path) ? readFileSync(path, "utf8") : undefined);
-        return cache.get(path);
-    };
     const roots = new Map();
     const root = (base) => {
         if (!roots.has(base))
@@ -128,7 +128,14 @@ export function evaluateContract(engineDir, items = CONTRACT) {
     };
     const present = (item, location) => {
         const dir = root(location.base ?? item.base ?? "engine");
-        const text = dir ? read(join(dir, location.file)) : undefined;
+        if (!dir)
+            return false;
+        const path = join(dir, location.file);
+        if (!cache.has(path)) {
+            const encoding = location.file === WORKER ? null : "utf8";
+            cache.set(path, existsSync(path) ? readFileSync(path, { encoding }) : undefined);
+        }
+        const text = cache.get(path);
         return text !== undefined && matches(text, location.needle);
     };
     return items.filter((item) => item.kind !== "recipe" && item.file !== undefined).map((item) => {
