@@ -320,6 +320,29 @@ Set `context` in `~/.omo/agent/omo-mods/tx.json`:
 | `full` | Read the active branch, prioritizing the opening goal, latest task and recent messages (64 messages, 12,000 characters) |
 | `off` | Current request only |
 
+**From proposal to action.** If the previous exchange on this branch was TX,
+`작업 ㄱㄱ`, `ㄱㄱ`, `진행해줘` or `go ahead` can continue it without another TX
+keyword or classifier request. This needs visible history and is disabled by
+`context: "off"`. A new subject breaks the link. No old instructions are
+replayed as permission. An unclear proposal still needs clarification.
+
+For implementation TX asks the agent to keep working after a progress update.
+For investigation it asks for a structured choice before starting extra work,
+when the question tool is available. An explicit report-only request stays
+report-only. If a completed model turn ends with a recognized bare continuation
+question or implementation promise, TX can request **one** corrective turn.
+This can use another model request. Cancellation, queued input, an actual
+question-tool result and recognized permission requests suppress that retry.
+It is not an autonomous loop or a guarantee of completion.
+
+| `tx.json` key | Environment override | Values |
+| --- | --- | --- |
+| `view` | `OMO_TX_VIEW` | `inside` traces callers and invariants, `outside` checks a cold user journey and failure, `both` combines them. `auto` adds both on heavy work or resumption. |
+| `tools` | `OMO_TX_TOOLS` | `discover` prompts tool and skill discovery; `minimal` discourages redundant lookups. `auto` asks for discovery on work without a skill or connector. |
+
+These are guidance, not access controls. The decision record includes the
+resolved policy. They do not grant permissions or disable required checks.
+
 TX takes up to 1,200 characters of user or assistant text per message. It excludes sibling branches, tool results,
 thinking blocks, expanded skill instructions and old TX briefs. Common credential patterns are masked, not a guarantee
 that text is anonymous. Use `off` for sensitive conversations. An explicitly configured router on a different
@@ -578,6 +601,10 @@ Press `t` to switch to background tasks. For the selected task it shows tokens, 
 Orphaned task records from dead sessions are counted as stale instead of cluttering the list. The activity pane opens only when you explicitly run `/activity`; background tasks never auto-open it.
 
 ### dashboard: native panels and subagent tabs
+
+**Manage Machines** shows a known hostname first, for example `bob-mini (192.168.1.20)`. **Quick reconnect** is an explicit action for the last verified LAN connection. A reused IP, missing or changed host key, or a VPN route is not proof that the same machine is nearby. Use **Custom** to review the target instead.
+
+**Settings → Look → Unreachable spaces → Hide** hides offline remote spaces without closing them. When the machine reconnects, its spaces return. Use **Show** to inspect offline machines.
 
 The **omo-main** layout's right panel gains six tabs beside **Files** and **Changes**, opened from the tab bar. Text in them can be selected and copied, and clicking a field in OmO copies its value:
 

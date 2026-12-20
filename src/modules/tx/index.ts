@@ -8,7 +8,8 @@ import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser, type BrowserInventory } from "./browser.ts";
-import { routingSubject, sessionHistory, type HistoryMode, type Turn } from "./context.ts";
+import { goAhead, priorTx, routingSubject, sessionHistory, type HistoryMode, type Turn } from "./context.ts";
+import { correction, purpose, type Policy } from "./flow.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
 import { effort } from "./effort.ts";
 import { withTxHighlight } from "./highlight.ts";
@@ -27,13 +28,17 @@ type TxEditorFactory = EditorFactory & { [OURS]?: true; [WRAPS]?: EditorFactory 
 
 type Classify = (prompt: string, ctx: ExtensionContext, signal: AbortSignal) => Promise<string | undefined>;
 
-interface TxConfig { readonly model?: string; readonly thinking: boolean; readonly context: HistoryMode }
+interface TxConfig extends Pick<Policy, "view" | "tools"> { readonly model?: string; readonly thinking: boolean; readonly context: HistoryMode }
 
 function readConfig(agentDir: string): TxConfig {
 	const raw = readJson<unknown>(join(extensionDataDir(agentDir), "tx.json"), {});
 	const config = isRecord(raw) ? raw : {};
 	const mode = config.context;
+	const view = process.env.OMO_TX_VIEW ?? config.view;
+	const tools = process.env.OMO_TX_TOOLS ?? config.tools;
 	return {
+		view: view === "inside" || view === "outside" || view === "both" ? view : "auto",
+		tools: tools === "minimal" || tools === "discover" ? tools : "auto",
 		model: typeof config.model === "string" ? config.model : undefined,
 		thinking: config.thinking !== false,
 		context: mode === "off" || mode === "full" || mode === "recent" ? mode : "auto",
@@ -176,32 +181,54 @@ const label = (route: TxRoute): string => [
 
 export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
+	let pending: { session: string; policy: Policy } | undefined;
 	pi.on("before_provider_request", event => compactTxSkills(event.payload));
+	pi.on("agent_before_settle", (event, ctx) => {
+		if (!pending || pending.session !== ctx.sessionManager.getSessionId() || ctx.signal?.aborted) return;
+		const result = correction(event, pending.policy);
+		if (result) pending = undefined;
+		return result;
+	});
+	pi.on("agent_settled", () => { pending = undefined; });
+	pi.on("session_abort", () => { pending = undefined; });
 
 	pi.on("input", async (event, ctx) => {
 		if (event.source !== "interactive" && event.source !== "rpc") return { action: "continue" };
-		if (event.attribution === "agent" || event.text.startsWith("/")) return { action: "continue" };
+		if (event.attribution === "agent") return { action: "continue" };
+		pending = undefined;
+		if (event.text.startsWith("/")) return { action: "continue" };
 		const match = detectTx(event.text);
-		if (!match || !match.request) return { action: "continue" };
+		const request = match?.request ?? event.text.trim();
+		const go = goAhead.test(request);
+		if (!request || (!match && !go)) return { action: "continue" };
+		const config = readConfig(ctx.agentDir);
+		const resume = go ? await priorTx(ctx.sessionManager, config.context) : undefined;
+		if (!match && !resume) return { action: "continue" };
 		const tools = pi.getAllTools() as readonly ToolLike[];
+		const active = new Set(pi.getActiveTools?.() ?? tools.map(t => t.name));
+		const policy: Policy = {
+			flow: resume ? "resume" : purpose(request), view: config.view, tools: config.tools,
+			question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
+		};
 		const catalog: TxCatalog = {
 			skills: pi.getCommands().filter((c) => c.source === "skill").map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" })),
 			categories: categoriesFrom(tools),
 			connectors: connectorsFrom(tools),
 		};
 		const started = Date.now();
-		const config = readConfig(ctx.agentDir);
 		const router = classify ?? modelClassify(config.model);
 		const signal = AbortSignal.timeout(CLASSIFY_TIMEOUT_MS + 1_000);
 		// An explicitly configured router may use a different provider. Don't send it prior turns.
 		const external = config.model && config.model.split("/")[0] !== ctx.model?.provider;
-		const history = external ? [] : await sessionHistory(ctx.sessionManager, config.context, match.request);
-		const route = await routeRequest({ request: match.request, history }, catalog, prompt => router(prompt, ctx, signal),
-			browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
+		const history = external || resume ? [] : await sessionHistory(ctx.sessionManager, config.context, request);
+		const route: TxRoute & { fallback?: string } = resume
+			? { ...ruleRoute(request, catalog), tier: resume, reason: "active TX follow-through" }
+			: await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal),
+				browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
 		if (route.fallback) health.recordError("tx router", new Error(route.fallback));
 		// Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
 		const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
-		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(match.request).slice(0, 500), ms: Date.now() - started,
+		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(request).slice(0, 500), ms: Date.now() - started, policy,
 			historyTurns: history.length, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route: decision });
 		if (config.thinking && !event.streamingBehavior) {
 			const level = THINKING[route.tier];
@@ -210,8 +237,9 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 				pi.setThinkingLevel(level);
 			}
 		}
-		ctx.ui.notify(`TX → ${label(route)}`, "info");
-		return { action: "transform", text: composeMessage(match.request, route, explicitSkills(match.request)), images: event.images };
+		if (policy.flow !== "answer" && ctx.sessionManager?.getSessionId) pending = { session: ctx.sessionManager.getSessionId(), policy };
+		ctx.ui.notify(resume ? "TX → resume" : `TX → ${label(route)}`, "info");
+		return { action: "transform", text: composeMessage(request, route, explicitSkills(request), policy), images: event.images };
 	});
 
 	// Draw a live TX in the same rainbow OmO uses for ulw. A custom editor another extension set first is kept: it

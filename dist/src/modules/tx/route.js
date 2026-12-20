@@ -1,5 +1,6 @@
 import { browserBrief } from "./browser.js";
 import { effort } from "./effort.js";
+import { instructions } from "./flow.js";
 export const THINKING = { quick: "low", standard: "medium", heavy: "high" };
 const MAX_SKILLS = 3;
 const MAX_STEPS = 5;
@@ -137,10 +138,11 @@ export function routingBrief(route) {
     return ["Draft only. Check against request and code; discard mismatches.", ...lines].join("\n");
 }
 /** The message OmO receives: leading skill tokens (expanded natively), the request, then the tier directive and brief. */
-export function composeMessage(request, route, explicit) {
+export function composeMessage(request, route, explicit, policy) {
     const head = skillTokens(route, explicit);
     const body = head ? `${head} ${request}` : request;
     const label = route.skills.length ? route.skills.map((s) => s.name).join("+") : "no skill";
-    const brief = routingBrief(route);
-    return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}">\n${DIRECTIVES[route.tier]}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
+    const brief = [policy && instructions(policy, route), routingBrief(route)].filter(Boolean).join("\n\n");
+    const flow = policy ? ` flow="${policy.flow}"` : "";
+    return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${DIRECTIVES[route.tier]}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

@@ -1,4 +1,11 @@
 {
+  "formal/tx-flow.tla.ts": [
+    "src/modules/tx/index.ts",
+    "src/modules/tx/context.ts",
+    "src/modules/tx/flow.ts",
+    "src/modules/tx/route.ts",
+    "test/tx-flow.test.ts"
+  ],
   "formal/sync.tla.ts": [
     "src/modules/sync/cli.ts",
     "src/modules/sync/pve.ts",

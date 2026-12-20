@@ -10,8 +10,11 @@ export interface Turn {
 const CONTINUE = /^(?:please\s+)?(?:continue(?: with that)?|resume|proceed|go ahead|go on|do (?:it|that)|implement (?:it|that|the plan)|finish (?:it|that)|keep going|yes|ㄱㄱ|(?:계속|이어서|진행)(?:\s*해(?:줘)?)?|(?:그대로|이거)\s*해줘|해줘|응|ㅇㅇ)[\s.!?]*$/i;
 const REFERENCE = /\b(?:earlier|previous|above|so far|this (?:session|conversation)|whole (?:session|conversation)|same (?:thing|fix|approach))\b|이전|아까|앞에서|위에서|지금까지|전체\s*(?:대화|세션)/i;
 
+export const goAhead = /^(?:(?:작업|구현|수정|진행|적용|그대로|이대로|바로)\s*)*(?:ㄱㄱ|진행해(?:줘)?|구현해(?:줘)?|적용해(?:줘)?|시작해(?:줘)?|go ahead|proceed|do it|implement it)[.!]*$/i;
+
 export function continuation(request: string): boolean {
-	return CONTINUE.test(request.replace(/^(?:(?:\$|\/skill:)[\w:-]+\s+)+/, "").trim());
+	const text = request.replace(/^(?:(?:\$|\/skill:)[\w:-]+\s+)+/, "").trim();
+	return CONTINUE.test(text) || goAhead.test(text);
 }
 
 export function routingSubject(request: string, history: readonly Turn[]): string {
@@ -19,13 +22,17 @@ export function routingSubject(request: string, history: readonly Turn[]): strin
 	return history.findLast(turn => turn.role === "user" && !continuation(turn.text))?.text ?? request;
 }
 
+export function visibleText(content: unknown): string {
+	return typeof content === "string" ? content : Array.isArray(content)
+		? content.filter(isRecord).filter(p => p.type === "text" && typeof p.text === "string").map(p => p.text).join("\n") : "";
+}
+
 function conversationTurn(entry: unknown): Turn | undefined {
 	if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) return;
 	const { role, content } = entry.message;
 	if (role !== "user" && role !== "assistant") return;
 	if (entry.inputSource && entry.inputSource !== "interactive" && entry.inputSource !== "rpc") return;
-	const raw = typeof content === "string" ? content : Array.isArray(content)
-		? content.filter(isRecord).filter(p => p.type === "text" && typeof p.text === "string").map(p => p.text).join("\n") : "";
+	const raw = visibleText(content);
 	// Senpi stores expanded skills on the user turn. Never send the skill body or replay TX's own brief.
 	const end = raw.lastIndexOf("</skill-instruction>");
 	const body = end < 0 ? raw : raw.slice(end + "</skill-instruction>".length);
@@ -74,19 +81,39 @@ interface SessionPath {
 	getLeafId?(): string | null;
 }
 
-export async function sessionHistory(manager: SessionPath | undefined, mode: HistoryMode, request: string): Promise<Turn[]> {
+async function branch(manager: SessionPath | undefined, mode: HistoryMode, full: boolean): Promise<readonly unknown[]> {
 	if (!manager || mode === "off") return [];
-	const full = mode === "full" || (mode === "auto" && (continuation(request) || REFERENCE.test(request)));
 	const options = { signal: AbortSignal.timeout(1000) };
 	try {
 		const session = manager.getSessionId?.();
 		const leaf = manager.getLeafId?.();
 		const entries = full && manager.getFullBranch ? await manager.getFullBranch(leaf ?? undefined, options) : await manager.getBranch(leaf ?? undefined, options);
 		if (session !== manager.getSessionId?.() || leaf !== manager.getLeafId?.()) return [];
-		return selectTurns(entries, full);
+		return entries;
 	} catch (error) {
 		// A closed, unavailable or timed-out session must not block the user's input.
 		if (error instanceof Error) return [];
 		throw error;
+	}
+}
+
+export async function sessionHistory(manager: SessionPath | undefined, mode: HistoryMode, request: string): Promise<Turn[]> {
+	const full = mode === "full" || (mode === "auto" && (continuation(request) || REFERENCE.test(request)));
+	return selectTurns(await branch(manager, mode, full), full);
+}
+
+export async function priorTx(manager: SessionPath | undefined, mode: HistoryMode) {
+	const entries = await branch(manager, mode, false);
+	let answered = false;
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		if (entry.message.role === "assistant" && visibleText(entry.message.content).trim()) answered = true;
+		if (entry.message.role !== "user") continue;
+		if (!answered || !conversationTurn(entry)) return;
+		const raw = visibleText(entry.message.content);
+		const marker = raw.slice(raw.lastIndexOf("<tx-mode "));
+		if (!/^<tx-mode tier="(?:quick|standard|heavy)" route="[^"\n]*"[^>]*>\n[\s\S]*\n<\/tx-mode>(?:\s*<\/user-request>)?\s*$/.test(marker)) return;
+		return marker.startsWith('<tx-mode tier="heavy"') ? "heavy" : "standard";
 	}
 }

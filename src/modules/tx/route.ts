@@ -1,6 +1,7 @@
 import { browserBrief, type BrowserDecision } from "./browser.ts";
 import type { Turn } from "./context.ts";
 import { effort, type TxTier } from "./effort.ts";
+import { instructions, type Policy } from "./flow.ts";
 
 export type { TxTier } from "./effort.ts";
 
@@ -162,10 +163,11 @@ export function routingBrief(route: TxRoute): string {
 }
 
 /** The message OmO receives: leading skill tokens (expanded natively), the request, then the tier directive and brief. */
-export function composeMessage(request: string, route: TxRoute, explicit: readonly string[]): string {
+export function composeMessage(request: string, route: TxRoute, explicit: readonly string[], policy?: Policy): string {
 	const head = skillTokens(route, explicit);
 	const body = head ? `${head} ${request}` : request;
 	const label = route.skills.length ? route.skills.map((s) => s.name).join("+") : "no skill";
-	const brief = routingBrief(route);
-	return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}">\n${DIRECTIVES[route.tier]}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
+	const brief = [policy && instructions(policy, route), routingBrief(route)].filter(Boolean).join("\n\n");
+	const flow = policy ? ` flow="${policy.flow}"` : "";
+	return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${DIRECTIVES[route.tier]}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }
