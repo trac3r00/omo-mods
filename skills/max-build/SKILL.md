@@ -189,6 +189,10 @@ still means what was intended.
 
 ## Phase 5: Observe the result
 
+If changing the order of retries, cancellation, routing or concurrent writes
+could change the outcome, follow [bounded verification](references/qa-testing-ci.md#bounded-verification)
+for TS/JS. Skip modeling for ordinary edits.
+
 Use the cheapest applicable checks first (V0–V3 in qa-testing-ci.md). Run
 the full suite once after focused checks pass. Exercise every scenario through
 the real entry point from a cold start, including normal and messy inputs.

@@ -10,6 +10,12 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- Intelligence v12 runs [bounded TLA-ts checks](docs/intelligence.md#version-12-bounded-verification)
+  after mapped edits in trusted projects. Local CI checks the subscription fallback
+  model alongside tests comparing its decisions to both providers' actual routing.
+
 ### Changed
 
 - Intelligence v10 shortens shared and per-model instructions, Gemini notes,

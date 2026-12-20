@@ -38,6 +38,73 @@ restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
 
+## Version 12: bounded verification
+
+For TS/JS where operation order matters, identify the transition and its
+invariant before modeling. A queue accepting cancelled work is a candidate.
+A button label or a type rename is not. This is neither lint nor a language
+server. The prompt suggests what to model; the hook executes only explicitly
+mapped models, never arbitrary changed TS files.
+
+**Checker.** Use [TLA-ts](https://github.com/aidenybai/tla-ts) `tla@0.0.22`
+on real Node 24+ (`node` shims that invoke Bun fail host recording). Set
+`OMO_TLA_BIN` to the absolute path of a trusted `tla` executable in the
+environment that starts OmO and local CI. For a separate user-local install
+on a machine without a checker, one option is:
+
+```sh
+npm install --prefix "$HOME/.omo/tools/tla-cli" --ignore-scripts --no-audit --no-fund tla@0.0.22
+export OMO_TLA_BIN="$HOME/.omo/tools/tla-cli/node_modules/.bin/tla"
+```
+
+Without that variable, the dedicated layout is `~/.omo/tools/tla-0.0.22/`
+containing `node` (real executable or link), `tla/dist/cli.js` and its
+dependencies via `NODE_PATH` at that root. No automatic install or download.
+Models are inputs to an external process, not sandboxed code. Review them,
+keep secrets out of state and use only trusted projects.
+
+**Opt in.** Place `formal/models.json` in the session working directory
+before the run. Map each `.tla.ts` model to a nonempty list of exact
+project-relative paths, including imported inputs. Use `/`, no globs or `..`.
+For example:
+
+```json
+{"formal/queue.tla.ts":["src/queue.ts","src/worker.ts","test/queue.test.ts"]}
+```
+
+Intelligence compares file metadata at agent start and end. A mapped input
+or model change runs that model once; a manifest edit selects all. Provider
+retries retain the baseline. Aborts and untrusted runs skip verification.
+The hook reports in the session without triggering another model turn.
+It cannot retract an answer or see changes made before the run. After
+adding a manifest, run the checker explicitly. No manifest means no hook
+work beyond checking for it.
+
+**In this checkout** run `bun scripts/formal.ts` and
+`bun test test/formal-subscription.test.ts`. Local CI runs both;
+`--changed` on CI selects affected models from Git or all if the diff is
+unavailable. `bun scripts/formal.ts --changed README.md` demonstrates the
+unrelated-path skip. No model choice depends on `async` keywords.
+
+* `bounded`: completed exploration, nonempty distinct states, queue empty,
+  no reported skipped exports. This says nothing about unstated properties.
+* `violation`: inspect the trace, replay it against the actual implementation,
+  then fix the responsible model or implementation and rerun both checks.
+* `inconclusive`: missing checker, invalid input, skipped exports, incomplete
+  output, cancellation or a limit (30 seconds and 256 KiB per stream per
+  model). The CLI and CI reject both violations and inconclusive checks.
+
+**Scope.** [The first model](../formal/subscription.tla.ts) has two logins,
+each included, exhausted or unproven, a ready/unready API and a subscription
+or router-owned API selection. Observations invalidate a decision, not the
+selected lane. A fresh usable reading restores the subscription on the next
+decision. Entry requires both readings spent and a ready API. The
+[comparison test](../test/formal-subscription.test.ts) calls `decideFallback`
+for 36 snapshots per provider, with stale exhaustion representing unproven
+quota. The model does not prove paid-credit policy, manual switches, API
+ordering, failed switches, actual network timing or concurrent updates.
+See [TLA-ts limits](https://www.tla-ts.com/docs/limits.md).
+
 ## Version 11: batch by decision
 
 Use one `eval` for the evidence needed to make one decision. For example,

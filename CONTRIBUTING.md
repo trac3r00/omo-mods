@@ -3,7 +3,9 @@
 ## Set up
 
 Requirements: [Bun](https://bun.sh) 1.4+, Node.js 24+ and an OmO installation (its engine provides the
-extension's types).
+extension's types). Full local CI also needs the [TLA-ts checker](docs/intelligence.md#version-12-bounded-verification).
+With `tla@0.0.22` installed separately, set `OMO_TLA_BIN` to its absolute executable path.
+Use real Node, not a Bun `node` shim.
 
 ```sh
 bun install
@@ -12,7 +14,8 @@ npm run ci
 ```
 
 There is no hosted CI: `npm run ci` is the merge gate, and `npm run ci:hook` runs it before every
-push.
+push. The hook selects only affected models. Run `bun scripts/formal.ts` for all models or
+`bun scripts/formal.ts --changed src/modules/usage/subscription-fallback.ts` for a specific change.
 
 To try your checkout inside OmO: `omo install ./` from the repository (and `npm link` for the
 `omo-mods` command). Do not also keep a global install registered; `omo-mods status`

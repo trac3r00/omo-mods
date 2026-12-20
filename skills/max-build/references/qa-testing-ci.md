@@ -10,6 +10,31 @@ claims faster than CI, tests, and reviewers can check them, and agents game
 weak checks often enough to measure. Treat compute, tokens, human attention,
 and oracle integrity as metered budgets.
 
+## Bounded verification
+
+Name two events whose order matters and a rule both orders must preserve.
+Read the implementation and tests. Reuse `formal/models.json` if present;
+its keys are project-relative `*.tla.ts` paths and its values are lists of
+exact source and test paths. Include imported inputs. With edit authority,
+model only the relevant transitions. Split at points where another actor
+can intervene. Bound actors, retries and queue sizes. Model stale data and
+failure, not just successful steps. Do not install a checker without consent.
+
+For example, an automatic API fallback needs fresh exhaustion evidence for
+every login. Give one login a stale reading and the other a fresh exhausted
+one. If swapping their order changes the decision, replay both orders against
+the real router. Compare model and implementation over the bounded inputs.
+
+Use the project's verification command (`bun scripts/formal.ts` in omo-mods)
+or a trusted TLA-ts CLI with `-noGenerateSpecTE path/to/model.tla.ts`.
+The Intelligence hook reports mapped changes at run end, not before your
+answer. Don't claim a pending run. For a new invariant, weaken a guard in
+an isolated copy and require a counterexample. Replay the failing sequence
+on the implementation before calling it a product bug. Keep a regression
+test, fix the responsible code or model, and rerun both checks. Report
+states explored, bounds and omissions. Missing tools, skipped exports,
+timeouts or unfinished searches are inconclusive.
+
 ## 1. Tiered QA Standards (audit a repo, pick the next rung)
 
 Tiers are cumulative. Use these criteria to diagnose a codebase's maturity and

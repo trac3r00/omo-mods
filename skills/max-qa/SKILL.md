@@ -31,6 +31,14 @@ and find the same ID in the archive. Disappearance alone also fits deletion.
 Use isolated data and the appropriate browser, visual, desktop or CLI tools.
 If a step is unsafe or inaccessible, mark it blocked, not passed.
 
+For an order-sensitive TS/JS claim, compare the TLA-ts model's transitions
+with actual decisions, including failure and cancellation. Check the mapped
+inputs in `formal/models.json` where present. Replay a counterexample on the
+real surface; a model violation alone is not a product failure. Record the
+trace, bounds, distinct states and omissions. Treat skipped exports, an
+unfinished queue or a missing checker as inconclusive. Do not edit a model
+or install tools during an inspection.
+
 For combined requests, read each required mode once. Resolve paths and
 `<skill-dir>` from that mode's folder. Define criteria first. Run only
 independent journeys in parallel. Recheck affected paths after authorized

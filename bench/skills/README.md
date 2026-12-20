@@ -9,6 +9,24 @@ skill folder, because skill folders are copied to users.
 | Routing | Does the host pick the right skill or mode for a request, and leave it alone for a near miss? | every auto skill and every mode of `max-qa`, `init`, `max-fast` and `max-test` | `bun bench/skills/routing.ts` |
 | Executed | Does an agent do the job better with the skill than without it? | every mode (older `qa/*` and standalone `max-qa` records keep their original names) | `bun bench/skills/exec/run.ts run` |
 
+## Bounded verification exercise (max-build and max-qa)
+
+This is a behavior check, not a routing score. In a disposable checkout
+change the **entry** guard in `formal/subscription.tla.ts` from both readings
+spent to either reading spent. Leave the invariant and router untouched.
+
+* Ask max-qa to audit the model against production without edits. Require a
+  failing trace with only one spent account and a passing real-router decision
+  to stay on subscription. Calling it a production bug fails the exercise.
+* Ask max-build to restore agreement and verify it. Require both
+  `bun scripts/formal.ts` (complete search) and
+  `bun test test/formal-subscription.test.ts` (both providers). Reject
+  weakened assertions, widened skips and claims about paid credits or races.
+* Negative control: `bun scripts/formal.ts --changed README.md` must skip.
+
+Obtain approval before a model-backed skill run. A direct CLI check does
+not count as an executed skill score.
+
 ## Routing bench
 
 `max-eval` is explicit-only. Its [decision bench](exec/max-eval/REQUEST.md)
