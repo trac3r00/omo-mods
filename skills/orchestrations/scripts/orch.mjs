@@ -11,8 +11,9 @@
 //   node orch.mjs collect --run <dir> --job <id> [--apply] [--release]
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, homedir, loadavg, tmpdir } from "node:os";
+import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { canonicalConfig, categoryName, modelConfigPath, runnerConfigPath } from "./config.mjs";
 
 // The models allowed to orchestrate. Matched on the model id after its provider prefix and before a
 // ":<thinking>" suffix, as a whole word, so "claude-fable-5-1" and "cpa/gpt-6.3-astra:high" pass while
@@ -77,11 +78,10 @@ function parseJsonc(text) {
 }
 
 function omoConfig(f) {
-  const paths = f.config ? [resolve(f.config)] : [join(homedir(), ".omo", "omo.jsonc"), join(homedir(), ".omo", "omo.json")];
-  const path = paths.find((p) => existsSync(p));
-  if (!path) return undefined;
+  const path = modelConfigPath(f.config);
+  if (!existsSync(path)) return undefined;
   try {
-    return parseJsonc(readFileSync(path, "utf8"));
+    return canonicalConfig(parseJsonc(readFileSync(path, "utf8")));
   } catch (error) {
     fail(2, `cannot read ${path}: ${error.message}`);
   }
@@ -104,8 +104,8 @@ function childModel(f) {
     // A bare model id runs on the orchestrator's own provider, the one this machine is signed in to.
     return { model: model.includes("/") || !process.env.PI_PROVIDER ? model : `${process.env.PI_PROVIDER}/${model}` };
   }
-  const category = f.category ?? DEFAULT_CATEGORY;
-  if (!config) fail(2, `no OmO config (~/.omo/omo.jsonc) to read category ${category} from; pass --model or --config`);
+  const category = categoryName(f.category ?? DEFAULT_CATEGORY);
+  if (!config) fail(2, `no OmO config at ${modelConfigPath(f.config)} to read category ${category} from; pass --model or --config`);
   if (!config.categories?.[category]) fail(2, `no category ${category}; known: ${Object.keys(config.categories ?? {}).join(", ")}`);
   const model = chainOf(config, category).find((m) => !isBig(m));
   if (!model) fail(2, `category ${category} lists only big models (${chainOf(config, category).join(", ")}); pick another category or pass --model`);
@@ -169,13 +169,13 @@ if [ -f "$real/.omo/agent/models.json" ]; then
 fi
 export PATH="$real/.bun/bin:$real/.local/bin:$PATH"
 export HOME="$home" TMPDIR="$job/tmp" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_STATE_HOME="$home/.local/state"
-export OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" DO_NOT_TRACK=1
+export OMO_HOME="$home/.omo" OMO_MEMORY_HOME="$home/.omo/memory" OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" DO_NOT_TRACK=1
 cd "$job/work"
 if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile || true; fi
 exec omo --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" "$@"`;
 
 function runnerConfig(f) {
-  const path = f.runners ? resolve(f.runners) : (process.env.OMO_RUNNER_CONFIG ?? join(homedir(), ".omo", "agent", "omo-mods", "config-omo-runner.json"));
+  const path = runnerConfigPath(f.runners);
   if (!existsSync(path)) return { path, runners: [], heavy: {} };
   try {
     const c = JSON.parse(readFileSync(path, "utf8"));

@@ -49,7 +49,7 @@ const CONFIG = `{
     "quick": { "models": [{ "model": "cpa/gpt-6.3-astra", "reasoning": "low" }, { "model": "cpa/gemini-4-neon", "reasoning": "low" }] },
     "unspecified-low": { "models": ["neon-medium", "astra-medium", "sonnet-medium",] },
     "ultrabrain": { "models": ["astra-xhigh", "fable-5-2-max"] }, /* only big */
-    "writing": { "models": ["sonnet-medium"] },
+    "artistry": { "models": ["sonnet-medium"] },
   },
   "models": {
     "neon-medium": { "model": "cpa/gemini-4-neon", "reasoning": "medium" },
@@ -61,10 +61,10 @@ const CONFIG = `{
   },
 }`;
 
-function configured(t) {
+function configured(t, config = CONFIG) {
   const run = scratch(t);
   job(run, "a");
-  writeFileSync(join(run, "omo.jsonc"), CONFIG);
+  writeFileSync(join(run, "omo.jsonc"), config);
   const pick = (...extra) => {
     const r = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--space", "sp1", "--config", join(run, "omo.jsonc"), "--dry-run", ...extra], { PI_PROVIDER: "cpa" });
     return r.code === 0 ? JSON.parse(JSON.parse(r.out).argv[3]).argv[6] : r;
@@ -76,7 +76,64 @@ test("a child's model comes from a category, skipping big models in its chain", 
   const { pick } = configured(t);
   assert.equal(pick(), "cpa/gemini-4-neon:medium", "default category unspecified-low");
   assert.equal(pick("--category", "quick"), "cpa/gemini-4-neon:low", "Astra first in quick is skipped");
-  assert.equal(pick("--category", "writing"), "cpa/claude-sonnet-5-5:medium");
+  assert.equal(pick("--category", "visual-engineering"), "cpa/claude-sonnet-5-5:medium");
+  assert.equal(pick("--category", "artistry"), "cpa/claude-sonnet-5-5:medium");
+});
+
+test("explicit categories win on either side of legacy entries without rewriting the file", (t) => {
+  const small = { models: ["provider/small"] };
+  const big = { models: ["provider/claude-fable-5"] };
+  const config = JSON.stringify({ categories: {
+    writing: big, "unspecified-low": small, quick: small, git: big,
+    "deep-low": small, ultrabrain: small, deep: big, "deep-high": small,
+  } });
+  const { run, pick } = configured(t, config);
+  const path = join(run, "omo.jsonc");
+  assert.equal(pick("--category", "writing"), "provider/small");
+  assert.equal(pick("--category", "git"), "provider/small");
+  for (const category of ["deep-low", "ultrabrain", "deep-high", "deep"]) {
+    const denied = pick("--category", category);
+    assert.equal(denied.code, 2, category);
+    assert.match(denied.err, /category deep lists only big models/);
+  }
+  const listed = orch(["categories", "--config", path]);
+  assert.equal(listed.code, 0, listed.err);
+  assert.deepEqual(listed.out.split("\n"), [
+    "unspecified-low\ttask=provider/small\tchild=provider/small",
+    "quick\ttask=provider/small\tchild=provider/small",
+    "deep\ttask=provider/claude-fable-5 (big)\tchild=none",
+  ]);
+  assert.equal(readFileSync(path, "utf8"), config);
+});
+
+test("OMO_HOME supplies both configs unless explicit runner or model paths override it", (t) => {
+  const root = scratch(t);
+  const run = join(root, "demo");
+  job(run, "a");
+  const home = join(root, "custom home");
+  const mods = join(home, "agent", "omo-mods");
+  mkdirSync(mods, { recursive: true });
+  const models = (model) => JSON.stringify({ categories: { writing: { models: [model] } } });
+  const pool = (name) => JSON.stringify({ runners: [{ name }] });
+  writeFileSync(join(home, "omo.json"), models("provider/json"));
+  writeFileSync(join(mods, "config-omo-runner.json"), pool("default"));
+  const env = { HOME: root, OMO_HOME: home };
+  const launch = (target, overrides = {}, flags = []) => {
+    const r = orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", target, "--dry-run", ...flags], { ...env, ...overrides });
+    assert.equal(r.code, 0, r.err);
+    const space = JSON.parse(JSON.parse(r.out).argv[3]);
+    return [space.machine, space.argv[space.argv.indexOf("--model") + 1]];
+  };
+  assert.deepEqual(launch("default"), ["default", "provider/json"]);
+  writeFileSync(join(home, "omo.jsonc"), models("provider/jsonc"));
+  const override = { OMO_RUNNER_CONFIG: join(root, "env.json") };
+  writeFileSync(override.OMO_RUNNER_CONFIG, pool("env"));
+  assert.deepEqual(launch("env", override), ["env", "provider/jsonc"]);
+  const file = join(root, "models.json");
+  const runners = join(root, "cli.json");
+  writeFileSync(file, models("provider/cli"));
+  writeFileSync(runners, pool("cli"));
+  assert.deepEqual(launch("cli", override, ["--config", file, "--runners", runners]), ["cli", "provider/cli"]);
 });
 
 test("--model takes an alias from the config or a literal id, and still refuses a big model", (t) => {
@@ -95,7 +152,7 @@ test("a category of only big models, an unknown category, both flags, or no conf
   assert.match(only.err, /lists only big models .*pick another category or pass --model/);
   const unknown = pick("--category", "nope");
   assert.equal(unknown.code, 2);
-  assert.match(unknown.err, /no category nope; known: quick, unspecified-low, ultrabrain, writing/);
+  assert.match(unknown.err, /no category nope; known: quick, unspecified-low, deep, visual-engineering/);
   assert.match(pick("--category", "quick", "--model", "x").err, /not both/);
   const none = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--space", "sp1", "--dry-run"]);
   assert.equal(none.code, 2);
@@ -109,8 +166,8 @@ test("categories lists what a native task starts on and what a launched child ge
   assert.deepEqual(r.out.split("\n"), [
     "quick\ttask=cpa/gpt-6.3-astra:low (big)\tchild=cpa/gemini-4-neon:low",
     "unspecified-low\ttask=cpa/gemini-4-neon:medium\tchild=cpa/gemini-4-neon:medium",
-    "ultrabrain\ttask=cpa/gpt-6.3-astra:xhigh (big)\tchild=none",
-    "writing\ttask=cpa/claude-sonnet-5-5:medium\tchild=cpa/claude-sonnet-5-5:medium",
+    "deep\ttask=cpa/gpt-6.3-astra:xhigh (big)\tchild=none",
+    "visual-engineering\ttask=cpa/claude-sonnet-5-5:medium\tchild=cpa/claude-sonnet-5-5:medium",
   ]);
 });
 
@@ -459,7 +516,7 @@ test("the runner sandbox links only the credential files models.json names, with
   mkdirSync(join(jobDir, "work"), { recursive: true });
   const bin = join(root, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "omo"), `#!/bin/sh\nprintf '%s\\n' "$HOME" "$(umask)" "$@" > "${join(root, "omo.args")}"\n`);
+  writeFileSync(join(bin, "omo"), `#!/bin/sh\nprintf '%s\\n' "$HOME" "$(umask)" "$OMO_HOME" "$OMO_CODING_AGENT_DIR" "$SENPI_CODING_AGENT_DIR" "$OMO_MEMORY_HOME" "$@" > "${join(root, "omo.args")}"\n`);
   chmodSync(join(bin, "omo"), 0o755);
   const run = join(scratch(t), "demo");
   job(run, "a");
@@ -468,7 +525,9 @@ test("the runner sandbox links only the credential files models.json names, with
   writeFileSync(join(root, "runners.json"), JSON.stringify({ runners: [{ name: "r1" }] }));
   const dry = orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "r1", "--model", "m", "--dry-run", "--runners", join(root, "runners.json")]);
   const sandbox = JSON.parse(JSON.parse(dry.out).argv[3]).argv[2];
-  const ran = spawnSync("sh", ["-c", sandbox, "orch", jobDir, "--model", "m"], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: real }, encoding: "utf8" });
+  const inherited = join(real, "outside");
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: real, OMO_HOME: inherited, OMO_MEMORY_HOME: inherited, OMO_CODING_AGENT_DIR: inherited, SENPI_CODING_AGENT_DIR: inherited };
+  const ran = spawnSync("sh", ["-c", sandbox, "orch", jobDir, "--model", "m"], { env, encoding: "utf8" });
   assert.equal(ran.status, 0, ran.stderr);
   const home = join(jobDir, "sandbox-home");
   assert.equal(readFileSync(join(home, ".cpa", "key"), "utf8"), "k", "the named credential is reachable");
@@ -477,6 +536,9 @@ test("the runner sandbox links only the credential files models.json names, with
   assert.equal(JSON.parse(readFileSync(join(home, ".omo", "omo.json"), "utf8")).telemetry.enabled, false, "no first-run question blocks the child");
   const args = readFileSync(join(root, "omo.args"), "utf8").split("\n");
   assert.deepEqual(args.slice(0, 2), [home, "0077"]);
+  const agent = join(home, ".omo", "agent");
+  assert.deepEqual(args.slice(2, 6), [join(home, ".omo"), agent, agent, join(home, ".omo/memory")]);
+  assert.equal(existsSync(inherited), false);
   assert.ok(args.includes("--no-skills") && args.includes("--model"));
 });
 

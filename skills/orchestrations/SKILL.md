@@ -56,21 +56,25 @@ the jobs. Put the recommended option first, labeled `(Recommended)`.
 
 ## Child models
 
-Children run on efficient models picked through the user's OmO categories, never
-a hard-coded model, so a change to `~/.omo/omo.jsonc` changes them too. Astra,
-Fable and Mythos are never child models.
+Children run on efficient models picked through the user's OmO categories.
+Read `omo.jsonc`, then `omo.json` if absent, under `OMO_HOME` (default `~/.omo`).
+`--config <file>` selects a specific file instead. Astra, Fable and Mythos are
+never child models.
 
 ```bash
 node <skill-dir>/scripts/orch.mjs categories
 ```
 
 One line per category. `task=` is the model a native child task in that category
-starts on (the chain's first). `child=` is what a pane or tab child gets (the
-chain's first model that isn't big).
+starts on (the chain's first). `child=` is what a pane, tab or runner child gets
+(the chain's first model that isn't big). The launcher resolves legacy names in
+memory only. An explicit current category wins; otherwise the first matching
+legacy entry supplies the chain.
 
-- Default to `unspecified-low` for moderate work. Use `writing` for docs,
-  `visual-engineering` for UI, and `unspecified-high` or `deep-low` for a harder
-  job.
+- Use `quick` for trivial edits, `unspecified-low` for moderate work including
+  docs, and `visual-engineering` for UI and design. Use `deep` for a focused job
+  requiring investigation, `architect` for system design or broad debugging,
+  and `unspecified-high` for substantial cross-system work without a better fit.
 - A native child task walks the whole chain itself, so only use a category whose
   `task=` isn't marked `(big)`. Otherwise run that job in a pane or tab, where the
   launcher skips big models.
@@ -96,8 +100,9 @@ node <skill-dir>/scripts/orch.mjs place [--exclude <runners already given a job 
 
 It measures this computer (load per core, free memory, OmO sessions working) and
 every runner in the omo-mods runner config
-(`~/.omo/agent/omo-mods/config-omo-runner.json`, overridden by
-`OMO_RUNNER_CONFIG`). For runners it reads the CPU actually used from the cgroup,
+(`agent/omo-mods/config-omo-runner.json` under the same OmO home).
+`--runners <file>` takes priority over `OMO_RUNNER_CONFIG`, then the default.
+For runners it reads the CPU actually used from the cgroup,
 since a Proxmox container's load average is the whole host's, plus free memory
 and running sessions. `PLACE host` means this computer has room. `PLACE runner
 <name>` means it's busy (load above its cores, under 20% memory free, or
@@ -147,7 +152,7 @@ old, tell the person (`hc machine update <runner>`) and pick another runner.
 The launcher snapshots the working tree as it is now: tracked and untracked
 files, minus ignored files, `.omo`, `.senpi`, `.agents` and `.mcp.json`. It
 unpacks that on the runner in `~/orch/<run folder name>/<job>/`, where the child
-runs with its own home, temp files and sessions, and no skills, extensions, MCPs,
+runs with its own `HOME`, private `OMO_HOME`, temp files and sessions, and no skills, extensions, MCPs,
 memory or subagents (the same sandbox omo-mods runner jobs use). Uncommitted
 secrets that aren't ignored travel too, so check `git status` first. Your
 branches, index and stash aren't touched.
