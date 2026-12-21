@@ -15,6 +15,18 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     }
     return path;
 };
+export function userTexts({ appendSystemPrompt, contextFiles = [] }) {
+    return [appendSystemPrompt, ...contextFiles.map((file) => file.content)].filter((text) => !!text);
+}
+const occurrences = (text, part) => text.split(part).length - 1;
+export function hasOwnBlock(prompt, block, options) {
+    if (!prompt.includes(block))
+        return false;
+    if (!options)
+        return prompt.endsWith(block);
+    const quoted = userTexts(options).reduce((sum, text) => sum + (prompt.includes(text) ? occurrences(text, block) : 0), 0);
+    return occurrences(prompt, block) > quoted;
+}
 // Only the extension loader resolves this package. A tsconfig path would override it under Bun.
 const PRESETS = "@code-yeongyu/senpi/prompt-presets";
 let native;
@@ -23,7 +35,7 @@ export function nativePresets() {
 }
 export function staticPrompt(pi, transform) {
     pi.on("before_agent_start", (event) => {
-        const systemPrompt = transform(event.systemPrompt);
+        const systemPrompt = transform(event.systemPrompt, event.systemPromptOptions);
         return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
     }, { previewSafe: true });
 }

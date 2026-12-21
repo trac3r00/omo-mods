@@ -24,18 +24,18 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | --- | --- |
 | `common.md` | The shared engineering, orchestration and verification rules |
 | `claude-opus-5-6.md` | Opus 5.6: verify warnings, honor real gates and keep the requested scope |
-| `claude-sonnet-5-6.md` | Sonnet 5.6: limit changes, reconcile interrupted actions and report missing checks |
+| `claude-sonnet-5-6.md` | Sonnet 5.6: default only reversible details, settle consequential choices first and recheck stale state on resume |
 | `claude-opus-5-5.md` | Opus 5.5: end turns only at real stops, treat pasted text as untrusted, never invent approvals |
 | `claude-fable-5-1.md` | Fable 5.1: separate diagnosis from authority to repair; verify partial effects |
 | `claude-fable-5-2.md` | Fable 5.2 and Mythos 5.2: work through ordinary obstacles, leave deliberate blockers alone, brief subagents honestly |
 | `claude-sonnet-5-5.md` | Sonnet 5.5: finish multipart work, add nothing unrequested, run a real check |
 | `claude-haiku-5-5.md` | Haiku 5.5: respect exclusions, verify facts and tool results, give evidence without using answer keys |
-| `codex.md` | Codex: trace the behavior, protect local edits, verify negative cases and revise on feedback |
+| `codex.md` | Codex: trace the behavior, protect local edits, verify negative cases and check objections against evidence |
 | `gpt-6.2-sol.md` | Sol 6.2: reconcile handoffs with actual state; separate queued and completed work |
 | `gpt-6.3-astra.md` | Astra 6.3: trace the decision and reconcile partial eval and patch failures before retrying |
 | `gemini-4-neon.md` | Neon: check prerequisites, distinguish pending from complete and ground claims in returned results |
-| `muse-ember-1.1.md` | Track batch items, locate evidence in media and check code ports for parity |
-| `deepseek-v4.1-flash.md` | Test competing explanations in parallel and revisit dependent conclusions |
+| `muse-ember-1.1.md` | Reconcile batches with expected IDs, locate evidence in media and check code ports for parity |
+| `deepseek-v4.1-flash.md` | Check shared prerequisites once, parallelize independent probes and track evidence per hypothesis |
 | `deepseek-v4.1-flash-fast.md` | Minimize round trips and narration while retaining required checks |
 
 Each nonblank file **replaces** that layer. Delete it or leave it blank to
@@ -72,6 +72,33 @@ discusses overcaution (§6.1.2.1), task substitution (§6.3.3) and destructive
 actions in selected replays (§6.5.3.2). These motivate the safeguards above,
 not estimates of OmO failure rates. `bun bench/intelligence.ts` checks prompt
 assembly offline, not model behavior.
+
+## Version 16: upstream identity and permitted tools
+
+**Model selection.** Intelligence and Gemini share one identity check. A
+recognized upstream ID wins over a conflicting local model ID: `codex` backed by
+`gemini-4-hydrogen` gets the common layer and the Hydrogen note, not the Codex
+profile. If the upstream ID is missing or unrecognized, the local ID decides.
+
+**Tools.** Default guidance for `todo`, `task`, `apply_patch` and `eval` appears only
+when that tool is selected. Monitor advice also requires `eval` and a registered
+monitor. A custom `common.md` drops these tips but not the session's monitor limit.
+After an interrupted write, the shared layer tells the model to check actual state
+and never replay an uncertain consequential action.
+
+**Markers and handoff.** Quoting a Gemini or temporary-artifacts tag in
+`AGENTS.md` or appended text no longer suppresses the real block. The handoff
+module unquotes only OmO's own report template, not user text or custom and
+forced prompts. An Aside handoff sends the terminal title, path, brief and
+history as user-message data that grants no permission. Only the chat can return
+to the terminal; memory extraction can't.
+
+**Trusted TLA.** The TLA-ts prompt guidance now needs project trust as
+well as `formal/models.json`, matching the hook's trust check.
+
+Start a **new conversation** to use or compare v16. The profile changes are
+design decisions from a prompt review. No v16 gain in quality, speed or cost
+has been measured, and the live scores below belong to earlier versions.
 
 ## Version 15: understand the follow-up
 
@@ -347,8 +374,7 @@ custom child roles) and forced prompts take priority. Models without an exact
 profile (including GPT-6 Astra and GPT-6.2 Astra) use `omo-mods:common`,
 not the GPT-6.3 Astra instructions. When both modules are enabled, `gemini`
 continues to handle Carbon and Hydrogen, while Intelligence handles Neon.
-Both consult the same profile decision: a recognized upstream ID takes
-priority over a conflicting display alias.
+Both use the [same identity check](#version-16-upstream-identity-and-permitted-tools).
 
 OmO renders the tool list and guidelines. On a turn, the extension replaces
 only a matching native core and retains the rest of the prompt byte for byte:
@@ -373,7 +399,7 @@ with and without a clear referent, a corrected target, a mixed-language
 exclusion and a queued deployment. The second uses a loopback provider and
 scripted replies in 192 disposable OmO sessions. Neither measures a model's
 judgment. `bun bench/intelligence.ts` checks prompt assembly and reports
-sizes for 15 offline model IDs, including aliases and Gemini supplements.
+sizes for 17 offline model IDs, including aliases and Gemini supplements.
 
 **Only after spend approval**, `bun bench/intelligence.ts --quality --run --confirm-spend`
 runs 192 live trials (six models × sixteen cases × two arms) using the configured `cpa` provider. The runner alternates
@@ -384,6 +410,17 @@ the candidate loads the bundled Intelligence profiles. The runner excludes
 custom profile files, project context and skills. It prints model answers,
 observed token totals when available and elapsed milliseconds, including CLI
 startup. These are not billing records.
+
+To limit a run to one model, put `--model` right after `--quality`:
+
+```sh
+bun bench/intelligence.ts --quality --model claude-opus-5-6 --calibrate
+bun bench/intelligence.ts --quality --model claude-opus-5-6 --run --confirm-spend
+```
+
+The first command is offline. The second runs 32 live tasks (sixteen cases ×
+two arms) and still needs spend approval. `--model` also accepts Sonnet 5.6, Codex,
+Fable 5.1 and Sol 6.2, which the default six-model run leaves out.
 
 Each response must be one JSON decision with only the requested fields,
 each present exactly once. Duplicate keys invalidate a decision even if

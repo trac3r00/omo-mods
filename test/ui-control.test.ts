@@ -211,6 +211,8 @@ test("gemini notes attach once to Gemini 4 Carbon, Neon and Hydrogen under any p
 		expect(geminiPrompt(prompt, { id })).toBe(prompt);
 	}
 	expect(geminiVariant({ id: "proxy-alias", upstreamModelId: "gemini-4-neon" })).toBe("neon");
+	expect(geminiVariant({ id: "gemini-4-carbon/vendor-other" })).toBeUndefined();
+	expect(geminiVariant({ id: "other-gemini-4-neon" })).toBeUndefined();
 	expect(new Set(["carbon", "neon", "hydrogen"].map((name) => geminiPrompt(original, { id: `gemini-4-${name}` }))).size).toBe(3);
 	for (const id of ["gemini-4-argon", "gemini-pro-orchestrator-neon", "gemini-4-neonatal", "gemini-3-pro", "claude-opus-5-5"]) expect(geminiPrompt(original, { id })).toBe(original);
 	expect(geminiPrompt(original, undefined)).toBe(original);
@@ -235,7 +237,7 @@ test("a switch to a Gemini 4 model returns a named prompt rendered by the engine
 	expect(rendered).toHaveLength(2);
 });
 
-test("static prompt modules (gemini, handoff, artifacts) declare systemPromptCache: stable and respect customPrompt", async () => {
+function staticHooks() {
 	const handlers = new Map<string, Array<{ fn: (...args: unknown[]) => unknown; opts?: unknown }>>();
 	const fakePi = {
 		registerCommand() {},
@@ -250,8 +252,63 @@ test("static prompt modules (gemini, handoff, artifacts) declare systemPromptCac
 	geminiModule(fakePi, fakeHub);
 	handoffModule(fakePi, fakeHub);
 	artifactsModule(fakePi, fakeHub);
+	return handlers.get("before_agent_start") ?? [];
+}
 
-	const beforeStart = handlers.get("before_agent_start") ?? [];
+async function runStatic(systemPrompt: string, systemPromptOptions: Record<string, unknown>) {
+	let current = systemPrompt;
+	for (const { fn } of staticHooks()) {
+		const result = await fn({ systemPrompt: current, systemPromptOptions }, { model: { id: "gemini-4-neon" } }) as { systemPrompt: string } | undefined;
+		current = result?.systemPrompt ?? current;
+	}
+	return current;
+}
+
+const count = (text: string, part: string) => text.split(part).length - 1;
+const blocks = (prompt: string) => [...prompt.matchAll(/<(omo-mods-(?:gemini|temporary-artifacts))>\n[\s\S]*?<\/\1>/g)].map((match) => match[0]);
+
+test.each(["marker", "full block"])("a quoted %s in context or appended text does not suppress the real policies", async (kind) => {
+	const real = blocks(await runStatic("CORE", {}));
+	expect(real).toHaveLength(2);
+	const quote = kind === "marker" ? "<omo-mods-gemini> <omo-mods-temporary-artifacts>" : real.join("\n\n");
+	const context = `Doc:\n${quote}`;
+	for (const [user, options] of [[context, { contextFiles: [{ path: "/AGENTS.md", content: context }] }], [quote, { appendSystemPrompt: quote }]] as const) {
+		const input = `CORE\n\n${user}\n\nTAIL`;
+		const once = await runStatic(input, options);
+		expect(once.startsWith(input)).toBe(true);
+		for (const block of real) expect(count(once, block)).toBe(count(input, block) + 1);
+		expect(await runStatic(once, options)).toBe(once);
+	}
+});
+
+test("a switch prompt keeps the Gemini note when the rendered context quotes the whole block", async () => {
+	const neon = { id: "gemini-4-neon" };
+	const block = blocks(geminiPrompt("CORE", neon))[0]!;
+	const options = { contextFiles: [{ path: "/AGENTS.md", content: block }] };
+	const result = await geminiSwitch({ model: neon, systemPromptOptions: options }, "/session", async () => () => `CORE\n${block}\nTAIL`);
+	expect(count(result!.systemPrompt!, block)).toBe(2);
+	expect(count(geminiPrompt(`${block}\nTAIL`, neon), block)).toBe(2);
+});
+
+test("handoff rewrites only the native template, never custom, forced or user-supplied text", async () => {
+	const template = "> Ask: [the user's original request]";
+	const handoff = (systemPrompt: string, systemPromptOptions: Record<string, unknown>) =>
+		staticHooks()[1]!.fn({ systemPrompt, systemPromptOptions }, {}) as { systemPrompt: string } | undefined;
+	for (const override of [{ customPrompt: template }, { forceSystemPrompt: template }, { customPrompt: "" }]) {
+		expect(handoff(template, override)).toBeUndefined();
+		const forced = await runStatic(template, override);
+		expect(forced.startsWith(template)).toBe(true);
+		expect(forced).toContain("<omo-mods-temporary-artifacts>");
+	}
+	const context = `Example:\n${template}`;
+	const append = `${template}\nAPPEND`;
+	const options = { contextFiles: [{ path: "/AGENTS.md", content: context }], appendSystemPrompt: append };
+	expect(handoff(`${template}\n\n${context}\n\n${append}`, options)?.systemPrompt)
+		.toBe(`${template.slice(2)}\n\n${context}\n\n${append}`);
+});
+
+test("static prompt modules (gemini, handoff, artifacts) declare systemPromptCache: stable and respect customPrompt", async () => {
+	const beforeStart = staticHooks();
 	expect(beforeStart).toHaveLength(3);
 	for (const entry of beforeStart) expect(entry.opts).toEqual({ previewSafe: true });
 

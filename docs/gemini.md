@@ -5,16 +5,20 @@ model is Gemini 4 Carbon, Neon or Hydrogen, under any provider's spelling of the
 id (`gemini-4-neon`, `agy/gemini-4-carbon`, `google/gemini-4-hydrogen`). Other
 models, including other Gemini models, are left alone.
 
-With [Intelligence](intelligence.md) enabled, its system profile owns Neon.
-The Gemini note and model-switch notification then apply to Carbon and Hydrogen only.
+A recognized upstream ID wins over a conflicting local model ID. If it is missing
+or unrecognized, the local ID decides.
 
-Each note holds two rules aimed at a habit reported for that model:
+With [Intelligence](intelligence.md) enabled, its system profile owns Neon and
+the notes apply to Carbon and Hydrogen only. Intelligence then composes the
+switch prompt, so its name starts with `omo-mods:` instead of the one below.
 
-| Model | Reported habit the note targets |
+Each note targets a habit reported for that model:
+
+| Model | What the note asks for |
 | --- | --- |
-| Hydrogen | States results it never saw, and keeps going after it was asked for one step. |
-| Neon | Agrees too fast, and drops a correct position when pushed back on. |
-| Carbon | Runs long and ends without an answer, or works with no check that proves the result. |
+| Hydrogen | Mark unverified results in the requested language and format. Stop at the requested step. |
+| Neon | Follow changed goals, but check factual objections against evidence. Say which constraints a new plan keeps or drops. |
+| Carbon | Compare before and after when a change is authorized and has a useful baseline. Never execute a plan-only request. |
 
 The notes add to OmO's prompt and do not replace it. A role, an output format
 and "ask every question before starting" are left out on purpose. OmO's prompt
@@ -24,8 +28,8 @@ that conflict and to follow the older one.
 ## Notice on a model switch
 
 OmO ships a prompt preset for many models and announces it by name, but for
-Gemini 4 it has one only for Argon. On a switch to Carbon, Neon or Hydrogen this
-module returns a named prompt the same way, so OmO prints its usual line:
+Gemini 4 it has one only for Argon. With Intelligence off, a switch to Carbon,
+Neon or Hydrogen returns a named prompt the same way, so OmO prints its usual line:
 
 ```
 Switched to gemini-4-neon (cpa) (thinking: medium), optimized system prompt applied: gemini-4-neon
@@ -33,9 +37,10 @@ Switched to gemini-4-neon (cpa) (thinking: medium), optimized system prompt appl
 
 The announced prompt is OmO's own base prompt, rendered by the engine's public
 `@code-yeongyu/senpi/prompt-presets` builder, with the note added. Each turn is
-still composed from the live base prompt, so the note arrives exactly once.
+still composed from the live base prompt, so the note arrives exactly once. A copy
+quoted in `AGENTS.md` or appended text doesn't count as the note.
 
-- A custom `--system-prompt` switches the module off, as it does OmO's presets.
+- A custom or forced system prompt, even an empty one, switches the module off.
 - On an engine without that export the name is still sent, but OmO prints it
   only when the prompt itself changed.
 - A session that starts on one of these models gets the note but no startup
@@ -65,7 +70,7 @@ is the only place the default survives.
 
 ## Prompt comparison, caching & quota efficiency
 
-Measured on OmO 5.1.101 (`@code-yeongyu/senpi/prompt-presets` core size + live `omo --print-prompt-sizes` in an empty scratch directory):
+Historical sizes from OmO 5.1.101, before the current note wording (`@code-yeongyu/senpi/prompt-presets` core size + live `omo --print-prompt-sizes` in an empty scratch directory):
 
 | Model | Prompt source | Core bytes (~tokens) | Total live bytes (~tokens) | Delta vs base | Cache prefix stability | Recommended thinking level |
 | --- | --- | ---: | ---: | ---: | --- | --- |
@@ -92,14 +97,27 @@ Measured on OmO 5.1.101 (`@code-yeongyu/senpi/prompt-presets` core size + live `
 
 ## Benchmark
 
-Reproducible A/B harness: `bench/gemini/run.ts` (Old: `OMO_MODS_DISABLE` includes `gemini` vs New: `gemini` enabled).
+`bench/gemini/run.ts` offers two comparisons, with `handoff` and `artifacts` on in every arm:
+
+| `--compare` | Arms | Live output in `bench/gemini/results/` |
+| --- | --- | --- |
+| `legacy` (default) | `gemini` off vs on, Intelligence off in both | `latest.json` |
+| `native-vs-full` | Both modules off vs both on | `latest-native-vs-full.json` |
 
 ```sh
 bun bench/gemini/run.ts --dry-run
-bun bench/gemini/run.ts --run --confirm-spend
+bun bench/gemini/run.ts --dry-run --compare native-vs-full
+bun bench/gemini/run.ts --run --confirm-spend --compare native-vs-full
 ```
 
-### Live A/B results (2026-12-09, `bench/gemini/results/latest.json`)
+A live run needs spend approval and `--confirm-spend`. Each trial starts a new
+conversation, and each run overwrites its output file. The runner stops if
+`modules.json` turns off a module an arm needs.
+
+### Historical live results (2026-12-09, `bench/gemini/results/latest.json`)
+
+These legacy scores predate the current notes, graders and Neon profile. They
+don't measure `native-vs-full` or show a benefit from v16.
 
 | Scenario | Model | Arm | Pass | Input tok | `cacheRead` | Output (Reasoning) | Latency | Delta vs Old |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |

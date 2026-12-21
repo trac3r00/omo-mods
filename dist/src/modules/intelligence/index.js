@@ -3,7 +3,7 @@ import { isRecord } from "../../shared/data.js";
 import { nativePresets } from "../../shared/prompt.js";
 import { registerFormal } from "./formal-hook.js";
 import { registerPremiseCheck } from "./premise.js";
-import { loadProfiles, profileFor } from "./profiles.js";
+import { loadProfiles, profileFor, projectProfile } from "./profiles.js";
 /** Replace only a core reproduced by the engine itself. Never cut at a heading in user content. */
 function compose(presets, model, options, profile, live) {
     const { appendSystemPrompt, ...base } = options;
@@ -44,39 +44,59 @@ function compose(presets, model, options, profile, live) {
         return appendSystemPrompt ? `${rebuilt}\n\n${appendSystemPrompt}` : rebuilt;
     return replacement + live.slice(core.length);
 }
-function monitorLimit(pi, options) {
-    if (!options.selectedTools?.includes("eval"))
-        return "";
-    const schema = pi.getAllTools?.().find(tool => tool.name === "monitor")?.parameters;
+function sessionGuidance(pi, { selectedTools = [] }, defaults) {
+    const tips = [];
+    if (defaults && selectedTools.includes("todo"))
+        tips.push("Multistep: one active todo; close on proof.");
+    if (defaults && selectedTools.includes("task"))
+        tips.push("Delegate substantial independent work with owner, goal and check.");
+    if (defaults && selectedTools.includes("apply_patch"))
+        tips.push("Group related edits in one separate apply_patch.");
+    if (!selectedTools.includes("eval"))
+        return tips.map(tip => `\n${tip}`).join("");
+    if (defaults)
+        tips.push("Eval: one step per cell. Send {summary, language, code} together; summary is a one-line progress update. Use parallel() for independent reads/checks; process locally and retain errors. After idle or restart check globals and restore only missing state. Python result[\"text\"]; JS result.text, await helpers including tool_schema(), Bun.$.nothrow() for expected exits.");
+    const tools = pi.getAllTools?.() ?? [];
+    const schema = tools.find(tool => tool.name === "monitor")?.parameters;
+    if (defaults && schema) {
+        tips.push("Long jobs: check tool.monitor filters and timeout_ms against its schema. Yield when only watched work remains; never poll or sleep.");
+        if (tools.some(tool => tool.name === "bash") && selectedTools.includes("kill_bash")) {
+            tips.push("Beyond the limit start background bash, confirm start and watch separately. Stop owned jobs with kill_bash({bash_id}).");
+        }
+    }
     const timeout = isRecord(schema) && isRecord(schema.properties) ? schema.properties.timeout_ms : undefined;
     const maximum = isRecord(timeout) ? timeout.maximum : undefined;
-    return typeof maximum === "number" && Number.isSafeInteger(maximum) && maximum > 0
-        ? `\nThis session: monitor timeout_ms <= ${maximum}. For longer jobs, use background bash and a separate watch.`
-        : "";
+    if (typeof maximum === "number" && Number.isSafeInteger(maximum) && maximum > 0) {
+        tips.push(`This session: monitor timeout_ms <= ${maximum}.`);
+    }
+    return tips.map(tip => `\n${tip}`).join("");
 }
 export function registerIntelligence(pi, profiles, load = nativePresets, notes) {
-    async function render(model, options, live) {
+    async function render(model, options, trusted, live) {
         if (!model?.id.trim() || options.customPrompt !== undefined || options.forceSystemPrompt !== undefined)
             return;
         const id = profileFor(model) ?? "common";
-        const profile = profiles.get(id);
-        if (!profile || live?.startsWith(profile))
+        const base = profiles.get(id);
+        if (!base)
+            return;
+        const profile = trusted ? projectProfile(base, options.cwd) : base;
+        if (live?.startsWith(profile))
             return;
         const presets = await load();
         if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt)
             return;
-        const systemPrompt = compose(presets, model, options, profile + monitorLimit(pi, options), live);
+        const systemPrompt = compose(presets, model, options, profile + sessionGuidance(pi, options, profiles.defaultCore === true), live);
         if (!systemPrompt)
             return;
         // Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.
         return {
-            systemPrompt: live === undefined && id === "common" && notes ? notes(systemPrompt, model) : systemPrompt,
+            systemPrompt: live === undefined && id === "common" && notes ? notes(systemPrompt, model, options) : systemPrompt,
             systemPromptName: `omo-mods:${id}`,
         };
     }
-    pi.on("model_select", (event) => render(event.model, event.systemPromptOptions));
+    pi.on("model_select", (event, ctx) => render(event.model, event.systemPromptOptions, ctx?.isProjectTrusted?.() === true));
     pi.on("before_agent_start", async (event, ctx) => {
-        const result = await render(ctx.model, event.systemPromptOptions, event.systemPrompt);
+        const result = await render(ctx.model, event.systemPromptOptions, ctx.isProjectTrusted?.() === true, event.systemPrompt);
         if (result)
             return { systemPrompt: result.systemPrompt, systemPromptCache: "stable" };
     }, { previewSafe: true });

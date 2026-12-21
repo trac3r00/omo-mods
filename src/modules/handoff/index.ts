@@ -1,14 +1,23 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
-import { staticPrompt } from "../../shared/prompt.ts";
+import { staticPrompt, userTexts, type UserText } from "../../shared/prompt.ts";
 import { resolveAgentDir } from "../../shared/paths.ts";
 import { configuration, recall } from "../sync/context.ts";
 
 const QUOTED_TEMPLATE = /^> (Ask: \[the user's original request\])/gm;
 
-/** OmO's handoff template with its `> ` quote marker removed; any other text, quotes included, is left alone. */
-export function plainHandoffTemplate(systemPrompt: string): string {
-	return systemPrompt.replace(QUOTED_TEMPLATE, "$1");
+type HandoffOptions = UserText & { customPrompt?: string; forceSystemPrompt?: string };
+
+/** OmO's handoff template with its `> ` quote marker removed; custom, forced and user-supplied text is left alone. */
+export function plainHandoffTemplate(systemPrompt: string, options: HandoffOptions = {}): string {
+	if (options.customPrompt !== undefined || options.forceSystemPrompt !== undefined || !systemPrompt.includes("> Ask:")) return systemPrompt;
+	const spans = userTexts(options).flatMap((text) => {
+		const found: [number, number][] = [];
+		for (let at = systemPrompt.indexOf(text); at >= 0; at = systemPrompt.indexOf(text, at + text.length)) found.push([at, at + text.length]);
+		return found;
+	});
+	return systemPrompt.replace(QUOTED_TEMPLATE, (quoted: string, template: string, at: number) =>
+		spans.some(([start, end]) => at >= start && at < end) ? quoted : template);
 }
 
 /**

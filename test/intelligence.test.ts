@@ -6,6 +6,7 @@ import type { BuildSystemPromptOptions, ExtensionAPI } from "@code-yeongyu/senpi
 import type { Hub } from "../src/hub/hub.ts";
 import { registerIntelligence } from "../src/modules/intelligence/index.ts";
 import { loadProfiles, profileFor } from "../src/modules/intelligence/profiles.ts";
+import { geminiPrompt } from "../src/modules/gemini/index.ts";
 import { MODULE_LOADERS } from "../src/modules/registry.ts";
 import { changeModules, enabledModules, readModulesConfig, writeModulesConfig } from "../src/shared/modules-config.ts";
 import type { Presets } from "../src/shared/prompt.ts";
@@ -139,18 +140,18 @@ test("a Gemini display alias cannot attach a second profile to an upstream Intel
 });
 
 type Event = { model: { id: string }; systemPromptOptions: BuildSystemPromptOptions; systemPrompt: string; source?: string; preview?: boolean };
-type Hook = (event: Event, ctx: { model: Event["model"] }) => Promise<{ systemPrompt: string; systemPromptName?: string; systemPromptCache?: string } | undefined>;
-function hooks(presets: Presets | undefined, maximum?: number) {
+type Hook = (event: Event, ctx: { model: Event["model"]; isProjectTrusted?: () => boolean }) => Promise<{ systemPrompt: string; systemPromptName?: string; systemPromptCache?: string } | undefined>;
+function hooks(presets: Presets | undefined, maximum?: number, trusted = true, dataDir = directory()) {
 	const handlers = new Map<string, Hook>();
 	const pi = { getAllTools: () => [{ name: "monitor", parameters: { properties: { timeout_ms: { maximum } } } }], on: (name: string, hook: Hook, options?: { previewSafe: boolean }) => {
 		if (name === "before_agent_start") expect(options?.previewSafe).toBe(true);
 		handlers.set(name, hook);
 	} } as unknown as ExtensionAPI;
-	registerIntelligence(pi, loadProfiles(directory()), async () => presets);
+	registerIntelligence(pi, loadProfiles(dataDir), async () => presets);
 	return (name: string, event: Event) => {
 		const handler = handlers.get(name);
 		if (!handler) throw new Error(`missing ${name}`);
-		return handler(event, { model: event.model });
+		return handler(event, { model: event.model, isProjectTrusted: () => trusted });
 	};
 }
 
@@ -160,6 +161,53 @@ const options = {
 	promptGuidelines: ["Keep tool instructions"], contextFiles: [{ path: "/fixture/AGENTS.md", content: "PROJECT_RULE" }],
 	skills: [], appendSystemPrompt: "USER_APPEND",
 };
+
+test("TLA-ts guidance follows the current project's manifest, not the last session", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const run = hooks(native);
+	const render = async (cwd: string) => (await run("model_select", {
+		model: { id: "gpt-6.3-astra" }, systemPromptOptions: { ...options, cwd }, systemPrompt: "",
+	}))?.systemPrompt;
+	const root = directory();
+	expect(await render(root)).not.toContain("TLA-ts");
+	mkdirSync(join(root, "formal"));
+	writeFileSync(join(root, "formal/models.json"), '{"gate.tla":["gate.tsx"]}');
+	expect(await render(root)).toContain("TLA-ts");
+	const restricted = hooks(native, undefined, false);
+	const systemPromptOptions = { ...options, cwd: root };
+	for (const name of ["model_select", "before_agent_start"]) {
+		const result = await restricted(name, {
+			model: { id: "gpt-6.3-astra" }, systemPromptOptions, systemPrompt: native.buildDynamicSystemPrompt(systemPromptOptions),
+		});
+		expect(result?.systemPrompt).toBeDefined();
+		expect(result?.systemPrompt).not.toContain("TLA-ts");
+	}
+	expect(await render(directory())).not.toContain("TLA-ts");
+});
+
+test("session hints follow selected tools without restoring a replaced core", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const dir = directory();
+	const run = hooks(native, 1234567);
+	mkdirSync(join(dir, "intelligence"));
+	writeFileSync(join(dir, "intelligence/common.md"), "MY_CORE");
+	const custom = hooks(native, 1234567, true, dir);
+	for (const selectedTools of [["read"], ["read", "eval"], ["apply_patch"], ["eval", "apply_patch"]]) {
+		const systemPromptOptions = { ...options, selectedTools };
+		const event = { model: { id: "vendor/unknown" }, systemPromptOptions, systemPrompt: native.buildDynamicSystemPrompt(systemPromptOptions) };
+		for (const name of ["model_select", "before_agent_start"]) {
+			const result = await run(name, event);
+			const replaced = await custom(name, event);
+			const hints = result?.systemPrompt.split("</omo-mods-intelligence>")[1]?.split("\n\n")[0];
+			expect(hints?.includes("tool.monitor")).toBe(selectedTools.includes("eval"));
+			expect(hints?.includes("apply_patch")).toBe(selectedTools.includes("apply_patch"));
+			expect(hints).not.toContain("kill_bash");
+			expect(replaced?.systemPrompt).toContain("MY_CORE");
+			expect(replaced?.systemPrompt).not.toContain("tool.monitor");
+			expect(replaced?.systemPrompt.includes("1234567")).toBe(selectedTools.includes("eval"));
+		}
+	}
+});
 
 test("Eval receives the active monitor limit rather than another session's limit", async () => {
 	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
@@ -230,6 +278,71 @@ test("untuned models get only the shared layer on selection and on the next turn
 			expect(await run(hook, { ...event, systemPromptOptions: { ...options, customPrompt: "role" } })).toBeUndefined();
 		}
 	}
+});
+
+test("a recognized upstream decides the layer and the single Gemini note over any recognized alias", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const load = MODULE_LOADERS.gemini;
+	if (!load) throw new Error("missing Gemini module");
+	const register = async (enabled: string[]) => {
+		const handlers = new Map<string, Hook>();
+		const pi = { on: (name: string, hook: Hook) => handlers.set(name, hook) } as unknown as ExtensionAPI;
+		await (await load(new Set(enabled))).default(pi, {} as Hub);
+		return async (name: string, event: Event) => handlers.get(name)?.(event, { model: event.model });
+	};
+	const supplement = await register(["gemini", "intelligence"]);
+	const standalone = await register(["gemini"]);
+	const handlers = new Map<string, Hook>();
+	const pi = { getAllTools: () => [], on: (name: string, hook: Hook) => handlers.set(name, hook) } as unknown as ExtensionAPI;
+	registerIntelligence(pi, loadProfiles(directory()), async () => native, geminiPrompt);
+	const intelligence = async (name: string, event: Event) => handlers.get(name)?.(event, { model: event.model });
+
+	const layers = {
+		"gemini-4-neon": "gemini-4-neon", "gemini-4-carbon": "common", "gemini-4-hydrogen": "common",
+		codex: "codex", "gpt-6.2-sol": "gpt-6.2-sol", "gpt-6.3-astra": "gpt-6.3-astra",
+	};
+	const variants = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"];
+	const notes = (prompt: string) => {
+		const owner = variants.find((id) => prompt.includes(geminiPrompt("", { id }).trim())) ?? "none";
+		return `${owner} x${prompt.split("<omo-mods-gemini>").length - 1}`;
+	};
+	const actual: string[] = [];
+	const expected: string[] = [];
+	const carbon = { id: "gemini-4-carbon" };
+	const quote = geminiPrompt("", carbon).trim();
+	const quotedSwitch = await intelligence("model_select", {
+		model: carbon, systemPrompt: "", systemPromptOptions: { ...options, appendSystemPrompt: quote },
+	});
+	expect(quotedSwitch?.systemPrompt.split(quote)).toHaveLength(3);
+	for (const alias of Object.keys(layers)) {
+		for (const [upstream, layer] of Object.entries(layers)) {
+			const model = { id: `proxy/${alias}`, upstreamModelId: upstream };
+			const event = { model, systemPromptOptions: options, systemPrompt: native.buildDynamicSystemPrompt(options) };
+			const pair = `${alias} -> ${upstream}`;
+
+			expect(await supplement("model_select", event)).toBeUndefined();
+			const selected = await intelligence("model_select", event);
+			const supplemented = (await supplement("before_agent_start", event))?.systemPrompt ?? event.systemPrompt;
+			const turn = (await intelligence("before_agent_start", { ...event, systemPrompt: supplemented }))?.systemPrompt ?? supplemented;
+			const turnLayer = /<omo-mods-intelligence [^>]*model="([^"]+)"/.exec(turn)?.[1];
+			actual.push(`${pair} select: ${selected?.systemPromptName} ${notes(selected?.systemPrompt ?? "")}`, `${pair} turn: ${turnLayer} ${notes(turn)}`);
+			const supplementNote = layer === "common" ? `${upstream} x1` : "none x0";
+			expected.push(`${pair} select: omo-mods:${layer} ${supplementNote}`, `${pair} turn: ${layer} ${supplementNote}`);
+
+			const gemini = variants.includes(upstream) ? upstream : undefined;
+			const aloneSelected = await standalone("model_select", event);
+			const aloneTurn = (await standalone("before_agent_start", event))?.systemPrompt ?? event.systemPrompt;
+			actual.push(`${pair} alone: ${aloneSelected?.systemPromptName} ${notes(aloneTurn)}`);
+			expected.push(`${pair} alone: ${gemini} ${gemini ? `${gemini} x1` : "none x0"}`);
+		}
+	}
+	expect(actual).toEqual(expected);
+});
+
+test("an unrecognized upstream falls back to the alias", () => {
+	expect(profileFor({ id: "codex", upstreamModelId: "vendor/unknown" })).toBe("codex");
+	const alias = { id: "gemini-4-carbon" };
+	expect(geminiPrompt("base", { ...alias, upstreamModelId: "vendor/unknown" })).toBe(geminiPrompt("base", alias));
 });
 
 test("custom roles, forced prompts, foreign cores and absent renderers are left alone", async () => {
