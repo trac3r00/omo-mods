@@ -172,17 +172,18 @@ tools for the operations below.
 3. Run the project's own checks (`package.json` scripts or the commands in its
    instructions). A proposed or skipped check isn't a pass.
 4. Commit only in-scope files, with the evidence in the message body.
-5. Push and open the PR:
-   `gh pr create --base <default> --head <branch> --title ... --body ...`.
+5. Push and use the `github` skill's `pr.list` and `pr.view` to check for
+   an existing matching PR before `pr.create` or `pr.edit`. Pass the explicit
+   repository on each call. Read back uncertain writes before retrying.
 6. Verify the exact head with the project's configured checks. Where CI is
    private, use its result and local checks, not a hosted dispatch. Where
    hosted checks are enabled and permitted, watch them in the background:
-   `tool.monitor({ command: "gh pr checks <n> --watch --fail-fast", filter: ... })`
-   or an equivalent background watch. Fix failures on the same branch, at most
+   follow [the head-bound wait](references/pr-ci.md#watch-ci).
+   Fix failures on the same branch, at most
    three rounds, then leave the PR and its failing check in the ledger.
 7. Never merge, force-push, push to the base branch, or approve your own PR.
 
-A pending watch is not a verdict. If `gh` isn't authenticated or the remote
+A pending watch is not a verdict. If GitHub isn't authenticated or the remote
 is missing, leave the branch and the exact missing prerequisite in the ledger;
 never invent a PR URL. [references/pr-ci.md](references/pr-ci.md) has the full
 command set, branch naming, and the runner delivery path.
@@ -212,11 +213,11 @@ Subscribe before waiting, from an `eval` cell:
 - A Herdr pane or agent (host or runner SSH pane): `tool.monitor({ command:
   "herdr agent wait <pane> --timeout 3600000 && echo SETTLED", filter: "^SETTLED$" })`.
 - Child tasks deliver their result on their own; don't poll `task_output`.
-- CI: the `gh pr checks --watch` monitor above.
+- CI: the head-bound wait above.
 
 No fixed sleeps or foreground poll loops. Batch independent reads in one call and
 act on one session at a time. Rescan only after taking an action or when a
-watched event fires; `herdr pane read` and `gh pr checks` answer most follow-ups.
+watched event fires; `herdr pane read` and `pr.checks` answer most follow-ups.
 
 ## Finish or return control
 

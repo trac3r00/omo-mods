@@ -80,33 +80,21 @@ Do not amend or force-push a branch that has an open PR unless the user asked.
 
 ## Open the PR
 
-```sh
-gh pr create --base <default> --head watcher/<topic>-<id> \
-  --title "<imperative summary>" \
-  --body "Session: <id> (<cwd or runner>)\n\n## Change\n…\n\n## Evidence\n- <check> -> <result>\n\n## Left open\n- <pending approval or known gap>"
-```
-
-`--fill` is acceptable only when the commit messages already contain the change
-and evidence. Always name the session and the checks; a reviewer must be able
-to reproduce them.
+Use the `github` SDK with an explicit repo, verified base and `watcher/<topic>-<id>`
+head. Give the PR an imperative title and include session ID, working directory
+or runner, change, reproducible checks and results, and any pending approvals.
 
 ## Watch CI
 
-Register the watch before relying on the result; do not sleep in the turn:
-
-```sh
-gh pr checks <number> --watch --fail-fast
-gh run watch <run-id> --exit-status
-```
-
-Run either through the host's monitor mechanism, filtering the decisive lines
-(the failing job name, `All checks have passed`, `Some checks were not
-successful`). A watch that has not reported is pending, not green. After it
-fires, read `gh pr checks <number>` once to record the final verdict.
+Prefer the project's private checks. For permitted hosted checks capture
+`headSha` from `pr.view` and use the `github` skill's `references/waiting.md`
+monitor for `pr.wait` with that SHA. Never poll or stop at the first failure.
+Read `pr.checks` and `pr.view` after settlement. Restart verification on head
+movement; missing, skipped, timed out or pending checks are not a pass.
 
 ## On failure
 
-1. Read the failing job log (`gh run view <run-id> --log-failed`).
+1. Read the failing job log (`run.logs`), reporting any per-job error.
 2. Reproduce the command locally where possible.
 3. Fix on the same branch, commit, push, and watch again.
 4. Three rounds maximum. Then leave the PR open with the failing check name,

@@ -1,7 +1,7 @@
 ---
 name: finish-pr
 description: "Open a labeled PR and verify its head checks, or clean approved worktrees. Use when asked to finish a PR or clean worktrees. Not for history search (git)."
-compatibility: "Instruction-only. Requires repository tools and GitHub CLI access for publication and CI monitoring."
+compatibility: "Instruction-only. Use the host GitHub SDK for publication and check monitoring."
 metadata:
   version: "0.4.0"
   status: "unbenchmarked"
@@ -36,11 +36,11 @@ never authorizes cleanup. The `core.bare` rule below applies there too.
 Read `AGENTS.md`, `CONTRIBUTING.md`, the PR template, and relevant workflow
 files. Inspect `git status`, staged and unstaged diffs, recent commit messages,
 remotes, the current branch and its base/head relationship, branch policy,
-required checks, `gh auth status`, `gh pr list`, and `gh label list`.
+required checks, `auth.status`, `pr.list`, and `label.list`.
 
 - Use the host's `git`, `github` and `review-work` skills where available.
-  Where `github` requires its SDK, use its equivalents for the `gh` operations
-  below. On hosts with `git-master`, follow its `GIT_MASTER=1` convention.
+  Bind the `github` client once, pass `repo: "owner/name"` on repository calls,
+  and check the live operation schema. On hosts with `git-master`, follow its `GIT_MASTER=1` convention.
 - If `git config core.bare` prints `true` in a checkout with a worktree, run
   every Git command as `git --git-dir=.git --work-tree=.` and never change
   `core.bare`.
@@ -93,26 +93,18 @@ triggers, path and branch filters, and approval requirements.
 
 For projects permitting hosted CI, `workflow_dispatch` is allowed only when
 the workflow supports it and the user
-explicitly authorized that CI scope: `gh workflow run WORKFLOW --ref HEAD` with
+explicitly authorized that CI scope: `run.dispatch` with
 the inputs the workflow requires. Record the dispatch time and find the run by
 workflow, event, ref and SHA. A successful dispatch is not a successful run.
 
 Before creating a PR, look for an existing one and verify repository, head and
 base. Update it instead of opening a duplicate.
 
-```sh
-gh pr list -R OWNER/REPO --head HEAD --base BASE --state open
-gh pr view PR --json url,headRefName,baseRefName,headRefOid,labels
-gh label list -R OWNER/REPO
-gh pr create -R OWNER/REPO --base BASE --head HEAD --title TITLE --body BODY --label LABEL
-gh pr edit PR --title TITLE --body BODY --add-label LABEL
-```
+Find candidates with `pr.list`, check `truncated`, and confirm the head owner,
+repository, branch and base with `pr.view` so forks don't collide. Check
+`label.list` before `pr.create` or `pr.edit`, then verify the result.
 
-Replace tokens with inspected values, quote arguments, and pass the full PR URL
-as `PR` so forks don't collide. For a fork, verify the head owner and repository,
-not just the branch name.
-
-If `gh pr create` fails, look up the PR before retrying. The PR may exist
+If `pr.create` fails, look up the PR before retrying. The PR may exist
 even if applying a label failed.
 
 Labels: use only labels that exist. Pick the one matching the category (feature,
@@ -132,33 +124,21 @@ head SHA, plus the CI box result when there is one; report "no hosted checks"
 instead of waiting. The rest of this section applies only where hosted checks
 exist.
 
-Capture `headRefOid` from `gh pr view` first, then read the full check state:
-
-```sh
-gh pr checks PR --json name,state,bucket,link,workflow
-gh pr checks PR --watch
-```
+Capture `headSha` from `pr.view` first, then read the full `pr.checks` result.
 
 The expected set comes from workflow config and repository policy, not from what
 happens to be listed. Not success: empty or missing checks, skipped, cancelled,
-pending (`gh pr checks` exits 8), or approval-blocked. Watch every relevant
+pending, or approval-blocked. Watch every relevant
 check; don't fail fast.
 
-Wait through an asynchronous monitor, never a child task or a foreground sleep
-loop. In OmO, start `tool.monitor({description,command,filter})` inside `eval`
-and return the handle (the host's equivalent only when `eval` is missing). Watch
-`gh pr checks PR --watch`, or `gh run watch RUN_ID --exit-status` for one run.
-For checks expected but not yet visible, monitor a bounded command that re-reads
-`gh pr checks PR --json name,state,bucket,link,workflow` until one appears and
-prints a sentinel matched by `filter`. If the bound passes, report the missing
-coverage as a blocker.
+Use `client.pr.wait({ repo, number, headSha, timeoutMinutes: 4 })` for short
+waits. For longer waits follow the `github` skill's `references/waiting.md`
+monitor procedure. Never poll or delegate the wait. Treat `no_checks` and
+`timeout` as missing coverage; on `head_moved` restart verification.
 
 Tie runs to this head. The first run on a branch may belong to an earlier push:
 
-```sh
-gh run list --branch HEAD --json databaseId,headSha,event,status,conclusion,workflowName,url
-gh run view RUN_ID --json headSha,event,status,conclusion,url
-```
+Use `run.list` and `run.view` to confirm the branch, SHA, event and conclusion.
 
 A `pull_request` run can carry a merge-ref SHA that differs from the source
 commit; match it through the PR and event, not a raw SHA comparison.
@@ -166,7 +146,7 @@ commit; match it through the PR and event, not a raw SHA comparison.
 After all expected checks finish, re-read the head SHA. If it changed,
 discard the stale verdict and watch the new head.
 
-Failures: read `gh run view RUN_ID --log-failed`, fix only in-scope causes,
+Failures: inspect `run.logs` including per-job errors, fix only in-scope causes,
 rerun the relevant tests and QA, and watch the new head when authorized. No blind
 retries. Report permission, approval, or infrastructure failures that block
 progress.
