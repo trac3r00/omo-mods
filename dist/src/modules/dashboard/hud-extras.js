@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { resolveOmoHome } from "../../shared/paths.js";
 const exec = promisify(execFile);
 /** runner.createContext() returns the same uiContext for every extension. */
 export function captureStatuses(ui, statuses) {
@@ -21,9 +21,12 @@ export function captureStatuses(ui, statuses) {
     return () => { if (ui.setStatus === wrapped)
         ui.setStatus = original; };
 }
-export function memoryRepoFromStatus(status) {
+export function memoryRepoFromStatus(status, env = process.env) {
     const agent = status ? /mem:(\S+)/.exec(status)?.[1] : undefined;
-    return agent && /^[\w.-]+$/.test(agent) ? join(homedir(), ".omo", "memory", "agents", agent, "repo") : undefined;
+    if (!agent || agent === "." || agent === ".." || !/^[\w.-]+$/.test(agent))
+        return undefined;
+    const memory = env.OMO_MEMORY_HOME?.trim() ? resolve(env.OMO_MEMORY_HOME) : join(resolveOmoHome(env), "memory");
+    return join(memory, "agents", agent, "repo");
 }
 export function parseMemoryLog(stdout) {
     return stdout.split("\n").flatMap((line) => {

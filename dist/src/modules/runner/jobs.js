@@ -73,6 +73,7 @@ for file in auth.json models.json; do
   if test -f "$HOME/.omo/agent/$file"; then ln -s "$HOME/.omo/agent/$file" "$agent/$file"; fi
 done
 export HOME="$job/home" TMPDIR="$job/tmp" XDG_CACHE_HOME="$job/home/.cache" XDG_CONFIG_HOME="$job/home/.config" XDG_DATA_HOME="$job/home/.local/share"
+export OMO_HOME="$HOME/.omo" OMO_MEMORY_HOME="$HOME/.omo/memory"
 export OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" OMO_CODING_AGENT_SESSION_DIR="$job/sessions"
 export BUN_INSTALL_CACHE_DIR="$job/tmp/bun-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$job/tmp/bun-transpiler"
 export XDG_STATE_HOME="$job/home/.local/state" TMP="$job/tmp" TEMP="$job/tmp" NODE_COMPILE_CACHE="$job/tmp/node-cache"

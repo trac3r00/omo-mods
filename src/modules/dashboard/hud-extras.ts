@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionContext } from "@code-yeongyu/senpi";
+import { resolveOmoHome } from "../../shared/paths.ts";
 import type { HudSnapshot } from "./hud.ts";
 
 const exec = promisify(execFile);
@@ -22,9 +22,11 @@ export function captureStatuses(ui: ExtensionContext["ui"], statuses: Map<string
 	return () => { if (ui.setStatus === wrapped) ui.setStatus = original; };
 }
 
-export function memoryRepoFromStatus(status: string | undefined): string | undefined {
+export function memoryRepoFromStatus(status: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
 	const agent = status ? /mem:(\S+)/.exec(status)?.[1] : undefined;
-	return agent && /^[\w.-]+$/.test(agent) ? join(homedir(), ".omo", "memory", "agents", agent, "repo") : undefined;
+	if (!agent || agent === "." || agent === ".." || !/^[\w.-]+$/.test(agent)) return undefined;
+	const memory = env.OMO_MEMORY_HOME?.trim() ? resolve(env.OMO_MEMORY_HOME) : join(resolveOmoHome(env), "memory");
+	return join(memory, "agents", agent, "repo");
 }
 
 export function parseMemoryLog(stdout: string): Array<{ at: number; subject: string }> {

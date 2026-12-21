@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { useTempDir } from "./tmp.ts";
 import { memoryRepoFromStatus, parseMemoryLog, readBranch } from "../src/modules/dashboard/hud-extras.ts";
+import { resolveAgentDir } from "../src/shared/paths.ts";
 import { emptyView } from "../src/modules/dashboard/log.ts";
 import { rosterAgents, rosterRunners, writeRoster } from "../src/modules/dashboard/roster.ts";
 import { Subagents } from "../src/modules/dashboard/watch.ts";
@@ -120,8 +121,18 @@ test("branch reading follows worktree gitdir pointers and reports detached HEAD"
 
 test("memory metadata rejects unsafe agents and retains the latest five complete subjects", () => {
 	expect(memoryRepoFromStatus("mem:../../escape ready")).toBeUndefined();
-	expect(memoryRepoFromStatus("mem:worker ready")).toEndWith("/.omo/memory/agents/worker/repo");
+	expect(memoryRepoFromStatus("mem:.. ready")).toBeUndefined();
+	expect(memoryRepoFromStatus("mem:worker ready", {})).toEndWith("/.omo/memory/agents/worker/repo");
 	expect(parseMemoryLog("bad\n" + [6, 5, 4, 3, 2, 1].map(at => `${at}\tsave ${at}\tmore`).join("\n"))).toEqual(
 		[6, 5, 4, 3, 2].map(at => ({ at: at * 1000, subject: `save ${at}\tmore` })),
 	);
+});
+
+test("custom OmO homes separate agent state from independently overridden memory", () => {
+	const env = { OMO_HOME: "/isolated" };
+	expect(resolveAgentDir(env)).toBe("/isolated/agent");
+	expect(resolveAgentDir({ ...env, OMO_CODING_AGENT_DIR: "/custom" })).toBe("/custom");
+	expect(resolveAgentDir({ OMO_HOME: "  " })).toEndWith("/.omo/agent");
+	expect(memoryRepoFromStatus("mem:worker ready", env)).toBe("/isolated/memory/agents/worker/repo");
+	expect(memoryRepoFromStatus("mem:worker ready", { ...env, OMO_MEMORY_HOME: "/private" })).toBe("/private/agents/worker/repo");
 });

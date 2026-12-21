@@ -1,11 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function resolveAgentDir(): string {
-	return process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent");
+export function resolveOmoHome(env: NodeJS.ProcessEnv = process.env): string {
+	return env.OMO_HOME?.trim() ? resolve(env.OMO_HOME) : join(homedir(), ".omo");
+}
+
+export function resolveAgentDir(env: NodeJS.ProcessEnv = process.env): string {
+	return env.OMO_CODING_AGENT_DIR ?? env.SENPI_CODING_AGENT_DIR ?? join(resolveOmoHome(env), "agent");
 }
 
 /** OmO's shared session host runs this extension for every session it serves, and reports those sessions as `tui`; only its arguments tell it apart from a terminal. */

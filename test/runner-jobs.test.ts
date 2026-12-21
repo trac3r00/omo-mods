@@ -26,8 +26,10 @@ function fixture() {
 	for (const path of [bin, join(home, ".omo/agent"), join(repo, ".omo"), dataDir]) mkdirSync(path, { recursive: true });
 	writeFileSync(join(dataDir, "config-omo-runner.json"), JSON.stringify({ runners: [runner] }));
 	const file = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o700 });
-	file("ssh", 'export HOME="$FAKE_HOME"; exec bash -c "${!#}"');
+	file("ssh", 'export HOME="$FAKE_HOME" OMO_HOME="$FAKE_HOME/external" OMO_MEMORY_HOME="$FAKE_HOME/memory"; exec bash -c "${!#}"');
 	file("omo", `test "$HOME" != "$FAKE_HOME"
+test "$OMO_HOME" = "$HOME/.omo"
+test "$OMO_MEMORY_HOME" = "$OMO_HOME/memory"
 test -f "$OMO_CODING_AGENT_DIR/auth.json"
 test "$(cat "$OMO_CODING_AGENT_DIR/mcp.json")" = '{"mcpServers":{"_ast_grep":{"enabled":false},"context7":{"enabled":false},"grep_app":{"enabled":false}}}'
 test "$(cat "$HOME/.omo/omo.json")" = '{"memory":{"enabled":false},"enabled_skills":[]}'
