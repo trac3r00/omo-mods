@@ -10,7 +10,7 @@ host, note it once and take the fallback.
 
 | Phase | Mandatory OmO power tools to reach for | Never downgrade to |
 | --- | --- | --- |
-| **Phase 0-1 (Frame, History, Debate)** | Recalled `memory` + `coding-agent-sessions` + `git log`; `ask_user_question` for vague/uncertain forks or strategic debates; `create_goal` + `todo` for M/L durable state | Guessing silently, skipping history, keeping plans only in prose |
+| **Phase 0-1 (Frame, History, Debate)** | Recalled `memory` + `coding-agent-sessions` + `git log`; `request_user_input` for user decisions (2–3 options per question, recommended first); `create_goal` + `todo` for M/L durable state | Guessing silently, skipping history, keeping plans only in prose |
 | **Phase 2 (Discovery & Research)** | One batched JS `eval` with `parallel([...thunks])`; `lsp_symbols` / `lsp_find_references` / `lsp_goto_definition`; `ast-grep` for syntax shapes; `context7` MCP for library docs; `web_search` / `webfetch`; `research-browsing.md` tiers for blocked/authenticated web; `team_create` + `explore`/`librarian` for deep saturation | Serial one-by-one reads, regex guessing over symbols, giving up on 403/JS pages |
 | **Phase 3-4 (Build & Orchestrate)** | `eval` batched edits + verification; `lsp_prepare_rename` / `lsp_rename` for safe renames; `apply_patch` for multi-file atomic patches; `task` (`run_in_background: true`, `isolated: true` for risky parallel edits); `team_create` for interdependent lanes; `tool.workflow` + `dag-library` for real dependency graphs; `tool.monitor` for long builds/watches | Unnecessary child spawns for tiny edits, overlapping writes, `sleep` polling |
 | **Phase 5 (Prove & Inspect)** | `lsp_diagnostics` on every changed file; `Bun.WebView` / `omowright` for real UI layout & screenshots; `opencua` MCP for Mac/iPhone GUI; `py` kernel (DuckDB/Polars/NumPy) for data; `rea` MCP for binaries/Electron; `look_at` / `read_video` / `media_ocr` for visual/media QA; `tool.monitor` for async gates | Claiming UI works from CSS source, dumping raw logs into context, timing-luck sleeps |
@@ -63,4 +63,4 @@ host, note it once and take the fallback.
 | Infrastructure / VMs / private CI host | `proxmox` MCP (search/describe endpoints first; check UPID status/log) |
 | macOS / iPhone GUI automation | `opencua` MCP (formerly apple-cua — standing user choice; check renames before calling any tool missing) |
 | Visual / media inspection & creation | `look_at`, `read_video`, `media_ocr`, `generate_image`, `show_html_page` |
-| Compounding memory & user alignment | `memory` tool immediately on lessons; `ask_user_question` for true forks/debates; `todo` riding inside working cells |
+| Compounding memory & user alignment | `memory` tool immediately on lessons; call `request_user_input` directly per [intent.md](intent.md) §4; keep `todo` current |

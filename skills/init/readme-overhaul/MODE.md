@@ -106,7 +106,7 @@ and report the blocker; the README is not written this run.
 
 ## 4. Draft with a writing agent
 
-Spawn one `writing` category agent with: the scratch file paths, the project
+Spawn one `unspecified-low` category agent with: the scratch file paths, the project
 facts, the audience, the section standard in
 [references/readme-standard.md](references/readme-standard.md), the template
 [assets/README.template.md](assets/README.template.md), the existing README
@@ -135,9 +135,9 @@ repository that you delete afterwards, never over `README_PATH`). A failure
 here returns to the draft; nothing proceeds to step 5 until the candidate
 passes.
 
-## 5. Obtain the ultrabrain verdict
+## 5. Obtain an independent verdict
 
-Spawn one `ultrabrain` category agent with the reviewer brief from
+Spawn a fresh `deep` category agent, never the drafter, with the reviewer brief from
 [references/agent-briefs.md](references/agent-briefs.md): the candidate, the
 draft, `packet.md`, `commands.md`, `leads.md`, the standard, the validation
 results from step 4, and the existing README path or `absent`. It is
@@ -183,8 +183,8 @@ supports; sections intentionally omitted.
 - The install or quick-start command cannot be run here: stop before
   drafting and report the exact command and what it needs; a README whose
   first instruction was never run is not published.
-- Delegation is unavailable on this host: do the explore work yourself with
-  the same citation discipline, and state that the ultrabrain gate was not
+- Delegation or a required route is unavailable: do missing exploration locally
+  with the same citation discipline, and state that the independent gate was not
   run; without that gate the result is a draft at a scratch path, not
   `README_PATH`.
 
@@ -193,6 +193,6 @@ Example: `$init readme-overhaul rewrite the README for this CLI; keep the logo a
 
 Source: the user's definition (parallel explore agents, categorized drafting,
 a fixed professional section standard, AGENTS.md treated as unreliable, and an
-ultrabrain `approved` verdict gate) and the local init skill conventions.
+independent `approved` verdict gate originally called ultrabrain) and the local init skill conventions.
 Revisit when the host's agent categories, the explore agent, or the section
 standard change. Effectiveness is unbenchmarked.

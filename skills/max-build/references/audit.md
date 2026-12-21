@@ -59,6 +59,7 @@ Action: proceed | wait for <input> | stop and offer <alternative>
 ## Questions
 
 Ask only when two readings lead to materially different work, the user must
-choose, or an input is missing. Use `ask_user_question` with two to four
-options and their consequences; otherwise state the assumption as INFERRED and
+choose, or an essential input is missing. Use `request_user_input` with 2–3
+options and their consequences per [intent.md](intent.md) §4. Put the choice
+labeled `(Recommended)` first. Otherwise state the assumption as INFERRED and
 continue.

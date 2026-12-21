@@ -22,15 +22,14 @@ again. Verify evidence before accepting its output. Recheck after fallback,
 switch, or resume. No evidence or no qualifying route means report the precise
 blocker; never silently substitute another model or edit routing configuration.
 
-Read the route from the live `task` tool's category list, not from this file.
-On the current OmO host the `architect` category states it requires
-`claude-fable-5-2` or `claude-fable-5-1`; other categories' models change with routing, so never
-assume one is Fable without that evidence. Example:
+Read the live `task` catalog and host routing, not a fixed category mapping.
+Use this example only if `architect` is listed and its route names a
+qualifying Fable model. Verify the actual model even then:
 
 ```text
 task(category="architect", run_in_background=true,
      task_summary="Fable authors repository rules",
-     prompt="Read <absolute skill path>/SKILL.md. Author Rules.md for <repo>.
+     prompt="Read <absolute init path>/rules/MODE.md. Author Rules.md for <repo>.
              Return host model evidence. Do not delegate further. ...")
 ```
 

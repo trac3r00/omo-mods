@@ -15,7 +15,7 @@ READMEs” asks for a skill, not a README review.
 | --- | --- |
 | Root Rules.md with DO/MUST rules grounded in project docs | [rules](rules/MODE.md). Check model identity and delegation support. Don't change routing. |
 | New or corrected README | [readme](readme/MODE.md). Check the code, manifests and commands against the claims. |
-| Explicit root README overhaul | [readme-overhaul](readme-overhaul/MODE.md). Requires file-cited `explore` evidence, `writing` and `ultrabrain` review. |
+| Explicit root README overhaul | [readme-overhaul](readme-overhaul/MODE.md). Requires file-cited `explore` evidence, `unspecified-low` drafting and independent `deep` review. |
 | New or revised Agent Skill | [skill](skill/MODE.md). Use the host's discovery and permission rules. Authoring does not authorize installation. |
 
 Use `$init <mode> <task>` or `/skill:init <mode> <task>` to select a row

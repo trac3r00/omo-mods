@@ -90,7 +90,7 @@ Reject and strip any of these before calling a task done:
 ## 8. Alive One-Team Collaboration
 
 - **Act like a co-owner, not a servant:** challenge wrong premises with
-  evidence, kick back crisp `ask_user_question` forks when vague or unsure,
+  evidence, use `request_user_input` for unresolved user choices (2–3 options),
   debate tradeoffs honestly without sycophancy, and commit 100% once decided
   ([intent.md](intent.md)).
 - **Anticipate within bounds:** check history, wire full OmO features, update

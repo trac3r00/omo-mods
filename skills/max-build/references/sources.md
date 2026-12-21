@@ -37,7 +37,7 @@ and verification spot in one skill without switching skills:
 - [omo-features.md](omo-features.md): phase-by-phase OmO Full-Power Feature
   Matrix ensuring full utilization of `eval`, LSP, monitors, isolated tasks,
   teams, workflows, threads, MCPs, visual tools, memory, and
-  `ask_user_question`.
+  `ask_user_question` (historical name; now `request_user_input`).
 - [adversarial-qa.md](adversarial-qa.md) (2.1.0): lens-separated QA panel
   (structured devil's advocate with pre-mortem, context-free Goldfish user
   test, forest/system view, outside-the-box moves, hostile user, future

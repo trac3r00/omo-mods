@@ -2,13 +2,14 @@
 
 Fill every `<...>` before spawning. Paths are absolute. `<scratch>` is the
 task-owned scratch directory holding `packet.md`, `leads.md`, `commands.md`,
-`README.draft.md` and `README.candidate.md` as defined in SKILL.md step 1.
+`README.draft.md` and `README.candidate.md` as defined in MODE.md step 1.
 `<existing readme>` is either the resolved `README_PATH` of a file that
 exists or the literal word `absent`; never a path that does not exist. Every
 project fact (`name`, `version`, `license`, `runtime`, `repository URL`) is
-either a sourced value or the literal `absent`. Spawn explore agents
-with `run_in_background: true` in one batch; spawn the writing agent after the
-packet is merged; spawn the ultrabrain reviewer after the draft is read.
+either a sourced value or the literal `absent`. Check the live `task` catalog
+and use `run_in_background: true` for every spawn. Batch the explore agents;
+spawn the drafter after packet merge and command verification, then a separate
+read-only reviewer after candidate validation. Never combine category and model.
 Always pass `task_summary` (under 80 characters, says what was delegated).
 
 ## Explore A: product surface
@@ -81,7 +82,7 @@ suggestions.
 ## Writing agent: draft
 
 ```text
-category: writing
+category: unspecified-low
 task_summary: "Draft README.md for <repo name> from evidence packet"
 
 Draft a README for <name>. Write it to <scratch>/README.draft.md and
@@ -114,10 +115,10 @@ without a cited source; stay inside the length budget; link out instead of
 inlining long material, and only to files that exist in the packet.
 ```
 
-## Ultrabrain reviewer: verdict
+## Independent reviewer: verdict
 
 ```text
-category: ultrabrain
+category: deep
 task_summary: "Verdict on README draft for <repo name>"
 
 You are the approval gate for a README. You are read-only: do not edit any
