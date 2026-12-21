@@ -326,18 +326,23 @@ export class UsageEngine {
         const pool = this.pool;
         if (!pool)
             return 0;
-        let released = 0;
+        const released = [];
         for (const block of this.store.owned()) {
+            if (!Number.isFinite(block.blockedUntil))
+                continue;
             try {
-                await pool.apply({ kind: "clear", provider: block.provider, lane: block.lane, name: block.name, reason: "steering turned off" });
-                released++;
+                await pool.apply({ kind: "clear", provider: block.provider, lane: block.lane, name: block.name, blockedUntil: block.blockedUntil, reason: "steering turned off" });
+                released.push(block);
             }
             catch (error) {
                 this.store.appendEvent({ at: this.now(), kind: "error", provider: block.provider, to: block.name, reason: `could not clear: ${errorText(error)}` });
             }
         }
-        this.store.saveOwned([]);
-        return released;
+        if (released.length) {
+            this.store.saveOwned(this.store.owned().filter((current) => !released.some((block) => block.provider === current.provider && block.lane === current.lane && block.name === current.name &&
+                block.blockedUntil === current.blockedUntil && block.setAt === current.setAt)));
+        }
+        return released.length;
     }
     clearManualOverride(provider) {
         const routing = this.store.routing();
