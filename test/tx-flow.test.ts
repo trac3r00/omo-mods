@@ -12,7 +12,7 @@ function fixture(config: object = {}, tools = ["request_user_input", "read"]) {
 	const agentDir = temp();
 	writeJsonAtomic(join(agentDir, "omo-mods", "tx.json"), config);
 	const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-	const messages: { role: string; content: string }[] = [];
+	const messages: { role: string; content: string; stopReason?: string }[] = [];
 	const manager = {
 		getSessionId: () => "s1", getLeafId: () => "leaf",
 		getBranch: async () => messages.map(message => ({ type: "message", message })),
@@ -42,14 +42,69 @@ function fixture(config: object = {}, tools = ["request_user_input", "read"]) {
 	};
 }
 
-test("a Korean go-ahead applies only to the preceding TX proposal, without a second classifier or report brief", async () => {
+test.each([
+	["버튼 연결을 수정할까요?", "작업 ㄱㄱ "],
+	["버튼 연결을 수정할까요?", "진행해"],
+	["진행할까요?", "ㄱㄱ"],
+	["Shall I fix the button?", "go ahead"],
+	["Would you like me to implement the fix?", "proceed"],
+	["원인은 연결 누락입니다. 버튼 연결을 수정할까요?", "진행해"],
+	["The handler is never bound.\nShall I fix it?", "go ahead"],
+])("resume one TX proposal without a second classifier or report brief: %s → %s", async (proposal, reply) => {
 	const f = fixture();
 	await f.input("TX 저장 버튼 오류를 조사해줘");
-	f.messages.push({ role: "assistant", content: "버튼 연결을 수정할까요?" });
-	const next = await f.input("작업 ㄱㄱ ");
+	f.messages.push({ role: "assistant", content: proposal });
+	const next = await f.input(reply);
 	expect(next.action).toBe("transform");
 	expect(next.text).toContain('flow="resume"');
 	expect(next.text).not.toContain("Report only");
+	expect(f.calls()).toBe(1);
+});
+
+test.each([
+	"작업을 완료했습니다.", "작업을 취소했습니다.", "조사 중입니다.", "이제 수정하겠습니다.",
+	"버튼이 어디에 있나요?", "어떤 방법으로 진행할까요?", "수정할까요? 취소할까요?", "원인이 이 버튼이 맞나요? 수정할까요?", "A 또는 B를 적용할까요?",
+	"All done.", "Should I fix the button or wait?", "수정하지 않겠습니다. 진행할까요?",
+	"배포를 진행할까요?",
+])("a status or unresolved choice is not an open TX proposal: %s", async content => {
+	const f = fixture();
+	await f.input("TX 저장 버튼 오류를 조사해줘");
+	f.messages.push({ role: "assistant", content });
+	const next = await f.input("진행해");
+	expect(f.calls()).toBe(1);
+	expect(next.action).toBe("continue");
+});
+
+test.each([
+	{ content: "완료했습니다." },
+	{ content: "" },
+	{ content: "진행할까요?", stopReason: "aborted" },
+])("a superseded TX proposal cannot be revived: %j", async last => {
+	const f = fixture();
+	await f.input("TX 저장 버튼 오류를 조사해줘");
+	f.messages.push({ role: "assistant", content: "수정할까요?" }, { role: "assistant", ...last });
+	expect((await f.input("ㄱㄱ")).action).toBe("continue");
+	expect(f.calls()).toBe(1);
+});
+
+test("a TX proposal cannot cross a branch switch during the read", async () => {
+	const f = fixture();
+	await f.input("TX 저장 버튼 오류를 조사해줘");
+	f.messages.push({ role: "assistant", content: "수정할까요?" });
+	const read = f.manager.getBranch;
+	f.manager.getBranch = async () => {
+		f.manager.getLeafId = () => "other";
+		return read();
+	};
+	expect((await f.input("ㄱㄱ")).action).toBe("continue");
+	expect(f.calls()).toBe(1);
+});
+
+test("a proposal conflicting with report-only TX cannot start work", async () => {
+	const f = fixture();
+	await f.input("TX 보고만 해줘");
+	f.messages.push({ role: "assistant", content: "버튼 연결을 수정할까요?" });
+	expect((await f.input("ㄱㄱ")).action).toBe("continue");
 	expect(f.calls()).toBe(1);
 });
 

@@ -1,5 +1,5 @@
 import type { AgentBeforeSettleEvent, BoundaryResult } from "@code-yeongyu/senpi";
-import { visibleText } from "./context.ts";
+import { permissionSensitive, reportOnly, visibleText } from "./context.ts";
 import type { TxRoute } from "./route.ts";
 
 export type Flow = "resume" | "deliver" | "advise" | "answer";
@@ -11,7 +11,7 @@ export interface Policy {
 }
 
 export function purpose(request: string): Flow {
-	if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i.test(request)) return "answer";
+	if (reportOnly.test(request)) return "answer";
 	if (/^(?:what is|what are|how (?:do|can|should) I|explain|why does)\b/i.test(request)) return "answer";
 	if (/(고쳐|고치고|만들어|구현해|개선해|수정해|적용해|추가해|끝내|완성해|작업해|진행해|해결해|개발해|다듬어)|\b(fix|build|implement|apply|finish|repair|update|refactor|integrate|ship)\b/i.test(request)) return "deliver";
 	if (/조사|분석|검토|리서치|진단|제안|계획|살펴|알아봐|\b(research|review|investigate|diagnose|propose|plan|audit)\b/i.test(request)) return "advise";
@@ -48,7 +48,7 @@ export function correction(event: AgentBeforeSettleEvent, policy: Policy): Bound
 	const asks = /(?:(?:진행|계속|구현|수정|적용|시작|작업)(?:해\s*드릴까요|할까요|할까|해도\s*될까요)|(?:shall|should|can) I (?:continue|proceed|implement (?:it|this)|apply (?:it|this)))\s*\?$/i.test(tail);
 	const promises = /(?:진행|구현|수정|적용|시작|작업|검증)하겠습니다[.!]?$|\bI(?:'ll| will) (?:implement|start|apply|fix|verify) (?:it|this|that)(?: now)?[.!]?$/i.test(tail);
 	if (!asks && !(promises && (policy.flow === "deliver" || policy.flow === "resume"))) return;
-	if (/승인|권한|삭제|결제|구매|배포|커밋|푸시|발송|\b(?:approval|permission|delete|purchase|deploy|commit|push|send)\b/i.test(text.slice(-240))) return;
+	if (permissionSensitive.test(text.slice(-240))) return;
 	const start = messages.findLastIndex(m => m.role === "user");
 	const prompt = messages[start];
 	if (prompt?.role !== "user" || !visibleText(prompt.content).includes(`flow="${policy.flow}"`)) return;

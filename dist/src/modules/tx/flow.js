@@ -1,6 +1,6 @@
-import { visibleText } from "./context.js";
+import { permissionSensitive, reportOnly, visibleText } from "./context.js";
 export function purpose(request) {
-    if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i.test(request))
+    if (reportOnly.test(request))
         return "answer";
     if (/^(?:what is|what are|how (?:do|can|should) I|explain|why does)\b/i.test(request))
         return "answer";
@@ -48,7 +48,7 @@ export function correction(event, policy) {
     const promises = /(?:진행|구현|수정|적용|시작|작업|검증)하겠습니다[.!]?$|\bI(?:'ll| will) (?:implement|start|apply|fix|verify) (?:it|this|that)(?: now)?[.!]?$/i.test(tail);
     if (!asks && !(promises && (policy.flow === "deliver" || policy.flow === "resume")))
         return;
-    if (/승인|권한|삭제|결제|구매|배포|커밋|푸시|발송|\b(?:approval|permission|delete|purchase|deploy|commit|push|send)\b/i.test(text.slice(-240)))
+    if (permissionSensitive.test(text.slice(-240)))
         return;
     const start = messages.findLastIndex(m => m.role === "user");
     const prompt = messages[start];

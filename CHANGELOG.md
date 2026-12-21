@@ -10,6 +10,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- A short TX go-ahead (`ㄱㄱ`, `진행해`, `go ahead`) now resumes only when the previous
+  reply ended with one clear offer to act. A finished, cancelled or in-progress update, an open
+  question, a choice, a permission-sensitive step, an interrupted reply or a report-only
+  request no longer starts work.
+
 ### Added
 
 - Intelligence v12 runs [bounded TLA-ts checks](docs/intelligence.md#version-12-bounded-verification)

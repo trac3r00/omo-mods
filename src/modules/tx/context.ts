@@ -102,15 +102,33 @@ export async function sessionHistory(manager: SessionPath | undefined, mode: His
 	return selectTurns(await branch(manager, mode, full), full);
 }
 
+export const reportOnly = /(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*(?:마|않)|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i;
+export const permissionSensitive = /승인|권한|삭제|결제|구매|배포|커밋|푸시|발송|\b(?:approval|permission|delete|purchase|deploy|commit|push|send)\b/i;
+
+/** Implicit TX needs one closing yes/no offer to act; a status, promise, open question or choice is not one. */
+function openProposal(text: string): boolean {
+	const tail = text.slice(-240);
+	if (text.split("?").length !== 2 || permissionSensitive.test(tail) || reportOnly.test(tail)) return false;
+	const ask = /(?:^|[.!?\n])\s*([^.!?\n]+\?)$/.exec(text)?.[1] ?? "";
+	if (/또는|아니면|혹은|거나|어떤|무엇|어떻게|\bor\b/i.test(ask)) return false;
+	return /^(?:[\p{L}\p{N} _-]+ )?(?:진행|계속|구현|수정|적용|시작|작업|검증|추가)(?:해\s*드릴까요|할까요|할까|해도\s*될까요)\s*\?$/u.test(ask)
+		|| /^(?:(?:shall|should|can) I|would you like me to) (?:proceed|continue|implement|apply|fix|start|update|add|verify)(?: [\w -]+)?\s*\?$/i.test(ask);
+}
+
 export async function priorTx(manager: SessionPath | undefined, mode: HistoryMode) {
 	const entries = await branch(manager, mode, false);
-	let answered = false;
+	let proposed = false;
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
 		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
-		if (entry.message.role === "assistant" && visibleText(entry.message.content).trim()) answered = true;
+		if (!proposed && entry.message.role === "assistant") {
+			if (entry.message.stopReason && entry.message.stopReason !== "stop") return;
+			if (!openProposal(visibleText(entry.message.content).trim())) return;
+			proposed = true;
+		}
 		if (entry.message.role !== "user") continue;
-		if (!answered || !conversationTurn(entry)) return;
+		const turn = conversationTurn(entry);
+		if (!proposed || !turn || reportOnly.test(turn.text)) return;
 		const raw = visibleText(entry.message.content);
 		const marker = raw.slice(raw.lastIndexOf("<tx-mode "));
 		if (!/^<tx-mode tier="(?:quick|standard|heavy)" route="[^"\n]*"[^>]*>\n[\s\S]*\n<\/tx-mode>(?:\s*<\/user-request>)?\s*$/.test(marker)) return;
