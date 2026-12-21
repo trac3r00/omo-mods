@@ -56,7 +56,8 @@ the jobs. Put the recommended option first, labeled `(Recommended)`.
 
 ## Child models
 
-Children run on efficient models picked through the user's OmO categories.
+Local children use the coordinator's OmO categories. Remote workers always use
+the bundled `runner` policy, not a local category or the coordinator's model.
 Read `omo.jsonc`, then `omo.json` if absent, under `OMO_HOME` (default `~/.omo`).
 `--config <file>` selects a specific file instead. Astra, Fable and Mythos are
 never child models.
@@ -66,7 +67,7 @@ node <skill-dir>/scripts/orch.mjs categories
 ```
 
 One line per category. `task=` is the model a native child task in that category
-starts on (the chain's first). `child=` is what a pane, tab or runner child gets
+starts on (the chain's first). `child=` is what a local pane or tab child gets
 (the chain's first model that isn't big). The launcher resolves legacy names in
 memory only. An explicit current category wins; otherwise the first matching
 legacy entry supplies the chain.
@@ -78,7 +79,7 @@ legacy entry supplies the chain.
 - A native child task walks the whole chain itself, so only use a category whose
   `task=` isn't marked `(big)`. Otherwise run that job in a pane or tab, where the
   launcher skips big models.
-- When the user names a model ("use Sonnet"), `--model <alias or provider/id>`
+- For a local pane or tab, `--model <alias or provider/id>`
   overrides the category for that job: an alias from the config's `models` map
   (`sonnet-medium`) or a literal id. A bare id (`claude-haiku-5-5`) runs on your
   own provider (`PI_PROVIDER`).
@@ -141,8 +142,13 @@ Exit 3 means Herdr isn't reachable: run that job as a child task and say so once
 ### On a runner
 
 ```bash
-node <skill-dir>/scripts/orch.mjs launch --run <run> --job <id> --where runner --to <runner> --category <name> --cwd <repo>
+node <skill-dir>/scripts/orch.mjs launch --run <run> --job <id> --where runner --to <runner> --category runner --cwd <repo>
 ```
+
+Use the [runner contract](references/runners.md) for every remote brief. Decide
+the plan, file ownership, allowed actions and verification locally. A worker
+returns evidence or `BLOCKED`; do not let it choose a new scope or a bigger model.
+`runner` is a dispatch category, not a local `task` category. See `/runner policy`.
 
 The runner appears in Herdr.app as a machine, and the child in its own space,
 `orch-<job> @ <runner>`, where the person can watch and step in. The first job on
@@ -237,8 +243,7 @@ list any you kept and why.
 - You never edit product files. Your writes stay inside `<run>`. Even a one-line
   fix goes to a child.
 - Every child gets a written brief; no child inherits your chat.
-- Children never orchestrate further big-model sessions; they may use their own
-  cheap subagents.
+- Only local children may use cheap subagents. Remote workers never delegate.
 - Never type into the user's own OmO sessions. Steer a child task with
   `task_send`; replace a pane or tab child with a new brief.
 - Destructive, irreversible or outward actions (deleting data, force-pushing,

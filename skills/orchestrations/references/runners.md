@@ -4,6 +4,16 @@ Keep the plan, permissions, integration and final verdict on the coordinating ma
 Workers get one bounded job each. A dry run ends with the assignments and blockers
 below, before sync, launch, resume, pull or setup. Status-only requests end at status.
 
+`omo-mods runner policy` or `/runner policy` shows the chain. Each coordinator
+ships the same `runner` policy with CLI, dashboard and Herdr jobs. Local task
+categories, profiles and model overrides do not select the remote worker.
+Use Luna Fast Medium, then Sonnet Medium, then DeepSeek Flash High through CPA.
+An account-wide hold can stop the whole chain. If the job blocks, report it to
+the coordinator instead of launching a frontier model or silently moving hosts.
+The worker uses `edit` and `write` rather than the freeform `apply_patch` tool,
+which the DeepSeek Chat Completions adapter rejects. `--models` only scopes
+cycling, so the launcher also disables non-CPA providers in the private job home.
+
 Use `omo-mods runner help` for commands and the effective config path
 (`OMO_RUNNER_CONFIG` overrides it). If the bin is off PATH, use `node` with the
 resolved package's `dist/bin/omo-mods.js`. For requested provisioning only, read
@@ -54,7 +64,7 @@ HEAD history, tracked diff and non-ignored untracked files. The worker checkout
 excludes root `.omo`, `.senpi`, `.agents` and `.mcp.json`. Git history is still
 readable. Bun locks trigger `bun install --frozen-lockfile`. Hold if these effects
 are disallowed. Each job uses its own home, temporary files and sessions, with the
-runner's broker auth and model definitions. Do not copy credentials or install
+three CPA model definitions and a reference to the runner's broker key. Do not copy credentials or install
 skills or MCPs. This isolates working state, not hostile code on a shared OS account.
 
 Give a fresh worker the goal, exact input, allowed files or read-only scope,

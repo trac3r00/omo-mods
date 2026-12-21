@@ -4,6 +4,7 @@ import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../s
 import { configPath, readRunnerConfig } from "./config.js";
 import { probeAll } from "./remote.js";
 import { statusLines } from "./cli.js";
+import { describeRunnerPolicy } from "./policy.js";
 export function switcherPaneSpec(ownerPane = ownPaneId(), agentDir = resolveAgentDir()) {
     return { title: "OmO Runners", command: [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "runner", "switch", ...(ownerPane ? ["--owner", ownerPane] : []), "--agent-dir", agentDir], size: "side" };
 }
@@ -13,12 +14,16 @@ export function switcherPaneStatePath(dataDir) {
 export default function runnerModule(pi, _hub) {
     pi.registerCommand("runner", {
         description: "Remote omo-runner pool: status, or the switcher pane for every runner session (omo-mods)",
-        argumentHint: "[status|switch|close]",
-        getArgumentCompletions: (prefix) => ["status", "switch", "close"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
+        argumentHint: "[status|policy|switch|close]",
+        getArgumentCompletions: (prefix) => ["status", "policy", "switch", "close"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
         handler: async (args, ctx) => {
             const dataDir = extensionDataDir(ctx.agentDir);
             const sub = args.trim() || "switch";
             try {
+                if (sub === "policy") {
+                    ctx.ui.notify(await describeRunnerPolicy(), "info");
+                    return;
+                }
                 if (sub === "status") {
                     const config = readRunnerConfig(configPath(dataDir));
                     if (config.runners.length === 0) {

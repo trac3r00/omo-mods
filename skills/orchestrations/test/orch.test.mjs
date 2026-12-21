@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runnerCheck, runnerInstructions, runnerScope } from "../scripts/runner-policy.mjs";
 
 const script = fileURLToPath(new URL("../scripts/orch.mjs", import.meta.url));
+const fixedModel = "cpa/gpt-6-luna-fast:medium";
 
 function scratch(t) {
   const root = mkdtempSync(join(tmpdir(), "orchestrations-test-"));
@@ -102,11 +104,12 @@ test("explicit categories win on either side of legacy entries without rewriting
     "unspecified-low\ttask=provider/small\tchild=provider/small",
     "quick\ttask=provider/small\tchild=provider/small",
     "deep\ttask=provider/claude-fable-5 (big)\tchild=none",
+    `runner\twhere=runner\tmodel=${fixedModel}`,
   ]);
   assert.equal(readFileSync(path, "utf8"), config);
 });
 
-test("OMO_HOME supplies both configs unless explicit runner or model paths override it", (t) => {
+test("OMO_HOME and overrides select the runner pool but only change local child models", (t) => {
   const root = scratch(t);
   const run = join(root, "demo");
   job(run, "a");
@@ -124,16 +127,44 @@ test("OMO_HOME supplies both configs unless explicit runner or model paths overr
     const space = JSON.parse(JSON.parse(r.out).argv[3]);
     return [space.machine, space.argv[space.argv.indexOf("--model") + 1]];
   };
-  assert.deepEqual(launch("default"), ["default", "provider/json"]);
+  const local = (...flags) => {
+    const r = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--dry-run", ...flags], env);
+    assert.equal(r.code, 0, r.err);
+    return JSON.parse(JSON.parse(r.out).argv[3]).argv[6];
+  };
+  assert.equal(local(), "provider/json");
+  assert.deepEqual(launch("default"), ["default", fixedModel]);
   writeFileSync(join(home, "omo.jsonc"), models("provider/jsonc"));
   const override = { OMO_RUNNER_CONFIG: join(root, "env.json") };
   writeFileSync(override.OMO_RUNNER_CONFIG, pool("env"));
-  assert.deepEqual(launch("env", override), ["env", "provider/jsonc"]);
+  assert.equal(local(), "provider/jsonc");
+  assert.deepEqual(launch("env", override), ["env", fixedModel]);
   const file = join(root, "models.json");
   const runners = join(root, "cli.json");
   writeFileSync(file, models("provider/cli"));
   writeFileSync(runners, pool("cli"));
-  assert.deepEqual(launch("cli", override, ["--config", file, "--runners", runners]), ["cli", "provider/cli"]);
+  assert.equal(local("--config", file), "provider/cli");
+  assert.deepEqual(launch("cli", override, ["--config", file, "--runners", runners]), ["cli", fixedModel]);
+});
+
+test("runner retries ignore released launch metadata and reject model and category overrides", (t) => {
+  const run = join(scratch(t), "demo");
+  job(run, "a");
+  writeFileSync(join(run, "a", "launch.json"), JSON.stringify({ released: "yesterday", model: "other/model", category: "quick" }));
+  const runners = join(run, "runners.json");
+  writeFileSync(runners, JSON.stringify({ runners: [{ name: "r1" }] }));
+  const launch = (...flags) => orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "r1", "--runners", runners, "--dry-run", ...flags]);
+  for (const flags of [[], ["--category", "runner"]]) {
+    const r = launch(...flags);
+    assert.equal(r.code, 0, r.err);
+    const { argv } = JSON.parse(JSON.parse(r.out).argv[3]);
+    assert.equal(argv[argv.indexOf("--model") + 1], fixedModel);
+  }
+  for (const flags of [["--model", "other/model"], ["--model", fixedModel], ["--category", "quick"]]) {
+    const r = launch(...flags);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /--category runner/);
+  }
 });
 
 test("--model takes an alias from the config or a literal id, and still refuses a big model", (t) => {
@@ -168,7 +199,20 @@ test("categories lists what a native task starts on and what a launched child ge
     "unspecified-low\ttask=cpa/gemini-4-neon:medium\tchild=cpa/gemini-4-neon:medium",
     "deep\ttask=cpa/gpt-6.3-astra:xhigh (big)\tchild=none",
     "visual-engineering\ttask=cpa/claude-sonnet-5-5:medium\tchild=cpa/claude-sonnet-5-5:medium",
+    `runner\twhere=runner\tmodel=${fixedModel}`,
   ]);
+});
+
+test("runner discovery works without local routes and alongside native-block categories", (t) => {
+  const file = join(scratch(t), "omo.jsonc");
+  const list = () => orch(["categories", "--config", file]);
+  const runner = `runner\twhere=runner\tmodel=${fixedModel}`;
+  assert.equal(list().out, runner);
+  writeFileSync(file, JSON.stringify({
+    models: { worker: "other/ignored" },
+    "[native]": { models: { worker: "provider/local" }, categories: { quick: { models: ["worker"] } } },
+  }));
+  assert.deepEqual(list().out.split("\n"), ["quick\ttask=provider/local\tchild=provider/local", runner]);
 });
 
 test("gate reads PI_MODEL when no --model is given", () => {
@@ -446,7 +490,7 @@ exit 9
 test("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (t) => {
   const w = runnerWorld(t);
   const hook = { GIT_DIR: join(w.root, "elsewhere", ".git"), GIT_WORK_TREE: "." };
-  const r = orch(["launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "m", "--cwd", w.repo, "--runners", join(w.root, "runners.json")], { PATH: `${join(w.root, "bin")}:${process.env.PATH}`, ...hook });
+  const r = orch(["launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--cwd", w.repo, "--runners", join(w.root, "runners.json")], { PATH: `${join(w.root, "bin")}:${process.env.PATH}`, ...hook });
   assert.equal(r.code, 0, r.err);
   assert.equal(readFileSync(join(w.remote, "work", "src", "new.txt"), "utf8"), "untracked\n");
 });
@@ -454,9 +498,11 @@ test("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (
 for (const bare of [false, true]) {
   test(`a runner job ships the working tree, shows in Herdr, mirrors its report and comes back as a patch${bare ? " (bare repository with a work tree)" : ""}`, (t) => {
     const w = runnerWorld(t, { bare });
-    const launched = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "cpa/gemini-4-neon:low", "--cwd", w.repo);
+    const launched = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--category", "runner", "--cwd", w.repo);
     assert.equal(launched.code, 0, launched.err);
-    assert.match(launched.out, /^LAUNCHED edit on r1 as orch-edit on cpa\/gemini-4-neon:low/);
+    assert.match(launched.out, /^LAUNCHED edit on r1 as orch-edit on cpa\/gpt-6-luna-fast:medium/);
+    const record = JSON.parse(readFileSync(join(w.run, "edit", "launch.json"), "utf8"));
+    assert.deepEqual([record.category, record.model], ["runner", fixedModel]);
     const work = join(w.remote, "work");
     assert.equal(readFileSync(join(work, "src", "a.txt"), "utf8"), "one, edited locally\n", "uncommitted edits travel");
     assert.equal(readFileSync(join(work, "src", "new.txt"), "utf8"), "untracked\n", "untracked files travel");
@@ -469,7 +515,7 @@ for (const bare of [false, true]) {
     const spaceCall = calls.find((c) => c.startsWith("herdr-app do space.new "));
     const spec = JSON.parse(spaceCall.slice("herdr-app do space.new ".length));
     assert.deepEqual([spec.name, spec.machine, spec.folder, spec.focus], ["orch-edit @ r1", "r1", work, false]);
-    assert.deepEqual(spec.argv.slice(3, 7), ["orch", w.remote, "--model", "cpa/gemini-4-neon:low"]);
+    assert.deepEqual(spec.argv.slice(3, 7), ["orch", w.remote, "--model", fixedModel]);
     assert.match(spec.argv[2], /--no-skills .*--session-dir/);
     assert.match(spec.argv[2], /^set -eu\numask 077\n/, "credentials are refused through group-writable folders");
     assert.equal(git(w.repo, ...(bare ? ["--git-dir=.git", "--work-tree=."] : []), "for-each-ref", "refs/orch"), "", "no ref left behind");
@@ -498,56 +544,104 @@ for (const bare of [false, true]) {
     const close = log.indexOf('herdr-app do space.close {"id":"spR","confirmed":true}');
     const remove = log.findLastIndex((c) => c.startsWith("hc exec") && c.includes("rm -rf --"));
     assert.ok(kill >= 0 && kill < close && close < remove, "the child ends before its folder is deleted");
-    const again = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "m", "--cwd", w.repo);
+    const again = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--cwd", w.repo);
     assert.equal(again.code, 0, "a released job id may run again");
   });
 }
 
-test("the runner sandbox links only the credential files models.json names, with private folders", (t) => {
+test("the runner sandbox exposes only scoped CPA models and the referenced key, with private folders", (t) => {
   const root = scratch(t);
   const real = join(root, "real");
   mkdirSync(join(real, ".omo", "agent"), { recursive: true });
   mkdirSync(join(real, ".cpa"));
   writeFileSync(join(real, ".cpa", "key"), "k");
   mkdirSync(join(real, ".ssh"));
-  writeFileSync(join(real, ".omo", "agent", "models.json"), JSON.stringify({ providers: { cpa: { key: { $file: "~/.cpa/key" } } } }));
+  const ids = ["gpt-6-luna-fast", "claude-sonnet-5-5", "opencode-go/deepseek-v4.1-flash"];
+  const cpa = {
+    baseUrl: "https://fixture.invalid/v1", api: "openai-responses", apiKey: { $file: "~/.cpa/key" },
+    models: [...ids, "decoy"].map((id) => ({ id })),
+  };
+  const catalog = join(real, ".omo", "agent", "models.json");
+  const original = JSON.stringify({ providers: { cpa, other: { ...cpa, apiKey: { $file: "~/.ssh/key" } } } });
+  writeFileSync(catalog, original);
   writeFileSync(join(real, ".omo", "agent", "auth.json"), "{}");
   const jobDir = join(root, "job");
   mkdirSync(join(jobDir, "work"), { recursive: true });
   const bin = join(root, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "omo"), `#!/bin/sh\nprintf '%s\\n' "$HOME" "$(umask)" "$OMO_HOME" "$OMO_CODING_AGENT_DIR" "$SENPI_CODING_AGENT_DIR" "$OMO_MEMORY_HOME" "$@" > "${join(root, "omo.args")}"\n`);
+  const log = join(root, "omo.args");
+  writeFileSync(join(bin, "omo"), `#!/bin/sh
+case "$*" in *--list-models*) printf 'provider model context\\nanthropic opus 1M\\n'; exit 0;; esac
+printf '%s\\000' "$HOME" "$(umask)" "$OMO_HOME" "$OMO_CODING_AGENT_DIR" "$SENPI_CODING_AGENT_DIR" "$PI_CODING_AGENT_DIR" "$OMO_MEMORY_HOME" "$@" > "${log}"\n`);
   chmodSync(join(bin, "omo"), 0o755);
   const run = join(scratch(t), "demo");
   job(run, "a");
-  const r = orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "r1", "--model", "m", "--dry-run", "--runners", join(root, "runners.json")]);
+  const launch = () => orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "r1", "--dry-run", "--runners", join(root, "runners.json")]);
+  const r = launch();
   assert.match(r.err, /no runner r1/);
   writeFileSync(join(root, "runners.json"), JSON.stringify({ runners: [{ name: "r1" }] }));
-  const dry = orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "r1", "--model", "m", "--dry-run", "--runners", join(root, "runners.json")]);
-  const sandbox = JSON.parse(JSON.parse(dry.out).argv[3]).argv[2];
+  const dry = launch();
+  assert.equal(dry.code, 0, dry.err);
+  const { argv } = JSON.parse(JSON.parse(dry.out).argv[3]);
   const inherited = join(real, "outside");
-  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: real, OMO_HOME: inherited, OMO_MEMORY_HOME: inherited, OMO_CODING_AGENT_DIR: inherited, SENPI_CODING_AGENT_DIR: inherited };
-  const ran = spawnSync("sh", ["-c", sandbox, "orch", jobDir, "--model", "m"], { env, encoding: "utf8" });
+  const env = { PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, HOME: real, OMO_HOME: inherited, OMO_MEMORY_HOME: inherited, OMO_CODING_AGENT_DIR: inherited, SENPI_CODING_AGENT_DIR: inherited, PI_CODING_AGENT_DIR: inherited };
+  const preflight = (omo) => spawnSync("sh", ["-c", `${runnerCheck} 2>&1 || exit 9`], { env: { ...env, omo, TMPDIR: root }, encoding: "utf8" });
+  const missingBinary = preflight(join(bin, "absent"));
+  assert.equal(missingBinary.status, 9);
+  assert.doesNotMatch(missingBinary.stdout, /runner ready/);
+  assert.match(preflight(join(bin, "omo")).stdout, /runner ready/);
+  const execute = (dir) => spawnSync(argv[0], [...argv.slice(1, 4), dir, ...argv.slice(5)], { env, encoding: "utf8", timeout: 10000 });
+  const ran = execute(jobDir);
   assert.equal(ran.status, 0, ran.stderr);
   const home = join(jobDir, "sandbox-home");
-  assert.equal(readFileSync(join(home, ".cpa", "key"), "utf8"), "k", "the named credential is reachable");
+  const agent = join(home, ".omo", "agent");
+  const { providers } = JSON.parse(readFileSync(join(agent, "models.json"), "utf8"));
+  assert.deepEqual(Object.keys(providers), ["cpa"]);
+  assert.deepEqual(providers.cpa.models.map(({ id }) => id).sort(), [...ids].sort());
+  assert.equal(providers.cpa.apiKey.$file, join(real, ".cpa", "key"));
+  assert.equal(readFileSync(providers.cpa.apiKey.$file, "utf8"), "k");
+  assert.equal(readFileSync(catalog, "utf8"), original);
+  assert.equal(existsSync(join(agent, "auth.json")), false);
+  assert.equal(existsSync(join(home, ".cpa")), false);
   assert.equal(existsSync(join(home, ".ssh")), false, "nothing else from the real home");
   assert.equal(statSync(join(home, ".omo")).mode & 0o777, 0o700);
   assert.equal(JSON.parse(readFileSync(join(home, ".omo", "omo.json"), "utf8")).telemetry.enabled, false, "no first-run question blocks the child");
-  const args = readFileSync(join(root, "omo.args"), "utf8").split("\n");
+  const args = readFileSync(log, "utf8").split("\0");
   assert.deepEqual(args.slice(0, 2), [home, "0077"]);
-  const agent = join(home, ".omo", "agent");
-  assert.deepEqual(args.slice(2, 6), [join(home, ".omo"), agent, agent, join(home, ".omo/memory")]);
+  assert.deepEqual(args.slice(2, 7), [join(home, ".omo"), agent, agent, agent, join(home, ".omo/memory")]);
   assert.equal(existsSync(inherited), false);
-  assert.ok(args.includes("--no-skills") && args.includes("--model"));
+  assert.ok(args.includes("--no-skills"));
+  assert.deepEqual(args.slice(args.indexOf("--model"), -3), [
+    "--model", fixedModel, "--offline", "--no-recommended-models", "--models", runnerScope,
+    "--omo-senpi-task-disabled", "--tools", "read,grep,find,ls,edit,write,bash",
+    "--append-system-prompt", runnerInstructions,
+  ]);
+
+  rmSync(log);
+  const replay = execute(jobDir);
+  assert.notEqual(replay.status, 0);
+  assert.match(replay.stderr, /BLOCKED/);
+  assert.equal(existsSync(log), false);
+  writeFileSync(catalog, JSON.stringify({ providers: { cpa: { ...cpa, headers: { "X-Private": "fixture-private" } } } }));
+  const customHeaders = preflight(join(bin, "omo"));
+  assert.equal(customHeaders.status, 9);
+  assert.doesNotMatch(customHeaders.stdout, /fixture-private|runner ready/);
+  rmSync(catalog);
+  const missing = join(root, "missing-catalog");
+  mkdirSync(join(missing, "work"), { recursive: true });
+  const denied = execute(missing);
+  assert.equal(denied.error, undefined);
+  assert.notEqual(denied.status, 0);
+  assert.equal(existsSync(log), false, "no fallback to unfiltered startup");
 });
 
 test("a patch that no longer applies is refused, and a runner job needs a known runner", (t) => {
   const w = runnerWorld(t);
-  assert.match(w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--model", "m", "--cwd", w.repo).err, /--to <runner> is required/);
-  assert.match(w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "nope", "--model", "m", "--cwd", w.repo).err, /no runner nope .*known: r1/);
-  assert.equal(w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "m", "--cwd", w.repo).code, 0);
-  const twice = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--model", "m", "--cwd", w.repo);
+  const launch = (...flags) => w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--cwd", w.repo, ...flags);
+  assert.match(launch().err, /--to <runner> is required/);
+  assert.match(launch("--to", "nope").err, /no runner nope .*known: r1/);
+  assert.equal(launch("--to", "r1").code, 0);
+  const twice = launch("--to", "r1");
   assert.equal(twice.code, 2);
   assert.match(twice.err, /already running on a runner/);
   writeFileSync(join(w.remote, "work", "src", "a.txt"), "child\n");

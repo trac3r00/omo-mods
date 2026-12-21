@@ -12,6 +12,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Remote jobs now use a dedicated `runner` policy: Luna Fast Medium, Sonnet Medium and DeepSeek Flash High. `omo-mods runner policy` shows the chain. Each job needs the three CPA models and a broker key reference on its worker.
 - Intelligence v12 runs [bounded TLA-ts checks](docs/intelligence.md#version-12-bounded-verification)
   after mapped edits in trusted projects. Local CI checks the subscription fallback
   model alongside tests comparing its decisions to both providers' actual routing.

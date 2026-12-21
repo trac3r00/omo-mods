@@ -42,8 +42,16 @@ omo-mods runner setup show
 ```
 
 Check the saved entry: unknown keys are ignored and reusing a name replaces
-the entry. Have the authorized token broker deliver auth to the new target.
-Run `omo-mods runner setup check`; inspect each SSH, OmO, Bun, gh and
-`auth.json present` result, not just the exit code. Verify the host in
+the entry. Provision the worker's `~/.omo/agent/models.json` with the `cpa`
+provider, a broker-managed `$file` or `$env` API key reference and the three
+IDs listed by `omo-mods runner policy`. Do not copy a coordinator's key.
+Use a CPA key restricted to those IDs for server-side enforcement. The job's
+filtered catalog is not a security boundary for shell commands.
+
+Update `omo-mods` and its bundled orchestration skill together on each coordinator.
+The coordinator sends the policy on each new job; no background runner service
+or shared model-list sync is needed. Existing jobs are unchanged. Run
+`omo-mods runner setup check`; inspect each SSH, OmO, Bun, gh and `runner ready`
+result. This checks configuration, not inference or balance. Verify the host in
 `omo-mods runner status --json`. Report names, IPs, VMIDs, resources and any
 missing prerequisites. Do not repair unrelated hosts.

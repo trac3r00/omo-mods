@@ -28,12 +28,13 @@ const aliases = new Map([
 export const categoryName = (name) => aliases.get(name) ?? name;
 
 export function canonicalConfig(config) {
-  const raw = config?.categories;
+  const native = config?.["[native]"] ?? config?.["[senpi]"];
+  const raw = native?.categories ? { ...config.categories, ...native.categories } : config?.categories;
   if (!raw) return config;
   const categories = Object.create(null);
   for (const [key, entry] of Object.entries(raw)) {
     const name = categoryName(key);
     if (!Object.hasOwn(categories, name)) categories[name] = Object.hasOwn(raw, name) ? raw[name] : entry;
   }
-  return { ...config, categories };
+  return { ...config, categories, models: { ...config.models, ...native?.models } };
 }

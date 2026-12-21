@@ -5,8 +5,6 @@
 //   node orch.mjs gate [--model <id>]
 //   node orch.mjs categories [--config <omo.jsonc>]
 //   node orch.mjs place [--exclude <runner,...>] [--runners <config.json>] [--metrics <file>] [--json]
-//   node orch.mjs launch --run <dir> --job <id> --where pane|tab|runner [--to <runner>] [--category <name> | --model <id|alias>]
-//                        [--cwd <dir>] [--pane <p...>] [--space <sp...>] [--config <omo.jsonc>] [--runners <config.json>] [--dry-run]
 //   node orch.mjs status --run <dir> [--wait] [--timeout <seconds>]
 //   node orch.mjs collect --run <dir> --job <id> [--apply] [--release]
 import { spawn, spawnSync } from "node:child_process";
@@ -14,6 +12,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { canonicalConfig, categoryName, modelConfigPath, runnerConfigPath } from "./config.mjs";
+import { runnerArgs, runnerModel, runnerSetup } from "./runner-policy.mjs";
 
 // The models allowed to orchestrate. Matched on the model id after its provider prefix and before a
 // ":<thinking>" suffix, as a whole word, so "claude-fable-5-1" and "cpa/gpt-6.3-astra:high" pass while
@@ -116,12 +115,12 @@ function childModel(f) {
 // launcher gives a pane or tab child (the first that is not a big model).
 function categories(f) {
   const config = omoConfig(f);
-  if (!config?.categories) fail(2, "no categories in the OmO config; pass --config");
-  for (const name of Object.keys(config.categories)) {
+  for (const name of Object.keys(config?.categories ?? {})) {
     const chain = chainOf(config, name);
     const child = chain.find((m) => !isBig(m));
     console.log(`${name}\ttask=${chain[0] ?? "none"}${chain[0] && isBig(chain[0]) ? " (big)" : ""}\tchild=${child ?? "none"}`);
   }
+  console.log(`runner\twhere=runner\tmodel=${runnerModel}`);
 }
 
 function herdr(args) {
@@ -155,21 +154,16 @@ job="$1"; shift
 real="$HOME"
 home="$job/sandbox-home"
 agent="$home/.omo/agent"
+if [ -e "$home" ]; then echo 'BLOCKED: runner home already exists; start a fresh job' >&2; exit 1; fi
 mkdir -p "$agent" "$job/tmp" "$job/sessions"
 # A fresh home would stop at OmO's first-run telemetry question, with nobody there to answer it.
 printf '%s\\n' '{"memory":{"enabled":false},"enabled_skills":[],"telemetry":{"enabled":false}}' > "$home/.omo/omo.json"
 if [ -d "$real/.omo/agent/bin" ]; then ln -s "$real/.omo/agent/bin" "$agent/bin"; fi
 printf '%s\\n' '${JSON.stringify(BLOCKED_MCPS)}' > "$agent/mcp.json"
-for f in auth.json models.json; do if [ -f "$real/.omo/agent/$f" ]; then ln -sf "$real/.omo/agent/$f" "$agent/$f"; fi; done
-# models.json may read credentials from files under the real home ("$file": "~/.cpa/key"): link only those.
-if [ -f "$real/.omo/agent/models.json" ]; then
-  for top in $(grep -o '"[$]file" *: *"~/[^/"]*' "$real/.omo/agent/models.json" | sed 's|.*"~/||' | sort -u); do
-    if [ -e "$real/$top" ] && [ ! -e "$home/$top" ]; then ln -s "$real/$top" "$home/$top"; fi
-  done
-fi
 export PATH="$real/.bun/bin:$real/.local/bin:$PATH"
+${runnerSetup}
 export HOME="$home" TMPDIR="$job/tmp" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_STATE_HOME="$home/.local/state"
-export OMO_HOME="$home/.omo" OMO_MEMORY_HOME="$home/.omo/memory" OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" DO_NOT_TRACK=1
+export OMO_HOME="$home/.omo" OMO_MEMORY_HOME="$home/.omo/memory" DO_NOT_TRACK=1
 cd "$job/work"
 if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile || true; fi
 exec omo --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" "$@"`;
@@ -245,7 +239,11 @@ function snapshot(cwd, job, bundle) {
 
 const childTask = (report) => `Do the job in the attached brief. When it is finished, write ${report}; its first line must be STATUS: done, STATUS: blocked or STATUS: failed.`;
 
-function launchRunner(f, { model, category, dir, brief }) {
+function launchRunner(f, { dir, brief }) {
+  if (f.model !== undefined || (f.category !== undefined && f.category !== "runner")) {
+    fail(2, "--where runner uses only --category runner; omit --model and other categories");
+  }
+  const model = runnerModel;
   const runId = basename(resolve(f.run));
   if (!RUN_ID.test(runId)) fail(2, `run folder name ${runId} must be 1-48 of a-z 0-9 - (it names the runner's job folder)`);
   if (!f.to) fail(2, "--to <runner> is required with --where runner; `orch.mjs place` picks one");
@@ -257,7 +255,10 @@ function launchRunner(f, { model, category, dir, brief }) {
   // A second launch would empty the folder a live child is still writing to.
   const previous = join(dir, "launch.json");
   if (existsSync(previous) && !JSON.parse(readFileSync(previous, "utf8")).released) fail(2, `${f.job} is already running on a runner; collect --release it first, or re-brief as a new job id`);
-  const space = (remote) => ({ name: `${name} @ ${runner.name}`, machine: runner.name, folder: `${remote}/work`, argv: ["sh", "-c", SANDBOX, "orch", remote, "--model", model, `@${remote}/brief.md`, childTask(`${remote}/report.md`)], focus: false });
+  const space = (remote) => ({
+    name: `${name} @ ${runner.name}`, machine: runner.name, folder: `${remote}/work`, focus: false,
+    argv: ["sh", "-c", SANDBOX, "orch", remote, ...runnerArgs, `@${remote}/brief.md`, childTask(`${remote}/report.md`)],
+  });
   if (f["dry-run"]) return console.log(JSON.stringify({ argv: ["herdr-app", "do", "space.new", JSON.stringify(space(`<runner home>/orch/${runId}/${f.job}`))] }));
   ensureMachine(runner);
   const home = must(onMachine(runner.name, ["sh", "-c", 'printf %s "$HOME"']), `read ${runner.name}'s home`).trim();
@@ -272,7 +273,7 @@ function launchRunner(f, { model, category, dir, brief }) {
     must(onMachine(runner.name, ["sh", "-c", 'cd "$0" && git init -q work && git -C work fetch -q ../src.bundle "$1:refs/heads/orch" && git -C work checkout -q orch && rm src.bundle', remote, ref]), "unpack the repository");
     must(onMachine(runner.name, ["sh", "-c", 'cat > "$0/brief.md"', remote], { input: readFileSync(brief) }), "send the brief");
     const result = herdr(["do", "space.new", JSON.stringify(space(remote))]).trim();
-    writeFileSync(join(dir, "launch.json"), `${JSON.stringify({ where: "runner", machine: runner.name, remoteDir: remote, base: commit, model, ...(category ? { category } : {}), name, cwd, startedAt: new Date().toISOString(), herdr: result }, null, 2)}\n`);
+    writeFileSync(join(dir, "launch.json"), `${JSON.stringify({ where: "runner", machine: runner.name, remoteDir: remote, base: commit, model, category: "runner", name, cwd, startedAt: new Date().toISOString(), herdr: result }, null, 2)}\n`);
     console.log(`LAUNCHED ${f.job} on ${runner.name} as ${name} on ${model}; Herdr space "${name} @ ${runner.name}"`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -404,11 +405,12 @@ function launch(f) {
   if (!JOB_ID.test(f.job ?? "")) fail(2, "job id must be 1-32 of a-z 0-9 - and start with a letter or digit");
   if (!["pane", "tab", "runner"].includes(f.where)) fail(2, "--where must be pane, tab or runner (a native child task needs no launcher)");
   if (f.model && f.category) fail(2, "pass --category or --model, not both");
+  if (f.where !== "runner" && f.category === "runner") fail(2, "--category runner requires --where runner");
   const dir = join(resolve(f.run), f.job);
   const brief = join(dir, "brief.md");
   if (!existsSync(brief)) fail(2, `no brief at ${brief}: write it before launching`);
+  if (f.where === "runner") return launchRunner(f, { dir, brief });
   const { model, category } = childModel(f);
-  if (f.where === "runner") return launchRunner(f, { model, category, dir, brief });
   const report = join(dir, "report.md");
   const name = `orch-${f.job}`;
   const cwd = resolve(f.cwd ?? process.cwd());

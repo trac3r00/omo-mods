@@ -27,12 +27,20 @@ function fixture() {
 	writeFileSync(join(dataDir, "config-omo-runner.json"), JSON.stringify({ runners: [runner] }));
 	const file = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o700 });
 	file("ssh", 'export HOME="$FAKE_HOME" OMO_HOME="$FAKE_HOME/external" OMO_MEMORY_HOME="$FAKE_HOME/memory"; exec bash -c "${!#}"');
-	file("omo", `test "$HOME" != "$FAKE_HOME"
+	file("omo", `if [[ "$*" == *--list-models* ]]; then
+  printf 'provider model context\\nanthropic opus 1M\\nopenai gpt 1M\\n'
+  exit 0
+fi
+test "$HOME" != "$FAKE_HOME"
 test "$OMO_HOME" = "$HOME/.omo"
 test "$OMO_MEMORY_HOME" = "$OMO_HOME/memory"
-test -f "$OMO_CODING_AGENT_DIR/auth.json"
+test ! -e "$OMO_CODING_AGENT_DIR/auth.json"
+test ! -L "$OMO_CODING_AGENT_DIR/models.json"
+test ! -e "$HOME/.cpa/private"
+cp "$OMO_CODING_AGENT_DIR/models.json" inventory
+cp "$OMO_CODING_AGENT_DIR/settings.json" policy
 test "$(cat "$OMO_CODING_AGENT_DIR/mcp.json")" = '{"mcpServers":{"_ast_grep":{"enabled":false},"context7":{"enabled":false},"grep_app":{"enabled":false}}}'
-test "$(cat "$HOME/.omo/omo.json")" = '{"memory":{"enabled":false},"enabled_skills":[]}'
+test "$(cat "$HOME/.omo/omo.json")" = '{"memory":{"enabled":false},"enabled_skills":[],"telemetry":{"enabled":false}}'
 test ! -e .omo/prior
 test ! -e "$HOME/previous"
 test "$(cat base)" = dirty
@@ -50,6 +58,16 @@ echo transcript > "$OMO_CODING_AGENT_SESSION_DIR/session.jsonl"
 echo "worker evidence"
 exit "\${FAKE_EXIT:-0}"`);
 	writeFileSync(join(home, ".omo/agent/auth.json"), "{}");
+	mkdirSync(join(home, ".cpa"));
+	writeFileSync(join(home, ".cpa/key"), "fixture");
+	writeFileSync(join(home, ".cpa/private"), "not a worker input");
+	writeFileSync(join(home, ".omo/agent/models.json"), JSON.stringify({ providers: {
+		other: { models: [{ id: "unrelated" }] },
+		cpa: {
+			api: "openai-responses", baseUrl: "https://fixture.invalid/v1", apiKey: { $file: "~/.cpa/key" },
+			models: ["claude-opus-5-5", "claude-sonnet-5-5", "opencode-go/deepseek-v4.1-flash", "gpt-6-luna-fast"].map(id => ({ id })),
+		},
+	} }));
 	writeFileSync(join(home, ".omo/agent/mcp.json"), '{"mcpServers":{"private":{"enabled":true}}}');
 	writeFileSync(join(repo, ".omo/prior"), "private");
 	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
@@ -93,6 +111,24 @@ test("consecutive jobs auto-collect success and failure before removing only the
 		expect(readFileSync(join(result, "output.log"), "utf8")).toContain("worker evidence");
 		const extract = (archive: string, path: string) => execFileSync("tar", ["-xOzf", join(result, archive), path], { encoding: "utf8" });
 		const flags = extract("untracked.tgz", "flags");
+		const ids = ["gpt-6-luna-fast", "claude-sonnet-5-5", "opencode-go/deepseek-v4.1-flash"];
+		const inventory = JSON.parse(extract("untracked.tgz", "inventory"));
+		expect(inventory.disabledProviders).toEqual(["anthropic", "openai"]);
+		expect(Object.keys(inventory.providers)).toEqual(["cpa"]);
+		expect(inventory.providers.cpa.models.map((m: { id: string }) => m.id)).toEqual(ids);
+		expect(inventory.providers.cpa.whitelist).toEqual(ids);
+		expect(inventory.providers.cpa.apiKey.$file).toBe(join(f.home, ".cpa/key"));
+		const policy = JSON.parse(extract("untracked.tgz", "policy"));
+		expect(policy.retry.fallbackChains).toEqual({
+			"cpa/gpt-6-luna-fast": ["cpa/claude-sonnet-5-5:medium", "cpa/opencode-go/deepseek-v4.1-flash:high"],
+			"cpa/claude-sonnet-5-5": ["cpa/opencode-go/deepseek-v4.1-flash:high"],
+			"cpa/opencode-go/deepseek-v4.1-flash": [],
+		});
+		expect(flags).toContain("--model\ncpa/gpt-6-luna-fast:medium\n");
+		expect(flags).toContain("--no-nested-agents");
+		expect(flags).toContain("--omo-senpi-task-disabled");
+		expect(flags).toContain("--tools\nread,grep,find,ls,edit,write,bash\n");
+		expect(flags).toContain("--append-system-prompt");
 		for (const flag of ["--no-skills", "--omo-senpi-memory-disabled", "--omo-senpi-builtin-mcps-disabled", "read 'this' literally"]) expect(flags).toContain(flag);
 		expect(extract("state.tgz", ".omo/proof")).toBe("proof\n");
 		expect(extract("sessions.tgz", "sessions/session.jsonl")).toBe("transcript\n");
@@ -153,6 +189,20 @@ test("missing exit, wrong identity and corrupt transfers retain the job until a 
 	expect(existsSync(retried.remoteDir)).toBe(false);
 });
 
+test("a missing worker model blocks before starting OmO instead of choosing another available model", async () => {
+	const f = fixture();
+	const file = join(f.home, ".omo/agent/models.json");
+	const catalog = JSON.parse(readFileSync(file, "utf8"));
+	catalog.providers.cpa.models.pop();
+	writeFileSync(file, JSON.stringify(catalog));
+	const job = await f.start();
+	const ran = await f.exec(["bash", "-c", job.command]);
+	expect(ran.code).not.toBe(0);
+	expect(ran.stderr + ran.stdout).toContain("BLOCKED");
+	expect(ran.stderr + ran.stdout).toContain("gpt-6-luna-fast");
+	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
+});
+
 test("resume stages only the named history and companion files, then disposes them", async () => {
 	const f = fixture();
 	const file = join(f.dataDir, "history.jsonl");
@@ -162,6 +212,13 @@ test("resume stages only the named history and companion files, then disposes th
 	const job = await f.start(file);
 	const result = await f.exec(["bash", "-c", job.command]);
 	expect(result.code, result.stderr + result.stdout).toBe(0);
+	const archive = join(f.dataDir, "runner/jobs", job.jobId, "result/untracked.tgz");
+	const flags = execFileSync("tar", ["-xOzf", archive, "flags"], { encoding: "utf8" });
+	expect(flags).toContain("--rebind\n");
+	expect(flags).toContain("--model\ncpa/gpt-6-luna-fast:medium\n");
+	expect(flags).toContain("--omo-senpi-task-disabled");
+	const inventory = JSON.parse(execFileSync("tar", ["-xOzf", archive, "inventory"], { encoding: "utf8" }));
+	expect(inventory.providers.cpa.whitelist).toEqual(["gpt-6-luna-fast", "claude-sonnet-5-5", "opencode-go/deepseek-v4.1-flash"]);
 	expect(existsSync(join(job.remoteDir, "../.."))).toBe(false);
 	expect(existsSync(join(f.home, ".omo/agent/sessions/migrate"))).toBe(false);
 	expect(readFileSync(file, "utf8")).toBe("migrated");

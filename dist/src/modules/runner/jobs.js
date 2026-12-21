@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { remoteOmo, remoteSrcDir, sshTarget } from "./config.js";
+import { runnerPolicy } from "./policy.js";
 import { ssh } from "./remote.js";
 import { bash, must, quote, quoteRemotePath } from "./sync.js";
 export function jobDirectory(dataDir, id) {
@@ -45,7 +46,7 @@ export async function prepareJob(dataDir, repo, runner, exec, input, log) {
             const artifacts = file.slice(0, -6) + "-artifacts";
             await send(`cd ${quote(dirname(file))} && COPYFILE_DISABLE=1 tar -czf - -- ${quote(basename(file))} ${existsSync(artifacts) ? quote(basename(artifacts)) : ""}`, "mkdir migrate; tar -xzf - -C migrate", "runner resume");
         }
-        await must(ssh(runner, remote("cat > run.sh"), exec, { input: jobCommand(job, runner, input) }), "upload worker command");
+        await must(ssh(runner, remote("cat > run.sh"), exec, { input: await jobCommand(job, runner, input) }), "upload worker command");
     }
     catch (error) {
         // No process has been launched and there is no worker output to recover.
@@ -56,9 +57,10 @@ export async function prepareJob(dataDir, repo, runner, exec, input, log) {
 }
 // The native OmO plugin contributes resources during startup, even with --no-skills/--no-extensions.
 const blockedMcps = { mcpServers: { _ast_grep: { enabled: false }, context7: { enabled: false }, grep_app: { enabled: false } } };
-function jobCommand(job, runner, input) {
+async function jobCommand(job, runner, input) {
+    const { runnerSetup, runnerArgs } = await runnerPolicy();
     const root = resolve(job.remoteDir, "../..");
-    const args = "prompt" in input ? `--print ${quote(input.prompt)} </dev/null` : `--rebind ${quote(`${root}/migrate/${basename(input.sessionFile)}`)}`;
+    const args = "prompt" in input ? `--print ${quote(`Assigned job:\n${input.prompt}`)} </dev/null` : `--rebind ${quote(`${root}/migrate/${basename(input.sessionFile)}`)}`;
     return `set -euo pipefail
 umask 077
 cd ${quote(root)}
@@ -67,20 +69,19 @@ omo=${quoteRemotePath(remoteOmo(runner))}
 export PATH="$HOME/.bun/bin:$PATH"
 agent="$job/home/.omo/agent"
 mkdir -p "$agent"
-printf '%s\\n' '{"memory":{"enabled":false},"enabled_skills":[]}' > "$job/home/.omo/omo.json"
+printf '%s\\n' '{"memory":{"enabled":false},"enabled_skills":[],"telemetry":{"enabled":false}}' > "$job/home/.omo/omo.json"
 printf '%s\\n' ${quote(JSON.stringify(blockedMcps))} > "$agent/mcp.json"
-for file in auth.json models.json; do
-  if test -f "$HOME/.omo/agent/$file"; then ln -s "$HOME/.omo/agent/$file" "$agent/$file"; fi
-done
+{
+${runnerSetup}
 export HOME="$job/home" TMPDIR="$job/tmp" XDG_CACHE_HOME="$job/home/.cache" XDG_CONFIG_HOME="$job/home/.config" XDG_DATA_HOME="$job/home/.local/share"
 export OMO_HOME="$HOME/.omo" OMO_MEMORY_HOME="$HOME/.omo/memory"
-export OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" OMO_CODING_AGENT_SESSION_DIR="$job/sessions"
+export OMO_CODING_AGENT_SESSION_DIR="$job/sessions"
 export BUN_INSTALL_CACHE_DIR="$job/tmp/bun-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$job/tmp/bun-transpiler"
 export XDG_STATE_HOME="$job/home/.local/state" TMP="$job/tmp" TEMP="$job/tmp" NODE_COMPILE_CACHE="$job/tmp/node-cache"
 cd ${quote(job.remoteDir)}
-{
   if test -f bun.lock || test -f bun.lockb; then bun install --frozen-lockfile; fi
-  "$omo" --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" ${args}
+  "$omo" ${runnerArgs.map(quote).join(" ")} \\
+    --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" ${args}
 } 2>&1 | tee "$job/output.log"`;
 }
 const outputs = ["changes.patch", "new-commits.txt", "untracked.tgz", "state.tgz", "sessions.tgz", "output.log"];

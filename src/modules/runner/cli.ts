@@ -1,15 +1,17 @@
 import { join } from "node:path";
 import { inHerdrCore } from "../../shared/herdr-core.ts";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
-import { configPath, DEFAULT_CONFIG, findRunner, type Provider, readRunnerConfig, type RunnerConfig, type RunnerEntry, userHome, writeRunnerConfig } from "./config.ts";
+import { configPath, DEFAULT_CONFIG, findRunner, type Provider, readRunnerConfig, remoteOmo, type RunnerConfig, type RunnerEntry, userHome, writeRunnerConfig } from "./config.ts";
 import { writeStatusCache } from "./handoffs.ts";
 import { collectJob } from "./jobs.ts";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.ts";
+import { describeRunnerPolicy, runnerPolicy } from "./policy.ts";
 import { type Exec, defaultExec, probeAll, rankRunners, type RunnerStatus, ssh } from "./remote.ts";
-import { pullRepo, pushRepo, quote } from "./sync.ts";
+import { pullRepo, pushRepo, quote, quoteRemotePath } from "./sync.ts";
 import { switcherPane, type SwitchRow } from "./switch.ts";
 
 export const RUNNER_HELP = `omo-mods runner - heavy OmO work on remote runners (config: ${configPath(extensionDataDir(resolveAgentDir()))})
+  runner policy                                Show the execution-only worker chain and coordinator responsibilities
   runner status [--json]                       Each runner: reachable, load, memory, omo version, live sessions and their workflow
   runner run <repo> <prompt...> [--to NAME] [--name LABEL]
                                                Run one isolated job, verify results locally, then discard its remote files
@@ -85,6 +87,10 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 	try {
 		const config = readRunnerConfig(path);
 		switch (command) {
+			case "policy": {
+				out(await describeRunnerPolicy());
+				return 0;
+			}
 			case "status": {
 				const statuses = await probeAll(config.runners, exec);
 				if (statuses.length > 0) writeStatusCache(dataDir, statuses);
@@ -222,9 +228,14 @@ async function setup(argv: string[], config: RunnerConfig, path: string, exec: E
 		return 0;
 	}
 	if (action === "check") {
+		const { runnerCheck } = await runnerPolicy();
 		let failures = 0;
 		for (const runner of config.runners) {
-			const result = await ssh(runner, `hostname; export PATH=$HOME/.bun/bin:$PATH; omo --version 2>/dev/null | head -1 || echo "omo missing"; bun --version 2>/dev/null || echo "bun missing"; gh auth status >/dev/null 2>&1 && echo "gh ok" || echo "gh not logged in"; test -s ~/.omo/agent/auth.json && echo "auth.json present" || echo "auth.json missing (token broker not pushing here)"`, exec, { timeoutMs: 30_000 });
+			const result = await ssh(runner, `hostname; export PATH=$HOME/.bun/bin:$PATH; omo=${quoteRemotePath(remoteOmo(runner))}
+"$omo" --version 2>/dev/null || echo "omo missing"
+bun --version 2>/dev/null || echo "bun missing"
+gh auth status >/dev/null 2>&1 && echo "gh ok" || echo "gh not logged in"
+${runnerCheck} 2>&1 || echo "runner policy missing prerequisites"`, exec, { timeoutMs: 30_000 });
 			if (result.code !== 0) {
 				failures++;
 				out(`${runner.name}: unreachable (${result.stderr.trim().split("\n")[0] ?? `ssh exit ${result.code}`})`);
