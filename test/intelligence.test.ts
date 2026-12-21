@@ -60,6 +60,15 @@ test("profiles follow provider aliases and reject neighboring versions", () => {
 	expect(profileFor(undefined)).toBeUndefined();
 });
 
+test.each(["opus", "sonnet"] as const)("Claude %s 5.6 selects its own layer only for exact versions", (family) => {
+	const id = `claude-${family}-5-6` as const;
+	expect(profileFor({ id: `cpa/Claude-${family}-5.6` })).toBe(id);
+	expect(profileFor({ id: "claude-opus-5-5", upstreamModelId: `bedrock/global.anthropic.${id}` })).toBe(id);
+	for (const other of [`${id}0`, `${id}-latest`, `${id}-20261221`, `other.${id}`]) {
+		expect(profileFor({ id: other })).toBeUndefined();
+	}
+});
+
 test("Ember and Flash 1214 aliases select only the requested variant", () => {
 	expect(profileFor({ id: "meta/Muse-Ember-1.1" })).toBe("muse-ember-1.1");
 	expect(profileFor({ id: "deepseek-ai/DeepSeek-V4.1-Flash-1214-Fast" })).toBe("deepseek-v4.1-flash-fast");
@@ -79,7 +88,10 @@ test("common and per-model Markdown replace only their own layers on reload", ()
 	mkdirSync(join(dir, "intelligence"));
 	writeFileSync(join(dir, "intelligence/common.md"), "  공통 지침  ");
 	writeFileSync(join(dir, "intelligence/gemini-4-neon.md"), "Neon only");
+	writeFileSync(join(dir, "intelligence/claude-sonnet-5-6.md"), "Sonnet override");
 	const next = loadProfiles(dir);
+	expect(next.get("claude-sonnet-5-6")).toContain("\n공통 지침\n\nSonnet override\n</omo-mods-intelligence>");
+	expect(next.get("claude-opus-5-6")).not.toContain("Sonnet override");
 	expect(next.get("gemini-4-neon")).toContain("\n공통 지침\n\nNeon only\n</omo-mods-intelligence>");
 	expect(next.get("claude-opus-5-5")).not.toContain("Neon only");
 	expect(next.get("gpt-6.3-astra")).toContain("공통 지침");
@@ -167,6 +179,7 @@ test("live OmO renderer preserves the suffix across preview, fallback, revert an
 	let previous = "unrelated previous prompt";
 	for (const [id, source] of [
 		["claude-opus-5-5", "set"], ["gpt-6.3-astra", "fallback"], ["gemini-4-neon", "fallback"],
+		["claude-opus-5-6", "fallback"], ["claude-sonnet-5-6", "fallback"],
 		["claude-fable-5-1", "fallback"], ["gpt-6.2-sol", "fallback"],
 		["muse-ember-1.1", "fallback"], ["deepseek-v4.1-flash", "fallback"],
 		["deepseek-v4.1-flash-fast", "fallback"], ["claude-opus-5-5", "fallback-revert"],

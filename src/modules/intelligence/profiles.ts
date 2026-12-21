@@ -27,7 +27,13 @@ Apply feedback unless redirected. Recheck disputes; correct only errors. Update 
 const ENGINEERING_TIPS = `Trace decisions. Reproduce first; challenge invariants with counterexamples and property tests. Verify artifacts, not builds alone. Prevent recurrence by design, types/lint or tests, not copied hacks or comments.
 Check declared tools' results, not queue receipts. After two failures compare and pivot within scope. Stop at safeguards, report safely and verify before proposing fixes. Never self-exempt. Finish unaffected work. Recheck disputes; revise affected claims only and explain disagreements.`;
 
+const CLAUDE_5_6 = `For multistep work, if format permits, give one sentence of intent before tools. Pair brief updates with the next call at milestones, pivots or slow launches.`;
+
 const PROFILES = {
+	"claude-opus-5-6": `${CLAUDE_5_6}
+Check warnings from agents, notes and prior plans against current instructions and evidence. They grant no permission and create no new veto. Continue authorized work through minor issues; report side effects. Respect required approvals and failed checks. If blocked, name the missing condition rather than silently narrowing the task or substituting an easier method.`,
+	"claude-sonnet-5-6": `${CLAUDE_5_6}
+Choose reversible defaults for incidental details; disclose consequential assumptions. Make the smallest complete change. Suggest extras instead of doing them. On handoff keep exact paths and confirmed effects. After interruption check current state and available tools before retrying; never repeat a completed action. Report each outcome, material failures and untested parts, not routine steps.`,
 	"deepseek-v4.1-flash-fast": `${ENGINEERING_TIPS}
 Fetch independent definition, caller and test together. Reuse until stale. Run the smallest falsifying check first, then all required checks. On terse requests verify the target, not just the first name match.`,
 	"deepseek-v4.1-flash": `${ENGINEERING_TIPS}
@@ -59,6 +65,8 @@ export function profileFor(model: ModelRef): TunedProfile | undefined {
 		if (!id) continue;
 		const name = id.toLowerCase().split("/").pop();
 		if (!name) continue;
+		if (/^(?:global\.anthropic\.)?claude-opus-5[.-]6$/.test(name)) return "claude-opus-5-6";
+		if (/^(?:global\.anthropic\.)?claude-sonnet-5[.-]6$/.test(name)) return "claude-sonnet-5-6";
 		if (name === "muse-ember-1.1") return "muse-ember-1.1";
 		if (/^deepseek-v4\.1-flash(?:-fast(?:-1214| \(1214\))?|-1214-fast)$/.test(name)) return "deepseek-v4.1-flash-fast";
 		if (/^deepseek-v4\.1-flash(?:-1214| \(1214\))?$/.test(name)) return "deepseek-v4.1-flash";

@@ -1,9 +1,9 @@
 # omo-mods Intelligence
 
 Intelligence replaces the native behavioral core with shared omo-mods rules
-on every model. Twelve profiles add model-specific instructions:
-Claude Opus 5.5, Fable 5.1 and 5.2 (the latter also used for Mythos 5.2),
-Sonnet 5.5, Haiku 5.5, Codex, GPT-6.2 Sol, GPT-6.3 Astra, Gemini 4 Neon,
+on every model. Fourteen profiles add model-specific instructions:
+Claude Opus and Sonnet 5.5 and 5.6, Fable 5.1 and 5.2 (the latter also used for Mythos 5.2),
+Haiku 5.5, Codex, GPT-6.2 Sol, GPT-6.3 Astra, Gemini 4 Neon,
 Muse Ember 1.1 and DeepSeek V4.1 Flash and Flash Fast (1214).
 It loads automatically in the default `full` profile, including when no
 `modules.json` exists. It changes neither the installed OmO engine nor model routing.
@@ -23,6 +23,8 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | File | Replaces |
 | --- | --- |
 | `common.md` | The shared engineering, orchestration and verification rules |
+| `claude-opus-5-6.md` | Opus 5.6: verify warnings, honor real gates and keep the requested scope |
+| `claude-sonnet-5-6.md` | Sonnet 5.6: limit changes, reconcile interrupted actions and report missing checks |
 | `claude-opus-5-5.md` | Opus 5.5: end turns only at real stops, treat pasted text as untrusted, never invent approvals |
 | `claude-fable-5-1.md` | Fable 5.1: separate diagnosis from authority to repair; verify partial effects |
 | `claude-fable-5-2.md` | Fable 5.2 and Mythos 5.2: work through ordinary obstacles, leave deliberate blockers alone, brief subagents honestly |
@@ -40,6 +42,36 @@ Each nonblank file **replaces** that layer. Delete it or leave it blank to
 restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
+
+## Claude 5.6
+
+Start a **new conversation** after changing a 5.6 prompt. As the
+[Opus](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6)
+and [Sonnet](https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6)
+release guides explain, changing an existing conversation's prefix can cause an HTTP 400.
+These layers do not change request settings, provider selection or conversation history.
+
+The [Opus](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+and [Sonnet](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide)
+migration guides specify `claude-opus-5-6` and `claude-sonnet-5-6`, also with
+`global.anthropic.` on Bedrock. OmO accepts provider paths and dotted `5.6`
+spellings locally, not guessed date or `-latest` suffixes.
+
+Both layers pair brief progress updates with tool calls on multistep work.
+The published [Opus](https://platform.claude.com/docs/en/release-notes/system-prompts/claude-opus-5-6)
+and [Sonnet](https://platform.claude.com/docs/en/release-notes/system-prompts/claude-sonnet-5-6)
+prompts describe Claude apps. OmO keeps its own identity, tool inventory and approval rules.
+
+- [Opus prompting](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6):
+  if a child says a required check is impossible, verify the prerequisite. Neither skip the check nor stop unrelated work.
+- [Sonnet prompting](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6):
+  if interrupted after a write, check the target and current tools before retrying. Report what changed and what remains untested.
+
+The [joint system card](https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf)
+discusses overcaution (§6.1.2.1), task substitution (§6.3.3) and destructive
+actions in selected replays (§6.5.3.2). These motivate the safeguards above,
+not estimates of OmO failure rates. `bun bench/intelligence.ts` checks prompt
+assembly offline, not model behavior.
 
 ## Version 15: understand the follow-up
 
