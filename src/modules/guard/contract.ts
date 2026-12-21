@@ -98,7 +98,7 @@ const EVENTS: readonly (readonly [event: string, feature: string, alsoBreaks?: r
 	["session_tree", "dashboard"],
 	["tool_call", "todo"],
 	["tool_call_ready", "usage"],
-	["tool_result", "core"],
+	["tool_result", "core", ["intelligence"]],
 	["tool_execution_start", "control", ["dashboard"]],
 	["tool_execution_update", "control"],
 	["tool_execution_end", "control", ["dashboard"]],

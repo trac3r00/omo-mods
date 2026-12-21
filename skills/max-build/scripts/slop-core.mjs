@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { ADVICE, structuralFindings } from "./slop-structural.mjs";
 
 export const CONFIG_FILE = ".slop.json";
 export const SKIPPED_PATH = new RegExp("(^|/)(node_modules|vendor|dist|build|\\.git)/|\\.(lock|min\\.js|snap)$|(^|/)package-lock\\.json$");
@@ -13,6 +14,7 @@ const COMMENT_MARKERS = new Map([
 ]);
 
 export const FIX = {
+  ...ADVICE,
   comment: "delete it. A workaround comment means fix the cause; a comment explaining our own code means rename, extract or type it so the code says it. Only license headers, public API docs, issue or RFC links and constraints of code we cannot change stay; for those add `slop-ok: <reason>` on the line",
   suppression: "fix what the rule reports. If the rule is wrong for the whole repo, change its config where everyone sees it",
   "test-skip": "run the test as written. Fix the product or the test; never skip or focus it to get green",
@@ -31,14 +33,23 @@ const KEEP_COMMENT = new RegExp("^#!|license|spdx|copyright|https?://|prettier-i
 const ACCEPT = /slop-ok:\s*(\S.{9,})$/;
 const REGEX_BEFORE = new Set(["", "=", "(", ",", ":", ";", "!", "&", "|", "?", "{", "}", "[", "+", "-", "*", "%", "<", ">", "~", "^"]);
 
-function scan(line, marker, regexLiterals) {
+function scan(line, marker, { regexLiterals, span }) {
   const literal = new Uint8Array(line.length);
-  let quote = null;
+  let quote = span?.quote ?? null;
+  if (span) span.quote = null;
   let regex = false;
   let inClass = false;
   let previous = "";
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
+    if (quote === "*/") {
+      literal[i] = 1;
+      if (line.startsWith("*/", i)) {
+        quote = null;
+        i++;
+      }
+      continue;
+    }
     if (quote || regex) {
       literal[i] = 1;
       if (c === "\\") {
@@ -51,7 +62,10 @@ function scan(line, marker, regexLiterals) {
       continue;
     }
     if (marker && line.startsWith(marker, i)) return { literal, commentAt: i };
-    if (c === "\"" || c === "'" || c === "`") {
+    if (span && line.startsWith("/*", i)) {
+      quote = "*/";
+      literal[i++] = 1;
+    } else if (c === "\"" || c === "'" || c === "`") {
       quote = c;
       literal[i] = 1;
     } else if (regexLiterals && c === "/" && line[i + 1] !== "/" && line[i + 1] !== "*" && (REGEX_BEFORE.has(previous) || /\breturn\s*$/.test(line.slice(0, i)))) {
@@ -60,6 +74,7 @@ function scan(line, marker, regexLiterals) {
     }
     if (!/\s/.test(c)) previous = c;
   }
+  if (span) span.quote = quote;
   return { literal, commentAt: -1 };
 }
 
@@ -187,7 +202,7 @@ export function findings(path, lines, project = EMPTY_PROJECT) {
   lines.forEach(({ number, text }, i) => {
     if (number !== previous + 1) state.block = false;
     previous = number;
-    const scanned = scan(text, marker, regexLiterals);
+    const scanned = scan(text, marker, { regexLiterals });
     const custom = own.find((rule) => codeMatch(rule.pattern, text, scanned));
     let kind = custom ? custom.id : null;
     let fix = custom?.fix;
@@ -206,6 +221,11 @@ export function findings(path, lines, project = EMPTY_PROJECT) {
     out.push({ path, number, kind, text, fix, accepted });
   });
   return out;
+}
+
+export function advisories(path, lines, project = EMPTY_PROJECT) {
+  if (ignored(path, project) || !REGEX_LITERALS.has(extname(path).toLowerCase())) return [];
+  return structuralFindings(lines, scan, { path, off: project.off });
 }
 
 export function addedLines(before, after) {

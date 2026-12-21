@@ -103,3 +103,27 @@ test("a kept line with slop-ok and a reason passes, and a new session forgets th
 	s.end();
 	expect(s.sent).toEqual([]);
 });
+
+test("advisory-only writes keep the tool result and never start a follow-up turn", async () => {
+	const s = session();
+	const result = await s.edit("src/a.ts", "for (;;) { try { return await load(id); } catch { continue; } }\n", "write");
+	expect(result?.content[0]?.text).toBe("Edited.");
+	expect(noteOf(result)).toContain("advisory (nonblocking) src/a.ts:1 unbounded-retry:");
+	s.end();
+	s.end();
+	expect(s.sent).toEqual([]);
+});
+
+test("changing only advice cannot change the open gate set, even with a matching custom rule id", async () => {
+	const s = session({ ".slop.json": JSON.stringify({ rules: [{ id: "silent-fallback", pattern: "forbidden", fix: "use the supported API" }] }) });
+	const blocker = "forbidden();\n";
+	const note = noteOf(await s.edit("a.ts", `${blocker}try { return await load(id); } catch { return null; }\n`));
+	expect(note).toContain("slop gate: 1 line");
+	expect(note).toContain("advisory (nonblocking) a.ts:2 silent-fallback:");
+	s.end();
+	expect(s.sent[0]?.content).toContain("a.ts:1 silent-fallback: forbidden();");
+	expect(s.sent[0]?.content).not.toContain("a.ts:2");
+	await s.edit("a.ts", `${blocker}return retry(() => retry(run));\n`);
+	s.end();
+	expect(s.sent).toHaveLength(1);
+});

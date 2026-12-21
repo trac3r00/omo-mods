@@ -154,6 +154,21 @@ reason (`slop-ok:`), as `correct` asks.
 `slop.mjs` is unbenchmarked as an agent aid. Its tests cover each rule, and
 19 of 19 mutations of its detectors were caught on 2026-12-17.
 
+## Assumptions and structural warnings
+
+[First Principles Thinking](https://fs.blog/first-principles/) separates
+observations from inherited assumptions. The [Threads discussion](https://www.threads.com/@1dang100.fighter/post/DhCzF2DCfzK)
+adds incentives and small disproof experiments. In [intent](intent.md#first-principles)
+these are conditional checks, not a required output format or permission to
+replace a system.
+
+The structural checks in `scripts/slop-structural.mjs` flag narrow patterns
+in added JavaScript and TypeScript lines. They don't resolve names across
+files or establish that a fallback is wrong. A retry policy may belong to
+an independent boundary. Verify ownership, cancellation and failure behavior
+before simplifying. An advisory alone never fails `slop.mjs check` or
+triggers an end-of-run reminder.
+
 ## Code Mode, the request model
 
 Applies Claude Code's Code Mode concept (observed binary 2.1.325, 2026-11-16)

@@ -1,4 +1,8 @@
 {
+  "formal/premise.tla.ts": [
+    "src/modules/intelligence/premise.ts",
+    "test/intelligence-premise.test.ts"
+  ],
   "formal/tx-flow.tla.ts": [
     "src/modules/tx/index.ts",
     "src/modules/tx/context.ts",

@@ -38,6 +38,40 @@ restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
 
+## Version 14: test the premise
+
+The shared core keeps the user's goal and explicit constraints separate from
+current conventions. When an assumption changes the decision, try the cheapest
+safe observation that could disprove it. For example, before adding a cache,
+count duplicate requests and measure where the time goes. Don't turn a routine
+edit into a design review. For consequential choices, [max-build](../skills/max-build/references/intent.md#first-principles)
+compares repair, simplification and rebuilding against the same requirements.
+Sources: [First Principles Thinking](https://fs.blog/first-principles/) and
+the [discussion of minimum experiments](https://www.threads.com/@1dang100.fighter/post/DhCzF2DCfzK).
+
+The Intelligence `tool_result` hook appends a short suggestion on the second
+distinct call with the same trimmed error text from the same tool in a run.
+It does not retry, block, start a turn, or send the error elsewhere. It keeps
+only an in-memory digest, call ID and advice flag per session and failing tool.
+Other tools don't interrupt the streak. Success, a different error, an empty
+or structured result, or a cancelled eval breaks it. Final run end or session
+shutdown clears it. Changing timestamps can prevent a match; identical text
+is a reason to check, not proof of the same cause. Shell failures reported as
+successful text are not inferred from prose. A custom `common.md` replaces
+the prompt layer, not this hook.
+
+`formal/premise.tla.ts` checks one tool's streak (counts saturated at three)
+for exactly one hint from the second failure until reset. The loader tests
+cover session separation, duplicate calls and machine-readable results.
+
+**Benchmark.** `bun bench/intelligence.ts --first-principles --calibrate`
+checks the v13 baseline and grader offline. The paired model run is separate
+and requires explicit spend approval. It compares the prompt layers, not
+the runtime hook or the max-build skill. Correct and misleading diagnoses
+share the same two-stage tag pipeline contract. A typo-only control measures
+unnecessary work. Compare request, turn, token and time totals only where
+both arms satisfy the behavioral checks; calibration isn't a model score.
+
 ## Version 12: bounded verification
 
 For TS/JS where operation order matters, identify the transition and its

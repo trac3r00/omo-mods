@@ -3,6 +3,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { isRecord } from "../../shared/data.ts";
 import { nativePresets, type ModelRef, type Presets } from "../../shared/prompt.ts";
 import { registerFormal } from "./formal-hook.ts";
+import { registerPremiseCheck } from "./premise.ts";
 import { loadProfiles, profileFor, type Profile } from "./profiles.ts";
 
 type Options = BuildSystemPromptOptions & { fullToolPrompt?: unknown };
@@ -81,4 +82,5 @@ export function registerIntelligence(pi: ExtensionAPI, profiles: ReadonlyMap<Pro
 export default function intelligenceModule(pi: ExtensionAPI, notes?: ModelNotes): void {
 	registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
 	registerFormal(pi);
+	registerPremiseCheck(pi);
 }

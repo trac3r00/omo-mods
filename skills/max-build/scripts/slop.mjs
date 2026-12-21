@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { describe, findings, globToRegExp, ignored, loadProject, proseFindings } from "./slop-core.mjs";
+import { advisories, describe, findings, globToRegExp, ignored, loadProject, proseFindings } from "./slop-core.mjs";
 
 class UsageError extends Error {}
 
@@ -63,6 +63,9 @@ function check(values) {
     if (ignored(path, project) || (globs.length && !globs.some((g) => g.test(path)))) continue;
     added += lines.length;
     all.push(...findings(path, lines, project));
+    for (const note of advisories(path, lines, project)) {
+      if (!accepted.has(`${path}:${note.number}`)) console.log(`advisory (nonblocking) ${describe(note)}`);
+    }
   }
   const open = [];
   for (const f of all) {

@@ -82,6 +82,7 @@ files. Revisit the choice when evidence changes it.
 | Decision | Read |
 | --- | --- |
 | Terse or doubtful intent, before asking; past failures or reverts | intent.md; history-memory.md |
+| Complex work where an unproven premise or competing approaches could change the solution | intent.md §2 (First principles) |
 | Design trade-off or irreversible choice; product spanning screens | judgment.md; finished-product.md |
 | UI layout and interaction; TUI, debugging, refactoring, data, Git or loops | ui-probe.md; embedded-playbooks.md |
 | Parser, codec, validator, protocol or state machine | oracles.md |
@@ -146,6 +147,12 @@ For non-code work trace the original source to the delivered artifact.
 
 Ask which change would make the same mistake hard to repeat.
 
+For a complex choice, use the evidence from [first principles](references/intent.md#first-principles)
+to weigh repair, simplification and rebuild against the same requirements.
+Explain the deciding trade-off briefly. Skip this comparison for routine work.
+Before adding a dependency or module, check whether an existing owner can
+meet the requirement. Before optimizing, measure the suspected bottleneck.
+
 | What you find | Prefer |
 | --- | --- |
 | Two values must always agree | Derive one from the owner. Model mutually exclusive states together instead of synchronizing flags. |
@@ -180,7 +187,9 @@ work to the cheapest capable category; escalate one tier on evidence.
    stubs, and each error names the fix. Fix the cause, not the wording.
    Keep-list lines take `slop-ok: <reason>` on the line (or
    `--accept "path:line reason"`); list each in the report. With omo-mods,
-   the slop gate shows the same findings after every edit. No guard, retry, fallback or clamp for a state that
+   the slop gate shows the same findings after every edit. Structural warnings
+   are questions, not blockers. Verify the behavior before removing a layer
+   or merging similar code. No guard, retry, fallback or clamp for a state that
    should not exist: find what produced it.
 
 For prose, review the result in context. Test machine-consumed values, not

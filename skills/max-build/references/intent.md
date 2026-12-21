@@ -71,6 +71,33 @@ cannot pick a reversible reading:
   security/auth boundary, external integration, or irreversible/third-party
   action.
 
+### First principles
+
+Use this only for complex work where a premise or choice of approach could
+change the solution. Start with the outcome and every explicit requirement.
+Separate **facts** (what you observed, with the source) from **constraints**
+(what must hold and why) and **assumptions** (what you expect but haven't
+verified). The current design is a fact, not necessarily a constraint.
+
+Consider incentives only when they could change behavior. Who benefits,
+who bears the cost, and could someone improve the metric while making the
+outcome worse? For example, faster ticket closure may hide more repeat
+contacts. Check the consequence rather than guessing at motives.
+
+Pick the assumption most likely to reverse the decision. Name a result that
+would disprove it, then run the cheapest authorized check that could reveal
+that result before committing to an approach. If contradicted, revise the
+approach. If inconclusive, keep the uncertainty visible. Surviving this
+check does not replace verification.
+
+Compare viable options on failure risk, migration and rollback cost, and
+ongoing upkeep. **Repair** a sound design at the point of failure.
+**Simplify** when removing a step or duplicate owner eliminates the cause
+without dropping behavior. **Rebuild** only when evidence shows why neither
+smaller change meets the requirements at acceptable cost and risk. Choose
+the smallest sufficient option within scope. Propose any wider change
+instead of treating the comparison as authorization.
+
 ## 3. Challenge a premise with evidence
 
 If the proposed approach conflicts with observed behavior or the end goal:

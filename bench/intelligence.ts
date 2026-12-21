@@ -51,7 +51,10 @@ async function preview(root: string, model: string, enabled: boolean, expected =
 	return total;
 }
 
-if (import.meta.main && (process.argv[2] === "--quality" || process.argv[2] === "--quality-go")) {
+if (import.meta.main && process.argv[2] === "--first-principles") {
+	const { runPrinciples } = await import("./intelligence-principles-run.ts");
+	process.exitCode = await runPrinciples(process.argv.slice(3));
+} else if (import.meta.main && (process.argv[2] === "--quality" || process.argv[2] === "--quality-go")) {
 	const { runQuality } = await import("./intelligence-run.ts");
 	const selected = process.argv[2] === "--quality-go" ? goModels.map(id => `opencode-go/${id}`) : models;
 	process.exitCode = await runQuality(selected, process.argv.slice(3));

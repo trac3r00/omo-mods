@@ -12,6 +12,7 @@ export interface SlopCore {
 	CONFIG_FILE: string;
 	addedLines(before: string, after: string): Line[];
 	findings(path: string, lines: Line[], project?: unknown): Finding[];
+	advisories(path: string, lines: Line[], project?: unknown): Finding[];
 	loadProject(root: string): unknown;
 	describe(finding: Finding): string;
 }
@@ -43,7 +44,7 @@ export function projectRoot(file: string, configFile: string, fallback: string):
 	}
 }
 
-export interface Verdict { findings: Finding[]; problem?: string }
+export interface Verdict { findings: Finding[]; readonly advisories?: Finding[]; problem?: string }
 
 export class SlopGate {
 	private readonly baselines = new Map<string, string>();
@@ -65,7 +66,7 @@ export class SlopGate {
 		if (text !== undefined) this.baselines.set(file, text);
 	}
 
-	check(file: string, cwd: string): Verdict {
+	check(file: string, cwd: string, phase: "edit" | "end" = "edit"): Verdict {
 		const baseline = this.baselines.get(file);
 		const now = baseline === undefined ? undefined : readText(file);
 		if (baseline === undefined || now === undefined) return { findings: [] };
@@ -77,18 +78,27 @@ export class SlopGate {
 			return { findings: [], problem: `${join(relative(cwd, root) || ".", this.core.CONFIG_FILE)} cannot be used: ${(error as Error).message}` };
 		}
 		const added = this.core.addedLines(baseline, now);
-		return { findings: this.core.findings(relative(root, file), added, project).filter((f) => !f.accepted) };
+		const path = relative(root, file);
+		return {
+			findings: this.core.findings(path, added, project).filter((f) => !f.accepted),
+			advisories: phase === "edit" ? this.core.advisories(path, added, project) : [],
+		};
 	}
 
 	afterEdit(file: string, cwd: string): string | undefined {
-		const { findings, problem } = this.check(file, cwd);
+		const { findings, advisories = [], problem } = this.check(file, cwd);
 		if (problem) return `omo-mods slop gate: ${problem}`;
-		if (!findings.length) return undefined;
-		return [`omo-mods slop gate: ${findings.length} line${findings.length === 1 ? "" : "s"} this session added to ${findings[0]?.path} need a change. Fix the cause, not the wording. A line the user asked for stays, with \`slop-ok: user asked\` on it:`, ...findings.map((f) => `- ${this.core.describe(f)}`)].join("\n");
+		const notes = [];
+		if (findings.length) {
+			notes.push(`omo-mods slop gate: ${findings.length} line${findings.length === 1 ? "" : "s"} this session added to ${findings[0]?.path} need a change. Fix the cause, not the wording. A line the user asked for stays, with \`slop-ok: user asked\` on it:`);
+			for (const f of findings) notes.push(`- ${this.core.describe(f)}`);
+		}
+		for (const f of advisories) notes.push(`omo-mods slop advisory (nonblocking) ${this.core.describe(f)}`);
+		return notes.length ? notes.join("\n") : undefined;
 	}
 
 	remindOncePerFindingSet(cwd: string): string | undefined {
-		const open = [...this.baselines.keys()].flatMap((file) => this.check(file, cwd).findings);
+		const open = [...this.baselines.keys()].flatMap((file) => this.check(file, cwd, "end").findings);
 		const signature = open.map((f) => `${f.path}:${f.number}:${f.text}`).join("\n");
 		if (!open.length || signature === this.lastNudge) {
 			if (!open.length) this.lastNudge = "";
