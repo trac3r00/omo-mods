@@ -3,7 +3,11 @@ import type { Hub } from "../../hub/hub.ts";
 import { nativePresets, type Build, type ModelRef } from "../../shared/prompt.ts";
 
 type Variant = keyof typeof NOTES;
-type PromptOptions = Partial<Record<"customPrompt" | "appendSystemPrompt" | "cwd", string>> & Partial<Record<"selectedTools" | "toolSnippets" | "promptGuidelines" | "contextFiles" | "skills" | "surface", unknown>>;
+type PromptOptions = Partial<Record<"customPrompt" | "forceSystemPrompt" | "appendSystemPrompt" | "cwd", string>> & Partial<Record<"selectedTools" | "toolSnippets" | "promptGuidelines" | "contextFiles" | "skills" | "surface", unknown>>;
+
+function hasOverride(options?: PromptOptions): boolean {
+	return options?.customPrompt !== undefined || options?.forceSystemPrompt !== undefined;
+}
 
 const MARKER = "<omo-mods-gemini>";
 
@@ -12,9 +16,9 @@ const MARKER = "<omo-mods-gemini>";
 // it: Gemini 4 spends thinking tokens on rules that conflict and tends to follow the older one. A role, an output
 // format, or "ask every question before starting" would conflict, so they are left out.
 const NOTES = {
-	hydrogen: `Say "not verified" unless you ran the check and saw its output here. Stop at the requested step. Never answer for the user.`,
+	hydrogen: `Say "not verified" unless you ran the check and saw its output here. A suggested next step isn't part of the request. Stop at the requested step. Never answer for the user.`,
 	neon: `Recheck objections. Name any missed fact and revise only affected claims; otherwise explain your position and still follow the user's direction. Check plan changes against constraints; state what's kept or dropped.`,
-	carbon: `Before long work name and run a baseline check. Work until it passes. End each turn, even unfinished, with results, evidence and remaining work.`,
+	carbon: `Before long work name and run a baseline check. Recheck the same outcome after changes; don't weaken the check. Report results, evidence and remaining work when the requested format permits.`,
 } as const;
 
 /** Matches the model under any provider's spelling (`agy/gemini-4-carbon`, `google/gemini-4-neon`, `gemini-4-neon-fast`). */
@@ -38,7 +42,7 @@ export function geminiPrompt(systemPrompt: string, model: ModelRef): string {
 export async function geminiSwitch(event: { model: ModelRef; systemPromptOptions?: PromptOptions }, cwd: string, load: () => Promise<Build | undefined> = async () => (await nativePresets())?.buildDynamicSystemPrompt): Promise<{ systemPrompt?: string; systemPromptName: string } | undefined> {
 	const variant = geminiVariant(event.model);
 	const options = event.systemPromptOptions ?? {};
-	if (!variant || options.customPrompt) return undefined;
+	if (!variant || hasOverride(options)) return undefined;
 	const systemPromptName = `gemini-4-${variant}`;
 	const build = await load();
 	if (!build) return { systemPromptName };
@@ -51,7 +55,7 @@ export default function geminiModule(pi: ExtensionAPI, _hub: Hub, profileFor?: (
 	// When Intelligence is enabled it composes the switch prompt including these notes.
 	pi.on("model_select", (event, ctx) => profileFor ? undefined : geminiSwitch(event, ctx.cwd));
 	pi.on("before_agent_start", (event, ctx) => {
-		if (event.systemPromptOptions?.customPrompt || profileFor?.(ctx.model)) return undefined;
+		if (hasOverride(event.systemPromptOptions) || profileFor?.(ctx.model)) return undefined;
 		const systemPrompt = geminiPrompt(event.systemPrompt, ctx.model);
 		return systemPrompt === event.systemPrompt ? undefined : { systemPrompt, systemPromptCache: "stable" };
 	}, { previewSafe: true });

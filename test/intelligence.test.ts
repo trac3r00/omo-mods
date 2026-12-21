@@ -51,7 +51,10 @@ test("profiles follow provider aliases and reject neighboring versions", () => {
 	expect(profileFor({ id: "proxy", upstreamModelId: "claude-mythos-5-2-20261201" })).toBe("claude-fable-5-2");
 	expect(profileFor({ id: "anthropic/Claude-Sonnet-5.5" })).toBe("claude-sonnet-5-5");
 	expect(profileFor({ id: "proxy", upstreamModelId: "claude-haiku-5-5-20261007" })).toBe("claude-haiku-5-5");
-	for (const id of ["claude-sonnet-5", "claude-haiku-4-5", "claude-haiku-5-50", "claude-fable-5-1", "claude-mythos-5-20", "claude-fable-5", "claude-opus-5-50", "gpt-6-astra", "gpt-6.2-astra", "gemini-4-neonatal", "gemini-4-carbon", ""]) {
+	expect(profileFor({ id: "claude-fable-5-1" })).toBe("claude-fable-5-1");
+	expect(profileFor({ id: "cpa/gpt-6.2-sol" })).toBe("gpt-6.2-sol");
+	expect(profileFor({ id: "gpt-6.3-astra", upstreamModelId: "vendor/claude-fable-5.1-20261201" })).toBe("claude-fable-5-1");
+	for (const id of ["claude-sonnet-5", "claude-haiku-4-5", "claude-haiku-5-50", "claude-fable-5-10", "claude-mythos-5-1", "claude-mythos-5-20", "claude-fable-5", "claude-opus-5-50", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.2-solar", "gemini-4-neonatal", "gemini-4-carbon", ""]) {
 		expect(profileFor({ id })).toBeUndefined();
 	}
 	expect(profileFor(undefined)).toBeUndefined();
@@ -83,6 +86,24 @@ test("common and per-model Markdown replace only their own layers on reload", ()
 	writeFileSync(join(dir, "intelligence/common.md"), "\n");
 	expect(loadProfiles(dir).get("claude-opus-5-5")).toEqual(defaults.get("claude-opus-5-5"));
 	expect(next.get("claude-opus-5-5")).toContain("공통 지침");
+});
+
+test("supplemental Gemini notes respect forced and explicitly empty custom prompts", async () => {
+	const load = MODULE_LOADERS.gemini;
+	if (!load) throw new Error("missing Gemini module");
+	for (const enabled of [new Set(["gemini"]), new Set(["intelligence", "gemini"])]) {
+		const handlers = new Map<string, Hook>();
+		const pi = { on: (name: string, hook: Hook) => handlers.set(name, hook) } as unknown as ExtensionAPI;
+		await (await load(enabled)).default(pi, {} as Hub);
+		const model = { id: "gemini-4-hydrogen" };
+		for (const name of ["before_agent_start", "model_select"]) {
+			const handler = handlers.get(name);
+			if (!handler) throw new Error(`missing ${name}`);
+			for (const override of [{ forceSystemPrompt: "review only" }, { customPrompt: "" }]) {
+				expect(await handler({ model, systemPromptOptions: { ...options, ...override }, systemPrompt: "role" }, { model })).toBeUndefined();
+			}
+		}
+	}
 });
 
 test("a Gemini display alias cannot attach a second profile to an upstream Intelligence model", async () => {
@@ -146,6 +167,7 @@ test("live OmO renderer preserves the suffix across preview, fallback, revert an
 	let previous = "unrelated previous prompt";
 	for (const [id, source] of [
 		["claude-opus-5-5", "set"], ["gpt-6.3-astra", "fallback"], ["gemini-4-neon", "fallback"],
+		["claude-fable-5-1", "fallback"], ["gpt-6.2-sol", "fallback"],
 		["muse-ember-1.1", "fallback"], ["deepseek-v4.1-flash", "fallback"],
 		["deepseek-v4.1-flash-fast", "fallback"], ["claude-opus-5-5", "fallback-revert"],
 	] as const) {
@@ -185,7 +207,7 @@ test("untuned models get only the shared layer on selection and on the next turn
 	const run = hooks(native);
 	const common = loadProfiles(directory()).get("common");
 	expect(common).toBeTruthy();
-	for (const id of ["gpt-6-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gemini-4-carbon", "vendor/unknown"]) {
+	for (const id of ["gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gemini-4-carbon", "vendor/unknown"]) {
 		const event = { model: { id }, systemPrompt: native.buildDynamicSystemPrompt(options), systemPromptOptions: options };
 		for (const hook of ["model_select", "before_agent_start"]) {
 			const result = await run(hook, event);

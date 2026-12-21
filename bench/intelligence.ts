@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { MODULE_INFO } from "../src/modules/registry.ts";
+import { VERSION } from "../src/modules/intelligence/profiles.ts";
 
 const models = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.3-astra", "gemini-4-neon"];
 const goModels = ["muse-ember-1.1", "deepseek-v4.1-flash", "deepseek-v4.1-flash-fast"];
@@ -15,6 +16,7 @@ export default function observe(pi: ExtensionAPI): void {
 		const count = (s: string) => prompt.split(s).length - 1;
 		console.error(tag + JSON.stringify({
 			model: /^<omo-mods-intelligence version="\d+" model="([^"]+)">/.exec(prompt)?.[1],
+			current: prompt.startsWith(`<omo-mods-intelligence version="${VERSION}" `),
 			cores: count("<omo-mods-intelligence "), legacy: count("<omo-mods-gemini>"),
 			append: count("INTELLIGENCE_APPEND_FIXTURE"), workstation: count("<workstation>"),
 			skill: count("INTELLIGENCE_SKILL_FIXTURE"), tools: count("## Tool Guidelines"),
@@ -43,7 +45,8 @@ async function preview(root: string, model: string, enabled: boolean, expected =
 	const line = err.split("\n").find(line => line.startsWith(tag));
 	if (code || !line) throw new Error(`${model}: preview failed (${code}) ${err.slice(-800)}`);
 	const seen = JSON.parse(line.slice(tag.length));
-	if (seen.model !== (enabled ? expected : undefined) || seen.cores !== Number(enabled) || seen.legacy ||
+	const supplement = enabled && (model === "gemini-4-hydrogen" || model === "gemini-4-carbon");
+	if (seen.model !== (enabled ? expected : undefined) || seen.current !== enabled || seen.cores !== Number(enabled) || seen.legacy !== Number(supplement) ||
 		seen.append !== 1 || seen.workstation !== 1 || seen.skill !== 1 || seen.tools !== 1) {
 		throw new Error(`${model} enabled=${enabled}: ${line}`);
 	}
@@ -62,7 +65,8 @@ if (import.meta.main && process.argv[2] === "--first-principles") {
 	const root = mkdtempSync(join(tmpdir(), "omo-intelligence-"));
 	try {
 		const baseline = process.argv[2] === "--baseline";
-		const previewModels = baseline ? goModels : [...models, "codex", ...goModels];
+		const aliases = new Map([["claude-mythos-5-2", "claude-fable-5-2"], ["gemini-4-hydrogen", "common"], ["gemini-4-carbon", "common"]]);
+		const previewModels = baseline ? goModels : [...models, "codex", "claude-fable-5-1", "gpt-6.2-sol", ...goModels, ...aliases.keys()];
 		mkdirSync(join(root, "agent/omo-mods"), { recursive: true });
 		mkdirSync(join(root, "fixture"));
 		writeFileSync(join(root, "fixture/SKILL.md"), "---\nname: fixture\ndescription: INTELLIGENCE_SKILL_FIXTURE\n---\nRead only.\n");
@@ -71,7 +75,7 @@ if (import.meta.main && process.argv[2] === "--first-principles") {
 		} } }));
 		for (const model of previewModels) {
 			const native = await preview(root, model, false);
-			const intelligence = await preview(root, model, true, baseline ? "common" : model);
+			const intelligence = await preview(root, model, true, baseline ? "common" : aliases.get(model) ?? model);
 			console.log(JSON.stringify({ model, native, intelligence, savedBytes: native.bytes - intelligence.bytes }));
 		}
 	} finally {

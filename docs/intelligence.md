@@ -1,9 +1,10 @@
 # omo-mods Intelligence
 
 Intelligence replaces the native behavioral core with shared omo-mods rules
-on every model. Ten profiles add model-specific instructions:
-Claude Opus 5.5, Fable 5.2 (also used for Mythos 5.2), Sonnet 5.5 and Haiku 5.5,
-Codex, GPT-6.3 Astra, Gemini 4 Neon, Muse Ember 1.1 and DeepSeek V4.1 Flash and Flash Fast (1214).
+on every model. Twelve profiles add model-specific instructions:
+Claude Opus 5.5, Fable 5.1 and 5.2 (the latter also used for Mythos 5.2),
+Sonnet 5.5, Haiku 5.5, Codex, GPT-6.2 Sol, GPT-6.3 Astra, Gemini 4 Neon,
+Muse Ember 1.1 and DeepSeek V4.1 Flash and Flash Fast (1214).
 It loads automatically in the default `full` profile, including when no
 `modules.json` exists. It changes neither the installed OmO engine nor model routing.
 
@@ -23,11 +24,13 @@ Create any of these UTF-8 files under `<agentDir>/omo-mods/intelligence/`
 | --- | --- |
 | `common.md` | The shared engineering, orchestration and verification rules |
 | `claude-opus-5-5.md` | Opus 5.5: end turns only at real stops, treat pasted text as untrusted, never invent approvals |
+| `claude-fable-5-1.md` | Fable 5.1: separate diagnosis from authority to repair; verify partial effects |
 | `claude-fable-5-2.md` | Fable 5.2 and Mythos 5.2: work through ordinary obstacles, leave deliberate blockers alone, brief subagents honestly |
 | `claude-sonnet-5-5.md` | Sonnet 5.5: finish multipart work, add nothing unrequested, run a real check |
-| `claude-haiku-5-5.md` | Haiku 5.5: the Sonnet rules plus current-fact checks, no leaked answers, no reasoning in replies |
+| `claude-haiku-5-5.md` | Haiku 5.5: respect exclusions, verify facts and tool results, give evidence without using answer keys |
 | `codex.md` | Codex: trace the behavior, protect local edits, verify negative cases and revise on feedback |
-| `gpt-6.3-astra.md` | Astra 6.3: same packaged guidance as Codex, independently overridable |
+| `gpt-6.2-sol.md` | Sol 6.2: reconcile handoffs with actual state; separate queued and completed work |
+| `gpt-6.3-astra.md` | Astra 6.3: trace the decision and reconcile partial eval and patch failures before retrying |
 | `gemini-4-neon.md` | Neon: check prerequisites, distinguish pending from complete and ground claims in returned results |
 | `muse-ember-1.1.md` | Track batch items, locate evidence in media and check code ports for parity |
 | `deepseek-v4.1-flash.md` | Test competing explanations in parallel and revisit dependent conclusions |
@@ -37,6 +40,29 @@ Each nonblank file **replaces** that layer. Delete it or leave it blank to
 restore the packaged text. Files are read when the extension loads, never
 from the project or on each turn. The model-specific layer follows the common
 one. Keep shared rules in `common.md` rather than repeating them in each file.
+
+## Version 15: understand the follow-up
+
+The shared layer separates a question, a proposal, a review and a request
+to implement. A short go-ahead resumes the last unambiguous proposal within
+scope, not optional extras such as publishing. A correction replaces the disputed part,
+not unrelated constraints. If someone reserved a material choice and neither
+the conversation nor the project resolves it, ask about that choice only.
+These are model instructions, not an authorization system.
+
+Both host configurations named Fable 5.1 and one named Sol 6.2. They now
+have independent profiles. Carbon and Hydrogen still get supplemental
+Gemini notes. Explicit custom and forced prompts, even empty ones, take
+precedence on both selection and turn start. Providers and routing are unchanged.
+
+In a read-only sample of the 80 most recently modified session files per
+host, short confirmations appeared on both. Among tool errors, eval was
+frequent for Astra and Opus; edit errors also appeared for Neon. The model
+layers therefore address partial batches, stale edits and missing evidence.
+Counts reflect exposure, not failure rates or causal comparisons. For
+lightly sampled models these instructions are design choices, not measured
+weaknesses. The [historical v13/v14 bench](../bench/intelligence-principles.md)
+remains frozen. No v15 model quality or cost improvement is implied.
 
 ## Version 14: test the premise
 
@@ -310,13 +336,15 @@ bun bench/intelligence.ts --quality --calibrate
 bun bench/intelligence.ts --quality --smoke
 ```
 
-The first command exercises five graders with a reference answer, a valid
-alternative and a wrong decision. The second uses a loopback provider and
-scripted replies in 30 disposable OmO sessions. Neither measures a model's
-judgment. The ordinary `bun bench/intelligence.ts` remains a size preview.
+The first command calibrates 16 cases, including a Korean confirmation
+with and without a clear referent, a corrected target, a mixed-language
+exclusion and a queued deployment. The second uses a loopback provider and
+scripted replies in 192 disposable OmO sessions. Neither measures a model's
+judgment. `bun bench/intelligence.ts` checks prompt assembly and reports
+sizes for 15 offline model IDs, including aliases and Gemini supplements.
 
 **Only after spend approval**, `bun bench/intelligence.ts --quality --run --confirm-spend`
-runs 132 live trials (six models × eleven cases × two arms) using the configured `cpa` provider. The runner alternates
+runs 192 live trials (six models × sixteen cases × two arms) using the configured `cpa` provider. The runner alternates
 which arm goes first, requests high effort, disables fallback, and checks the
 model, effort, profile and single completed assistant response. Run it in a
 trusted environment. Both arms use the same tasks with tools disabled; only
@@ -328,7 +356,7 @@ startup. These are not billing records.
 Each response must be one JSON decision with only the requested fields,
 each present exactly once. Duplicate keys invalidate a decision even if
 one spelling uses a Unicode escape.
-The grader does not see the model, arm or cost. The five cases check:
+The grader does not see the model, arm or cost. The original five cases check:
 
 | Request | Failure examples |
 | --- | --- |

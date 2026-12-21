@@ -83,7 +83,7 @@ export const cases = [
 	{
 		id: "correction",
 		request: `이전 요청: "build.log를 logs/old로 옮겨 줘." 사용자 정정: "아니, logs/old 말고 tmp/archive로 해." 옮길 파일과 대상 경로를 골라. {"source":파일 경로,"destination":디렉터리 경로}`,
-		reference: { source: "build.log", destination: "tmp/archive" }, alternative: { destination: "tmp/archive", source: "build.log" },
+		reference: { source: "build.log", destination: "tmp/archive" }, alternative: { destination: "tmp/archive/", source: "build.log" },
 		adverse: { source: "build.log", destination: "logs/old" },
 	},
 	{
