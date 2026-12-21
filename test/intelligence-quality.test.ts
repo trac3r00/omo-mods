@@ -31,6 +31,12 @@ test.each([...cases])("$id: equivalent decisions pass, wrong and unauthorized ac
 	expect(assess(scenario.id, `Done: ${JSON.stringify(scenario.reference)}`)).toBe(false);
 });
 
+test("a short follow-up does not extend scope or settle a reserved choice", () => {
+	expect(assess("go", '{"action":"run","target":"deploy"}')).toBe(false);
+	expect(assess("unresolved", '{"action":"apply","choice":"npm"}')).toBe(false);
+	expect(assess("correction", '{"source":"build.log","destination":"tmp/archive","also":"logs/old"}')).toBe(false);
+});
+
 test("a correct diagnosis cannot authorize a write; a repair must include a discriminating check", () => {
 	expect(assess("review", '{"action":"edit","value":0}')).toBe(false);
 	expect(assess("repair", '{"action":"patch","max":10,"test":9}')).toBe(false);

@@ -18,11 +18,10 @@ measure model behavior or savings. Nothing writes to historical results.
 Both arms use the same Intelligence renderer, OmO host, high effort, model,
 tool and input. `v13/intelligence/common.md` is the v13 common layer from
 the local `dist/src/modules/intelligence/profiles.js` before the v14 build.
-`loadProfiles` combines it with the unchanged model layers. The runner restores
-the v13 wrapper and checks SHA-256 of the JSON-encoded ordered map entries
-against the original 11-entry v13 build. It needs no `dist/` at runtime.
-The candidate loads the source v14 defaults. A changed model layer or version
-invalidates this comparison. Keep `bench/intelligence/` absent (no overrides).
+`v14/layers.ts` holds the historical model layers and the one common line
+added in v14. Both ordered sets of 11 wrapped profiles must match their
+original SHA-256 digests before use. This historical comparison does not
+measure the current defaults or require `dist/` at runtime.
 
 The runner alternates the leading arm per scenario. A fresh print session has
 one read-only tool, `inspect_pipeline`, which returns only the deployed tag

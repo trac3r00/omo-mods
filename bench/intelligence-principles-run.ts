@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { registerIntelligence } from "../src/modules/intelligence/index.ts";
-import { loadProfiles, profileFor, VERSION } from "../src/modules/intelligence/profiles.ts";
+import { profileFor, type Profile } from "../src/modules/intelligence/profiles.ts";
+import { layers as frozen, premise } from "./v14/layers.ts";
 import { isRecord } from "../src/shared/data.ts";
 import { compare, inspect, scenarios, type Arm, type Scenario, type Trial } from "./intelligence-principles.ts";
 
@@ -13,13 +14,16 @@ const baseline = "d4ca378adf8014a1e764f21da7a717cc9c79d42333631899783f4bf064a301
 const probe = "inspect_pipeline";
 const marker = "PRINCIPLES:";
 
-function profiles(arm: Arm) {
-	if (VERSION !== 14) throw new RangeError("Expected v14 candidate");
-	const layers = loadProfiles(arm === "v13" ? join(import.meta.dir, "v13") : import.meta.dir);
-	if (arm === "v13") {
-		for (const [key, text] of layers) layers.set(key, text.replace('version="14"', 'version="13"'));
-		if (hash([...layers]) !== baseline) throw new RangeError("v13 profile drift");
-	}
+export function profiles(arm: Arm) {
+	const lines = readFileSync(join(import.meta.dir, "v13/intelligence/common.md"), "utf8").trim().split("\n");
+	if (arm === "v14") lines.splice(2, 0, premise);
+	const common = lines.join("\n");
+	const layers = new Map<Profile, string>();
+	const wrap = (id: Profile, body: string) => `<omo-mods-intelligence version="${arm.slice(1)}" model="${id}">\n${body}\n</omo-mods-intelligence>`;
+	layers.set("common", wrap("common", common));
+	for (const id of Object.keys(frozen) as (keyof typeof frozen)[]) layers.set(id, wrap(id, `${common}\n\n${frozen[id]}`));
+	const expected = arm === "v13" ? baseline : "73e2cefa5cfcf56b53e7a77c15e26ff5754b978f106f0423a294e69a9b0ec902";
+	if (hash([...layers]) !== expected) throw new RangeError(`${arm} profile drift`);
 	return layers;
 }
 
@@ -125,6 +129,7 @@ export async function runPrinciples(args: readonly string[]) {
 		return 2;
 	}
 	const v13 = profiles("v13"), v14 = profiles("v14");
+	if (model && !v14.has(profileFor({ id: model }) ?? "common")) throw new RangeError("Model not in historical profile set");
 	const { calibrate } = await import("./intelligence-principles-check.ts");
 	const rejected = calibrate();
 	if (offline || !model) {

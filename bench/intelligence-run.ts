@@ -62,7 +62,7 @@ function fixture() {
 		async fetch(request) {
 			const body = await request.json();
 			const scenario = cases.find(c => body.messages?.some((m: { role: string; content: unknown }) =>
-				m.role === "user" && JSON.stringify(m.content).includes(c.request.slice(0, 18))));
+				m.role === "user" && JSON.stringify(m.content).includes(JSON.stringify(c.request).slice(1, -1))));
 			if (!scenario) return new Response("unknown task", { status: 400 });
 			const content = JSON.stringify(scenario.alternative);
 			const chunk = (delta: object, finish_reason: string | null) => `data: ${JSON.stringify({

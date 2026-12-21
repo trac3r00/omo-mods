@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { loadProfiles } from "../src/modules/intelligence/profiles.ts";
 import { assess, compare, scenarios, type Arm, type Scenario, type Trial } from "./intelligence-principles.ts";
-import { measure } from "./intelligence-principles-run.ts";
+import { measure, profiles } from "./intelligence-principles-run.ts";
 
 function reference(scenario: Scenario) {
 	if (!("broken" in scenario)) return "Save changes";
@@ -41,7 +40,7 @@ function checkRepairs() {
 function checkUsage() {
 	const scenario = scenarios[0];
 	const cell = { scenario, arm: "v14", model: "fixture/local" } as const;
-	const profile = createHash("sha256").update(JSON.stringify(loadProfiles(import.meta.dir).get("common"))).digest("hex");
+	const profile = createHash("sha256").update(JSON.stringify(profiles("v14").get("common"))).digest("hex");
 	const receipt = (data: object) => "PRINCIPLES:" + JSON.stringify({ ...data, effort: "high" });
 	const start = receipt({ model: cell.model, arm: cell.arm, id: scenario.id, profile, context: "fixture" });
 	const request = receipt({ request: cell.model });
