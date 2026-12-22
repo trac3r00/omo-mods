@@ -107,6 +107,14 @@ Explicit `$max-qa`: 5,211 → 1,166. Explicit choices already override model
 picks, so only their descriptions need sending. The category list, tool
 groups, browser inventory, history bounds and fallback rules remain intact.
 
+**Update, 2026-12-21.** Heavy TX no longer adds `$ultrawork`; its full
+instructions load only when the request itself triggers them. The Heavy figures above
+and in the replay below predate this change and are kept as measured.
+Heavy's fixed directive grew from 62 to 145 bytes, while `quick` (69) and
+`standard` (223) did not change. With the 11-byte `$ultrawork ` prefix gone,
+the Heavy test envelope went from 549 to 621 bytes. That fixture doesn't
+count expanded skill bodies, and session token use was not measured again.
+
 | Other managed text | Bytes before → after | When present |
 | --- | ---: | --- |
 | Artifact policy | 1,364 → 539 | Full and lite by default; one suffix |

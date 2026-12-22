@@ -17,6 +17,18 @@ private npm registry; the public npm package stopped at 0.3.0.
   after mapped edits in trusted projects. Local CI checks the subscription fallback
   model alongside tests comparing its decisions to both providers' actual routing.
 
+### Changed
+
+- **Heavy TX work no longer loads OmO's `ultrawork` instructions by itself.** It keeps high thinking and gets a
+  short directive; type `ULW` or `$ultrawork` for the full instructions. TX no longer adds any OmO workflow skill
+  you didn't type. The notice and `last.json` name the ones it left out, unless the request starts with a typed
+  skill. After a planner such as `$ulw-plan`, TX adds no execution advice or corrective turn, and a bare `ㄱㄱ` goes
+  to OmO unchanged. Requests TX recognizes as implementation get review-first advice, not enforcement, if they name
+  an `ultrabrain` or `architect` review. Four wording fixes: a closing `never implement` means report only,
+  `계획만 말고 구현해줘` means implement, a closing `- ULW` outside quotes and code selects
+  heavy, and a leading `ULW 쓰지 말고` or `ulw-execute` no longer does by itself.
+  [Details and limits](README.md#tx-the-tx-keyword-a-smarter-ultrawork).
+
 ## [1.5.0] - 2026-12-20
 
 ### Changed

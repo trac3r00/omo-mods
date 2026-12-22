@@ -283,7 +283,9 @@ OmO does, then hands the agent a routing brief:
 - **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
   message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
   (`TX $max-qa …`) wins. With explicit picks, only their catalog descriptions go to the classifier;
-  browser availability and delegation choices still use the full inventory.
+  browser availability and delegation choices still use the full inventory. TX never adds OmO's workflow skills
+  (`ultrawork`, `mass-ulw`, `ulw-plan`, `ulw-loop`, `ulw-execute`, `ulw-research`, `hyperplan`); type one yourself to
+  use it. Router text or a mode that would read as a workflow command is dropped.
 - **Subagents.** For standard and heavy work, up to five parts worth delegating, each with the cheapest OmO category
   that can do it (read from the `task` tool) and whether it can run in parallel.
 - **Connectors.** Up to four MCP servers or deferred tool groups the work needs (for example `mcp_context7` for
@@ -295,9 +297,12 @@ OmO does, then hands the agent a routing brief:
   agent to ask instead of using a headless one. Isolated work (scraping, a fresh profile, headless) never touches your
   profile, and QA of a local build uses `Bun.WebView`, falling back to omowright. Prompts that are not browser work get
   no browser line.
-- **Depth.** TX's fixed directives are 69 bytes (`quick`), 200 (`standard`) and 62 (`heavy`), excluding
-  tags, the variable brief and expanded skills. Heavy work (a new module, a migration, a cross-cutting refactor) also loads OmO's own
-  `ultrawork` skill, so heavy work keeps full ULW rigor. TX checks the model's proposed effort against the
+- **Depth.** TX's fixed directives are 69 bytes (`quick`), 223 (`standard`) and 145 (`heavy`), excluding
+  tags, the variable brief and expanded skills. Heavy work (a new module, a migration, a cross-cutting refactor) gets
+  high thinking and that short directive, not OmO's full `ultrawork` instructions. Type `ULW` or `$ultrawork` to load
+  those. Ending a request with `- ULW` also makes it heavy, except in a `>` quote or code block. So does starting it
+  with `ULW`, unless `쓰지 말고`, `없이`, `말고` or `빼고` comes right after; other refusals may still count as heavy.
+  With `$ultrawork`, TX still chooses the depth. TX checks the model's proposed effort against the
   remaining work and uses the same signals offline. A definition like `TX what is a migration?` is quick;
   `TX can you fix this bug?` needs at least standard verification. `TX continue` during a database migration
   stays heavy. A long paste or question mark alone doesn't decide the tier. Thinking goes to low, medium or
@@ -323,8 +328,8 @@ Set `context` in `~/.omo/agent/omo-mods/tx.json`:
 **From proposal to action.** If the previous exchange on this branch was TX,
 `작업 ㄱㄱ`, `ㄱㄱ`, `진행해줘` or `go ahead` can continue it without another TX
 keyword or classifier request. This needs visible history and is disabled by
-`context: "off"`. A new subject breaks the link. No old instructions are
-replayed as permission. An unclear proposal still needs clarification.
+`context: "off"`. A new subject or a planner request (below) breaks the link. No old
+instructions are replayed as permission. An unclear proposal still needs clarification.
 
 For implementation TX asks the agent to keep working after a progress update.
 For investigation it asks for a structured choice before starting extra work,
@@ -332,8 +337,30 @@ when the question tool is available. An explicit report-only request stays
 report-only. If a completed model turn ends with a recognized bare continuation
 question or implementation promise, TX can request **one** corrective turn.
 This can use another model request. Cancellation, queued input, an actual
-question-tool result and recognized permission requests suppress that retry.
+question-tool result, recognized permission requests, planner requests and
+implementation requests with a named review (both below) suppress that retry.
 It is not an autonomous loop or a guarantee of completion.
+
+**Planners.** When you type a planner outside code (`TX $ulw-plan fix auth`, `$hyperplan`, `/skill:ulw-plan`), TX
+tells the agent to follow it and stop at its own approval step. The message gets no added skill, delegation or
+execution advice, though browser and connector lines can remain. A bare `ㄱㄱ` afterwards goes to OmO unchanged, while
+`TX ㄱㄱ` is classified again. Plain `ulw plan` or `ulw-plan` counts when OmO's keyword scanner reports it, even in a
+mention or refusal such as `TX without ulw-plan, fix the bug`. A planner typed as a command counts even when refused
+(`TX don't use $ulw-plan, fix the bug`), with or without the scanner.
+Without a planner, a request that says `계획만 작성해줘` or `plan only` is report-only, and `ㄱㄱ` after it can still
+resume the work. Other plan requests, even `just write a plan`, follow the normal rules, so one that also says `fix`
+can be treated as implementation.
+
+**Named reviews.** When TX recognizes an implementation request (by words like `fix` or `구현해`, but not `add` alone)
+and it contains `ultrabrain` or `architect` outside code and a word such as `review`, `리뷰` or `검토`, TX
+advises the agent to get a required review before editing and lists delegated parts in order instead of in
+parallel. If that category isn't available, the brief tells the agent to say so and hold any edits
+that depend on it. A later `ㄱㄱ` still resumes the work. This is advice, not enforcement, and it only checks that
+both words appear: `fix architect.ts after code review` matches too.
+
+**Without the scanner.** If the OmO engine doesn't provide its keyword scanner, TX can't check the router's text.
+It drops the router's intent, delegation and skill modes, and recognizes only planners typed as commands, such as
+`$ulw-plan` or `/skill:ulw-plan`.
 
 | `tx.json` key | Environment override | Values |
 | --- | --- | --- |
@@ -354,12 +381,17 @@ fit. The router tries, in order, `model` from `~/.omo/agent/omo-mods/tx.json` (`
 the session model's family on the session's provider (Haiku for a Claude session), other small models there, then
 the session model itself; a refusal such as a quota error moves to the next. Automatic fallback stays on the session's
 provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
-with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds.
+with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds. Router accuracy was not measured.
 
 In the editor, a `TX` that will arm the message is drawn in the same rainbow OmO uses for `ulw`, so you can see it
 before sending; a `TX` that will not arm it (in code, a path, a negation) stays plain. `NO_COLOR` turns the rainbow
 off, as it does for `ulw`. A notice such as `TX → browser + max-qa · standard · model` shows the choice, and `~/.omo/agent/omo-mods/tx/last.json`
-keeps the last decision with its reason and any router failure. `TX` must be upper case and stand alone: `tx`,
+keeps the last decision with its reason and any router failure. If the notice ends with
+`not started: ultrawork (type $ultrawork to use it)`, the router suggested that workflow and TX left it out. You won't
+see this when your request starts with a skill you typed. In `last.json`, `route.excluded` lists the same workflows,
+and `route.dropped` lists the kinds of router output its command check removed (`mode`, `skill`, `intent`,
+`delegation`, `connector`), not their text. Planner turns withhold more than it lists, and `last.json` can still hold
+router output that wasn't sent. `TX` must be upper case and stand alone: `tx`,
 `TX_ID`, `TXT`, code, paths and links never trigger it, and "TX 쓰지 마" or "without TX" turns it off for that message.
 Messages from other extensions and agents are never routed.
 
