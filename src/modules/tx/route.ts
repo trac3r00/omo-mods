@@ -18,6 +18,9 @@ export interface TxCatalog {
 
 export interface SkillPick { readonly name: string; readonly mode: string | null }
 export interface DelegationStep { readonly part: string; readonly category: string; readonly parallel: boolean }
+export type Scan = (text: string) => readonly { keyword: string; start: number; end: number }[];
+export const WORKFLOWS: ReadonlySet<string> = new Set(["ultrawork", "mass-ulw", "ulw-plan", "ulw-loop", "ulw-execute", "ulw-research", "hyperplan"]);
+type Dropped = "mode" | "skill" | "intent" | "delegation" | "connector";
 
 export interface TxRoute {
 	readonly intent: string;
@@ -28,6 +31,8 @@ export interface TxRoute {
 	readonly reason: string;
 	readonly via: "model" | "rules" | "explicit";
 	readonly browser?: BrowserDecision;
+	readonly excluded?: readonly string[];
+	readonly dropped?: readonly Dropped[];
 }
 
 export const THINKING: Record<TxTier, "low" | "medium" | "high"> = { quick: "low", standard: "medium", heavy: "high" };
@@ -36,14 +41,10 @@ const MAX_SKILLS = 3;
 const MAX_STEPS = 5;
 const MAX_CONNECTORS = 4;
 
-/**
- * Guidance sized to the task. ULW sends its full directive (~33 KB) for every request; TX sends a few lines for
- * quick work, a compact contract for normal work, and loads OmO's own `ultrawork` skill only for heavy work.
- */
 export const DIRECTIVES: Record<TxTier, string> = {
 	quick: "Read only dependencies. Answer briefly or change directly and verify.",
 	standard: "Batch entry, caller and test reads together; batch independent checks after edits. Follow local patterns; minimize edits. For 3+ steps close todos on evidence. Ask only for user decisions. Finish and report real-path proof.",
-	heavy: "Apply ultrawork in full; use the other skills for domain work.",
+	heavy: "Trace callers and invariants before editing. Verify each change on its real path, check the diff against the request, and clean up scratch files.",
 };
 
 interface Rule { readonly pattern: RegExp; readonly skill: string; readonly mode?: string }
@@ -122,12 +123,17 @@ export function parseRoute(raw: string, catalog: TxCatalog): TxRoute | undefined
 	const categoryNames = new Set(catalog.categories.map((c) => c.name));
 	const connectorNames = new Set(catalog.connectors.map((c) => c.name));
 	const picks: SkillPick[] = [];
+	const excluded = new Set<string>();
 	for (const item of Array.isArray(d.skills) ? d.skills : []) {
 		const name = typeof item === "string" ? item : (item as Record<string, unknown> | null)?.name;
 		const mode = typeof item === "object" && item !== null ? (item as Record<string, unknown>).mode : null;
-		if (typeof name !== "string" || !skillNames.has(name) || name === "ultrawork" || picks.some((p) => p.name === name)) continue;
+		if (typeof name !== "string" || !skillNames.has(name)) continue;
+		if (WORKFLOWS.has(name)) {
+			excluded.add(name);
+			continue;
+		}
+		if (picks.length === MAX_SKILLS || picks.some(p => p.name === name)) continue;
 		picks.push({ name, mode: typeof mode === "string" && MODE.test(mode) ? mode : null });
-		if (picks.length === MAX_SKILLS) break;
 	}
 	const delegation: DelegationStep[] = tier === "quick" ? [] : (Array.isArray(d.delegation) ? d.delegation : [])
 		.map((step) => step as Record<string, unknown> | null)
@@ -136,16 +142,60 @@ export function parseRoute(raw: string, catalog: TxCatalog): TxRoute | undefined
 		.filter((step) => step.part)
 		.slice(0, MAX_STEPS);
 	const connectors = [...new Set((Array.isArray(d.connectors) ? d.connectors : []).filter((c): c is string => typeof c === "string" && connectorNames.has(c)))].slice(0, MAX_CONNECTORS);
-	return { intent: text(d.intent, 300), skills: picks, tier, delegation, connectors, reason: text(d.reason, 160), via: "model" };
+	return { intent: text(d.intent, 300), skills: picks, tier, delegation, connectors, reason: text(d.reason, 160), via: "model",
+		...(excluded.size ? { excluded: [...excluded] } : {}) };
 }
 
-/** Skill tokens the engine expands natively, in load order: ultrawork first for heavy work, then the chosen skills. */
 export function skillTokens(route: TxRoute, explicit: readonly string[]): string {
-	const tokens = route.tier === "heavy" && !explicit.includes("ultrawork") ? ["$ultrawork"] : [];
-	if (explicit.length === 0) {
-		for (const pick of route.skills) tokens.push(pick.mode ? `$${pick.name} ${pick.mode}` : `$${pick.name}`);
+	if (explicit.length) return "";
+	return route.skills.filter(p => !WORKFLOWS.has(p.name)).map(p => p.mode ? `$${p.name} ${p.mode}` : `$${p.name}`).join(" ");
+}
+
+const CONTROL = /(?<![A-Za-z0-9_])(?:ultrawork|ulw|mulw|meth|hyperplan)(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])\$(?:skill:)?[A-Za-z]|\/skill:|<\/?[A-Za-z]/i;
+
+export function containRoute(route: TxRoute, request: string, explicit: readonly string[], policy: Policy, scan?: Scan): TxRoute {
+	const unsafe = (s: string) => CONTROL.test(s) || Boolean(scan?.(s).length);
+	const dropped = new Set<Dropped>();
+	const stripMode = (pick: SkillPick) => {
+		if (pick.mode) dropped.add("mode");
+		return { name: pick.name, mode: null };
+	};
+	let skills = route.skills.map(p => p.mode && ((!scan && route.via === "model") || unsafe(p.mode)) ? stripMode(p) : p);
+	if (!scan && !explicit.length) skills = skills.filter(p => !CONTROL.test(p.name));
+	let intent = scan && !unsafe(route.intent) ? route.intent : "";
+	let delegation = route.delegation.filter(step => scan && !unsafe(step.part) && !unsafe(step.category));
+	let connectors = route.connectors.filter(c => !unsafe(c));
+	const original = scan?.(request) ?? [];
+	const prefix = () => skillTokens({ ...route, skills }, explicit);
+	function preserves(rendered?: string) {
+		const head = prefix();
+		const offset = head ? head.length + 1 : 0;
+		const spans = scan?.(rendered ?? `${head} ${request}`) ?? [];
+		return spans.length === original.length && spans.every(({ keyword, start, end }, i) => {
+			const own = original[i];
+			return own?.keyword === keyword && own.start === start - offset && own.end === end - offset;
+		});
 	}
-	return tokens.join(" ");
+	if (prefix()) {
+		if (!scan) {
+			if (/^(?:>|```|~~~)/.test(request)) skills = [];
+		} else if (!preserves()) {
+			skills = skills.map(stripMode);
+			if (!preserves()) skills = [];
+		}
+	}
+	const candidate = () => ({ ...route, skills, intent, delegation, connectors });
+	const safeMessage = () => preserves(composeMessage(request, candidate(), explicit, policy));
+	if (scan && !safeMessage()) {
+		intent = "";
+		delegation = [];
+		if (!safeMessage()) connectors = [];
+	}
+	if (skills.length !== route.skills.length) dropped.add("skill");
+	if (intent !== route.intent) dropped.add("intent");
+	if (delegation.length !== route.delegation.length) dropped.add("delegation");
+	if (connectors.length !== route.connectors.length) dropped.add("connector");
+	return dropped.size ? { ...candidate(), dropped: [...dropped] } : candidate();
 }
 
 export function routingBrief(route: TxRoute): string {

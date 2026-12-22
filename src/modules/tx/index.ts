@@ -14,7 +14,7 @@ import { detectTx, explicitSkills } from "./detect.ts";
 import { effort } from "./effort.ts";
 import { withTxHighlight } from "./highlight.ts";
 import { compactTxSkills } from "./skills.ts";
-import { classifierPrompt, composeMessage, parseRoute, ruleRoute, THINKING, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
+import { classifierPrompt, composeMessage, containRoute, parseRoute, ruleRoute, THINKING, type Scan, type SkillInfo, type TxCatalog, type TxRoute } from "./route.ts";
 
 const CLASSIFY_TIMEOUT_MS = 10_000;
 /** Small-model names as whole id parts, so "gemini" never reads as "mini". */
@@ -177,9 +177,20 @@ const label = (route: TxRoute): string => [
 	...(route.connectors.length ? [route.connectors.join(", ")] : []),
 	...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
 	route.via,
+	...(route.excluded?.length ? [`not started: ${route.excluded.join(", ")} (type $${route.excluded[0]} to use it)`] : []),
 ].join(" · ");
 
-export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify): void {
+async function loadScan(): Promise<Scan | undefined> {
+	try {
+		const engine = await loadEngine();
+		return typeof engine.findReservedKeywordSpans === "function" ? engine.findReservedKeywordSpans : undefined;
+	} catch (error) {
+		health.recordError("tx keyword scanner", error);
+		return undefined;
+	}
+}
+
+export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify, scanner: () => Promise<Scan | undefined> = loadScan): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
 	let pending: { session: string; policy: Policy } | undefined;
 	pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -221,11 +232,14 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 		// An explicitly configured router may use a different provider. Don't send it prior turns.
 		const external = config.model && config.model.split("/")[0] !== ctx.model?.provider;
 		const history = external || resume ? [] : await sessionHistory(ctx.sessionManager, config.context, request);
-		const route: TxRoute & { fallback?: string } = resume
+		const routed: TxRoute & { fallback?: string } = resume
 			? { ...ruleRoute(request, catalog), tier: resume, reason: "active TX follow-through" }
 			: await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal),
 				browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
-		if (route.fallback) health.recordError("tx router", new Error(route.fallback));
+		if (routed.fallback) health.recordError("tx router", new Error(routed.fallback));
+		const explicit = explicitSkills(request);
+		const { excluded, ...selected } = routed;
+		const route = containRoute(explicit.length ? selected : routed, request, explicit, policy, await scanner());
 		// Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
 		const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
 		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(request).slice(0, 500), ms: Date.now() - started, policy,
@@ -239,7 +253,7 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 		}
 		if (policy.flow !== "answer" && ctx.sessionManager?.getSessionId) pending = { session: ctx.sessionManager.getSessionId(), policy };
 		ctx.ui.notify(resume ? "TX → resume" : `TX → ${label(route)}`, "info");
-		return { action: "transform", text: composeMessage(request, route, explicitSkills(request), policy), images: event.images };
+		return { action: "transform", text: composeMessage(request, route, explicit, policy), images: event.images };
 	});
 
 	// Draw a live TX in the same rainbow OmO uses for ulw. A custom editor another extension set first is kept: it

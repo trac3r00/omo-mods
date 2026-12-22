@@ -86,6 +86,7 @@ test("a model brief is validated against what is installed", () => {
 	}), CATALOG);
 	expect(parsed).toEqual({
 		intent: "Ship journey QA for signup",
+		excluded: ["ultrawork"],
 		skills: [{ name: "max-qa", mode: "dft" }, { name: "notes", mode: null }, { name: "max-build", mode: null }],
 		tier: "standard",
 		delegation: [{ part: "drive signup in the browser", category: "visual-engineering", parallel: true }],
@@ -98,9 +99,12 @@ test("a model brief is validated against what is installed", () => {
 	expect(parseRoute("not json", CATALOG)).toBeUndefined();
 });
 
-test("the composed message loads every chosen skill, ultrawork first only for heavy work, then the brief", () => {
+test("heavy work keeps domain skills and loads ultrawork only when typed", () => {
 	const heavy = composeMessage("rewrite auth", route({ tier: "heavy", intent: "Rewrite auth", skills: [{ name: "max-build", mode: null }, { name: "max-qa", mode: "dft" }], delegation: [{ part: "UI flow", category: "visual-engineering", parallel: true }], connectors: ["mcp__notion"] }), []);
-	expect(heavy.startsWith("$ultrawork $max-build $max-qa dft rewrite auth\n")).toBe(true);
+	expect(heavy.startsWith("$max-build $max-qa dft rewrite auth\n")).toBe(true);
+	expect(heavy).not.toContain("$ultrawork");
+	const typed = composeMessage("$ultrawork fix the parser", route({ tier: "heavy" }), ["ultrawork"]);
+	expect(typed.split("\n")[0]).toBe("$ultrawork fix the parser");
 	expect(heavy).toContain("Intent: Rewrite auth");
 	expect(heavy).toContain("- UI flow -> category visual-engineering, parallel");
 	expect(heavy).toContain("Connectors to use: mcp__notion");
@@ -193,7 +197,8 @@ test("the input hook rewrites a TX message with the brief, raises thinking for h
 	});
 	const result = await handlers.get("input")!({ text: "TX 결제 모듈 새로 설계해서 만들어줘", source: "interactive", attribution: "user" }, ctx) as { action: string; text: string };
 	expect(result.action).toBe("transform");
-	expect(result.text.startsWith("$ultrawork $max-build 결제 모듈 새로 설계해서 만들어줘\n")).toBe(true);
+	expect(result.text.startsWith("$max-build 결제 모듈 새로 설계해서 만들어줘\n")).toBe(true);
+	expect(result.text).not.toContain("$ultrawork");
 	expect(result.text).toContain("- ledger service -> category deep, parallel");
 	expect(prompts[0]).toContain("- max-build:");
 	expect(prompts[0]).toContain("- visual-engineering: UI work");
