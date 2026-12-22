@@ -5,7 +5,7 @@ export const MODULE_INFO = [
     { id: "gpt-context", description: "Use verified 1M-class OpenAI API context capacity without inflating subscription or unsupported model limits" },
     { id: "daybreak", description: "Daybreak Blue and Red through native OpenAI API or ChatGPT subscription auth; access requires provider approval" },
     { id: "tx", description: "TX keyword: a smarter ultrawork that applies the right skill and sizes guidance and thinking to the task" },
-    { id: "intelligence", description: "Shared system prompt with model-specific guidance, repeated-error hints and mapped TLA-ts checks" },
+    { id: "intelligence", description: "Shared system prompt with model-specific guidance, repeated-error hints and unified-TLA checks" },
     { id: "gemini", description: "Short per-model prompt notes for Gemini 4 Carbon, Neon and Hydrogen, aimed at each model's known failure modes" },
     { id: "manager", description: "Skills, MCP servers and extensions management (/skills, /mods)" },
     { id: "activity", description: "Live background activity in a Herdr pane (/activity)" },

@@ -85,7 +85,7 @@ const distBeforeBuild = distSnapshot(join(root, "dist"));
 // The skill suites depend only on skills/ (skills are standalone) and on how this runner starts them.
 const changed = process.argv.includes("--changed") ? changedPaths() : undefined;
 const formal = selectedModels(loadModels(root), changed?.some((file) =>
-	/^(scripts\/(ci|formal)\.ts|src\/modules\/intelligence\/formal(-hook)?\.ts)$/.test(file)) ? undefined : changed);
+	/^(scripts\/(ci|formal(-update)?)\.ts|src\/modules\/intelligence\/(formal(-hook|-tools|-python)?|unified-tla)\.ts)$/.test(file)) ? undefined : changed);
 const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/ci\.ts$|package\.json$)/.test(path));
 const node = realNode();
 
@@ -101,7 +101,7 @@ const slopFrom = slopBase();
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
-	...(formal.length ? [{ name: `TLA-ts (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
+	...(formal.length ? [{ name: `unified-TLA (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
 	{

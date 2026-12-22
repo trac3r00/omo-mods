@@ -12,8 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `bun run unified-TLA` checks TLA-ts, React `.tla` and Python `.tla.py` models through one plan and report, shared by
+  the CLI, local CI and the trusted edit hook. [Setup and limits](docs/intelligence.md#unified-tla-bounded-verification).
 - Remote jobs now use a dedicated `runner` policy: Luna Fast Medium, Sonnet Medium and DeepSeek Flash High. `omo-mods runner policy` shows the chain. Each job needs the three CPA models and a broker key reference on its worker.
-- Intelligence v12 runs [bounded TLA-ts checks](docs/intelligence.md#version-12-bounded-verification)
+- Intelligence v12 runs [bounded TLA-ts checks](docs/intelligence.md#unified-tla-bounded-verification)
   after mapped edits in trusted projects. Local CI checks the subscription fallback
   model alongside tests comparing its decisions to both providers' actual routing.
 

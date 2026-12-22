@@ -41,6 +41,7 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs",
     "release:tree": "node scripts/release-tree.mjs",
     "test": "bun test",
+    "unified-TLA": "bun scripts/formal.ts",
     "check": "bun scripts/compat.ts --check",
     "check:linked": "npm run typecheck && npm run build && bun test && node --test skills/*/test/*.test.mjs",
     "ci": "bun scripts/ci.ts",

@@ -33,6 +33,24 @@ test("select exact inputs once and fan out a manifest edit", async () => {
 });
 
 type Handler = (event: Record<string, boolean>, ctx: unknown) => unknown;
+test("React models track paired configs and reject escaping config links", async () => {
+	const { root, put } = project();
+	const gate = "formal/Gate.tla";
+	put(MANIFEST, JSON.stringify({ [model]: ["router.ts"], [gate]: ["Gate.tsx"] }));
+	const models = loadModels(root);
+	expect(selectedModels(models, ["formal/Gate.cfg"])).toEqual([gate]);
+	expect(selectedModels(models, ["Gate.tsx", gate])).toEqual([gate]);
+	expect(selectedModels(models, ["router.ts"])).toEqual([model]);
+	put(gate, "---- MODULE Gate ----\n====");
+	expect(await checkModel(gate, { root })).toMatchObject({
+		status: "inconclusive", detail: expect.stringContaining("formal/Gate.cfg"),
+	});
+	const outside = join(temp(), "Gate.cfg");
+	writeFileSync(outside, "SPECIFICATION Spec");
+	symlinkSync(outside, join(root, "formal/Gate.cfg"));
+	await expect(checkModel(gate, { root })).rejects.toThrow("project-local");
+});
+
 function session() {
 	const { root, put } = project();
 	const handlers = new Map<string, Handler>();
@@ -87,6 +105,30 @@ test("aborts discard edits; revoked trust prevents execution", async () => {
 	s.revoke();
 	await s.end();
 	expect(s.ran).toEqual([]);
+});
+
+test("a React config edit alone triggers one labelled verification", async () => {
+	const s = session();
+	s.put(MANIFEST, JSON.stringify({ "formal/Gate.tla": ["Gate.tsx"] }));
+	await s.start();
+	s.put("formal/Gate.cfg", "INVARIANT Safe");
+	await s.end();
+	expect(s.ran).toEqual(["formal/Gate.tla"]);
+	expect(s.messages[0]).toContain("react-tla formal/Gate.tla [violation]");
+});
+
+test("unified-TLA reports a shared edit once without merging two independent proofs", async () => {
+	const s = session();
+	s.put(MANIFEST, JSON.stringify({ [model]: ["router.ts"], "formal/Gate.tla": ["router.ts"] }));
+	await s.start();
+	s.put("router.ts", "edit");
+	await s.end();
+	expect(s.ran).toEqual([model, "formal/Gate.tla"]);
+	expect(s.messages).toHaveLength(1);
+	expect(s.messages[0]).toContain("unified-TLA [violation]");
+	expect(s.messages[0]).toContain("2 violation");
+	expect(s.messages[0]).toContain("TLA-ts formal/router.tla.ts");
+	expect(s.messages[0]).toContain("react-tla formal/Gate.tla");
 });
 
 test("partial searches are inconclusive even with exit zero and a completed queue", async () => {

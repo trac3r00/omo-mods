@@ -93,7 +93,7 @@ forced prompts. An Aside handoff sends the terminal title, path, brief and
 history as user-message data that grants no permission. Only the chat can return
 to the terminal; memory extraction can't.
 
-**Trusted TLA.** The TLA-ts prompt guidance now needs project trust as
+**Trusted TLA.** The unified-TLA prompt guidance now needs project trust as
 well as `formal/models.json`, matching the hook's trust check.
 
 Start a **new conversation** to use or compare v16. The profile changes are
@@ -157,13 +157,144 @@ share the same two-stage tag pipeline contract. A typo-only control measures
 unnecessary work. Compare request, turn, token and time totals only where
 both arms satisfy the behavioral checks; calibration isn't a model score.
 
-## Version 12: bounded verification
+## unified-TLA: bounded verification
 
 For TS/JS where operation order matters, identify the transition and its
 invariant before modeling. A queue accepting cancelled work is a candidate.
 A button label or a type rename is not. This is neither lint nor a language
 server. The prompt suggests what to model; the hook executes only explicitly
 mapped models, never arbitrary changed TS files.
+
+Run `bun run unified-TLA` for all models or `bun run unified-TLA --changed src/queue.ts`
+for mapped changes. The CLI, local CI and trusted edit hook share one plan and
+one report. Each distinct model runs once, even when several inputs change.
+Model counts are not counts of properties. A violation takes precedence over
+incomplete checks, which remain visible. No match means skipped, not verified.
+
+**Contracts.** Legacy path arrays still work. To name a property, attach a
+regression test or track a shared model, use an object:
+
+```json
+{
+  "formal/queue.tla.ts": ["src/queue.ts"],
+  "formal/Gate.tla": ["src/Gate.tsx"],
+  "formal/LatestRequest.tla": {
+    "property": "LatestVisible",
+    "sources": ["src/Results.tsx"],
+    "combines": ["formal/queue.tla.ts", "formal/Gate.tla"],
+    "replay": "test/results.test.ts"
+  }
+}
+```
+
+`combines` propagates changes from two or more named models, their configs
+and transitive inputs. Missing references and cycles are errors. The author
+must model both sides on one timeline in `LatestRequest.tla` and enable the
+invariant in its config. `property` is a label, not a generated assertion;
+the Python adapter also requires that name in the checker's invariant list.
+Independent passes are never combined into a proof. See `scripts/check-react-tla.ts`
+for a two-request example with the React Suspense contract and a stale response.
+
+**Replay.** In a trusted checkout, `bun run unified-TLA --replay --changed src/queue.ts`
+also runs each mapped Bun test once. The hook never runs project tests.
+`UNIFIED_TLA_TRACES` contains a JSON array of `{model, detail}` violations
+for that test (details capped at 4000 characters each), or `[]` on a clean
+rerun. A test must interpret the trace to replay that particular schedule.
+Fix the implementation or model and repeat the command. A passing test does
+not override a violation. A failed test exits nonzero even after a bounded
+check. Unmapped tests are reported, not silently treated as coverage.
+
+**Agent traces.** Map a normalized `.agent.json` event array like any model.
+Only a selected trace starts `~/Developer/agent-tla/bin/agent-tla check`
+or the absolute executable in `OMO_AGENT_TLA_BIN`. This is a separate local
+project, not an npm engine: `--update` does not install it. `conformant`
+means a single observed execution matched the rules, never a bounded proof.
+A successful combination of traces and bounded models reports `passed`.
+Absent tools, malformed output, gaps and contradictory exit codes are
+inconclusive. The hook never contacts a runner or captures live events.
+
+**Optional Python models (`tla-py` 0.4.1).** Only use reviewed, deterministic,
+finite models in trusted checkouts. Both synchronous actions and `asyncio`
+actions with explicit await steps are supported. The checker imports and
+executes Python, including imports and top-level code. This is not a sandbox.
+The CLI assumes trust; the hook also requires project trust. Do not enable
+this globally for unknown projects. No Python model is registered by default.
+
+For a pilot, copy [counter.tla.py](../formal/examples/counter.tla.py) to
+`counter.tla.py` in an isolated trusted project. Use this `formal/models.json`:
+
+```json
+{
+  "counter.tla.py": {
+    "sources": ["counter.tla.py"],
+    "actions": ["advance"],
+    "property": "within_limit"
+  }
+}
+```
+
+From that project, with Java on PATH, run:
+
+```sh
+OMO_TLA_PY_BIN=/absolute/path/to/tla-py \
+TLA2TOOLS_JAR=/absolute/path/to/tla2tools-v1.8.0.jar \
+bun /absolute/path/to/omo-mods/scripts/formal.ts --changed counter.tla.py
+```
+
+The binary is mandatory and never looked up on PATH or managed by npm.
+The jar defaults to `~/.cache/tla-py/tla2tools-v1.8.0.jar`; use a trusted
+local file. The adapter supplies the path explicitly to prevent a first-run
+download. `actions` must name every expected action exactly once. `property`
+must name a zero-argument Boolean invariant, not just a descriptive label.
+List implementation files and imports under `sources` for change detection.
+
+Expect `bounded` for three distinct states. Change the invariant to `count <= 1`
+to try a violation. Only a matching invariant counterexample with exit 12
+and a complete trace is classified as a violation. A pass needs a complete
+one-worker TLC search with `--frame --strict-throws` and the default cross-check.
+Since 0.4.1 only reports silent actions in direct mode, a second Python run
+must confirm the same frame and distinct-state count without warnings. It
+cannot substitute for TLC. Missing tools, fallback, partial or ambiguous
+reports, skipped or silent actions, untracked state, stderr, unmatched task resumes
+and extra declarations are inconclusive. Invalid contracts fail at load time.
+
+**On-demand engines and updates.** No manifest or no project trust means
+the hook does not load the planner. Unrelated edits do not load the verifier.
+Only selected models resolve their engine and start a checker. The hook
+never installs packages, queries npm or launches project tests.
+
+```sh
+bun run unified-TLA --check-updates
+bun run unified-TLA --check-updates react-tla
+bun run unified-TLA --update tla-ts
+bun run unified-TLA --update react-tla
+bun run unified-TLA --update tla-ts 0.0.22
+```
+
+Each update targets one registered engine. Omit the version for the latest
+stable npm release or supply an exact `x.y.z` to pin or roll back. The last
+command is an example rollback. The CLI installs into a fresh directory under
+`~/.omo/tools/unified-tla/<engine>/` with lifecycle scripts disabled, then
+runs a bounded model and a deliberate violation. Only a passing candidate
+replaces that engine's `current` symlink. Earlier installations remain for
+in-flight checks. React's private dependencies are independent of the `tla`
+package used for `tla-ts`. Only update from trusted packages: the smoke
+check runs downloaded code.
+
+For a fresh install set `OMO_TLA_NODE` to an absolute path to real Node 24+
+before updating. Existing installations reuse their Node executable. An
+explicit `OMO_TLA_BIN` bypasses managed TLA-ts and blocks its update.
+`OMO_REACT_TLA_NODE` overrides the React runtime. Managed versions take
+precedence over the legacy package directories below.
+
+**Adapters.** Both `tla-*` and `*-tla` names are supported, case-insensitively.
+Register a trusted package and entry point in `src/modules/intelligence/formal-tools.ts`,
+add engine-specific candidate checks in `scripts/formal-update.ts`, and add a
+trusted entry to `adapters` in `src/modules/intelligence/formal.ts`
+with a unique suffix, companion paths, executable settings, command builder
+and output parser. Unknown or ambiguous suffixes fail before execution.
+The manifest cannot register executables. Keep invocation, cancellation,
+selection and reporting shared.
 
 **Checker.** Use [TLA-ts](https://github.com/aidenybai/tla-ts) `tla@0.0.22`
 on real Node 24+ (`node` shims that invoke Bun fail host recording). Set
@@ -182,8 +313,33 @@ dependencies via `NODE_PATH` at that root. No automatic install or download.
 Models are inputs to an external process, not sandboxed code. Review them,
 keep secrets out of state and use only trusted projects.
 
+**React.** For React ordering and publication contracts, map a local
+`.tla` module and put a same-name `.cfg` beside it. For example,
+`{"formal/Gate.tla":["src/Gate.tsx"]}` watches both `formal/Gate.tla`
+and `formal/Gate.cfg` as well as the component. Both model types can
+share a manifest. List any other local dependencies explicitly.
+
+Install [react-tla](https://github.com/kitten/react-tla) separately from
+the application. The adapter uses `moduleLibraries` and `checkerCommand`
+with one everystate worker. It requires Node 24+ with `process.execve`
+on Unix so cancellation stops the checker. It defaults to the same
+`~/.omo/tools/tla-0.0.22/node` as above, not `OMO_TLA_BIN`.
+
+```sh
+mkdir -p "$HOME/.omo/tools/react-tla-0.0.1"
+(cd "$HOME/.omo/tools/react-tla-0.0.1" && bun add --ignore-scripts --exact @0no-co/react-tla@0.0.1 react@19.3.1 react-dom@19.3.1 typescript@6.0.3)
+export OMO_REACT_TLA_NODE=/absolute/path/to/node
+bun scripts/check-react-tla.ts
+```
+
+The smoke check models one Suspense identity and one readiness transition.
+It requires a safe reveal, a counterexample when the readiness guard is
+removed, and an inconclusive result for invalid configuration. A bounded
+pass checks the supplied model, not the TSX implementation or React runtime
+conformance. Replay violations in component tests.
+
 **Opt in.** Place `formal/models.json` in the session working directory
-before the run. Map each `.tla.ts` model to a nonempty list of exact
+before the run. Map each `.tla.ts` or `.tla` model to a nonempty list of exact
 project-relative paths, including imported inputs. Use `/`, no globs or `..`.
 For example:
 

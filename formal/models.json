@@ -19,20 +19,26 @@
     "test/sync-hub.test.ts",
     "test/sync.test.ts"
   ],
-  "formal/subscription.tla.ts": [
-    "src/modules/usage/subscription-fallback.ts",
-    "src/modules/usage/pool.ts",
-    "src/modules/usage/types.ts",
-    "test/formal-subscription.test.ts",
-    "test/usage-pool.test.ts"
-  ],
-  "formal/runner.tla.ts": [
-    "skills/orchestrations/scripts/runner-init.mjs",
-    "skills/orchestrations/scripts/runner-policy.mjs",
-    "skills/orchestrations/scripts/orch.mjs",
-    "skills/orchestrations/test/orch.test.mjs",
-    "src/modules/runner/policy.ts",
-    "src/modules/runner/jobs.ts",
-    "test/runner-jobs.test.ts"
-  ]
+  "formal/runner.tla.ts": {
+    "property": "RunnerPolicy",
+    "sources": [
+      "skills/orchestrations/scripts/runner-init.mjs",
+      "skills/orchestrations/scripts/runner-policy.mjs",
+      "skills/orchestrations/scripts/orch.mjs",
+      "skills/orchestrations/test/orch.test.mjs",
+      "src/modules/runner/policy.ts",
+      "src/modules/runner/jobs.ts",
+      "test/runner-jobs.test.ts"
+    ]
+  },
+  "formal/subscription.tla.ts": {
+    "property": "SubscriptionFallback",
+    "sources": [
+      "src/modules/usage/subscription-fallback.ts",
+      "src/modules/usage/pool.ts",
+      "src/modules/usage/types.ts",
+      "test/usage-pool.test.ts"
+    ],
+    "replay": "test/formal-subscription.test.ts"
+  }
 }

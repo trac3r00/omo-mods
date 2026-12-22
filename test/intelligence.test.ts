@@ -162,17 +162,17 @@ const options = {
 	skills: [], appendSystemPrompt: "USER_APPEND",
 };
 
-test("TLA-ts guidance follows the current project's manifest, not the last session", async () => {
+test("unified-TLA guidance follows the current project's manifest, not the last session", async () => {
 	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
 	const run = hooks(native);
 	const render = async (cwd: string) => (await run("model_select", {
 		model: { id: "gpt-6.3-astra" }, systemPromptOptions: { ...options, cwd }, systemPrompt: "",
 	}))?.systemPrompt;
 	const root = directory();
-	expect(await render(root)).not.toContain("TLA-ts");
+	expect(await render(root)).not.toContain("unified-TLA");
 	mkdirSync(join(root, "formal"));
 	writeFileSync(join(root, "formal/models.json"), '{"gate.tla":["gate.tsx"]}');
-	expect(await render(root)).toContain("TLA-ts");
+	expect(await render(root)).toContain("unified-TLA");
 	const restricted = hooks(native, undefined, false);
 	const systemPromptOptions = { ...options, cwd: root };
 	for (const name of ["model_select", "before_agent_start"]) {
@@ -180,9 +180,9 @@ test("TLA-ts guidance follows the current project's manifest, not the last sessi
 			model: { id: "gpt-6.3-astra" }, systemPromptOptions, systemPrompt: native.buildDynamicSystemPrompt(systemPromptOptions),
 		});
 		expect(result?.systemPrompt).toBeDefined();
-		expect(result?.systemPrompt).not.toContain("TLA-ts");
+		expect(result?.systemPrompt).not.toContain("unified-TLA");
 	}
-	expect(await render(directory())).not.toContain("TLA-ts");
+	expect(await render(directory())).not.toContain("unified-TLA");
 });
 
 test("session hints follow selected tools without restoring a replaced core", async () => {

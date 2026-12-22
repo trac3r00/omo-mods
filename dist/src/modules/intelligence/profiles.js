@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 export const VERSION = 16;
-const formalGuidance = "Only in trusted projects, use TLA-ts (formal/models.json) for order-sensitive TS/JS changes. Reuse or propose bounded models. Replay counterexamples in real tests, fix and rerun. Report bounds and skips, never whole-program proof.";
+const formalGuidance = "Only in trusted projects, use unified-TLA (formal/models.json) for order-sensitive TS/JS changes. Reuse or propose bounded models, including a shared model for cross-engine contracts. Replay counterexamples in real tests, fix and rerun. Report bounds and skips, never whole-program proof.";
 export function projectProfile(profile, cwd) {
     return cwd && existsSync(join(cwd, "formal/models.json")) && !profile.includes(formalGuidance)
         ? `${profile}\n${formalGuidance}` : profile;

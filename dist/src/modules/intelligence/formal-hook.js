@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { checkModel, loadModels, MANIFEST, selectedModels } from "./formal.js";
+const MANIFEST = "formal/models.json";
 function stamp(root, path) {
     const info = statSync(join(root, path), { bigint: true, throwIfNoEntry: false });
     return info ? `${info.ino}:${info.ctimeNs}:${info.mtimeNs}:${info.size}` : "absent";
@@ -17,20 +17,23 @@ function changed(root, before) {
     return [...before].filter(([file, was]) => stamp(root, file) !== was).map(([file]) => file);
 }
 function report(pi, content) {
-    pi.sendMessage({ customType: "omo-mods.formal", content: `TLA-ts ${content}`, display: true }, { triggerTurn: false });
+    pi.sendMessage({ customType: "omo-mods.formal", content, display: true }, { triggerTurn: false });
 }
 async function trusted(ctx) {
     return ctx.refreshProjectTrust ? ctx.refreshProjectTrust() : ctx.isProjectTrusted();
 }
-export function registerFormal(pi, check = checkModel) {
+export function registerFormal(pi, check) {
     const sessions = new Map();
-    pi.on("agent_start", (_event, ctx) => {
+    pi.on("agent_start", async (_event, ctx) => {
         if (!ctx.isProjectTrusted?.() || !existsSync(join(ctx.cwd, MANIFEST)))
             return;
         const id = ctx.sessionManager.getSessionId();
         if (sessions.has(id))
             return;
         try {
+            const { loadModels } = await import("./formal.js");
+            if (ctx.signal?.aborted || id !== ctx.sessionManager.getSessionId() || sessions.has(id))
+                return;
             sessions.set(id, snapshot(ctx.cwd, loadModels(ctx.cwd)));
         }
         catch {
@@ -54,23 +57,24 @@ export function registerFormal(pi, check = checkModel) {
             const edits = before.size ? changed(root, before) : [MANIFEST];
             if (!edits.length || !await trusted(ctx))
                 return;
-            const models = loadModels(root);
-            const baseline = snapshot(root, models);
-            for (const model of selectedModels(models, edits)) {
-                if (ctx.signal?.aborted || !await trusted(ctx) || ctx.sessionManager.getSessionId() !== id)
-                    return;
-                const result = await check(model, { root, signal: ctx.signal });
-                if (ctx.signal?.aborted || ctx.sessionManager.getSessionId() !== id)
-                    return;
-                if (changed(root, baseline).length) {
-                    report(pi, "[inconclusive] inputs changed during verification; rerun");
-                    return;
-                }
-                report(pi, `${model} [${result.status}] ${result.detail}`);
-            }
+            const { loadPlan, selectedModels } = await import("./formal.js");
+            const plan = loadPlan(root);
+            if (!selectedModels(plan.models, edits).length)
+                return;
+            const { verify } = await import("./unified-tla.js");
+            const baseline = snapshot(root, plan.models);
+            const result = await verify(plan, {
+                root, signal: ctx.signal, changed: edits, check,
+                active: async () => await trusted(ctx) && ctx.sessionManager.getSessionId() === id,
+                stale: () => changed(root, baseline).length > 0,
+            });
+            if (result?.rows.length)
+                report(pi, result.text);
         }
         catch (error) {
-            report(pi, `[inconclusive] ${error instanceof Error ? error.message : String(error)}`);
+            if (!ctx.signal?.aborted && ctx.sessionManager.getSessionId() === id && ctx.isProjectTrusted()) {
+                report(pi, `unified-TLA [inconclusive] ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
     });
 }
