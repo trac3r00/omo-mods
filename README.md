@@ -344,8 +344,9 @@ It is not an autonomous loop or a guarantee of completion.
 **Planners.** When you type a planner outside code (`TX $ulw-plan fix auth`, `$hyperplan`, `/skill:ulw-plan`), TX
 tells the agent to follow it and stop at its own approval step. The message gets no added skill, delegation or
 execution advice, though browser and connector lines can remain. A bare `ㄱㄱ` afterwards goes to OmO unchanged, while
-`TX ㄱㄱ` is classified again. Plain `ulw plan` or `ulw-plan` counts when OmO's keyword scanner reports it, even in a
-mention or refusal such as `TX without ulw-plan, fix the bug`. A planner typed as a command counts even when refused
+`TX ㄱㄱ` is classified again. TX ignores a plain `ulw plan` or `ulw-plan` when it recognizes a nearby refusal, as in
+`TX without ulw-plan, fix the bug` or `TX ulw-plan 없이 고쳐줘`. Any other occurrence OmO's keyword scanner reports
+still counts, even in `fix the ulw-plan parser` or `ulw-plan이 뭐야?`. A planner typed as a command counts even when refused
 (`TX don't use $ulw-plan, fix the bug`), with or without the scanner.
 Without a planner, a request that says `계획만 작성해줘` or `plan only` is report-only, and `ㄱㄱ` after it can still
 resume the work. Other plan requests, even `just write a plan`, follow the normal rules, so one that also says `fix`

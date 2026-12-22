@@ -1,5 +1,5 @@
 import { visibleText } from "./context.js";
-import { mask } from "./detect.js";
+import { AFTER, BEFORE, mask } from "./detect.js";
 export function namedReview(request, categories) {
     const text = mask(request);
     if (!/리뷰|검토|\breview/i.test(text))
@@ -10,7 +10,9 @@ export function namedReview(request, categories) {
 }
 export function typedPlanner(request, scan) {
     return /(?<![\p{L}\p{N}_$\/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
-        || Boolean(scan?.(request).some(span => span.keyword === "ulw-plan"));
+        || Boolean(scan?.(request).some(({ keyword, start, end }) => keyword === "ulw-plan"
+            && !BEFORE.test(request.slice(Math.max(0, start - 40), start))
+            && !AFTER.test(request.slice(end, end + 22))));
 }
 export function purpose(request) {
     if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만(?!\s*(?:하지\s*)?말고)|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i.test(request))

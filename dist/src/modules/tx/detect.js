@@ -6,7 +6,7 @@
 const MASKS = [/```[\s\S]*?(?:```|$)/g, /~~~[\s\S]*?(?:~~~|$)/g, /`[^`\n]*`/g, /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, /\S+\/\S*TX\S*/g];
 const KEYWORD = /(?<![\p{L}\p{N}_$@./\\-])TX(?![\p{L}\p{N}_/\\-])/gu;
 /** English negations right before TX ("don't use TX", "without TX", "no TX"). */
-const BEFORE = /\b(?:do\s+not|don['’]t|dont|never|without|no|not|skip|avoid|instead\s+of)\s+(?:(?:use|using|run|apply|the|a)\s+)*$/i;
+export const BEFORE = /\b(?:do\s+not|don['’]t|dont|never|without|no|not|skip|avoid|instead\s+of)\s+(?:(?:use|using|run|apply|the|a)\s+)*$/i;
 /** Korean negations right after TX ("TX 쓰지 마", "TX 없이", "TX 말고", "TX 빼고"). */
 export const AFTER = /^\s*(?:는|은|를|을)?\s*(?:쓰지|사용하지|적용하지|켜지)\s*(?:마|말|않)|^\s*(?:없이|말고|빼고|제외)/u;
 export function mask(text) {

@@ -207,7 +207,32 @@ test("malformed JSON still routes by rules", async () => {
 	expect(f.last().route.via).toBe("rules");
 });
 
-test.each(["$ulw-plan fix auth", "ulw-plan이 뭐야?", "이건 $ulw-plan으로 정리해줘", "/skill:hyperplan fix it"])("planner owns the entire turn and bare go after %s", async request => {
+test.each([
+	"ulw-plan 쓰지 말고 바로 고쳐줘", "ulw-plan 없이 고쳐줘", "ulw-plan 말고 바로 구현해줘",
+	"ulw-plan은 쓰지 말고 고쳐줘", "without ulw-plan, fix the bug",
+])("refused planner keeps delivery and resume: %s", async request => {
+	const start = async () => {
+		const f = fixture(REPLIES.H);
+		const { text } = await f.input(`TX ${request}`);
+		expect(f.last().policy.flow).toBe("deliver");
+		expect(checkSpans(text, request)).toBe("$max-test");
+		f.ask();
+		return f;
+	};
+	const f = await start();
+	expect(await f.settle()).toMatchObject({ continue: true, entries: [{ type: "custom_message" }] });
+	expect(await f.settle()).toBeUndefined();
+	const next = await start();
+	const { text } = await next.input(GO_AHEAD);
+	expect(text).toContain('flow="resume"');
+	expect(checkSpans(text, GO_AHEAD)).toBe("");
+	expect(next.calls()).toBe(1);
+});
+
+test.each([
+	"$ulw-plan fix auth", "ulw-plan이 뭐야?", "이건 $ulw-plan으로 정리해줘", "/skill:hyperplan fix it",
+	"$ulw-plan 쓰지 말고 고쳐줘", "fix the ulw-plan parser", "ulw-plan 말고 ulw plan으로 다시 해줘",
+])("planner owns the entire turn and bare go after %s", async request => {
 	for (const reply of [...Object.values(REPLIES), {
 		tier: "standard", intent: "Implement the auth fix", skills: [{ name: "max-test", mode: "dft" }],
 		delegation: [{ part: "edit auth", category: "deep" }],
