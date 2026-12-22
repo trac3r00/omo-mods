@@ -4,6 +4,7 @@
 // reaches back: clearTyped(target) when a typed target connected.
 import { appHome, hc, exec, home, readTextFile } from "herdr";
 import {
+  buildAddCommand,
   buildNearbyRecord,
   evaluateLastNearby,
   isIpAddress,
@@ -19,6 +20,25 @@ import {
 } from "./machines.js";
 
 const LAST_NEARBY_KEY = "omo-machines.lastNearby";
+const HISTORY_KEY = "omo-machines.recent";
+const HISTORY_LIMIT = 12;
+
+function historyEntry(m) {
+  if (!m || m.temporary || m.via || typeof m.name !== "string" || !m.name ||
+      typeof m.target !== "string" || !/^(?:[\w.\\+-]+@)?(?:[\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(m.target) ||
+      (m.session != null && typeof m.session !== "string")) return null;
+  const entry = { name: m.name, target: m.target, session: m.session || "" };
+  return buildAddCommand({ host: entry.target, name: entry.name, session: entry.session }).ok ? entry : null;
+}
+
+function readHistory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(raw) ? raw.slice(0, HISTORY_LIMIT).map(historyEntry).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
 
 function readStoredLastNearby() {
   try {
@@ -47,6 +67,8 @@ async function loadPaths() {
 export class MachineStore {
   constructor(hooks) {
     this.hooks = hooks;
+    this.bunBin = `${home()}/.bun/bin/bun`;
+    this.keyLogin = new Map();
     this.hosts = null;
     this.knownEntries = new Map();
     this.added = null;
@@ -54,6 +76,7 @@ export class MachineStore {
     this.probeResults = null;
     this.connectedNetworks = {};
     this.lastNearby = readStoredLastNearby();
+    this.history = readHistory();
     this.lastNearbyProbe = null;
     this.quickReconnectDismissed = false;
     this.hiddenConnectedIds = new Set();
@@ -76,6 +99,7 @@ export class MachineStore {
     cx.spawn(async (cx) => {
       try {
         await this.refreshMachines();
+        if (!this.loadError) this.checkKeyLogin(cx);
         cx.notify();
       } finally {
         this.refreshing = false;
@@ -85,13 +109,17 @@ export class MachineStore {
 
   async loadAll(cx) {
     this.refreshing = true;
+    this.keyLogin = new Map();
     this.clearScan();
     try {
-      const [configText, knownText] = await Promise.all([
+      const [configText, knownText, paths] = await Promise.all([
         readTextFile(`${home()}/.ssh/config`).catch(() => null),
         readTextFile(`${home()}/.ssh/known_hosts`).catch(() => null),
+        loadPaths(),
         this.refreshMachines(),
       ]);
+      this.bunBin = paths.bunPath || this.bunBin;
+      if (!this.loadError) this.checkKeyLogin(cx);
       this.hosts = await parseSshConfig(
         configText,
         (f) => readTextFile(f).catch(() => null),
@@ -125,8 +153,7 @@ export class MachineStore {
         this.probeResults = {};
         return;
       }
-      const p = await loadPaths();
-      const bunBin = p.bunPath || `${home()}/.bun/bin/bun`;
+      const bunBin = this.bunBin;
       const probeScript = `${appHome()}/mods/omo-machines/probe.mjs`;
       const record = this.lastNearby;
       const inventory = this.added;
@@ -244,6 +271,88 @@ export class MachineStore {
     cx.notify();
   }
 
+  checkKeyLogin(cx) {
+    const checks = this.keyLogin;
+    const saved = this.history.filter((entry) =>
+      !this.added.some((m) => m.name === entry.name || m.target === entry.target));
+    const pending = [];
+    for (const machine of [...this.added, ...saved]) {
+      const entry = historyEntry(machine);
+      if (!entry || checks.has(entry.target)) continue;
+      checks.set(entry.target, "checking");
+      pending.push(entry.target);
+    }
+    const targets = pending.values();
+    for (let i = 0; i < Math.min(3, pending.length); i++) {
+      cx.spawn(async (cx) => {
+        for (const target of targets) {
+          if (this.keyLogin !== checks) return;
+          const status = await exec(this.bunBin, [`${appHome()}/mods/omo-machines/ssh-setup.mjs`, "--check", target],
+            { timeout: 9000 }).then((r) => r.code === 0 && r.stdout.trim() === "verified" ? "verified" : "unverified",
+            () => "unverified");
+          if (this.keyLogin !== checks) return;
+          checks.set(target, status);
+          cx.notify();
+        }
+      });
+    }
+  }
+
+  sshSetup(machine) {
+    const entry = historyEntry(machine);
+    if (!entry || (this.keyLogin.get(entry.target) ?? "unverified") !== "unverified") return null;
+    return {
+      machine: "", folder: home(), name: `SSH setup: ${entry.name}`,
+      argv: [this.bunBin, `${appHome()}/mods/omo-machines/ssh-setup.mjs`, entry.target],
+    };
+  }
+
+  saveHistory(entries) {
+    this.history = entries.slice(0, HISTORY_LIMIT);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(this.history));
+    } catch {
+      this.notice = { ok: false, message: "Could not save Quick Connect history." };
+    }
+  }
+
+  forgetHistory(entry, cx) {
+    this.saveHistory(this.history.filter((item) => item.name !== entry.name));
+    delete this.addState[`history:${entry.name}`];
+    this.pending.delete(entry.target);
+    cx.notify();
+  }
+
+  connectHistory(entry, cx) {
+    const key = `history:${entry.name}`;
+    if (this.addState[key] === "adding") return;
+    this.addState[key] = "adding";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await this.refreshMachines();
+      delete this.addState[key];
+      if (this.loadError || !this.history.includes(entry) ||
+          this.added.some((m) => m.name === entry.name || m.target === entry.target)) {
+        this.notice = { ok: false, message: "Machine list changed or unavailable. Check configured machines." };
+        cx.notify();
+        return;
+      }
+      const { host, port } = parseTargetParts(entry.target);
+      const conflict = mergeCandidates(this.hosts ?? [], this.knownEntries, []).some((c) =>
+        this.probeResults?.[c.id]?.status === "mismatch" &&
+        (c.alias === host || c.aliases.includes(host) || (c.host === host && c.port === port)));
+      if (conflict) {
+        this.addState[key] = "Host key mismatch. Verify the destination before connecting.";
+        cx.notify();
+        return;
+      }
+      const built = buildAddCommand({ host: entry.target, name: entry.name, session: entry.session });
+      if (built.ok) this.runAddCommand(built.args, built.target, built.command, key, cx, {
+        name: () => entry.name, meta: entry,
+      });
+    });
+  }
+
   async refreshMachines() {
     try {
       const r = await hc(["machine", "ls", "--json"]);
@@ -251,6 +360,14 @@ export class MachineStore {
       const list = JSON.parse(r.stdout).machines;
       if (!Array.isArray(list)) throw new Error("Couldn't read machines.");
       const next = list.filter((m) => !m.temporary);
+      const fresh = next.filter((m) => machineStatus(m).connected && !this.added?.some((entry) =>
+        machineStatus(entry).connected && entry.name === m.name && entry.target === m.target && entry.session === m.session
+      )).map(historyEntry).filter(Boolean);
+      if (fresh.length) {
+        this.saveHistory([...fresh, ...this.history.filter((entry) => !fresh.some((m) =>
+          m.name === entry.name || (m.target === entry.target && m.session === entry.session)
+        ))]);
+      }
       for (const m of this.added ?? []) {
         if (!next.some((n) => n.name === m.name && n.target === m.target && n.via === m.via)) delete this.connectedNetworks[m.name];
       }
@@ -262,7 +379,7 @@ export class MachineStore {
     }
     for (const [target, stateKey] of [...this.pending.entries()]) {
       const found = (this.added ?? []).find((m) => m.target === target || m.name === target || m.host === target);
-      if (!found) continue;
+      if (!found || !machineStatus(found).connected) continue;
       this.pending.delete(target);
       delete this.addState[stateKey];
       delete this.addState[target];
@@ -326,6 +443,7 @@ export class MachineStore {
         composer?.close?.();
         this.notice = { ok: true, message: `Connected ${composer?.name() || target}.` };
         await this.refreshMachines();
+        if (!this.loadError) this.checkKeyLogin(cx);
         await this.checkMac(target);
         cx.notify();
         await this.runProbe();
@@ -334,8 +452,11 @@ export class MachineStore {
         if (needsInteractiveAuth(why)) {
           this.pending.set(target, key);
           this.addState[key] = {
-            text: `Needs terminal auth or herdr-core setup. Run \`${displayCommand}\` in a terminal.`,
+            text: why.kind === "needs_login" ? `Sign in to ${target} in a terminal.` :
+              `Needs terminal auth or herdr-core setup. Run \`${displayCommand}\` in a terminal.`,
             command: displayCommand,
+            argv: ["hc", ...displayArgs],
+            label: composer?.name?.() || target,
           };
         } else {
           this.addState[key] = why.message || "Connection failed.";
@@ -433,7 +554,7 @@ export class MachineStore {
         this.results[name] = { message, ok: false };
         this.notice = { ok: false, message };
         if (removed) {
-          this.failedReconnects[name] = { machine, name, command, removed, interactive, error: detail };
+          this.failedReconnects[name] = { machine, name, command, removed, interactive, error: detail, argv: ["hc", ...displayArgs] };
         }
       } finally {
         delete this.busy[name];

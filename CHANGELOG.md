@@ -12,6 +12,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Herdr's Manage Machines lists recent SSH destinations under **Quick Connect**, and **Set up SSH** installs a key or
+  saves an alias from a local terminal. No passwords are stored.
 - `bun run unified-TLA` checks TLA-ts, React `.tla` and Python `.tla.py` models through one plan and report, shared by
   the CLI, local CI and the trusted edit hook. [Setup and limits](docs/intelligence.md#unified-tla-bounded-verification).
 - Remote jobs now use a dedicated `runner` policy: Luna Fast Medium, Sonnet Medium and DeepSeek Flash High. `omo-mods runner policy` shows the chain. Each job needs the three CPA models and a broker key reference on its worker.

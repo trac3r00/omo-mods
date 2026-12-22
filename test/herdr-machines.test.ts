@@ -355,6 +355,136 @@ function makeFakeHost(opts: {
 	};
 }
 
+describe("machine history", () => {
+	test("key login hides setup only for the exact verified account, without checking again on each poll", async () => {
+		const checked: string[] = [];
+		const machinesList: Machine[] = [
+			{ name: "ready", target: "user@desktop", state: "connected" },
+			{ name: "password", target: "other@desktop", state: "connected" },
+			{ name: "custom", target: "custom", via: true, state: "connected" },
+		];
+		const h = makeFakeHost({
+			machinesList,
+			storage: { "omo-machines.recent": JSON.stringify([{ name: "saved", target: "user@studio" }]) },
+			execHandler: async (_bin, args) => {
+				if (args[1] !== "--check" || !args[2]) return { code: 1, stdout: "", stderr: "" };
+				checked.push(args[2]);
+				return { code: 0, stdout: args[2] === "other@desktop" ? "required" : "verified", stderr: "" };
+			},
+		});
+		const view = h.loadMachines();
+		await h.waitIdle();
+		machinesList.push({ name: "new", target: "user@new", state: "connected" });
+		view.store.poll(h.cx);
+		await h.waitIdle();
+		view.render();
+		expect(h.clicks.has("om-ssh-ready")).toBe(false);
+		expect(h.clicks.has("om-ssh-saved")).toBe(false);
+		expect(h.clicks.has("om-ssh-password")).toBe(true);
+		expect(h.clicks.has("om-ssh-new")).toBe(false);
+		expect(checked.sort()).toEqual(["other@desktop", "user@desktop", "user@new", "user@studio"]);
+	});
+
+	test("SSH setup opens locally for registered and remembered SSH targets only", async () => {
+		const h = makeFakeHost({
+			machinesList: [
+				{ name: "desk", target: "Admin@desktop:2222", state: "needs_login" },
+				{ name: "custom", target: "private", via: true, state: "connected" },
+			],
+			storage: { "omo-machines.recent": JSON.stringify([{ name: "studio", target: "user@studio" }]) },
+		});
+		const view = h.loadMachines();
+		await h.waitIdle();
+		view.render();
+		expect(h.clicks.has("om-ssh-custom")).toBe(false);
+		for (const [name, target] of [["desk", "Admin@desktop:2222"], ["studio", "user@studio"]]) {
+			h.clicks.get(`om-ssh-${name}`)?.({}, h.cx);
+			expect(h.runs.at(-1)).toEqual(["space.new", {
+				machine: "", folder: "/Users/tester", name: `SSH setup: ${name}`,
+				argv: ["/Users/tester/.bun/bin/bun", "/Users/tester/.config/herdr-app/mods/omo-machines/ssh-setup.mjs", target],
+			}]);
+		}
+	});
+
+	test("does not replay a saved target after a conflicting registration or a host-key warning", async () => {
+		const target = "admin@studio";
+		const storage = { "omo-machines.recent": JSON.stringify([{ name: "desk", target }]) };
+		const list: Machine[] = [];
+		const calls: string[][] = [];
+		const h = makeFakeHost({
+			storage,
+			files: { "/Users/tester/.ssh/config": "Host studio\n  HostName studio.lan\n" },
+			probeOutput: { results: { "cfg:studio": { status: "mismatch", connectable: false } } },
+			hcHandler: async (args) => {
+				calls.push(args);
+				return { code: 0, stdout: JSON.stringify({ machines: list }), stderr: "" };
+			},
+		});
+		const view = h.loadMachines();
+		await h.waitIdle();
+		view.render();
+		const connect = h.clicks.get("om-history-connect-desk")!;
+		connect({}, h.cx);
+		await h.waitIdle();
+		expect(view.store.addState["history:desk"]).toMatch(/mismatch/);
+		view.store.probeResults = {};
+		list.push({ name: "desk", target: "different", state: "connected" });
+		connect({}, h.cx);
+		await h.waitIdle();
+		expect(view.store.notice.ok).toBe(false);
+		expect(calls.every((args) => args[1] === "ls")).toBe(true);
+	});
+
+	test("remembers terminal-completed connections without SSH aliases and restores named sessions after reopening", async () => {
+		const storage: Record<string, string> = {};
+		const list: Machine[] = [];
+		const calls: string[][] = [];
+		const target = "Administrator@192.168.100.224";
+		const h = makeFakeHost({
+			storage,
+			hcHandler: async (args) => {
+				calls.push(args);
+				if (args[1] === "ls") return { code: 0, stdout: JSON.stringify({ machines: list }), stderr: "" };
+				return { code: 1, stdout: JSON.stringify({ error: { kind: "needs_login", message: "Interactive required" } }), stderr: "" };
+			},
+		});
+		const view = h.loadMachines();
+		await h.waitIdle();
+		view.store.add(target, h.cx);
+		await h.waitIdle();
+		expect(JSON.stringify(storage)).not.toContain(target);
+		list.push({ name: "presentation", target, session: "work", state: "connected" },
+			{ name: "broadcast", target: "admin@studio:2222", state: "connected" },
+			{ name: "temp", target: "temporary", state: "connected", temporary: true },
+			{ name: "via", target: "private command", state: "connected", via: true });
+		await view.store.refreshMachines();
+		expect(JSON.stringify(storage)).not.toMatch(/private command|temporary/);
+		list.length = 0;
+		const reopened = h.loadMachines();
+		await h.waitIdle();
+		h.resetRender();
+		reopened.render();
+		expect(h.drawn).toContain(target);
+		expect(h.drawn).toContain("admin@studio:2222");
+		h.clicks.get("om-history-connect-presentation")?.({}, h.cx);
+		await h.waitIdle();
+		const expected = ["machine", "add", target, "--name", "presentation", "--session", "work"];
+		expect(calls.at(-2)).toEqual([...expected, "--json"]);
+		h.resetRender();
+		reopened.render();
+		h.clicks.get("om-auth-history:presentation")?.({}, h.cx);
+		expect(h.runs).toContainEqual(["tab.new", { argv: ["hc", ...expected], name: "Connect presentation" }]);
+		h.clicks.get("om-history-forget-presentation")?.({}, h.cx);
+		const after = h.loadMachines();
+		await h.waitIdle();
+		h.resetRender();
+		after.render();
+		expect(h.drawn).not.toContain(target);
+		expect(h.drawn).toContain("admin@studio:2222");
+		expect(calls.some((a) => a[1] === "rm")).toBe(false);
+	});
+});
+
 describe("omo-machines pure helpers", () => {
 	test("shellArg, validateTarget and validateUser quote safely and reject CLI flags", () => {
 		expect(helpers.shellArg("bob@bob-mini")).toBe("bob@bob-mini");

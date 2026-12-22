@@ -1492,6 +1492,7 @@ export default class OmoSpaces extends View {
     const headerCount = this.hideUnreachable ? rows.length : sp.length;
 
     return v_flex()
+      .id("omo-spaces-root")
       .size_full()
       .min_h(0)
       .bg(t.chrome)

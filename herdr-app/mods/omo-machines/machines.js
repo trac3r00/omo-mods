@@ -750,7 +750,7 @@ export function isRebuilt(machine) {
 
 export function needsInteractiveAuth(why) {
   return (
-    ["hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why?.kind) ||
+    ["hc_missing", "incompatible", "login_needed", "needs_login", "auth_failed", "host_key"].includes(why?.kind) ||
     /password|passphrase|host key|permission denied|login/i.test(why?.message ?? "")
   );
 }

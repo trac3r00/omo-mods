@@ -380,6 +380,7 @@ export default class OmoMachines extends View {
               if (!busy) this.store.reconnect(f.machine, cx, { skipRemove: f.removed });
             }, { tone: "accent" }),
           )
+          .when(f.interactive && !f.machine.via, (el) => el.child(this.authButton(t, `reconnect:${f.name}`, f.argv, f.name)))
           .child(
             this.chipBtn(t, `om-reconnect-copy-${f.name}`, this.copied === f.command ? "Copied" : "Copy cmd", (_e, cx) => this.copy(f.command, cx)),
           )
@@ -426,6 +427,21 @@ export default class OmoMachines extends View {
           { tone: "accent", tip: "Open new space on this computer" },
         ),
       );
+  }
+
+  sshSetupButton(t, machine, launch) {
+    const open = () => {
+      run("space.new", launch);
+      this.close();
+    };
+    return this.chipBtn(t, `om-ssh-${machine.name}`, "Set up SSH", open, {
+      tip: "Save an alias or set up key login in a local terminal",
+    }).h(24).role("button").tab_index(0).accessibility_label(`Set up SSH for ${machine.name}`)
+      .on_key_down((e, cx) => {
+        if (e.key !== "enter" && e.key !== "space") return;
+        cx.stop_propagation();
+        open();
+      });
   }
 
   configuredRow(t, m, localVersion) {
@@ -481,6 +497,8 @@ export default class OmoMachines extends View {
           }),
         );
       }
+      const launch = this.store.sshSetup(m);
+      if (launch) controls.child(this.sshSetupButton(t, m, launch));
       controls.child(
         this.chipBtn(
           t,
@@ -611,6 +629,31 @@ export default class OmoMachines extends View {
     return row;
   }
 
+  historyRow(t, entry) {
+    const key = `history:${entry.name}`;
+    const state = this.store.addState[key];
+    const launch = this.store.sshSetup(entry);
+    return v_flex().flex_none().gap(4).px(8).py(5)
+      .child(h_flex().items_center().gap(6)
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(12).font_medium().text_color(t.foreground)
+            .child(entry.session ? `${entry.name} · ${entry.session}` : entry.name))
+          .child(div().truncate().text_size(11).text_color(t.muted).child(entry.target)))
+        .child(this.chipBtn(t, `om-history-connect-${entry.name}`, state === "adding" ? "Connecting…" : "Connect",
+          (_e, cx) => this.store.connectHistory(entry, cx)))
+        .when(launch && state !== "adding", (el) => el.child(this.sshSetupButton(t, entry, launch)))
+        .when(state !== "adding", (el) => el.child(this.chipBtn(t, `om-history-forget-${entry.name}`, "Forget",
+          (_e, cx) => this.store.forgetHistory(entry, cx), { tip: "Remove from Quick Connect history only" }))))
+      .when(Boolean(state && state !== "adding"), (el) => el.child(this.addMessage(t, key, entry.target)));
+  }
+
+  authButton(t, key, argv, label) {
+    return this.chipBtn(t, `om-auth-${key}`, "Open terminal", () => {
+      run("tab.new", { argv, name: `Connect ${label}` });
+      this.close();
+    });
+  }
+
   addMessage(t, stateKey, fallbackTarget) {
     const raw = this.store.addState[stateKey];
     const text = typeof raw === "object" && raw !== null ? raw.text : String(raw);
@@ -633,6 +676,7 @@ export default class OmoMachines extends View {
           .text_color(t.blocked)
           .child(TextView.html(`om-msg-${stateKey}`, html).selectable(true)),
       )
+      .when(Boolean(raw?.argv), (el) => el.child(this.authButton(t, stateKey, raw.argv, raw.label)))
       .when(typeof raw === "object" && Boolean(raw?.command), (el) =>
         el.child(this.chipBtn(t, `om-copy-${fallbackTarget}`, this.copied === command ? "Copied" : "Copy cmd", (_e, cx) => this.copy(command, cx))),
       );
@@ -966,9 +1010,13 @@ export default class OmoMachines extends View {
           "last nearby local",
         ].some((v) => String(v ?? "").toLowerCase().includes(q)));
     const failedReconnects = Object.values(this.store.failedReconnects);
+    const history = !this.store.added || this.store.loadError ? [] : this.store.history.filter((entry) =>
+      !this.store.added.some((m) => m.name === entry.name || m.target === entry.target) &&
+      !this.store.failedReconnects[entry.name] &&
+      (!q || `${entry.name} ${entry.target} ${entry.session}`.toLowerCase().includes(q)));
     const showingOther = this.showAll || Boolean(q && available.length === 0 && other.length > 0);
     const extraCount = counts.totalOther + counts.totalMismatched;
-    const matchCount = configured.length + available.length + (showingOther ? other.length : 0) +
+    const matchCount = history.length + configured.length + available.length + (showingOther ? other.length : 0) +
       (this.showAll ? mismatched.length : 0) + Number(showLocal) + Number(showQuickReconnect);
     const typedTarget = this.typed.trim();
 
@@ -1211,7 +1259,10 @@ export default class OmoMachines extends View {
                   )
                   .children(failedReconnects.map((f) => this.failedReconnectCard(t, f)))
                   .children(configured.map((m) => this.configuredRow(t, m, localVersion)))
-                  .when(this.store.added !== null && configured.length === 0 && failedReconnects.length === 0 && !this.store.loadError && !(q && showLocal), (el) =>
+                  .when(history.length > 0, (el) => el
+                    .child(div().px(8).pt(6).text_size(11).font_semibold().text_color(t.muted).child("Quick Connect"))
+                    .children(history.map((entry) => this.historyRow(t, entry))))
+                  .when(this.store.added !== null && !history.length && configured.length === 0 && failedReconnects.length === 0 && !this.store.loadError && !(q && showLocal), (el) =>
                     el.child(
                       div()
                         .px(8)

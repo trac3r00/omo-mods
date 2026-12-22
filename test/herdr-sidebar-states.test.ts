@@ -70,6 +70,8 @@ function createSidebarHost() {
 	let hcCalls = 0;
 
 	const nodes = new Map<string, RecordedNode>();
+	let elementIndex = 0;
+	let regionId = "";
 	const allText: string[] = [];
 	let notified = 0;
 	const timers: Array<{ ms: number; handler: (cx: unknown) => void }> = [];
@@ -97,7 +99,7 @@ function createSidebarHost() {
 	};
 
 	function makeElement() {
-		const record: RecordedNode = { id: "", text: [] };
+		const record: RecordedNode = { id: `gpui-shell:${elementIndex++}`, text: [] };
 		const chain: object = new Proxy(
 			{},
 			{
@@ -113,6 +115,7 @@ function createSidebarHost() {
 							nodes.set(record.id, record);
 						} else if (method === "role") {
 							record.role = String(args[0]);
+							if (record.role === "region") regionId = record.id;
 						} else if (method === "accessibility_label") {
 							record.label = String(args[0]);
 						} else if (method === "aria_selected") {
@@ -234,9 +237,12 @@ function createSidebarHost() {
 			mod,
 			view,
 			render() {
+				elementIndex = 0;
+				regionId = "";
 				nodes.clear();
 				allText.length = 0;
 				view.render(cx);
+				return [regionId, nodes.get("spaces-scroll")?.id];
 			},
 		};
 	}
@@ -252,9 +258,12 @@ function createSidebarHost() {
 			mod,
 			view,
 			render() {
+				elementIndex = 0;
+				regionId = "";
 				nodes.clear();
 				allText.length = 0;
 				view.render(cx);
+				return [regionId, nodes.get("ag-list")?.id];
 			},
 		};
 	}
@@ -373,6 +382,30 @@ test("offline parents never expose stale helper actions or a working child", () 
 	expect(h.nodes.get("ag-m/a")?.label).toContain("Unreachable");
 	expect(h.nodes.has("sub-m/b")).toBe(false);
 	expect(h.nodes.has("ag-attention-strip")).toBe(false);
+});
+
+test("Spaces keeps the scroll path when a space is added", () => {
+	const h = createSidebarHost();
+	const panel = h.loadSpaces();
+	const rows = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, name: `Space ${i}`, tabs: [] }));
+	h.setSpaces(rows);
+	const before = panel.render();
+	h.setSpaces([...rows, { id: "extra", name: "Extra", tabs: [] }]);
+	const after = panel.render();
+	expect(h.nodes.has("space-extra")).toBe(true);
+	expect(after).toEqual(before);
+});
+
+test("Agents keeps the scroll path when a new agent arrives", () => {
+	const h = createSidebarHost();
+	const panel = h.loadAgents();
+	const rows = Array.from({ length: 30 }, (_, i) => ({ address: `a${i}`, space: "s", status: "working", seq: i }));
+	h.setAgents(rows);
+	const before = panel.render();
+	h.setAgents([...rows, { address: "extra", space: "s", status: "blocked", seq: 30 }]);
+	const after = panel.render();
+	expect(h.nodes.has("ag-extra")).toBe(true);
+	expect(after).toEqual(before);
 });
 
 test("Spaces honors a live blocked transition before the sidebar republishes", () => {

@@ -1413,6 +1413,7 @@ export default class Agents extends View {
     };
 
     return v_flex()
+      .id("omo-sidebar-agents-root")
       .size_full()
       .min_h(0)
       .bg(t.chrome)

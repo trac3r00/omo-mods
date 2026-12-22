@@ -655,6 +655,8 @@ Orphaned task records from dead sessions are counted as stale instead of clutter
 
 **Manage Machines** shows a known hostname first, for example `bob-mini (192.168.1.20)`. **Quick reconnect** is an explicit action for the last verified LAN connection. A reused IP, missing or changed host key, or a VPN route is not proof that the same machine is nearby. Use **Custom** to review the target instead.
 
+**Quick Connect** keeps up to 12 successfully connected SSH destinations, not passwords, temporary machines or custom `--via` commands. Opening or refreshing Manage Machines checks key login for configured and remembered destinations without prompting for passwords. **Set up SSH** disappears when key login works. Otherwise, verify the host key first, then select **Set up SSH** and choose **1** for Windows, **2** for Windows administrators, or **3** for Mac/Linux to install `~/.ssh/id_ed25519.pub`. Windows administrators share a key file, so setup asks for separate confirmation. Enter passwords only at the SSH prompt. Setup verifies key login again after installation. **A** saves a direct alias instead of installing a key.
+
 **Settings → Look → Unreachable spaces → Hide** hides offline remote spaces without closing them. When the machine reconnects, its spaces return. Use **Show** to inspect offline machines.
 
 The **omo-main** layout's right panel gains six tabs beside **Files** and **Changes**, opened from the tab bar. Text in them can be selected and copied, and clicking a field in OmO copies its value:
