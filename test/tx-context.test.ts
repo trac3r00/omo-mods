@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { priorTx, sessionHistory } from "../src/modules/tx/context.ts";
 import { routeRequest } from "../src/modules/tx/index.ts";
+import { WORDING_ROWS } from "./tx-corpus.ts";
 
 const user = (content: string) => ({ type: "message", message: { role: "user", content } });
 const catalog = { skills: [{ name: "max-build", description: "Build" }], categories: [], connectors: [] };
@@ -101,6 +102,16 @@ test("a terse continuation inherits the latest user task, not a suggested action
 	}, async () => '{"tier":"heavy","delegation":[{"part":"rewrite","category":"deep"}]}');
 	expect(newTopic).toMatchObject({ tier: "quick", delegation: [] });
 });
+
+for (const row of WORDING_ROWS.filter(row => row.level === "effort")) {
+	test(`${row.id} depth with a quick proposal: ${row.q}`, async () => {
+		const route = await routeRequest(row.q, catalog, async () => '{"tier":"quick"}');
+		const tier = row.after?.tier ?? row.base.tier;
+		if (!tier) throw new Error(row.id);
+		expect(route.tier).toBe(typeof tier === "string" ? tier : "quick");
+		if (route.tier === "heavy") expect(route.reason).toBe("explicit depth");
+	});
+}
 
 test("a model can still identify hidden complexity beyond the offline signals", async () => {
 	const route = await routeRequest("Diagnose the intermittent checkout failure", catalog, async () => '{"tier":"heavy"}');

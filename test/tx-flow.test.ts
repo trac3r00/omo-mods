@@ -5,6 +5,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { engineEntry } from "../src/shared/engine.ts";
 import { writeJsonAtomic } from "../src/shared/data.ts";
 import tx from "../src/modules/tx/index.ts";
+import { ASSISTANT_QUESTION, WORDING_ROWS } from "./tx-corpus.ts";
 import { useTempDir } from "./tmp.ts";
 
 const temp = useTempDir("tx-flow-");
@@ -40,6 +41,19 @@ function fixture(config: object = {}, tools = ["request_user_input", "read"]) {
 			}, ctx);
 		},
 	};
+}
+
+for (const row of WORDING_ROWS.filter(row => row.level === "purpose")) {
+	test(`${row.id} follow-through respects the requested scope: ${row.q}`, async () => {
+		const f = fixture();
+		const flow = row.after?.flow ?? row.base.flow;
+		const result = await f.input(`TX ${row.q}`);
+		expect(result.text).toContain(`flow="${flow}"`);
+		f.messages.push({ role: "assistant", content: ASSISTANT_QUESTION });
+		if (flow === "answer") expect(await f.settle()).toBeUndefined();
+		else expect(await f.settle()).toMatchObject({ continue: true, entries: [{ type: "custom_message" }] });
+		expect(await f.settle()).toBeUndefined();
+	});
 }
 
 test("a Korean go-ahead applies only to the preceding TX proposal, without a second classifier or report brief", async () => {

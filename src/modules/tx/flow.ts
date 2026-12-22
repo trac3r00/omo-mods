@@ -25,7 +25,7 @@ export function typedPlanner(request: string, scan?: Scan): boolean {
 }
 
 export function purpose(request: string): Flow {
-	if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i.test(request)) return "answer";
+	if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만(?!\s*(?:하지\s*)?말고)|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i.test(request)) return "answer";
 	if (/^(?:what is|what are|how (?:do|can|should) I|explain|why does)\b/i.test(request)) return "answer";
 	if (/(고쳐|고치고|만들어|구현해|개선해|수정해|적용해|추가해|끝내|완성해|작업해|진행해|해결해|개발해|다듬어)|\b(fix|build|implement|apply|finish|repair|update|refactor|integrate|ship)\b/i.test(request)) return "deliver";
 	if (/조사|분석|검토|리서치|진단|제안|계획|살펴|알아봐|\b(research|review|investigate|diagnose|propose|plan|audit)\b/i.test(request)) return "advise";

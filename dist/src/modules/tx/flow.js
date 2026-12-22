@@ -13,7 +13,7 @@ export function typedPlanner(request, scan) {
         || Boolean(scan?.(request).some(span => span.keyword === "ulw-plan"));
 }
 export function purpose(request) {
-    if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i.test(request))
+    if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만(?!\s*(?:하지\s*)?말고)|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i.test(request))
         return "answer";
     if (/^(?:what is|what are|how (?:do|can|should) I|explain|why does)\b/i.test(request))
         return "answer";
