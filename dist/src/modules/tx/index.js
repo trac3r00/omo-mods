@@ -6,7 +6,7 @@ import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
 import { goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
-import { correction, namedReview, purpose, typedPlanner } from "./flow.js";
+import { correction, namedReview, resolveFlow } from "./flow.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { effort } from "./effort.js";
 import { withTxHighlight } from "./highlight.js";
@@ -216,17 +216,11 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
         const scan = await scanner();
         const tools = pi.getAllTools();
         const active = new Set(pi.getActiveTools?.() ?? tools.map(t => t.name));
-        const policy = {
-            flow: resume ? "resume" : typedPlanner(request, scan) ? "plan" : purpose(request), view: config.view, tools: config.tools,
-            question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
-        };
         const catalog = {
             skills: pi.getCommands().filter((c) => c.source === "skill").map((c) => ({ name: c.name.replace(/^skill:/, ""), description: c.description ?? "" })),
             categories: categoriesFrom(tools),
             connectors: connectorsFrom(tools),
         };
-        if (policy.flow === "deliver")
-            policy.review = namedReview(request, catalog.categories);
         const started = Date.now();
         const router = classify ?? modelClassify(config.model);
         const signal = AbortSignal.timeout(CLASSIFY_TIMEOUT_MS + 1_000);
@@ -238,6 +232,12 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
             : await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal), browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
         if (routed.fallback)
             health.recordError("tx router", new Error(routed.fallback));
+        const policy = {
+            flow: resume ? "resume" : resolveFlow(request, routed.flow, scan), view: config.view, tools: config.tools,
+            question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
+        };
+        if (policy.flow === "deliver")
+            policy.review = namedReview(request, catalog.categories);
         const explicit = explicitSkills(request);
         const { excluded, ...selected } = routed;
         let choice = explicit.length ? selected : routed;

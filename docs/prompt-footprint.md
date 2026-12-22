@@ -85,6 +85,8 @@ expected to appear in the session store.
 
 ## TX and other layers
 
+**Historical measurements (2026-12-19).** The tables below describe that revision.
+
 TX sends a separate classifier request and transforms a user message.
 Neither is a permanent system prefix. In 48 stored TX turns (27 local,
 21 bob-mini, none on workers), 37 included delegation suggestions. These
@@ -114,6 +116,11 @@ Heavy's fixed directive grew from 62 to 145 bytes, while `quick` (69) and
 `standard` (223) did not change. With the 11-byte `$ultrawork ` prefix gone,
 the Heavy test envelope went from 549 to 621 bytes. That fixture doesn't
 count expanded skill bodies, and session token use was not measured again.
+
+**Router flow, 2026-12-21.** Asking for `deliver`, `report` or `plan` adds 597 UTF-8 bytes to the
+existing classifier request, not a second call. With the same 20-skill fixture, ordinary classification
+went from 4,308 to 4,905 bytes and explicit `$max-qa` from 1,166 to 1,763. The quick, standard and heavy
+test envelopes stayed at 299, 563 and 621 bytes respectively. These are offline sizes, not token costs.
 
 | Other managed text | Bytes before → after | When present |
 | --- | ---: | --- |

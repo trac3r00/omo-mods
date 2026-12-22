@@ -331,10 +331,24 @@ keyword or classifier request. This needs visible history and is disabled by
 `context: "off"`. A new subject or a planner request (below) breaks the link. No old
 instructions are replayed as permission. An unclear proposal still needs clarification.
 
+**What you want now.** The same router request distinguishes making changes (`deliver`), answering or
+advising without changes (`report`), and running a planner (`plan`). The router is told to treat a request
+for a written plan as a report, not a planner invocation, but it can misjudge one. TX checks the full
+current request, not history, for recognized change bans such as `수정 금지` or `do not edit`. A match
+blocks `deliver` even inside quoted text or when it only concerns one file. If the router doesn't answer,
+its reply is unreadable, or its flow is missing or invalid, TX uses the previous wording rules.
+Continuations like `TX 계속` also use those rules for flow.
+
 For implementation TX asks the agent to keep working after a progress update.
 For investigation it asks for a structured choice before starting extra work,
-when the question tool is available. An explicit report-only request stays
-report-only. If a completed model turn ends with a recognized bare continuation
+when the question tool is available. Recognized change bans (for example `수정 금지`
+or `do not edit`) always block delivery, while some other ways to forbid changes,
+such as `고치지 마`, are left to the router. "~만" ("only") wording follows the
+router's answer. When the wording rules decide, only `보고만`, `분석만`, `조사만`,
+`검토만`, `계획만`, `설명만` and `리서치만` are treated as report-only (except forms
+like `계획만 말고`). `고치지 마` has no protection in those rules either, so
+`수정 금지` is the sure way.
+If a completed model turn ends with a recognized bare continuation
 question or implementation promise, TX can request **one** corrective turn.
 This can use another model request. Cancellation, queued input, an actual
 question-tool result, recognized permission requests, planner requests and
@@ -344,15 +358,14 @@ It is not an autonomous loop or a guarantee of completion.
 **Planners.** When you type a planner outside code (`TX $ulw-plan fix auth`, `$hyperplan`, `/skill:ulw-plan`), TX
 tells the agent to follow it and stop at its own approval step. The message gets no added skill, delegation or
 execution advice, though browser and connector lines can remain. A bare `ㄱㄱ` afterwards goes to OmO unchanged, while
-`TX ㄱㄱ` is classified again. TX ignores a plain `ulw plan` or `ulw-plan` when it recognizes a nearby refusal, as in
-`TX without ulw-plan, fix the bug` or `TX ulw-plan 없이 고쳐줘`. Any other occurrence OmO's keyword scanner reports
-still counts, even in `fix the ulw-plan parser` or `ulw-plan이 뭐야?`. A planner typed as a command counts even when refused
-(`TX don't use $ulw-plan, fix the bug`), with or without the scanner.
-Without a planner, a request that says `계획만 작성해줘` or `plan only` is report-only, and `ㄱㄱ` after it can still
-resume the work. Other plan requests, even `just write a plan`, follow the normal rules, so one that also says `fix`
-can be treated as implementation.
+`TX ㄱㄱ` is classified again. A planner command wins even when refused (`TX don't use $ulw-plan, fix the bug`).
+For plain names, TX accepts `plan` only if OmO's scanner finds `ulw-plan` in the current request. Otherwise it
+treats that reply as `report`. A `report` reply to `ulw-plan이 뭐야?` or a `deliver` reply to
+`fix the ulw-plan parser` no longer triggers TX's planner instructions. This does not change OmO's own scanner.
+Under the fallback rules, a scanned mention still counts unless TX recognizes a nearby refusal such as
+`without ulw-plan` or `ulw-plan 없이`. A bare `ㄱㄱ` after a written plan can still resume work.
 
-**Named reviews.** When TX recognizes an implementation request (by words like `fix` or `구현해`, but not `add` alone)
+**Named reviews.** When TX resolves a request as `deliver`
 and it contains `ultrabrain` or `architect` outside code and a word such as `review`, `리뷰` or `검토`, TX
 advises the agent to get a required review before editing and lists delegated parts in order instead of in
 parallel. If that category isn't available, the brief tells the agent to say so and hold any edits
@@ -376,13 +389,18 @@ thinking blocks, expanded skill instructions and old TX briefs. Common credentia
 that text is anonymous. Use `off` for sensitive conversations. An explicitly configured router on a different
 provider gets no history. If history is missing or the branch changes during the read, TX uses the current request.
 With history, `last.json` records the turn count and structured choices instead of the classifier's free-form text.
+`route.flow` keeps a valid router choice even with history; `policy.flow` shows what TX actually used.
 
 The brief is a draft from a fast model: the agent checks it against the code and the request and drops what does not
 fit. The router tries, in order, `model` from `~/.omo/agent/omo-mods/tx.json` (`provider/id`), small models of
 the session model's family on the session's provider (Haiku for a Claude session), other small models there, then
 the session model itself; a refusal such as a quota error moves to the next. Automatic fallback stays on the session's
-provider. With no answer within 10 seconds, keyword rules choose one skill and the depth. Measured on OmO 5.1.130
-with a Claude Opus session: Haiku answered in 2.4 to 6.3 seconds. Router accuracy was not measured.
+provider. If no model answers, keyword rules choose up to one skill and the depth. In an earlier OmO 5.1.130
+timing check with a Claude Opus session, Haiku answered in 2.4 to 6.3 seconds.
+
+In one evaluation on 2026-12-21, `claude-haiku-5-5` with TX's checks classified all 60 blind requests
+correctly in each of two runs, compared with 31/60 for the wording rules. It scored 72/74 on the combined
+development and hostile sets. This measured flow, not skill selection, continuations or other router models.
 
 In the editor, a `TX` that will arm the message is drawn in the same rainbow OmO uses for `ulw`, so you can see it
 before sending; a `TX` that will not arm it (in code, a path, a negation) stays plain. `NO_COLOR` turns the rainbow

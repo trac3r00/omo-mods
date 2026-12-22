@@ -19,13 +19,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- TX now asks its existing router whether to make changes, report findings or run a planner. Mentioning
+  a planner need not start a planning turn. Typed planner commands still win, and recognized change bans
+  block delivery even in quotes. Some other bans, such as `고치지 마`, and "~만" wording, such as `계획만 작성해줘`,
+  follow the router's answer. Continuations and replies without a usable flow keep the wording rules.
 - **Heavy TX work no longer loads OmO's `ultrawork` instructions by itself.** It keeps high thinking and gets a
   short directive; type `ULW` or `$ultrawork` for the full instructions. TX no longer adds any OmO workflow skill
   you didn't type. The notice and `last.json` name the ones it left out, unless the request starts with a typed
   skill. After a planner such as `$ulw-plan`, TX adds no execution advice or corrective turn, and a bare `ㄱㄱ` goes
   to OmO unchanged. Requests TX recognizes as implementation get review-first advice, not enforcement, if they name
-  an `ultrabrain` or `architect` review. Four wording fixes: a closing `never implement` means report only,
-  `계획만 말고 구현해줘` means implement, a closing `- ULW` outside quotes and code selects
+  an `ultrabrain` or `architect` review. A closing `never implement` blocks delivery,
+  `계획만 말고 구현해줘` means implement under the fallback rules, a closing `- ULW` outside quotes and code selects
   heavy, and a leading `ULW 쓰지 말고` or `ulw-execute` no longer does by itself.
   [Details and limits](README.md#tx-the-tx-keyword-a-smarter-ultrawork).
 

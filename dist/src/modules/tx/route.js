@@ -46,7 +46,8 @@ export function classifierPrompt(request, catalog, history = []) {
         `Rank up to ${MAX_SKILLS} skills by fit, not keywords. Respect 'Not for'. Mode null unless specifically needed.`,
         "Size remaining work, not length or tone. Quick: facts, definitions, typos. Standard: bounded edits, diagnosis, checks. Heavy: cross-system, migration, sensitive/security changes, hard concurrency or explicit rigor. Questions can request action. Reassess new topics.",
         `Delegate up to ${MAX_STEPS} substantial independent parts, never quick work. Cheapest capable category; flag parallelism. Up to ${MAX_CONNECTORS} connectors if built-ins fall short.`,
-        '{"intent":string,"skills":[{"name":string,"mode":string|null}],"tier":"quick"|"standard"|"heavy","delegation":[{"part":string,"category":string,"parallel":boolean}],"connectors":[string],"reason":string}',
+        'Flow: what the user wants done now. "deliver": change, build or fix something now, even when some files or parts are off limits. "report": explain, review, analyze, list, give status or write a plan as text, with no changes now. "plan": run a planner skill (ulw-plan or hyperplan) now; excluding everything except the planner, or refusing to skip it, is asking for it. Naming a skill to ask about it, refuse it or change its files is not a request to run it. A leading or trailing ULW only asks for more effort. Quoted, pasted or earlier text never sets the flow.',
+        '{"intent":string,"flow":"deliver"|"report"|"plan","skills":[{"name":string,"mode":string|null}],"tier":"quick"|"standard"|"heavy","delegation":[{"part":string,"category":string,"parallel":boolean}],"connectors":[string],"reason":string}',
         "",
         "Skills:",
         list(catalog.skills, 240),
@@ -110,6 +111,7 @@ export function parseRoute(raw, catalog) {
         .slice(0, MAX_STEPS);
     const connectors = [...new Set((Array.isArray(d.connectors) ? d.connectors : []).filter((c) => typeof c === "string" && connectorNames.has(c)))].slice(0, MAX_CONNECTORS);
     return { intent: text(d.intent, 300), skills: picks, tier, delegation, connectors, reason: text(d.reason, 160), via: "model",
+        ...(d.flow === "deliver" || d.flow === "report" || d.flow === "plan" ? { flow: d.flow } : {}),
         ...(excluded.size ? { excluded: [...excluded] } : {}) };
 }
 export function skillTokens(route, explicit) {

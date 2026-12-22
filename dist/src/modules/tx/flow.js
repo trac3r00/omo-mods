@@ -1,4 +1,4 @@
-import { visibleText } from "./context.js";
+import { continuation, visibleText } from "./context.js";
 import { AFTER, BEFORE, mask } from "./detect.js";
 export function namedReview(request, categories) {
     const text = mask(request);
@@ -14,8 +14,20 @@ export function typedPlanner(request, scan) {
             && !BEFORE.test(request.slice(Math.max(0, start - 40), start))
             && !AFTER.test(request.slice(end, end + 22))));
 }
+const CHANGE_BAN = /(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i;
+export function resolveFlow(request, flow, scan) {
+    if (!flow || continuation(request))
+        return typedPlanner(request, scan) ? "plan" : purpose(request);
+    if (typedPlanner(request))
+        return "plan";
+    if (flow === "plan" && scan?.(request).some(span => span.keyword === "ulw-plan"))
+        return "plan";
+    if (flow === "deliver" && !CHANGE_BAN.test(request))
+        return "deliver";
+    return purpose(request) === "advise" ? "advise" : "answer";
+}
 export function purpose(request) {
-    if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만(?!\s*(?:하지\s*)?말고)|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i.test(request))
+    if (CHANGE_BAN.test(request) || /(?:보고|분석|조사|검토|계획|설명|리서치)\s*만(?!\s*(?:하지\s*)?말고)/i.test(request))
         return "answer";
     if (/^(?:what is|what are|how (?:do|can|should) I|explain|why does)\b/i.test(request))
         return "answer";
