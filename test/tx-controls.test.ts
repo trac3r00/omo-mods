@@ -5,6 +5,8 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { engineEntry } from "../src/shared/engine.ts";
 import tx from "../src/modules/tx/index.ts";
 import { detectTx } from "../src/modules/tx/detect.ts";
+import { purpose } from "../src/modules/tx/flow.ts";
+import * as routing from "../src/modules/tx/route.ts";
 import type { Scan } from "../src/modules/tx/route.ts";
 import {
 	ACTIVE_TOOLS, ASSISTANT_QUESTION, AUDIT_ROWS, BOUNDARY_ROWS, CATEGORIES, CONTROL_ROWS, DOMAIN_SKILLS,
@@ -203,4 +205,62 @@ test("malformed JSON still routes by rules", async () => {
 	const f = fixture('{"tier":');
 	expect((await f.input("TX 테스트 추가해")).text.split("\n")[0]).toBe("$max-test 테스트 추가해");
 	expect(f.last().route.via).toBe("rules");
+});
+
+test.each(["$ulw-plan fix auth", "ulw-plan이 뭐야?", "이건 $ulw-plan으로 정리해줘", "/skill:hyperplan fix it"])("planner owns the entire turn and bare go after %s", async request => {
+	for (const reply of [...Object.values(REPLIES), {
+		tier: "standard", intent: "Implement the auth fix", skills: [{ name: "max-test", mode: "dft" }],
+		delegation: [{ part: "edit auth", category: "deep" }],
+	} satisfies Reply]) {
+		const start = async () => {
+			const f = fixture(reply);
+			const { text } = await f.input(`TX ${request}`);
+			const label = request.startsWith("$") ? "ulw-plan" : request.startsWith("/") ? "hyperplan" : "no skill";
+			expect(f.last().policy.flow).toBe("plan");
+			expect(text).toBe(`${request}\n\n<tx-mode tier="${f.last().route.tier}" route="${label}" flow="plan">\n${routing.PLAN_DIRECTIVE}\n</tx-mode>`);
+			f.ask();
+			return f;
+		};
+		const f = await start();
+		expect(await f.settle()).toBeUndefined();
+		expect(await f.settle()).toBeUndefined();
+		expect((await (await start()).input(GO_AHEAD)).action).toBe("continue");
+	}
+});
+
+test("S3.6 needs the scanner, not a new purpose rule", async () => {
+	const request = "ulw-plan이 뭐야?";
+	expect(purpose(request)).toBe("advise");
+	const f = fixture(REPLIES.H, CATEGORIES, async () => undefined);
+	await f.input(`TX ${request}`);
+	expect(f.last().policy.flow).toBe("advise");
+});
+
+test("explicit TX go after a planner routes afresh", async () => {
+	const f = fixture(REPLIES.Q);
+	await f.input("TX $skill:ulw-plan fix it");
+	f.ask();
+	expect((await f.input(`TX ${GO_AHEAD}`)).action).toBe("transform");
+	expect(f.last().policy.flow).toBe("answer");
+	expect(f.calls()).toBe(2);
+});
+
+test.each(["$ulw-planner x", "`$ulw-plan` fix it", "review the architecture and fix it", "`architect` review and fix it"])("ordinary follow-through for %s", async request => {
+	const f = fixture(REPLIES.H);
+	await f.input(`TX ${request}`);
+	expect(f.last().policy.flow).toBe(purpose(request));
+	expect(f.last().policy.review).toBeUndefined();
+	f.ask();
+	if (purpose(request) === "deliver") expect(await f.settle()).toMatchObject({ continue: true });
+	expect(await f.settle()).toBeUndefined();
+});
+
+test.each(["architect한테 검토받고 고쳐줘", "ARCHITECT review then fix it with ultrabrain"])("named review holds corrections but allows resume: %s", async request => {
+	const f = fixture({ tier: "standard", delegation: [{ part: "inspect", category: "deep", parallel: true }] }, ["deep", "architect"]);
+	await f.input(`TX ${request}`);
+	expect(f.last().policy.review).toEqual({ name: "architect", available: true });
+	expect(f.last().route.delegation).toEqual([{ part: "inspect", category: "deep", parallel: false }]);
+	f.ask();
+	expect(await f.settle()).toBeUndefined();
+	expect((await f.input(GO_AHEAD)).text).toContain('flow="resume"');
 });

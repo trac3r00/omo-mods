@@ -6,7 +6,7 @@ import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
 import { goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
-import { correction, purpose } from "./flow.js";
+import { correction, namedReview, purpose, typedPlanner } from "./flow.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { effort } from "./effort.js";
 import { withTxHighlight } from "./highlight.js";
@@ -213,10 +213,11 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
         const resume = go ? await priorTx(ctx.sessionManager, config.context) : undefined;
         if (!match && !resume)
             return { action: "continue" };
+        const scan = await scanner();
         const tools = pi.getAllTools();
         const active = new Set(pi.getActiveTools?.() ?? tools.map(t => t.name));
         const policy = {
-            flow: resume ? "resume" : purpose(request), view: config.view, tools: config.tools,
+            flow: resume ? "resume" : typedPlanner(request, scan) ? "plan" : purpose(request), view: config.view, tools: config.tools,
             question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
         };
         const catalog = {
@@ -224,6 +225,8 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
             categories: categoriesFrom(tools),
             connectors: connectorsFrom(tools),
         };
+        if (policy.flow === "deliver")
+            policy.review = namedReview(request, catalog.categories);
         const started = Date.now();
         const router = classify ?? modelClassify(config.model);
         const signal = AbortSignal.timeout(CLASSIFY_TIMEOUT_MS + 1_000);
@@ -237,7 +240,12 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
             health.recordError("tx router", new Error(routed.fallback));
         const explicit = explicitSkills(request);
         const { excluded, ...selected } = routed;
-        const route = containRoute(explicit.length ? selected : routed, request, explicit, policy, await scanner());
+        let choice = explicit.length ? selected : routed;
+        if (policy.flow === "plan" && !explicit.length)
+            choice = { ...choice, skills: [] };
+        if (policy.review)
+            choice = { ...choice, delegation: choice.delegation.map(step => ({ ...step, parallel: false })) };
+        const route = containRoute(choice, request, explicit, policy, scan);
         // Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
         const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
         recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(request).slice(0, 500), ms: Date.now() - started, policy,
@@ -249,7 +257,7 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
                 pi.setThinkingLevel(level);
             }
         }
-        if (policy.flow !== "answer" && ctx.sessionManager?.getSessionId)
+        if (policy.flow !== "answer" && policy.flow !== "plan" && !policy.review && ctx.sessionManager?.getSessionId)
             pending = { session: ctx.sessionManager.getSessionId(), policy };
         ctx.ui.notify(resume ? "TX → resume" : `TX → ${label(route)}`, "info");
         return { action: "transform", text: composeMessage(request, route, explicit, policy), images: event.images };

@@ -1,4 +1,17 @@
 import { visibleText } from "./context.js";
+import { mask } from "./detect.js";
+export function namedReview(request, categories) {
+    const text = mask(request);
+    if (!/리뷰|검토|\breview/i.test(text))
+        return;
+    const name = /(?<![\p{L}\p{N}_-])(ultrabrain|architect)(?![A-Za-z0-9_-])/giu.exec(text)?.[1]?.toLowerCase();
+    if (name)
+        return { name, available: categories.some(category => category.name === name) };
+}
+export function typedPlanner(request, scan) {
+    return /(?<![\p{L}\p{N}_$\/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
+        || Boolean(scan?.(request).some(span => span.keyword === "ulw-plan"));
+}
 export function purpose(request) {
     if (/(?:보고|분석|조사|검토|계획|설명|리서치)\s*만|(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b/i.test(request))
         return "answer";
@@ -15,10 +28,18 @@ function decision(question) {
 }
 export function instructions(policy, route) {
     const { flow, view, tools, question } = policy;
+    if (flow === "plan")
+        return "";
     const lines = [];
     if (flow === "resume")
         lines.push("Act on the latest unambiguous proposal now; reuse prior evidence, not another report. No proposal or conflicting limits? Clarify. No new side-effect permissions.");
-    if (flow === "deliver" || flow === "resume")
+    if (policy.review) {
+        const { name, available } = policy.review;
+        lines.push(available
+            ? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${name}), then edit only after it clears.`
+            : `The request names a review by ${name}, but that category is not available here. Say so, and do not start edits that depend on it.`);
+    }
+    else if (flow === "deliver" || flow === "resume")
         lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
     if (flow === "advise")
         lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
@@ -36,6 +57,8 @@ export function instructions(policy, route) {
     return lines.join("\n");
 }
 export function correction(event, policy) {
+    if (policy.flow === "plan")
+        return;
     if (event.outcome !== "completed" || event.continue || event.entries.length || event.context.pendingMessages.length)
         return;
     const messages = event.context.contextMessages;

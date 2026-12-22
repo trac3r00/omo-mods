@@ -13,7 +13,7 @@ const BEFORE = /\b(?:do\s+not|don['’]t|dont|never|without|no|not|skip|avoid|in
 /** Korean negations right after TX ("TX 쓰지 마", "TX 없이", "TX 말고", "TX 빼고"). */
 const AFTER = /^\s*(?:는|은|를|을)?\s*(?:쓰지|사용하지|적용하지|켜지)\s*(?:마|말|않)|^\s*(?:없이|말고|빼고|제외)/u;
 
-function mask(text: string): string {
+export function mask(text: string): string {
 	let out = text;
 	for (const pattern of MASKS) out = out.replace(pattern, (m) => " ".repeat(m.length));
 	return out;

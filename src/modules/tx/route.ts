@@ -41,6 +41,7 @@ const MAX_SKILLS = 3;
 const MAX_STEPS = 5;
 const MAX_CONNECTORS = 4;
 
+export const PLAN_DIRECTIVE = "A planner was requested. Follow it and stop at its own approval step; TX adds no execution steps.";
 export const DIRECTIVES: Record<TxTier, string> = {
 	quick: "Read only dependencies. Answer briefly or change directly and verify.",
 	standard: "Batch entry, caller and test reads together; batch independent checks after edits. Follow local patterns; minimize edits. For 3+ steps close todos on evidence. Ask only for user decisions. Finish and report real-path proof.",
@@ -198,12 +199,12 @@ export function containRoute(route: TxRoute, request: string, explicit: readonly
 	return dropped.size ? { ...candidate(), dropped: [...dropped] } : candidate();
 }
 
-export function routingBrief(route: TxRoute): string {
+export function routingBrief(route: TxRoute, review?: Policy["review"]): string {
 	const lines: string[] = [];
 	if (route.intent) lines.push(`Intent: ${route.intent}`);
 	for (const skill of route.skills) if (skill.mode) lines.push(`Mode: ${skill.name} ${skill.mode}`);
 	if (route.delegation.length) {
-		lines.push("Delegation draft (task; batch parallel parts in background):");
+		lines.push(review ? "Delegation draft (task; in order):" : "Delegation draft (task; batch parallel parts in background):");
 		for (const step of route.delegation) lines.push(`- ${step.part} -> category ${step.category}${step.parallel ? ", parallel" : ""}`);
 	}
 	if (route.connectors.length) lines.push(`Connectors to use: ${route.connectors.join(", ")} (tool_search if deferred)`);
@@ -217,7 +218,10 @@ export function composeMessage(request: string, route: TxRoute, explicit: readon
 	const head = skillTokens(route, explicit);
 	const body = head ? `${head} ${request}` : request;
 	const label = route.skills.length ? route.skills.map((s) => s.name).join("+") : "no skill";
-	const brief = [policy && instructions(policy, route), routingBrief(route)].filter(Boolean).join("\n\n");
+	const plan = policy?.flow === "plan";
+	const directive = plan ? PLAN_DIRECTIVE : DIRECTIVES[route.tier];
+	const draft = routingBrief(plan ? { ...route, intent: "", delegation: [] } : route, policy?.review);
+	const brief = [policy && instructions(policy, route), draft].filter(Boolean).join("\n\n");
 	const flow = policy ? ` flow="${policy.flow}"` : "";
-	return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${DIRECTIVES[route.tier]}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
+	return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${directive}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

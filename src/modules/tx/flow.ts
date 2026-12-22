@@ -1,13 +1,27 @@
 import type { AgentBeforeSettleEvent, BoundaryResult } from "@code-yeongyu/senpi";
 import { visibleText } from "./context.ts";
-import type { TxRoute } from "./route.ts";
+import { mask } from "./detect.ts";
+import type { Scan, TxCatalog, TxRoute } from "./route.ts";
 
-export type Flow = "resume" | "deliver" | "advise" | "answer";
+export type Flow = "resume" | "deliver" | "advise" | "answer" | "plan";
 export interface Policy {
 	flow: Flow;
 	view: "inside" | "outside" | "both" | "auto";
 	tools: "auto" | "discover" | "minimal";
 	question?: string;
+	review?: { readonly name: string; readonly available: boolean };
+}
+
+export function namedReview(request: string, categories: TxCatalog["categories"]): Policy["review"] {
+	const text = mask(request);
+	if (!/리뷰|검토|\breview/i.test(text)) return;
+	const name = /(?<![\p{L}\p{N}_-])(ultrabrain|architect)(?![A-Za-z0-9_-])/giu.exec(text)?.[1]?.toLowerCase();
+	if (name) return { name, available: categories.some(category => category.name === name) };
+}
+
+export function typedPlanner(request: string, scan?: Scan): boolean {
+	return /(?<![\p{L}\p{N}_$\/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
+		|| Boolean(scan?.(request).some(span => span.keyword === "ulw-plan"));
 }
 
 export function purpose(request: string): Flow {
@@ -24,9 +38,15 @@ function decision(question?: string) {
 
 export function instructions(policy: Policy, route: TxRoute): string {
 	const { flow, view, tools, question } = policy;
+	if (flow === "plan") return "";
 	const lines: string[] = [];
 	if (flow === "resume") lines.push("Act on the latest unambiguous proposal now; reuse prior evidence, not another report. No proposal or conflicting limits? Clarify. No new side-effect permissions.");
-	if (flow === "deliver" || flow === "resume") lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
+	if (policy.review) {
+		const { name, available } = policy.review;
+		lines.push(available
+			? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${name}), then edit only after it clears.`
+			: `The request names a review by ${name}, but that category is not available here. Say so, and do not start edits that depend on it.`);
+	} else if (flow === "deliver" || flow === "resume") lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
 	if (flow === "advise") lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
 	if (flow !== "answer") lines.push(decision(question));
 	if (tools === "discover" || (tools === "auto" && flow !== "answer" && !route.skills.length && !route.connectors.length))
@@ -39,6 +59,7 @@ export function instructions(policy: Policy, route: TxRoute): string {
 }
 
 export function correction(event: AgentBeforeSettleEvent, policy: Policy): BoundaryResult | undefined {
+	if (policy.flow === "plan") return;
 	if (event.outcome !== "completed" || event.continue || event.entries.length || event.context.pendingMessages.length) return;
 	const messages = event.context.contextMessages;
 	const last = messages.at(-1);

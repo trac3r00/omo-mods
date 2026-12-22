@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test";
-import { sessionHistory } from "../src/modules/tx/context.ts";
+import { priorTx, sessionHistory } from "../src/modules/tx/context.ts";
 import { routeRequest } from "../src/modules/tx/index.ts";
 
 const user = (content: string) => ({ type: "message", message: { role: "user", content } });
 const catalog = { skills: [{ name: "max-build", description: "Build" }], categories: [], connectors: [] };
+
+test.each([
+	["ulw-plan", "deliver", undefined],
+	["max-build+hyperplan", "answer", undefined],
+	["no skill", "plan", undefined],
+	["ulw-planner", "answer", "heavy"],
+] as const)("resume respects the opening route=%s flow=%s, not the brief", async (route, flow, expected) => {
+	const manager = { getBranch: async () => [
+		user(`request\n\n<tx-mode tier="heavy" route="${route}" flow="${flow}">\nflow="plan"\n</tx-mode>`),
+		{ type: "message", message: { role: "assistant", content: "Proceed?" } },
+	] };
+	expect(await priorTx(manager, "auto")).toBe(expected);
+});
 
 test("a continuation reaches past compaction without replaying prior skill bodies or stale TX instructions", async () => {
 	const recent = [user("continue")];

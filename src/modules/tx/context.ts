@@ -113,7 +113,9 @@ export async function priorTx(manager: SessionPath | undefined, mode: HistoryMod
 		if (!answered || !conversationTurn(entry)) return;
 		const raw = visibleText(entry.message.content);
 		const marker = raw.slice(raw.lastIndexOf("<tx-mode "));
-		if (!/^<tx-mode tier="(?:quick|standard|heavy)" route="[^"\n]*"[^>]*>\n[\s\S]*\n<\/tx-mode>(?:\s*<\/user-request>)?\s*$/.test(marker)) return;
-		return marker.startsWith('<tx-mode tier="heavy"') ? "heavy" : "standard";
+		const opening = /^<tx-mode tier="(quick|standard|heavy)" route="([^"\n]*)"([^>]*)>\n[\s\S]*\n<\/tx-mode>(?:\s*<\/user-request>)?\s*$/.exec(marker);
+		if (!opening || /\sflow="plan"/.test(opening[3] ?? "")) return;
+		if (opening[2]?.split("+").some(name => name === "ulw-plan" || name === "hyperplan")) return;
+		return opening[1] === "heavy" ? "heavy" : "standard";
 	}
 }
