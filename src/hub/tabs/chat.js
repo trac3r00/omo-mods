@@ -278,7 +278,13 @@ HANDLERS.push(async (d, b) => {
   if (b.id === "chat-back") { chatClose(); return; }
   if (b.id === "chat-earlier") return chatEarlier();
   if (d.unthumb !== undefined) { chatUI.images.splice(Number(d.unthumb), 1); chatThumbs(); chatStatus(); return; }
-  if (d.retry !== undefined) { const bubble = b.closest(".msg-u"); const text = bubble ? bubble.querySelector(".bubble").textContent : ""; chatUI.images = (bubble && failedImages.get(bubble)) || []; if (bubble) bubble.remove(); document.getElementById("chat-input").value = text; return chatSend(); }
+  if (d.retry !== undefined) {
+    const bubble = b.closest(".msg-u");
+    const request = failedSends.get(bubble);
+    if (!request || request.chat !== chatUI.chat) return;
+    bubble.remove();
+    return chatSend(request);
+  }
   if (d.dlgMulti) { const box = b.closest("[data-dialog]"); const answers = {}; for (const q of box.querySelectorAll("[data-q]")) answers[q.dataset.q] = { selected: [...q.querySelectorAll("input:checked")].map((x) => x.value) }; return chatAnswer(d.dlgMulti, JSON.stringify({ answers })); }
   if (d.dlg) return chatAnswer(d.dlg, d.reply);
 });
@@ -306,19 +312,25 @@ function chatClose() {
 
 const NETWORK_RETRY_MS = [1500, 3000, 6000, 10000, 12000];
 
+const maybeDelivered = new Set();
+
 async function chatCall(name, body, retried) {
+  const request = { chat: chatUI.chat, ...body };
+  let uncertain = maybeDelivered.has(request.requestId);
   for (let attempt = 0; ; attempt++) {
     try {
-      const result = await api("/api/action/chat/" + name, Object.assign({ chat: chatUI.chat }, body));
+      const result = await api("/api/action/chat/" + name, request);
       chatBanner(false);
       return result;
     } catch (e) {
       if (/fetch|network|load failed/i.test(e.message) && attempt < NETWORK_RETRY_MS.length) {
         chatBanner(true);
+        uncertain = true;
+        if (request.requestId) maybeDelivered.add(request.requestId);
         await new Promise((r) => setTimeout(r, NETWORK_RETRY_MS[attempt]));
         continue;
       }
-      if (!retried && /no longer open/.test(e.message) && chatUI.reopenTarget) { await chatOpen(chatUI.reopenTarget, { quiet: true }); return chatCall(name, body, true); }
+      if ((name === "history" || !uncertain) && !retried && request.chat === chatUI.chat && /no longer open/.test(e.message) && chatUI.reopenTarget) { await chatOpen(chatUI.reopenTarget, { quiet: true }); return chatCall(name, { ...body, chat: chatUI.chat }, true); }
       chatBanner(false);
       toast(e.message, { bad: true });
       throw e;
@@ -587,14 +599,14 @@ function chatThumbs() { const t = document.getElementById("chat-thumbs"); if (t)
 
 function chatGrow() { const t = document.getElementById("chat-input"); if (!t) return; t.style.height = "auto"; t.style.height = Math.min(200, t.scrollHeight) + "px"; }
 
-const failedImages = new WeakMap();
+const failedSends = new WeakMap();
 
-async function chatSend() {
+async function chatSend(retry) {
   const input = document.getElementById("chat-input");
-  const text = input.value.trim();
-  if (!text && !chatUI.images.length) return;
-  const images = chatUI.images.slice();
-  input.value = ""; chatGrow(); chatUI.images = []; chatThumbs();
+  const request = retry || { chat: chatUI.chat, requestId: crypto.getRandomValues(new Uint32Array(4)).join("-"), text: input.value.trim(), images: chatUI.images.slice() };
+  const { text, images, chat } = request;
+  if (!text && !images.length) return;
+  if (!retry) { input.value = ""; chatGrow(); chatUI.images = []; chatThumbs(); }
   const list = document.getElementById("chat-msgs");
   const empty = list.querySelector(".conv-empty"); if (empty) empty.remove();
   list.insertAdjacentHTML("beforeend", '<div class="msg-u enter" data-pending="1"><div class="bubble">' + esc(text) + "</div>" + (images.length ? '<div class="meta">' + images.length + " image" + (images.length === 1 ? "" : "s") + "</div>" : "") + "</div>");
@@ -602,10 +614,11 @@ async function chatSend() {
   if (!chatUI.busy) { chatUI.phase = "sending"; chatUI.since = Date.now(); chatUI.liveText = ""; chatUI.liveThinking = ""; chatUI.tools = {}; chatLive(); }
   chatScroll(true);
   chatStatus();
-  try { await chatCall("send", { text, images }); if (chatUI.phase === "sending") { chatUI.phase = "thinking"; chatLive(); chatStatus(); } }
+  try { await chatCall("send", request); if (chat === chatUI.chat && chatUI.phase === "sending") { chatUI.phase = "thinking"; chatLive(); chatStatus(); } }
   catch (e) {
+    if (chat !== chatUI.chat) return;
     if (chatUI.phase === "sending") { chatUI.phase = null; chatUI.since = 0; chatSettle(); }
-    bubble.classList.add("failed"); delete bubble.dataset.pending; failedImages.set(bubble, images);
+    bubble.classList.add("failed"); delete bubble.dataset.pending; failedSends.set(bubble, request);
     bubble.insertAdjacentHTML("beforeend", '<div class="meta bad-ink">Not sent · <button type="button" class="btn ghost sm" data-retry="1">Retry</button></div>');
     chatStatus();
   }

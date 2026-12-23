@@ -166,7 +166,7 @@ export HOME="$home" TMPDIR="$job/tmp" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_
 export OMO_HOME="$home/.omo" OMO_MEMORY_HOME="$home/.omo/memory" DO_NOT_TRACK=1
 cd "$job/work"
 if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile || true; fi
-exec omo --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" "$@"`;
+exec_runner_omo omo --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" "$@"`;
 
 function runnerConfig(f) {
   const path = runnerConfigPath(f.runners);

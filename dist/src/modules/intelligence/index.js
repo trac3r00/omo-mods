@@ -13,10 +13,14 @@ function compose(presets, model, options, profile, live) {
         core = parts[0]?.name === "core" ? parts[0].text : "";
     };
     const render = { ...input, contextFiles: [], skills: [], onParts };
-    if (live !== undefined) {
-        const name = presets.resolvePresetName({ modelID: model.id, providerID: model.provider ?? "", name: model.name });
-        if (name)
-            presets.buildPreset(name, render);
+    const name = presets.resolvePresetName({ modelID: model.id, providerID: model.provider ?? "", name: model.name });
+    if (name)
+        presets.buildPreset(name, render);
+    if (live === undefined) {
+        if (!core)
+            presets.buildDynamicSystemPrompt(render);
+    }
+    else {
         if (name && !live.startsWith(core))
             presets.buildPreset(name, { ...render, nativeSearchAvailable: true });
         if (!core || !live.startsWith(core))
@@ -30,11 +34,12 @@ function compose(presets, model, options, profile, live) {
         if (!core || !live.startsWith(core))
             return;
     }
+    const intelligence = profile(core);
     let replacement = "";
     const rebuilt = presets.buildDynamicSystemPrompt({
         ...(live === undefined ? input : { ...input, contextFiles: [], skills: [] }),
         corePrompt: ({ toolSection }) => {
-            replacement = toolSection ? `${profile}\n\n${toolSection}` : profile;
+            replacement = toolSection ? `${intelligence}\n\n${toolSection}` : intelligence;
             return replacement;
         },
     });
@@ -43,6 +48,13 @@ function compose(presets, model, options, profile, live) {
     if (live === undefined)
         return appendSystemPrompt ? `${rebuilt}\n\n${appendSystemPrompt}` : rebuilt;
     return replacement + live.slice(core.length);
+}
+/** OmO's todo tool asks for this block by name, but only the native core we replace says what it looks like. */
+function handoffGuidance(nativeCore, { selectedTools = [] }) {
+    if (!selectedTools.includes("todo"))
+        return "";
+    const template = /^(?:> )?((?:Ask: \[|\[Outcome so far\]).*\bNext: \[.*)$/m.exec(nativeCore)?.[1];
+    return template ? `\nWhen todo says a handoff is due, or a turn that changed something ends, write one plain block, labels as shown, slots in the user's language: ${template} Now/Next repeat todo labels; do that Next in the same response.` : "";
 }
 function sessionGuidance(pi, { selectedTools = [] }, defaults) {
     const tips = [];
@@ -85,7 +97,9 @@ export function registerIntelligence(pi, profiles, load = nativePresets, notes) 
         const presets = await load();
         if (!presets?.buildPreset || !presets.resolvePresetName || !presets.buildDynamicSystemPrompt)
             return;
-        const systemPrompt = compose(presets, model, options, profile + sessionGuidance(pi, options, profiles.defaultCore === true), live);
+        const defaults = profiles.defaultCore === true;
+        const guidance = sessionGuidance(pi, options, defaults);
+        const systemPrompt = compose(presets, model, options, core => profile + (defaults ? handoffGuidance(core, options) : "") + guidance, live);
         if (!systemPrompt)
             return;
         // Selection handlers return whole prompts, not a pipeline. Turn hooks chain normally.

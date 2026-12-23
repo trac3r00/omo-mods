@@ -151,7 +151,14 @@ async function mcpCommand(words: readonly string[], ctx: ExtensionContext): Prom
 export default function asideModule(pi: ExtensionAPI): void {
 	let dataDir: string | undefined;
 	let active: Active | undefined;
-	let lingering: ProviderServer | undefined;
+	let lingering: { server: ProviderServer; timer: ReturnType<typeof setTimeout> } | undefined;
+	const closeLingering = async (): Promise<void> => {
+		if (!lingering) return;
+		const { server, timer } = lingering;
+		lingering = undefined;
+		clearTimeout(timer);
+		await server.close();
+	};
 	let starting = false;
 	const stateFile = (): string => join(dataDir ?? "", "handoff.json");
 
@@ -168,14 +175,8 @@ export default function asideModule(pi: ExtensionAPI): void {
 		if (!handoff) return;
 		active = undefined;
 		handoff.session.ended = true;
-		lingering = handoff.server;
-		setTimeout(
-			() => {
-				if (lingering === handoff.server) lingering = undefined;
-				void handoff.server.close();
-			},
-			reason === "shutdown" ? 0 : CLOSE_GRACE_MS,
-		).unref();
+		if (reason === "shutdown") await handoff.server.close();
+		else lingering = { server: handoff.server, timer: safeTimeout("aside handoff close", closeLingering, CLOSE_GRACE_MS) };
 		try {
 			await withRepl((repl) => restoreAsideModels(repl, handoff.saved));
 			rmSync(stateFile(), { force: true });
@@ -251,10 +252,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 					},
 				},
 			);
-			if (lingering) {
-				await lingering.close();
-				lingering = undefined;
-			}
+			await closeLingering();
 			let server: ProviderServer;
 			try {
 				server = await startProviderServer({ port, token: secret, respond: session.respond, admit: session.admit, modelId: () => ctx.model?.id ?? "omo", onRequest: (body) => debug("request", body) });
@@ -312,6 +310,7 @@ export default function asideModule(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", async () => {
 		if (compatTimer) clearTimeout(compatTimer);
 		compatTimer = undefined;
+		await closeLingering();
 		await finish("shutdown");
 	});
 

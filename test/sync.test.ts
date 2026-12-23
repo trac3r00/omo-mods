@@ -140,3 +140,16 @@ test("a consumer can opt in to remote memory without contributing any personal n
 	expect(recall(pair.b.agent, pair.b.cwd)).toContain("a prefers Korean");
 	expect(JSON.parse(readFileSync(join(pair.project, "b.json"), "utf8")).memory).toEqual([]);
 });
+
+test("a message that matches some peer notes brings only those, and one that matches none keeps the latest", async () => {
+	using pair = machines();
+	writeFileSync(join(pair.a.agent, "notes.md"), "Dahlia uses port 8181\n\nOrchid ships on Friday");
+	await pair.a.sync("once");
+	await pair.b.sync("once");
+	const matched = recall(pair.b.agent, pair.b.cwd, "Dahlia 포트 기억해?");
+	expect(matched).toContain("8181");
+	expect(matched).not.toContain("Orchid");
+	const unmatched = recall(pair.b.agent, pair.b.cwd, "이어서 해줘");
+	expect(unmatched).toContain("8181");
+	expect(unmatched).toContain("Orchid");
+});

@@ -5,7 +5,6 @@ import { health } from "./shared/health.ts";
 import { errorText } from "./shared/data.ts";
 import { changeModules, enabledModules, loadModulesConfig, type ModuleRuntime, moduleRows, rememberModulesConfig, writeModulesConfig } from "./shared/modules-config.ts";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.ts";
-import { isEarly } from "./shared/early-start.ts";
 import { refreshOmoVersionInfo } from "./shared/version.ts";
 
 export const MODULES = MODULE_INFO;
@@ -84,9 +83,7 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 
 	// OmO awaits session_start handlers back to back, so the modules' synchronous startup work used to add up to one
 	// long event-loop block. Each module's handler first yields a macrotask, letting input and rendering run in between.
-	// Handlers marked early() (the dashboard's pane start) run first, so panes do not wait for every other module.
 	type Handler = (...args: unknown[]) => unknown;
-	type Start = { id: string; handler: Handler; options?: unknown };
 	// Handler options (e.g. `{ previewSafe: true }`) must reach OmO: it skips its prompt-cache prewarm while any
 	// before_agent_start handler looks preview-unsafe.
 	const hostOn = pi.on.bind(pi) as unknown as (event: string, handler: Handler, options?: unknown) => void;
@@ -105,13 +102,20 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 			return ignoreStale(error);
 		}
 	}, options);
-	const starts: Start[] = [];
 	const modulePi = (id: string): ExtensionAPI => new Proxy(pi, {
 		get(target, key) {
 			if (key === "on") {
 				return (event: string, handler: Handler, options?: unknown) => {
-					if (event === "session_start") starts.push({ id, handler, options });
-					else on(event, handler, options);
+					if (event !== "session_start") return on(event, handler, options);
+					on(event, async (...args: unknown[]) => {
+						await new Promise<void>((resolve) => setImmediate(resolve));
+						try {
+							return await handler(...args);
+						} catch (error) {
+							if (error instanceof Error && error.name === "StaleExtensionContextError") throw error;
+							fail(id, "startup", error);
+						}
+					}, options);
 				};
 			}
 			const value = Reflect.get(target, key) as unknown;
@@ -128,17 +132,6 @@ export default async function omoMods(pi: ExtensionAPI): Promise<void> {
 		} catch (error) {
 			fail(id, "init", error);
 		}
-	}
-	for (const { id, handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
-		on("session_start", async (...args: unknown[]) => {
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			try {
-				return await handler(...args);
-			} catch (error) {
-				if (error instanceof Error && error.name === "StaleExtensionContextError") throw error;
-				fail(id, "startup", error);
-			}
-		}, options);
 	}
 	if (enabled.has("dashboard")) {
 		let dashboardLog: typeof import("./modules/dashboard/log.ts") | undefined;

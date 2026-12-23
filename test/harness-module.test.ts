@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as child from "node:child_process";
+import * as fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,6 +79,62 @@ test("edit and apply_patch calls are judged by the lines they add, not by lines 
 	expect(await call("edit", { path: "src/db.ts", edits: [{ oldText: "x", newText: "prisma.order();" }] })).toMatchObject({ block: true });
 	expect(await call("apply_patch", { input: "*** Begin Patch\n*** Update File: src/db.ts\n@@\n export const q = prisma.user();\n+export const n = 1;\n*** End Patch" })).toBeUndefined();
 	expect(await call("apply_patch", { input: "*** Begin Patch\n*** Add File: src/x.ts\n+prisma.order();\n*** End Patch" })).toMatchObject({ block: true });
+});
+
+test("a patch move checks both sides of the path restriction", async () => {
+	const s = await session({ ".harness.json": CONFIG, "db.ts": "old\n", "src/db.ts": "old\n" });
+	for (const [from, to] of [["db.ts", "src/db.ts"], ["src/db.ts", "db.ts"]]) {
+		const input = `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n@@\n-old\n+prisma.user();\n*** End Patch`;
+		expect(await s.emit("tool_call", { toolName: "apply_patch", input: { input } })).toMatchObject({ block: true, reason: expect.stringContaining("src/db.ts:1 no-orm") });
+	}
+});
+
+test("a compound commit checks a separately published branch", async () => {
+	const s = await session({ ".harness.json": CONFIG });
+	s.git("switch", "-qc", "other");
+	s.put("src/db.ts", "prisma.user();\n");
+	s.git("add", "-A");
+	s.git("commit", "-qm", "db");
+	s.git("switch", "-q", "work");
+	s.put("safe.ts", "export const ok = true;");
+	s.git("add", "-A");
+	const command = "git commit -m x && git push origin other";
+	expect(await s.emit("tool_call", { toolName: "bash", input: { command } })).toMatchObject({ block: true, reason: expect.stringContaining("src/db.ts:1 no-orm") });
+});
+
+test("an ordinary eval turn avoids synchronous Git discovery and detects a moved base", async () => {
+	const s = await session({});
+	const turn = async () => {
+		const event = { toolName: "eval", input: { code: "print(1)" } };
+		await s.emit("tool_call", event);
+		await s.emit("tool_result", event);
+		await s.emit("agent_end");
+	};
+	const sync = spyOn(child, "spawnSync");
+	try {
+		await turn();
+		expect(sync.mock.calls.filter(([file]) => file === "git")).toHaveLength(0);
+	} finally {
+		sync.mockRestore();
+	}
+	s.put(".harness.json", CONFIG);
+	s.git("add", "-A");
+	s.git("commit", "-qm", "direction");
+	s.git("branch", "-f", "main", "HEAD");
+	rmSync(join(s.root, ".harness.json"));
+	await turn();
+	expect((await s.write("src/db.ts", "prisma.user();")).verdict).toMatchObject({ block: true });
+});
+
+test("a first write takes one target snapshot per hook", async () => {
+	const s = await session({ "src/a.ts": "export const gone = 1;\n" });
+	const reads = spyOn(fs, "readFileSync");
+	try {
+		expect((await s.write("src/a.ts", "export const replacement = 1;\n")).note).toContain("no longer exports gone");
+		expect(reads.mock.calls.filter(([file]) => file === join(s.root, "src/a.ts"))).toHaveLength(2);
+	} finally {
+		reads.mockRestore();
+	}
 });
 
 test("a warn rule annotates once and never blocks", async () => {

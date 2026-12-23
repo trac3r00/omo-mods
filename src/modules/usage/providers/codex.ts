@@ -46,7 +46,8 @@ function parseRateLimit(raw: unknown, idPrefix: string, scope?: string): { windo
 		parseWindow(raw.primary_window, `${idPrefix}primary`, scope),
 		parseWindow(raw.secondary_window, `${idPrefix}secondary`, scope),
 	].filter((w): w is UsageWindow => w !== undefined);
-	const reached = raw.limit_reached === true || raw.allowed === false || windows.some((w) => w.usedPercent >= 100);
+	const stillAllowed = raw.limit_reached === false && raw.allowed === true;
+	const reached = raw.limit_reached === true || raw.allowed === false || (!stillAllowed && windows.some((w) => w.usedPercent >= 100));
 	return { windows, reached };
 }
 

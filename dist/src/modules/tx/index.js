@@ -5,9 +5,9 @@ import { loadEngine } from "../../shared/engine.js";
 import { harnessCommand, loadHarnessCore } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
-import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
+import { BROWSER_SKILLS, browserInventory, isBrowserWork, probeBrowsers, routeBrowser } from "./browser.js";
 import { continuation, goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
-import { correction, namedReview, resolveFlow } from "./flow.js";
+import { correction, namedReview, resolveFlow, typedPlanner } from "./flow.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { dictionaryPrompt, parseDictionary } from "./dictionary.js";
 import { effort } from "./effort.js";
@@ -224,7 +224,7 @@ async function loadScan() {
         return undefined;
     }
 }
-export default function txModule(pi, _hub, classify, scanner = loadScan, rewriter) {
+export default function txModule(pi, _hub, classify, scanner = loadScan, rewriter, probe = probeBrowsers) {
     let restore;
     let pending;
     pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -271,11 +271,11 @@ export default function txModule(pi, _hub, classify, scanner = loadScan, rewrite
         const history = external || resume ? [] : await sessionHistory(ctx.sessionManager, config.context, request);
         const root = gitRoot(ctx.cwd);
         const rewrite = rewriter ?? (classify ? undefined : modelClassify(config.model, RESTATE));
-        const wanted = config.dictionary && rewrite && !resume && !continuation(request) && ruleRoute(request, catalog).tier !== "quick";
+        const wanted = config.dictionary && rewrite && !resume && !continuation(request) && !typedPlanner(request) && ruleRoute(request, catalog).tier !== "quick";
         const restated = wanted ? restate(request, history, root, prompt => rewrite(prompt, ctx, AbortSignal.timeout(RESTATE.timeoutMs + 1_000))) : undefined;
         const routed = resume
             ? { ...ruleRoute(request, catalog), tier: resume, reason: "active TX follow-through" }
-            : await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal), browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
+            : await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal), browserInventory(catalog.skills.map(s => s.name), isBrowserWork(request, explicitSkills(request)) ? probe() : {}));
         if (routed.fallback)
             health.recordError("tx router", new Error(routed.fallback));
         const policy = {

@@ -39,7 +39,7 @@ import { HerdrFileLinks } from "../herdr/file-links-runtime.js";
 import { registerSessionSendTool } from "./session-ref.js";
 const COMMANDS = ["help", "close", "status", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off", "footer native", "footer hidden", "notify on", "notify off", "links on", "links off"];
 const USAGE = `usage: /dashboard [help|close|status|subagents on|off|subagents max 1-${MAX_AGENT_PANES}|mouse on|off|footer native|hidden|notify on|off|links on|off]`;
-export default function dashboardModule(pi, _hub) {
+export default function dashboardModule(pi, hub) {
     const fileLinks = new HerdrFileLinks(pi);
     registerSessionSendTool(pi, extensionDataDir(resolveAgentDir()));
     let dataDir;
@@ -423,7 +423,7 @@ export default function dashboardModule(pi, _hub) {
                             return applyMcpRequest(request, current, pluginsSnapshot(pi, current, current.model, mcpInventory).mcp.map((item) => item.name));
                         },
                         runner: (request) => applyRunnerRequest(request, { dataDir: scope.dataDir, cwd: current.cwd }),
-                        bot: (request) => applyBotRequest(pi, current, request),
+                        bot: (request) => applyBotRequest(hub, current, request),
                         message: async (request) => {
                             if (request.sessionId && request.sessionId !== scope.sessionId)
                                 throw new Error(`Session ${request.sessionId} is no longer in this pane (it now runs ${scope.sessionId})`);

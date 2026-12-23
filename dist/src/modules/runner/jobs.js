@@ -81,7 +81,7 @@ export BUN_INSTALL_CACHE_DIR="$job/tmp/bun-cache" BUN_RUNTIME_TRANSPILER_CACHE_P
 export XDG_STATE_HOME="$job/home/.local/state" TMP="$job/tmp" TEMP="$job/tmp" NODE_COMPILE_CACHE="$job/tmp/node-cache"
 cd ${quote(job.remoteDir)}
   if test -f bun.lock || test -f bun.lockb; then bun install --frozen-lockfile; fi
-  "$omo" ${runnerArgs.map(quote).join(" ")} \\
+  exec_runner_omo "$omo" ${runnerArgs.map(quote).join(" ")} \\
     --no-approve --no-skills --no-extensions --no-prompt-templates --no-context-files --no-nested-agents --exclude-tools memory --omo-senpi-builtin-mcps-disabled --omo-senpi-ast-grep-disabled --omo-senpi-memory-disabled --omo-senpi-bundled-skills-disabled --session-dir "$job/sessions" ${args}
 } 2>&1 | tee "$job/output.log"`;
 }

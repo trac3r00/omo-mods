@@ -33,6 +33,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- **Intelligence v17** restores what replacing OmO 5.1.182's Opus 5.6 prompt had lost: the form of the handoff block the
+  `todo` tool asks for, taken from the engine for each model, and rules against ending a turn with work left or
+  staying silent about unrelated defects. [Live comparison](docs/intelligence.md#version-17-the-omo-51182-prompts).
+- A server error pauses OmO only while the provider's status page declares an incident. A single 503 used to stop the turn;
+  now OmO retries and then uses your model fallback chain. `pauseOnServerError` still turns the pause off entirely.
+- TX sends no dictionary request before a typed planner, and looks for installed browsers only for browser work.
+- Bundled skills use the tool, skill and command names of OmO 5.1.184.
+- An ordinary turn starts one Git process in the background instead of ten that blocked OmO (232 ms to 6 ms in a test
+  repository). An idle session writes one state file every five seconds instead of four, and the Herdr arranger runs `hc`
+  less often.
+- Synced peer history sends only excerpts that match your message when any do.
 - `max-build`, `orchestrations` and `claude-design` send library and documentation research to `explore`, since OmO
   retired `librarian`. `max-build` also suggests `/goal-wake lanes` when a goal only waits on child tasks.
 - For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
@@ -71,6 +82,25 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Runner jobs start on a standalone OmO again. It refused the plugin switches omo-mods passes (`session initialization
+  failed`); they now go only to an npm or Bun OmO, which needs them.
+- A ChatGPT login that OpenAI still allows is no longer read as used up because a window shows 100%, which could move a
+  session to the paid API early.
+- When a pinned subagent model is out of quota, OmO's own fallback chains, such as Opus 5.6 to Kimi K3.1 Pro, now find
+  whichever provider serves the next model, a subscription first.
+- A Claude limit named by its display name (`Claude Opus 5.6`) blocks that model for subagents.
+- Spend tracking and caps continue past a session record larger than 8 MB. They used to stop at it for good.
+- A manual quota refresh no longer returns early because a smaller refresh was running.
+- TX keeps the spaces and code indentation of your message. It used to collapse them.
+- A chat page no longer sends a prompt or Stop to whatever session its terminal has since switched to, and a retry after a
+  lost reply no longer sends the prompt twice or to another chat.
+- Send and Insert in Herdr's Bots panel find their session.
+- `/timer` in one session no longer cancels or overwrites a timer another running session set.
+- Reloading OmO stops its wake recovery, and closes the port Aside used, so Aside can reconnect right away.
+- The direction check sees where a patch moves a file, and checks the pushed branch when one command commits and pushes.
+  The slop gate checks `apply_patch` edits.
+- `/learning` accepts evidence from before a compaction.
+- The Intelligence benchmarks run on a standalone OmO, which refused two of their options.
 - Aside 2.26 no longer raises a false "no longer has capability-list" warning at start. That version marks tool
   results as untrusted for every model, so it has no list of trusted models.
 - On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They

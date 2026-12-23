@@ -154,3 +154,13 @@ test.each([["Current balance $1,234.56", 1234.56], ["Current balance$0.00", 0], 
 test("Billing login and malformed markup never invent a zero balance", () => {
 	for (const input of [{ loginRequired: true }, { balanceText: "$10 $30" }, { balanceText: "Current balance Loading..." }]) expect(() => parseOpenGatewayBilling(input)).toThrow();
 });
+
+test.each([
+	[{ allowed: true, limit_reached: false }, "included"],
+	[{ allowed: true, limit_reached: true }, "exhausted"],
+	[{ allowed: false, limit_reached: false }, "exhausted"],
+	[{}, "exhausted"],
+])("a full Codex window with %j reads as %s", (verdict, tier) => {
+	const reading = parseWhamUsage({ rate_limit: { ...verdict, primary_window: { used_percent: 100, limit_window_seconds: 18000 } } }, "one", undefined, NOW);
+	expect(reading.tier).toBe(tier as typeof reading.tier);
+});

@@ -7,7 +7,7 @@ import type { Engine } from "../../shared/engine.ts";
 import { omoCommand } from "../../shared/paths.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { isRecord } from "../../shared/data.ts";
-import { type Inbox, type PresenceBoard } from "./presence.ts";
+import { type Inbox, type Presence, type PresenceBoard } from "./presence.ts";
 import { type ChatEvent, type ChatMessage, type Dialog, imageFromDataUrl, type PaletteEntry, projectCommands, projectEvent, projectMessage, projectMessages } from "./project.ts";
 
 const run = promisify(execFile);
@@ -64,6 +64,7 @@ interface ChatHandle {
 	id: string;
 	kind: "host" | "terminal";
 	listeners: Set<Listener>;
+	sends: Map<string, Promise<{ ok: true }>>;
 	lastUsed: number;
 	busy: boolean;
 	since?: number;
@@ -83,6 +84,7 @@ interface HostChat extends ChatHandle {
 interface TerminalChat extends ChatHandle {
 	kind: "terminal";
 	pid: number;
+	sessionId: string;
 	file: string;
 	offset: number;
 	timer?: ReturnType<typeof setInterval>;
@@ -155,7 +157,6 @@ export class ChatBridge {
 		if (!isRecord(answer) || typeof answer.socket !== "string") throw new Error("omo host ensure did not report a socket");
 		if (Array.isArray(answer.capabilities) && !answer.capabilities.includes("multi_session")) throw new Error("the OmO host does not support multiple sessions");
 		this.socket = answer.socket;
-		this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
 		return this.socket;
 	}
 
@@ -233,23 +234,27 @@ export class ChatBridge {
 		const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : undefined;
 		if (!path && !cwd) throw new Error("choose a session or a folder");
 		if (cwd && !path && !(existsSync(cwd) && statSync(cwd).isDirectory())) throw new Error(`not a folder: ${cwd}`);
+		this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
 		const owner = path ? this.board.owner(path, undefined, Date.now()) : undefined;
-		if (owner && path) return this.openTerminal(path, owner.pid, owner.cwd, owner.name, owner.busy);
+		if (owner && path) return this.openTerminal(path, owner);
 		return this.openHost(path, cwd);
 	}
 
-	private async openTerminal(file: string, pid: number, cwd: string, name: string | undefined, busy: boolean): Promise<OpenedChat> {
-		const existing = [...this.chats.values()].find((c): c is TerminalChat => c.kind === "terminal" && c.file === file);
+	private async openTerminal(file: string, { pid, sessionId, cwd, name, busy }: Presence): Promise<OpenedChat> {
+		const existing = [...this.chats.values()].find((c): c is TerminalChat => c.kind === "terminal" && c.file === file && c.pid === pid && c.sessionId === sessionId);
 		const { messages, offset } = readTranscript(file);
 		const id = existing?.id ?? `t-${Math.random().toString(36).slice(2, 10)}`;
+		if (existing) existing.lastUsed = Date.now();
 		if (!existing) {
 			const chat: TerminalChat = {
 				id,
 				kind: "terminal",
 				pid,
+				sessionId,
 				file,
 				offset,
 				listeners: new Set(),
+				sends: new Map(),
 				lastUsed: Date.now(),
 				busy,
 				partial: "",
@@ -265,12 +270,22 @@ export class ChatBridge {
 		return { chat: id, kind: "terminal", title: name || "terminal session", cwd, path: file, busy, ...lastPage(messages), palette: [], models: [], dialogs: [] };
 	}
 
+	private terminalOwner(chat: TerminalChat): Presence | undefined {
+		const owner = this.board.owner(chat.file, undefined, Date.now());
+		return owner?.pid === chat.pid && owner.sessionId && owner.sessionId === chat.sessionId ? owner : undefined;
+	}
+
+	private enqueue(chat: TerminalChat, command: { kind: "prompt"; text: string } | { kind: "abort" }): void {
+		if (!this.terminalOwner(chat)) throw new Error("The terminal session changed or ended. Open it again from the list.");
+		this.inbox.push(chat.pid, { ...command, sessionId: chat.sessionId, at: Date.now() });
+	}
+
 	private pollTerminal(chat: TerminalChat): void {
 		if (chat.listeners.size === 0) return;
 		const { messages, offset } = readTranscript(chat.file, chat.offset);
 		chat.offset = offset;
 		for (const message of messages) this.emit(chat, { type: "message", message });
-		const owner = this.board.owner(chat.file, undefined, Date.now());
+		const owner = this.terminalOwner(chat);
 		const busy = owner?.busy ?? false;
 		if (busy !== chat.busy) this.emit(chat, { type: busy ? "busy" : "idle" });
 		if (!owner) this.emit(chat, { type: "notice", level: "warning", text: "The terminal session ended. Open it again from the list to continue it here." });
@@ -287,6 +302,7 @@ export class ChatBridge {
 				kind: "host",
 				client,
 				listeners: new Set(),
+				sends: new Map(),
 				lastUsed: Date.now(),
 				busy: false,
 				partial: "",
@@ -330,12 +346,27 @@ export class ChatBridge {
 
 	async send(body: Record<string, unknown>): Promise<{ ok: true }> {
 		const chat = this.chat(body.chat);
+		const id = body.requestId;
+		if (typeof id !== "string" || !id) return this.deliver(chat, body);
+		const pending = chat.sends.get(id);
+		if (pending) return pending;
+		const delivery = this.deliver(chat, body);
+		chat.sends.set(id, delivery);
+		try {
+			return await delivery;
+		} catch (error) {
+			chat.sends.delete(id);
+			throw error;
+		}
+	}
+
+	private async deliver(chat: HostChat | TerminalChat, body: Record<string, unknown>): Promise<{ ok: true }> {
 		const text = typeof body.text === "string" ? body.text.trim() : "";
 		const images = (Array.isArray(body.images) ? body.images : []).slice(0, MAX_IMAGES).map(imageFromDataUrl).filter((i) => i !== undefined);
 		if (!text && images.length === 0) throw new Error("nothing to send");
 		if (chat.kind === "terminal") {
 			if (images.length) throw new Error("images can only be sent to chats that run here, not to a terminal session");
-			this.inbox.push(chat.pid, { kind: "prompt", text, at: Date.now() });
+			this.enqueue(chat, { kind: "prompt", text });
 			return { ok: true };
 		}
 		const mode = body.mode === "steer" || body.mode === "followUp" ? body.mode : undefined;
@@ -352,7 +383,7 @@ export class ChatBridge {
 
 	async abort(body: Record<string, unknown>): Promise<{ ok: true }> {
 		const chat = this.chat(body.chat);
-		if (chat.kind === "terminal") this.inbox.push(chat.pid, { kind: "abort", at: Date.now() });
+		if (chat.kind === "terminal") this.enqueue(chat, { kind: "abort" });
 		else await chat.client.abort();
 		return { ok: true };
 	}
@@ -394,7 +425,9 @@ export class ChatBridge {
 		const chat = this.chat(id);
 		chat.listeners.add(listener);
 		listener({ type: "hello", busy: chat.busy, ...(chat.since ? { since: chat.since } : {}), partial: chat.partial, thinking: chat.thinking, ...(chat.tool ? { tool: chat.tool } : {}), dialogs: [...chat.dialogs.values()] });
-		return () => chat.listeners.delete(listener);
+		return () => {
+			if (chat.listeners.delete(listener) && !chat.listeners.size) chat.lastUsed = Date.now();
+		};
 	}
 
 	private drop(id: string): void {
@@ -408,7 +441,7 @@ export class ChatBridge {
 	private async collect(): Promise<void> {
 		const now = Date.now();
 		for (const chat of [...this.chats.values()]) {
-			if (chat.listeners.size > 0 || chat.busy || now - chat.lastUsed < IDLE_CLOSE_MS) continue;
+			if (chat.listeners.size > 0 || (chat.kind === "host" && chat.busy) || now - chat.lastUsed < IDLE_CLOSE_MS) continue;
 			this.chats.delete(chat.id);
 			await chat.close().catch(() => undefined);
 		}

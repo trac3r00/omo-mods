@@ -110,7 +110,7 @@ async function trial(dir: string, cell: Cell) {
 	await using child = Bun.spawn(["omo", "-p", "--mode", "json", "--model", cell.model, "--thinking", "high",
 		"--no-session", "--no-model-fallback", "--no-approve", "--no-ask-user", "--no-tools", "--no-skills",
 		"--no-extensions", "-e", import.meta.path, "--no-context-files", "--no-prompt-templates",
-		"--omo-senpi-memory-disabled", "--omo-senpi-telemetry-disabled", cell.scenario.request], {
+		cell.scenario.request], {
 		cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 180_000,
 		env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: dir, FORCE_COLOR: "0",
 			PRINCIPLES_ARM: cell.arm, PRINCIPLES_CASE: cell.scenario.id, OMO_MODS_AUTO_REPAIR: "0" },

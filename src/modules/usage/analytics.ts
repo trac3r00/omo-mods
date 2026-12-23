@@ -221,10 +221,15 @@ export class Analytics {
 				}
 				continue;
 			}
-			const chunk = readRange(path, base.offset, Math.min(size, base.offset + MAX_CHUNK_BYTES));
+			let until = Math.min(size, base.offset + MAX_CHUNK_BYTES);
+			let chunk = readRange(path, base.offset, until);
+			while (!chunk.includes("\n") && until < size) {
+				until = Math.min(size, base.offset + (until - base.offset) * 2);
+				chunk = readRange(path, base.offset, until);
+			}
 			const end = chunk.lastIndexOf("\n");
 			if (end === -1) continue;
-			if (base.offset + MAX_CHUNK_BYTES < size) this.caughtUp = false;
+			if (until < size) this.caughtUp = false;
 			const state: FileState = { ...base, keys: [...base.keys] };
 			for (const line of chunk.slice(0, end).split("\n")) {
 				let entry: unknown;
