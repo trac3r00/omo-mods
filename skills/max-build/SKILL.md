@@ -87,6 +87,7 @@ files. Revisit the choice when evidence changes it.
 | UI layout and interaction; TUI, debugging, refactoring, data, Git or loops | ui-probe.md; embedded-playbooks.md |
 | Parser, codec, validator, protocol or state machine | oracles.md |
 | CLI, API, release, config, docs or asynchronous result | qa-gates.md |
+| Accounts, others' data, money or a public service | production.md |
 | Tests, CI or agent evaluation; measured optimization | qa-testing-ci.md; karpathy.md |
 | Research, blocked sites or browser work | research-browsing.md |
 | Other domains, desktop apps or unclear tools | situations.md, domains.md, omo-features.md |
