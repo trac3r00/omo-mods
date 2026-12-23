@@ -17,7 +17,7 @@ import type { RepairStatus } from "../repair/engine.ts";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair, type AutoRepairAction, type AutoRepairRecord } from "../repair/auto.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { affectedFeatures, probeContract, type ContractResult } from "./contract.ts";
-import { STANDALONE_REPAIR, standaloneContract } from "./standalone.ts";
+import { STANDALONE_REPAIR, standaloneContract, standaloneVersions } from "./standalone.ts";
 import { engineVersions, findEngineDir, ordersAccountsNatively, type EngineVersions } from "./seams.ts";
 
 const STATUS_KEY = "omo-mods.guard";
@@ -192,7 +192,7 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 		} catch (error) {
 			health.recordError("engine contract", error);
 		}
-		const versions = standalone ? { senpi: standalone.version, omo: standalone.version } : engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
+		const versions = standalone ? await standaloneVersions(standalone, health.failures().length > 0) : engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
 		const notice = guardNotice(versions, health.failures(), testedWith());
 		const statePath = join(extensionDataDir(ctx.agentDir), "guard.json");
 		const state = readJson<{ notified?: string }>(statePath, {});

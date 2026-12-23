@@ -3,9 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
-import { shellQuote } from "../../shared/shell.js";
+import { quoteRemotePath, shellQuote } from "../../shared/shell.js";
 import { readJson, writeJsonAtomic } from "../../shared/data.js";
-import { remoteHome, sshTarget } from "./config.js";
+import { remoteHome, remoteOmo, sshTarget } from "./config.js";
 // Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
 export const defaultExec = (argv, options = {}) => {
     const [file, ...args] = argv;
@@ -61,12 +61,13 @@ const busy = mac ? NaN : busyCores();
 const load1 = Number.isFinite(busy) ? Math.round(busy * 10) / 10 : os.loadavg()[0];
 const mem = mac ? "" : fs.readFileSync("/proc/meminfo", "utf8");
 const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
-const omoVersion = (sh(home + "/.bun/bin/omo --version") || sh(home + "/.local/bin/omo --version")).trim().split("\n")[0];
+const versionOf = (omo) => { try { return cp.execFileSync(omo, ["--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } };
+const omoVersion = versionOf(process.env.OMO_MODS_RUNNER_OMO || home + "/.bun/bin/omo").trim().split("\n")[0] || undefined;
 const totalMb = mac ? Math.round(os.totalmem() / 1048576) : Math.round(memKb("MemTotal") / 1024);
 // macOS keeps almost no page free; kern.memorystatus_level is the percentage of memory it can still hand out.
 const availMb = mac ? Math.round((totalMb * Number(sh("sysctl -n kern.memorystatus_level"))) / 100) : Math.round(memKb("MemAvailable") / 1024);
 const isSession = (args) => !/\s(--print|--mode\s+rpc)\b/.test(args) && (/senpi\/dist\/bundle\/cli\.js/.test(args)
-  || /^\S*\/binary-runtime\/[^\/\s]+\/omo(?:\s|$)/.test(args) && !/^\S+\s+(?:.*\s)?-p(?:\s|$)|^\S+\s+(?:--internal-|(?:host|daemon|app-server)(?:\s|$)|\S+\.[cm]?[jt]s(?:\s|$))/.test(args));
+  || /^\S*\/binary-runtime\/[^\/\s]+\/omo(?:\s|$)/.test(args) && !/^\S+\s+(?:.*\s)?-p(?:\s|$)|^\S+\s+(?:--internal-|(?:host|daemon|app-server)(?:\s|$)|\S+\.[cm]?[jt]s(?:\s|$)|\/.*\/bin\/omo-mods\.[jt]s(?:\s|$))/.test(args));
 const procs = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => isSession(l.replace(/^\d+\s+\S+\s+/, "")));
 const cwds = {};
 if (mac && procs.length) {
@@ -159,7 +160,7 @@ const inFlight = new WeakMap();
 export const PROBE_INTERVAL_MS = 30_000;
 /** All panes and CLI status readers share one runner lease and result, independent of owner/tab. */
 export function probeRunner(runner, exec = defaultExec, now = Date.now, cacheDir = exec === defaultExec ? join(extensionDataDir(resolveAgentDir()), "runner", "probes") : undefined) {
-    const key = JSON.stringify([sshTarget(runner), remoteHome(runner)]);
+    const key = JSON.stringify([sshTarget(runner), remoteHome(runner), remoteOmo(runner)]);
     let pending = inFlight.get(exec);
     if (!pending) {
         pending = new Map();
@@ -212,7 +213,7 @@ async function runProbe(runner, exec, now) {
     const home = remoteHome(runner);
     // Runners share one PVE host; under its load the scan of large transcripts takes 10-20s, so a
     // 15s cap reported busy runners as down (ssh exit 124) and failed every handoff on them.
-    const remote = `timeout -k 5s 45s ${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
+    const remote = `timeout -k 5s 45s env OMO_MODS_RUNNER_OMO=${quoteRemotePath(remoteOmo(runner))} ${home}/.bun/bin/bun -e ${shellQuote(PROBE_SCRIPT)}`;
     const result = await ssh(runner, remote, exec, { timeoutMs: 55_000 });
     if (result.code !== 0)
         return { runner, up: false, error: firstLine(result.stderr) || `ssh exit ${result.code}`, sessions: [], checkedAt: now() };
