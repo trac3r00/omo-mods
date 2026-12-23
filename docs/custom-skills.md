@@ -35,7 +35,7 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.0 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
+| [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.1 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
 | [`watcher`](../skills/watcher/SKILL.md) | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
 | [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
 | [`init`](../skills/init/SKILL.md) | 1.2.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (`readme`, `skill`; `rules`/`readme-overhaul` incomplete in print mode) |

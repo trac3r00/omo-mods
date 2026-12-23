@@ -1,7 +1,7 @@
 ---
 name: orchestrations
 description: "Plan jobs for child OmO sessions and runners. Use for $orchestrations <task> or runner dispatch, collection, setup. Not for supervising while away (watcher)."
-version: 1.1.0
+version: 1.1.1
 license: MIT
 ---
 
