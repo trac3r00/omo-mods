@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { remoteOmo, remoteSrcDir, sshTarget, type RunnerEntry } from "./config.ts";
+import { assertDispatchable, remoteOmo, remoteSrcDir, sshTarget, type RunnerEntry } from "./config.ts";
 import { runnerPolicy } from "./policy.ts";
 import { ssh, type Exec } from "./remote.ts";
 import { bash, must, quote, quoteRemotePath } from "./sync.ts";
@@ -26,6 +26,7 @@ type JobInput = { prompt: string } | { sessionFile: string };
 
 // A fresh checkout has no shared refs, reflog, ignored build products or prior .omo state.
 export async function prepareJob(dataDir: string, repo: string, runner: RunnerEntry, exec: Exec, input: JobInput, log?: (line: string) => void): Promise<RunnerJob> {
+	assertDispatchable(runner);
 	const jobId = randomUUID();
 	const cwd = resolve(repo);
 	const name = basename(cwd);
@@ -110,6 +111,7 @@ export function readJob(dataDir: string, id: string): RunnerJob {
 
 /** Never extract worker archives over a user's checkout. Publish the complete verified set atomically. */
 export async function collectJob(dataDir: string, runner: RunnerEntry, repo: string, id: string, exec: Exec) {
+	assertDispatchable(runner);
 	const job = readJob(dataDir, id);
 	if (runner.name !== job.host || sshTarget(runner) !== job.target || resolve(repo) !== job.cwd) throw new Error("Job does not match host or repository");
 	const local = jobDirectory(dataDir, id);

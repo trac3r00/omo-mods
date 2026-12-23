@@ -436,6 +436,41 @@ test("place keeps work here while this computer has room, else picks the runner 
   assert.equal(at({ cores: 10, load: 30, freePct: 50, working: 0 }, []).at(-1), "PLACE host (no runners configured)");
 });
 
+test("computeVia runners get no AI job: not probed, placed from metrics, or launched by pin", (t) => {
+  const run = join(scratch(t), "demo");
+  job(run, "a");
+  const pool = join(run, "r.json");
+  writeFileSync(pool, JSON.stringify({ runners: [{ name: "desk", host: "desk", computeVia: "jump" }, { name: "r1" }] }));
+  const bin = join(run, "bin");
+  mkdirSync(bin);
+  const log = join(run, "ssh.log");
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit 255\n`);
+  writeFileSync(join(bin, "hc"), "#!/bin/sh\necho '{}'\n");
+  chmodSync(join(bin, "ssh"), 0o755);
+  chmodSync(join(bin, "hc"), 0o755);
+
+  const probed = orch(["place", "--json", "--runners", pool], { PATH: `${bin}:/usr/bin:/bin:/usr/sbin` });
+  assert.equal(probed.code, 0, probed.err);
+  assert.deepEqual(JSON.parse(probed.out).runners.map((r) => r.name), ["r1"]);
+  const probes = readFileSync(log, "utf8");
+  assert.match(probes, / r1 /);
+  assert.doesNotMatch(probes, / desk /);
+
+  const metrics = join(run, "m.json");
+  const idle = { up: true, cores: 32, busy: 0, availMb: 64000, live: 0 };
+  writeFileSync(metrics, JSON.stringify({ local: { cores: 10, load: 30, working: 0 }, runners: [{ name: "desk", ...idle }] }));
+  const placed = orch(["place", "--json", "--metrics", metrics, "--runners", pool]);
+  assert.equal(placed.code, 0, placed.err);
+  assert.deepEqual(JSON.parse(placed.out).choice, { where: "host", note: "no runners configured" });
+
+  for (const extra of [[], ["--dry-run"]]) {
+    const pinned = orch(["launch", "--run", run, "--job", "a", "--where", "runner", "--to", "desk", "--runners", pool, ...extra], { PATH: bin });
+    assert.equal(pinned.code, 2);
+    assert.match(pinned.err, /compute-only/);
+  }
+  assert.equal(existsSync(join(run, "a", "launch.json")), false);
+});
+
 // Without the hook's GIT_DIR/GIT_WORK_TREE, which would point every call at the repository being pushed.
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k)));
 const git = (cwd, ...args) => {

@@ -170,10 +170,12 @@ exec omo --no-approve --no-skills --no-extensions --no-prompt-templates --no-con
 
 function runnerConfig(f) {
   const path = runnerConfigPath(f.runners);
-  if (!existsSync(path)) return { path, runners: [], heavy: {} };
+  if (!existsSync(path)) return { path, runners: [], computeOnly: new Set(), heavy: {} };
   try {
     const c = JSON.parse(readFileSync(path, "utf8"));
-    return { path, runners: Array.isArray(c.runners) ? c.runners : [], heavy: c.heavy ?? {} };
+    const all = Array.isArray(c.runners) ? c.runners : [];
+    const computeOnly = new Set(all.filter((r) => r.computeVia).map((r) => r.name));
+    return { path, runners: all.filter((r) => !computeOnly.has(r.name)), computeOnly, heavy: c.heavy ?? {} };
   } catch (error) {
     fail(2, `cannot read ${path}: ${error.message}`);
   }
@@ -248,6 +250,7 @@ function launchRunner(f, { dir, brief }) {
   if (!RUN_ID.test(runId)) fail(2, `run folder name ${runId} must be 1-48 of a-z 0-9 - (it names the runner's job folder)`);
   if (!f.to) fail(2, "--to <runner> is required with --where runner; `orch.mjs place` picks one");
   const config = runnerConfig(f);
+  if (config.computeOnly.has(f.to)) fail(2, `${f.to} is compute-only (computeVia): run commands there with compute.mjs; no AI job can launch on it`);
   const runner = config.runners.find((r) => r.name === f.to);
   if (!runner) fail(2, `no runner ${f.to} in ${config.path}; known: ${config.runners.map((r) => r.name).join(", ") || "none"}`);
   const cwd = resolve(f.cwd ?? process.cwd());
@@ -385,6 +388,7 @@ async function place(f) {
   const config = runnerConfig(f);
   const metrics = f.metrics ? JSON.parse(readFileSync(resolve(f.metrics), "utf8")) : { local: localMetrics(), runners: await Promise.all(config.runners.map(probeRunner)) };
   const limit = Number(config.heavy.maxParallelLocal ?? 3);
+  metrics.runners = metrics.runners.filter((r) => !config.computeOnly.has(r.name));
   const l = metrics.local;
   const busy = [];
   if (l.load / l.cores > 1) busy.push(`load ${l.load.toFixed(1)} on ${l.cores} cores`);

@@ -30,7 +30,7 @@ export default function runnerModule(pi, _hub) {
                         ctx.ui.notify(`No runners configured (${configPath(dataDir)}); see the omo-runner skill`, "warning");
                         return;
                     }
-                    ctx.ui.notify(statusLines(await probeAll(config.runners)).join("\n"), "info");
+                    ctx.ui.notify(statusLines(await probeAll(config.runners, undefined, undefined, configPath(dataDir))).join("\n"), "info");
                     return;
                 }
                 if (!inHerdr()) {

@@ -19,6 +19,26 @@ Use `omo-mods runner help` for commands and the effective config path
 resolved package's `dist/bin/omo-mods.js`. For requested provisioning only, read
 [pool setup](setup.md).
 
+## Compute runners
+
+A runner entry with `computeVia` (the SSH host that reaches it) is compute only.
+It has no AI catalog, so AI jobs are never probed, placed or launched there, even
+with `--to`. Send eligible heavy commands and local CI there first:
+
+```sh
+node <skill-dir>/scripts/compute.mjs run [--input <relative-file> ...] -- <command> [args...]
+```
+
+- Eligible: heavy, non-interactive commands whose result is their stdout and exit
+  code. Keep lightweight, private, host-specific, interactive and stateful work here.
+- It starts in a fresh empty directory. Nothing travels by default: review each
+  file, then name it with its own `--input`. Use relative paths to regular files
+  under the current directory, with no secrets.
+- Rely only on bun, node and git there. Don't install anything, and don't use cloud CI.
+- Exit 75 means unavailable before dispatch: run the command the normal way.
+  Any other failure is the command's own result or uncertain; never retry it
+  here or elsewhere automatically.
+
 ## 1. Decide what can leave
 
 Read `heavy` from `omo-mods runner setup show`. Consider offloading when estimated

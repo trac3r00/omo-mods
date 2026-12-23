@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HerdrRunner } from "../../shared/herdr.ts";
 import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.ts";
-import { type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
+import { assertDispatchable, type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession } from "./remote.ts";
 import { prepareJob, type RunnerJob } from "./jobs.ts";
 import { quote, quoteRemotePath } from "./sync.ts";
@@ -80,6 +80,7 @@ export function spaceForSession(spaces: readonly SpaceRecord[], panes: readonly 
 }
 
 export async function openSpace(options: { runner: RunnerEntry; cwd: string; label: string; remote: string; run?: HerdrRunner; headless?: HeadlessCore; focus?: boolean; spaces?: string; remoteDir?: string; sessionId?: string; prompt?: string; jobId?: string; collect?: string }): Promise<Launched> {
+	assertDispatchable(options.runner);
 	const handoffId = options.jobId ?? (options.spaces ? randomUUID() : undefined);
 	const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
 	// Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
@@ -143,6 +144,7 @@ export function paneForSession(panes: readonly HerdrPane[], runner: RunnerEntry,
 }
 
 export async function jumpToSession(options: { runner: RunnerEntry; session: RemoteSession; localCwd: string; run?: HerdrRunner; headless?: HeadlessCore; spaces?: string; restart?: boolean }): Promise<{ action: "focused" | "opened"; paneId: string; attach?: string }> {
+	assertDispatchable(options.runner);
 	const run = options.run ?? runnerHerdr;
 	const panes = await listPanes(run);
 	const recorded = options.spaces ? spaceForSession(readSpaces(options.spaces), panes, options.runner, options.session) : undefined;

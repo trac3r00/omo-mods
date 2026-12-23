@@ -42,7 +42,7 @@ export function normalize(parsed, source = "config") {
             throw new Error(`${source}: duplicate runner name ${r.name}`);
         seen.add(r.name);
         const out = { name: r.name };
-        for (const key of ["host", "ip", "user", "omo", "srcDir"])
+        for (const key of ["host", "ip", "user", "omo", "srcDir", "computeVia"])
             if (typeof r[key] === "string")
                 out[key] = r[key];
         for (const key of ["vmid", "cores", "memGb"])
@@ -65,6 +65,10 @@ export function normalize(parsed, source = "config") {
         runners: entries,
         heavy,
     };
+}
+export function assertDispatchable(runner) {
+    if (runner.computeVia)
+        throw new Error(`${runner.name} is a compute-only host (via ${runner.computeVia}): OmO sessions and repository sync cannot run there`);
 }
 export function sshTarget(runner) {
     const host = runner.host ?? runner.ip ?? runner.name;

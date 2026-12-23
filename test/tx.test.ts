@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { detectTx, explicitSkills, findTxSpans } from "../src/modules/tx/detect.ts";
 import { withTxHighlight } from "../src/modules/tx/highlight.ts";
 import { composeMessage, parseRoute, ruleRoute, type SkillInfo, type TxCatalog, type TxRoute } from "../src/modules/tx/route.ts";
@@ -114,6 +115,15 @@ test("heavy work keeps domain skills and loads ultrawork only when typed", () =>
 	expect(quick).not.toContain("Routing brief");
 	const explicit = composeMessage("$notes find it", route({ tier: "quick", skills: [{ name: "notes", mode: null }], via: "explicit" }), ["notes"]);
 	expect(explicit.startsWith("$notes find it\n")).toBe(true);
+});
+
+test("only heavy delivery points at the packaged compute script", () => {
+	const script = fileURLToPath(new URL("../skills/orchestrations/scripts/compute.mjs", import.meta.url));
+	const compose = (tier: TxRoute["tier"], flow: "deliver" | "resume" | "advise" | "answer" | "plan") =>
+		composeMessage("run the suite", route({ tier }), [], { flow, view: "auto", tools: "auto" });
+	for (const flow of ["deliver", "resume"] as const) expect(compose("heavy", flow)).toContain(`node "${script}" run `);
+	for (const flow of ["advise", "answer", "plan"] as const) expect(compose("heavy", flow)).not.toContain("compute.mjs");
+	for (const tier of ["quick", "standard"] as const) expect(compose(tier, "deliver")).not.toContain("compute.mjs");
 });
 
 test("explicit skills scope the classifier without dropping the user's task or delegation options", async () => {

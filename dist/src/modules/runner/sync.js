@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { shellQuote } from "../../shared/shell.js";
-import { remoteHome, remoteSrcDir, sshTarget } from "./config.js";
+import { assertDispatchable, remoteHome, remoteSrcDir, sshTarget } from "./config.js";
 import { defaultExec, ssh } from "./remote.js";
 export function bash(exec, script, options = {}) {
     const cd = options.cwd ? `cd ${quote(options.cwd)} && ` : "";
@@ -24,6 +24,7 @@ export async function repoInfo(repo, runner, exec = defaultExec) {
     return { cwd, name, origin, branch, head, ...(upstream ? { upstream } : {}), remoteDir: `${remoteSrcDir(runner)}/${name}` };
 }
 export async function pushRepo(repo, runner, exec = defaultExec, log = () => undefined) {
+    assertDispatchable(runner);
     const r = await repoInfo(repo, runner, exec);
     if (!r.origin)
         throw new Error(`${r.cwd} has no origin remote; the runner needs a clone source`);
@@ -50,6 +51,7 @@ export async function pushRepo(repo, runner, exec = defaultExec, log = () => und
     return { ...r, diffBytes: diff.length, bundled };
 }
 export async function pullRepo(repo, runner, stagingRoot, exec = defaultExec, now = () => new Date()) {
+    assertDispatchable(runner);
     const r = await repoInfo(repo, runner, exec);
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const dir = join(stagingRoot, `${r.name}-${stamp}`);

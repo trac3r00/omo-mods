@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { extensionPackageRoot } from "../../shared/paths.js";
 import { browserBrief } from "./browser.js";
 import { dictionaryBrief } from "./dictionary.js";
 import { effort } from "./effort.js";
@@ -13,6 +15,7 @@ export const DIRECTIVES = {
     standard: "Batch entry, caller and test reads together; batch independent checks after edits. Follow local patterns; minimize edits. For 3+ steps close todos on evidence. Ask only for user decisions. Finish and report real-path proof.",
     heavy: "Trace callers and invariants before editing. Verify each change on its real path, check the diff against the request, and clean up scratch files.",
 };
+const computeDirective = () => `Run eligible heavy commands and local CI on available compute first: node "${join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs")}" run [--input relative-file ...] -- command args. It starts in an empty folder and returns output and the exit code, never files; no files travel by default, so review each one you pass. Keep lightweight, private, host-specific, interactive or stateful work here. Only exit 75 (unavailable, nothing ran) falls back to running it normally; never retry other failures. No installs or cloud CI.`;
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES = [
     { pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
@@ -218,7 +221,8 @@ export function composeMessage(request, route, explicit, policy) {
     const directive = plan ? PLAN_DIRECTIVE : DIRECTIVES[route.tier];
     const draft = routingBrief(plan ? { ...route, intent: "", delegation: [] } : route, policy?.review);
     const dictionary = !plan && route.dictionary ? dictionaryBrief(route.dictionary) : "";
-    const brief = [policy && instructions(policy, route), dictionary, draft].filter(Boolean).join("\n\n");
+    const compute = route.tier === "heavy" && (policy?.flow === "deliver" || policy?.flow === "resume") ? computeDirective() : "";
+    const brief = [policy && instructions(policy, route), compute, dictionary, draft].filter(Boolean).join("\n\n");
     const flow = policy ? ` flow="${policy.flow}"` : "";
     return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${directive}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

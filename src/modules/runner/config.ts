@@ -20,6 +20,8 @@ export interface RunnerEntry {
 	omo?: string;
 	/** Where repositories are synced to; defaults to ~/src for `user`. */
 	srcDir?: string;
+	/** SSH alias that relays to a compute-only host; it takes heavy commands, never OmO sessions or repository sync. */
+	computeVia?: string;
 }
 
 export interface RunnerConfig {
@@ -74,7 +76,7 @@ export function normalize(parsed: unknown, source = "config"): RunnerConfig {
 		if (seen.has(r.name)) throw new Error(`${source}: duplicate runner name ${r.name}`);
 		seen.add(r.name);
 		const out: RunnerEntry = { name: r.name };
-		for (const key of ["host", "ip", "user", "omo", "srcDir"] as const) if (typeof r[key] === "string") out[key] = r[key] as string;
+		for (const key of ["host", "ip", "user", "omo", "srcDir", "computeVia"] as const) if (typeof r[key] === "string") out[key] = r[key] as string;
 		for (const key of ["vmid", "cores", "memGb"] as const) if (typeof r[key] === "number") out[key] = r[key] as number;
 		return out;
 	});
@@ -93,6 +95,10 @@ export function normalize(parsed: unknown, source = "config"): RunnerConfig {
 		runners: entries,
 		heavy,
 	};
+}
+
+export function assertDispatchable(runner: RunnerEntry): void {
+	if (runner.computeVia) throw new Error(`${runner.name} is a compute-only host (via ${runner.computeVia}): OmO sessions and repository sync cannot run there`);
 }
 
 export function sshTarget(runner: RunnerEntry): string {

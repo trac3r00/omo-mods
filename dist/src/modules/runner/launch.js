@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
-import { remoteOmo, sshTarget } from "./config.js";
+import { assertDispatchable, remoteOmo, sshTarget } from "./config.js";
 import { defaultExec, expandSessionPath } from "./remote.js";
 import { prepareJob } from "./jobs.js";
 import { quote, quoteRemotePath } from "./sync.js";
@@ -47,6 +47,7 @@ export function spaceForSession(spaces, panes, runner, session) {
         .find((s) => alive.has(s.paneId) && s.runner === runner.name && (s.sessionId ? s.sessionId === session.id : expandSessionPath(s.remoteDir, session) === session.cwd));
 }
 export async function openSpace(options) {
+    assertDispatchable(options.runner);
     const handoffId = options.jobId ?? (options.spaces ? randomUUID() : undefined);
     const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
     // Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
@@ -104,6 +105,7 @@ export function paneForSession(panes, runner, session) {
     });
 }
 export async function jumpToSession(options) {
+    assertDispatchable(options.runner);
     const run = options.run ?? runnerHerdr;
     const panes = await listPanes(run);
     const recorded = options.spaces ? spaceForSession(readSpaces(options.spaces), panes, options.runner, options.session) : undefined;

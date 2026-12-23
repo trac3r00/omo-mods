@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { shellQuote } from "../../shared/shell.ts";
-import { type RunnerEntry, remoteHome, remoteSrcDir, sshTarget } from "./config.ts";
+import { assertDispatchable, type RunnerEntry, remoteHome, remoteSrcDir, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, ssh } from "./remote.ts";
 
 export interface RepoInfo {
@@ -42,6 +42,7 @@ export interface PushResult extends RepoInfo {
 }
 
 export async function pushRepo(repo: string, runner: RunnerEntry, exec: Exec = defaultExec, log: (line: string) => void = () => undefined): Promise<PushResult> {
+	assertDispatchable(runner);
 	const r = await repoInfo(repo, runner, exec);
 	if (!r.origin) throw new Error(`${r.cwd} has no origin remote; the runner needs a clone source`);
 	log(`push ${r.name} (${r.branch} @ ${r.head.slice(0, 7)}) -> ${runner.name}:${r.remoteDir}`);
@@ -84,6 +85,7 @@ export interface PullResult {
 }
 
 export async function pullRepo(repo: string, runner: RunnerEntry, stagingRoot: string, exec: Exec = defaultExec, now = () => new Date()): Promise<PullResult> {
+	assertDispatchable(runner);
 	const r = await repoInfo(repo, runner, exec);
 	const stamp = now().toISOString().replace(/[:.]/g, "-");
 	const dir = join(stagingRoot, `${r.name}-${stamp}`);
