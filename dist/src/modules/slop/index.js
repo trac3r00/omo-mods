@@ -18,6 +18,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { patchTargets } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
 import { extensionPackageRoot } from "../../shared/paths.js";
 const EDIT_TOOLS = new Set(["edit", "write"]);
@@ -123,19 +124,23 @@ export default function slopModule(pi, _hub, core = loadCore) {
         }
         return gate;
     };
-    const target = (input, cwd) => {
+    const targets = (tool, input, cwd) => {
+        if (tool === "apply_patch")
+            return [...new Set(patchTargets(input, cwd).map(edit => edit.path))];
+        if (!EDIT_TOOLS.has(tool))
+            return [];
         const path = input?.path;
-        return typeof path === "string" && path ? resolve(cwd, path) : undefined;
+        return typeof path === "string" && path ? [resolve(cwd, path)] : [];
     };
     pi.on("session_start", () => gate?.reset());
     pi.on("tool_call", async (event, ctx) => {
-        if (!EDIT_TOOLS.has(event.toolName))
-            return undefined;
-        const file = target(event.input, ctx.cwd);
-        if (!file)
+        const files = targets(event.toolName, event.input, ctx.cwd);
+        if (!files.length)
             return undefined;
         try {
-            (await ready())?.before(file);
+            const current = await ready();
+            for (const file of files)
+                current?.before(file);
         }
         catch (error) {
             health.recordError("slop gate: baseline", error);
@@ -143,13 +148,10 @@ export default function slopModule(pi, _hub, core = loadCore) {
         return undefined;
     });
     pi.on("tool_result", async (event, ctx) => {
-        if (!EDIT_TOOLS.has(event.toolName) || event.isError)
-            return undefined;
-        const file = target(event.input, ctx.cwd);
-        if (!file || !gate)
+        if (event.isError || !gate)
             return undefined;
         try {
-            const note = gate.afterEdit(file, ctx.cwd);
+            const note = targets(event.toolName, event.input, ctx.cwd).map(file => gate?.afterEdit(file, ctx.cwd)).filter(Boolean).join("\n");
             return note ? { content: [...event.content, { type: "text", text: `\n\n${note}` }] } : undefined;
         }
         catch (error) {

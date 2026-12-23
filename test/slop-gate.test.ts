@@ -40,6 +40,26 @@ function session(files: Record<string, string> = {}) {
 
 const noteOf = (result: { content: { text: string }[] } | undefined) => result?.content.at(-1)?.text.trimStart() ?? "";
 
+test("apply_patch reports each added skip once across repeated targets and moves", async () => {
+	const s = session({ "a.test.ts": "test.skip('legacy');\n" });
+	const ctx = { cwd: s.root };
+	const event = { toolName: "apply_patch", input: { input: [
+		"*** Begin Patch", "*** Update File: a.test.ts", "@@", "+test.skip('new');",
+		"*** Update File: ./a.test.ts", "@@", "+run();",
+		"*** Add File: b.test.ts", "+test.skip('second');",
+		"*** Update File: c.txt", "*** Move to: c.test.ts", "@@", "+test.skip('third');", "*** End Patch",
+	].join("\n") } };
+	await s.handlers.get("tool_call")?.(event, ctx);
+	s.put("a.test.ts", "test.skip('legacy');\ntest.skip('new');\nrun();\n");
+	s.put("b.test.ts", "test.skip('second');\n");
+	s.put("c.test.ts", "test.skip('third');\n");
+	const result = await s.handlers.get("tool_result")?.({ ...event, content: [] }, ctx);
+	expect([...(JSON.stringify(result)?.match(/\w\.test\.ts:\d test-skip/g) ?? [])]).toEqual(["a.test.ts:2 test-skip", "b.test.ts:1 test-skip", "c.test.ts:1 test-skip"]);
+	s.end();
+	s.end();
+	expect(s.sent).toHaveLength(1);
+});
+
 test("an edit that adds a narrating comment gets the finding and its fix in the tool result; older comments are left alone", async () => {
 	const s = session({ "src/a.ts": "// this file predates the session\nexport const a = 1;\n" });
 	const result = await s.edit("src/a.ts", "// this file predates the session\nexport const a = 1;\n// bump a so the cache sees it\nexport const b = a + 1;\n");

@@ -15,9 +15,20 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     }
     return path;
 };
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commandOnPath, extensionPackageRoot } from "./paths.js";
+import { isRecord } from "./data.js";
+export function patchTargets(input, cwd) {
+    if (!isRecord(input))
+        return [];
+    const patch = [input.input, input.patch].find((value) => typeof value === "string") ?? "";
+    return patch.split(/^\*\*\* (?:Add|Update) File: /m).slice(1).flatMap(part => {
+        const [path = "", ...body] = part.split("\n");
+        const move = /^\*\*\* Move to: (.+)/.exec(body[0] ?? "")?.[1];
+        return (move ? [path, move] : [path]).map(name => ({ path: resolve(cwd, name.trim()), body }));
+    });
+}
 export const harnessScript = () => join(extensionPackageRoot(), "skills/max-build/scripts/harness.mjs");
 /**
  * A shell command that checks the current folder with `node`, or with OmO's own runtime on a computer without it. It
