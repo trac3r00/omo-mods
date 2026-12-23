@@ -218,7 +218,8 @@ export default function dashboardModule(pi, hub) {
         notify({ jobs });
     };
     const jobsChanged = () => {
-        jobsFlush ??= safeTimeout("dashboard background jobs", flushJobs, 250);
+        if (ctxRef)
+            jobsFlush ??= safeTimeout("dashboard background jobs", flushJobs, 250);
     };
     const jobFeed = followJobs(pi.events, jobBook, jobsChanged);
     jobFeed.start();

@@ -165,6 +165,30 @@ test("hotfix commands say a compiled binary cannot be changed instead of patchin
 	expect(written.join("")).toContain("OmO 5.1.184 is one compiled binary");
 });
 
+posixTest("repair commands leave an older install alone when `omo` starts a compiled binary", () => {
+	const home = box();
+	const omo = standalone(join(home, "bin"));
+	const older = join(home, ".bun", "install", "global", "node_modules", "omo-ai");
+	const engine = join(older, "node_modules", "@code-yeongyu", "senpi");
+	mkdirSync(engine, { recursive: true });
+	writeFileSync(join(older, "package.json"), JSON.stringify({ name: "omo-ai", version: "5.1.164", dependencies: { "@code-yeongyu/senpi": "2026.12.19-12" } }));
+	writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.19-12" }));
+	const repair = (args: string[], env: Record<string, string> = {}) => {
+		const run = Bun.spawnSync([execPath, join(import.meta.dir, "../bin/omo-mods.ts"), "repair", ...args], { env: { HOME: home, PATH: `${omo.root}:/usr/bin:/bin`, ...env } });
+		return { code: run.exitCode, text: `${run.stdout}${run.stderr}` };
+	};
+	for (const [action, code] of [["status", 0], ["apply", 1], ["recover", 1], ["revert", 1]] as const) {
+		const { text, ...run } = repair([action]);
+		expect({ action, ...run }).toEqual({ action, code });
+		expect(text).toContain("OmO 5.1.184 is one compiled binary");
+		expect(text).not.toContain(older);
+	}
+	for (const named of [repair(["status", "--engine-root", engine]), repair(["status"], { OMO_MODS_ENGINE_ROOT: engine })]) {
+		expect(named.code).toBe(2);
+		expect(named.text).toContain(`unsupported: ${engine}`);
+	}
+});
+
 test("the runner list counts standalone sessions but not that binary's services, print runs or scripts", () => {
 	const body = PROBE_SCRIPT.slice(PROBE_SCRIPT.indexOf("const isSession = "), PROBE_SCRIPT.indexOf("const procs = "));
 	const isSession = new Function(`${body}return isSession;`)() as (args: string) => boolean;

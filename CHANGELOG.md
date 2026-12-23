@@ -58,6 +58,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Tested with OmO 5.1.188 (senpi 2026.12.23-4).
 - omo-mods supports Windows and Linux as well as macOS. The README lists
   [what to install first and what each platform can do](README.md#install).
 - **Intelligence v17** restores what replacing OmO 5.1.182's Opus 5.6 prompt had lost: the form of the handoff block the
@@ -112,6 +113,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- `omo-mods repair` leaves an older npm or Bun install alone when `omo` starts a standalone binary, and says that the binary
+  takes no repairs. It used to describe the old install, and `apply` acted on it.
+- `/reload` on OmO 5.1.188 no longer reports that omo-mods left a timer open. That OmO loads the extensions again before it
+  closes the previous session, and the dashboard started its timer in between.
 - `omo-mods doctor --fleet` reads the engine of the OmO your own shell starts. With an older Bun install left beside a standalone
   OmO it could report the old one as outdated. For a standalone OmO that is behind it now advises `omo update`.
 - **Windows:** `omo-mods doctor --fleet` reads Windows machines, and a message to a Session Ref reaches a session on one. Both ran
