@@ -16,6 +16,7 @@
       "@code-yeongyu/senpi": ["./.host/senpi/dist/index.d.ts"],
       "@earendil-works/pi-tui": ["./.host/deps/@earendil-works/pi-tui/dist/index.d.ts"],
       "@earendil-works/pi-ai": ["./.host/deps/@earendil-works/pi-ai/dist/index.d.ts"],
+      "@earendil-works/pi-ai/providers/all": ["./.host/deps/@earendil-works/pi-ai/dist/providers/all.d.ts"],
       "typebox": ["./.host/deps/typebox/build/index.d.mts"]
     }
   },

@@ -81,6 +81,10 @@ export async function standaloneContract(omo, dataDir) {
     writeJsonAtomic(path, { stamp, missing: results.filter(({ ok }) => !ok).map(({ id, detail }) => ({ id, detail })) });
     return results;
 }
+/** Asking the binary for its engine starts it, so a session that has nothing to report skips that. */
+export async function standaloneVersions(omo, failing) {
+    return { senpi: (failing ? await standaloneEngineVersion(omo) : undefined) ?? omo.version, omo: omo.version };
+}
 /** The engine build inside a standalone OmO, which only the binary itself says; undefined when it cannot run or names none. */
 export async function standaloneEngineVersion(omo) {
     const { BUN_BE_BUN: _asBun, ...env } = process.env;
