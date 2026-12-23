@@ -9,6 +9,7 @@ export const TITLE_PROMPTS = ["You are a title generator", "You name conversatio
 /**
  * Strings in Aside's daemon the handoff keys its behaviour on; each names what stops working without it.
  * A marker holds when any of its alternatives is present (Aside rewrites prompts between releases).
+ * Since 2.26 Aside fences every tool result for every model instead of keeping a trusted-model rule.
  */
 export const ASIDE_MARKERS: readonly { id: string; needles: readonly string[]; affects: string }[] = [
 	{ id: "agent-prompt", needles: ["You are Aside, a helpful"], affects: "chat turns get the terminal context and the return tool" },
@@ -16,11 +17,11 @@ export const ASIDE_MARKERS: readonly { id: string; needles: readonly string[]; a
 	{ id: "title-prompt", needles: TITLE_PROMPTS, affects: "title calls are told apart from chats" },
 	{ id: "dream-prompt", needles: ["You are Aside's memory dreaming pass"], affects: "memory consolidation is skipped during a handoff" },
 	{ id: "subagent-tool", needles: ["subagent_profile"], affects: "subagent calls are told apart from chats" },
-	{ id: "capability-list", needles: ["HIGH_CAPABILITY_UNTRUSTED_OUTPUT_MODEL_IDS", "MIN_TRUSTED_MODEL_VERSIONS="], affects: "Aside's lower-capability warning is skipped for known models" },
+	{ id: "capability-list", needles: ["HIGH_CAPABILITY_UNTRUSTED_OUTPUT_MODEL_IDS", "MIN_TRUSTED_MODEL_VERSIONS=", "<untrusted_tool_output_"], affects: "Aside's lower-capability warning is skipped for known models" },
 ];
 
 /** Bumped when scanning learns something new, so a report cached for the same Aside version is redone. */
-const SCANNER = 2;
+const SCANNER = 3;
 
 /** Aside 1.26+: a model is trusted (no tool-output warning) by family and minimum version, never as a small tier. */
 export interface TrustRule {

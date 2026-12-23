@@ -69,6 +69,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- Aside 2.26 no longer raises a false "no longer has capability-list" warning at start. That version marks tool
+  results as untrusted for every model, so it has no list of trusted models.
 - On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They
   started a second OmO in the pane, as did collecting a finished runner job and Aside's OmO server.
 - `/mods health`, `omo-mods status` and `omo-mods doctor` check the standalone OmO that is running. They skipped
