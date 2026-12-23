@@ -82,6 +82,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- A runner job no longer hangs at a `>` prompt when its Herdr terminal opens slowly. The terminal cut the long start command
+  at 1024 bytes; omo-mods now keeps the command in the job's folder and types a short one.
 - Runner jobs start on a standalone OmO again. It refused the plugin switches omo-mods passes (`session initialization
   failed`); they now go only to an npm or Bun OmO, which needs them.
 - A ChatGPT login that OpenAI still allows is no longer read as used up because a window shows 100%, which could move a
