@@ -64,6 +64,8 @@ Similar-sounding skills, and the line between them:
 | Improve a measured outcome with held-out checks | `$max-eval tune` requires an existing calibrated evaluation; `$max-eval <goal>` can build one first | general speed work (`max-fast`) |
 | Create or refresh a project README | `init` (readme-overhaul for the delegated overhaul, readme for the light refresh) | the other mode; AGENTS.md (`init-deep`), Rules.md, changelogs, or API reference |
 | Speed up, rebuild, or de-bloat tests and CI locally | `max-test` (ci-test-rebuild) | one failing test (native `debugging`), commits and PR checks (`finish-pr`) |
+| Fix or test a problem someone reported | `max-test` (dogfood) | finding the cause of one live crash (native `debugging`), trying a finished product (`max-qa` dft) |
+| Turn a rough idea into a request that does not get the usual answer | `$max-build prompt ask <idea>` | running the task (`$max-build prompt <task>`) |
 | Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
 | Define done, dogfood, or gate a release | `max-qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
 | Improve product speed or cut size while preserving behavior | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |

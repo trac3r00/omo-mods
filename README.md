@@ -214,7 +214,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/workcheck` | Read-only resume brief: session goal, pending questions, open todos, last direct check, token split and live context. Included with `handoff` in full and lite. No model call or automatic retry. |
 | (eval-errors) | Marks failed eval runs as tool errors in the session record. A cell that handles a failed command and completes still succeeds. |
 | (slop) | After each `edit` or `write`, lists the lines the session added that are narrating comments, lint or type suppressions, skipped tests, empty catch handlers, TODO stubs or matches of the project's own `.slop.json` rules, each with its fix. Lines that were already there are left alone. At the end of a run it asks once to fix what is still open. A line that must stay takes `slop-ok: <reason>`. Structural warnings about nested or unbounded retries, silent fallbacks, forwarding layers and duplicate logic never block or trigger a reminder. |
-| `/harness` | One pass over the current change: direction, tests, stale parts, first-day questions, then commit or PR advice. `/harness status` reports without a model call, `/harness init` drafts `.harness.json`. In a project with that file, `block` rules refuse edits by `edit`, `write` and `apply_patch` and stop `git push` or `gh pr create` run through `bash` when the commits being published break one or the check cannot run; changes made another way are caught at the end of the turn. Softening a rule in the same branch does not lift it. |
+| `/harness` | One pass over the current change: direction, tests, stale parts, first-day questions, then commit or PR advice. `/harness status` reports without a model call, `/harness init` drafts `.harness.json`. In a project with that file, `block` rules refuse edits by `edit`, `write` and `apply_patch` and stop `git push` or `gh pr create` run through `bash` when the commits being published break one or the check cannot run; changes made another way are caught at the end of the turn. Softening a rule in the same branch does not lift it. See [Tests that run themselves](#tests-that-run-themselves). |
 | `/swarm <task>` | This model plans and judges, small models do the parts in parallel (`$swarm`) |
 | `/dashboard` | Subagent tabs: `status`, `subagents on\|off`, `subagents max N`, `mouse on\|off`, `close`; Herdr.app's native OmO, Quota and Agents panels replace dashboard panes |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
@@ -289,7 +289,11 @@ OmO does, then hands the agent a routing brief:
   loses, adds or reverses a "do not", or that changes a number or an upper or lower limit. These are pattern checks, so a subtler change of meaning can pass. A failed call only costs the
   dictionary; a slow one can hold the message for up to 16 seconds.
 - **Finish check.** Work to deliver ends with `harness.mjs check`: the tests to run, stale references, direction and
-  whether the change is ready for a commit or PR.
+  whether the change is ready for a commit or PR. The agent has to name a file and a check for each wish you made.
+- **What is already there.** For work to deliver, TX lists up to five files that share words with the request, so the
+  agent extends, replaces or deletes them instead of building a second one. This is a word match without a model call.
+- **Reported problems.** A request about something broken points the agent at `max-test dogfood`: replay what the person
+  did, then vary what could have mattered.
 - **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
   message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
   (`TX $max-qa …`) wins. With explicit picks, only their catalog descriptions go to the classifier;
@@ -758,6 +762,35 @@ The same features work through a translation layer:
 
 Binaries: `HC_BIN_PATH` (else `hc` or `herdr-core` on PATH, else `~/.local/bin/herdr-core`) and `HERDR_APP_BIN_PATH` (else `herdr-app` on PATH, else `~/.local/bin/herdr-app`). `HERDR_BIN_PATH` still selects the terminal herdr CLI.
 
+### Tests that run themselves
+
+The `harness` module does four things without being asked. The first three need a `.harness.json`, and the first also
+needs a project you told OmO to trust, because it runs the project's code:
+
+- **Runs the tests a change reaches when the turn ends**, also when only a test file changed. It follows imports from
+  the changed files, so a small change runs a few files instead of the suite. A test that already passed on exactly the
+  same code is not run again, here or in another worktree. A failure goes back to the agent, at most three times in a
+  row; then you are told. It runs in the background for up to two minutes, and you can keep typing. A test it has no
+  runner for (it knows bun:test, node:test, Vitest and Jest) is named once instead of being counted as done.
+- **Shows what is there before the first edit in a folder.** If nothing in the session looked at that folder, the first
+  code edit waits once and the agent gets its files, users and tests.
+- **Sends back an export the project already has** under the same name in another file, once.
+- **Points the first test edit of a session at `max-test dogfood`** for a reported bug, in every project.
+
+Changes that were there before the session are left alone. Imports do not show every dependency, so run the full suite
+once before you merge. By hand: `harness.mjs test`, `harness.mjs map <file>`, `harness.mjs existing "<request>"`.
+
+### Spaces that notice each other
+
+Herdr spaces sit side by side; each task that edits files belongs in its own worktree and branch (`/parallel <task>`).
+There is no parent space that every task has to go through. The `worktrees` module watches the seams: when a session
+edits a file that another live session edited in the last four hours, the agent is told which space and how long ago.
+In the same checkout the first such edit waits once, so the agent rereads the file instead of overwriting it; sent again,
+it goes through. On another branch the edit goes through with a note that the branches will meet at merge. A session that
+opens in a checkout where another one works says so. A subagent counts as part of the session that started it. It sees
+the `edit`, `write` and
+`apply_patch` tools on this computer, not files changed by a shell command.
+
 ### parallel: agents in their own worktrees
 
 Coding clients start in the directory you chose. Setup does not install shell
@@ -806,7 +839,7 @@ below are a short tour; `/skills` shows what is actually installed and which cop
 - `max-build`: describe the finished result. OmO can select the build workflow from an ordinary request, then pick relevant skills, tools and checks as the work changes. `$max-build <task>` explicitly adds Q's full work prompt; `$max-build preview <task>` only prints it.
 - `max-qa`: ask “QA this release” to try real journeys and report problems, not change the product. Ask to fix the gaps too for a checked repair loop. Acceptance criteria, release gate scripts and claim audits use the same entry point. `$max-qa` replaces `$qa`.
 - `max-fast`: optimize speed or size. Measure the same workload before and after and reject gains that break behavior, including cancellation and recovery.
-- `max-test`: run the requested tests, write regressions, fuzz inputs or rebuild slow test loops. Running tests alone does not authorize edits. New tests must detect the fault they target.
+- `max-test`: replay a reported problem and vary its circumstances (`dogfood`), run the requested tests, write regressions, fuzz inputs or rebuild slow test loops. Running tests alone does not authorize edits. New tests must detect the fault they target.
 - `max-eval` (explicit only): `$max-eval reduce cost per resolved ticket without losing accuracy` builds or reuses an evaluation, freezes its scoring inputs and tests one change at a time. Use `$max-eval build <task>` for a baseline without edits to the product, or `$max-eval tune <goal>` to require an existing evaluation. These replace `$build-eval` and `$hillclimb`. A new evaluation pauses for input and grader approval. Model runs require an approved budget.
 - `swarm` (explicit only): `/swarm <task>` keeps every decision with the current model and gives small models parts of at most three files, each with a check that can fail. `swarm.mjs` reruns those checks, so a false "done" does not count.
 - `init`: one skill for four kinds of project-writing work, each its own mode: `rules` (create or update a repo's root Rules.md of DO/MUST rule records grounded in project docs), `readme` (create or refresh a README from the repo's code, manifests and commands), `readme-overhaul` (overhaul the root README from file-cited explore evidence with an independent review gate) and `skill` (author or revise Agent Skill packages from reports, docs and workflows). Use `$init <mode> <task>` or `/skill:init <mode> <task>`; with no mode named it picks the one whose trigger matches and reads only that mode's procedure.
