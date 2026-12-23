@@ -1,48 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { UsageError, addedLines, git, gitConfig } from "./git-diff.mjs";
 import { advisories, describe, findings, globToRegExp, ignored, loadProject, proseFindings } from "./slop-core.mjs";
 
-class UsageError extends Error {}
-
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
-function git(config, args) {
-  const flags = config ? ["--git-dir", config.gitDir, "--work-tree", config.workTree] : [];
-  const r = spawnSync("git", [...flags, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-  if (r.status !== 0) throw new UsageError(`git ${args[0]} failed: ${(r.stderr || "").trim().split("\n")[0]}`);
-  return r.stdout;
-}
-
-function addedLines(config, root, base) {
-  const hasBase = spawnSync("git", [...(config ? ["--git-dir", config.gitDir, "--work-tree", config.workTree] : []), "rev-parse", "--verify", "-q", base], { encoding: "utf8" }).status === 0;
-  if (!hasBase && base !== "HEAD") throw new UsageError(`unknown base ${base}`);
-  const files = new Map();
-  let path = null;
-  let next = 0;
-  for (const line of git(config, ["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", hasBase ? base : EMPTY_TREE, "--"]).split("\n")) {
-    if (line.startsWith("+++ ")) {
-      path = line === "+++ /dev/null" ? null : line.slice(6);
-      if (path && !files.has(path)) files.set(path, []);
-    } else if (line.startsWith("@@")) {
-      next = Number(/\+(\d+)/.exec(line)[1]);
-    } else if (path && line.startsWith("+")) {
-      files.get(path).push({ number: next++, text: line.slice(1) });
-    }
-  }
-  for (const untracked of git(config, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean)) {
-    const body = readFileSync(join(root, untracked));
-    if (body.includes(0)) continue;
-    files.set(untracked, body.toString("utf8").replace(/\n$/, "").split("\n").map((text, i) => ({ number: i + 1, text })));
-  }
-  return files;
-}
-
 function check(values) {
-  if ((values["git-dir"] === undefined) !== (values["work-tree"] === undefined)) throw new UsageError("pass --git-dir and --work-tree together");
-  const config = values["git-dir"] ? { gitDir: values["git-dir"], workTree: values["work-tree"] } : null;
+  const config = gitConfig(values);
   const accepted = new Map();
   for (const entry of values.accept ?? []) {
     const m = /^(.+):(\d+)\s+(\S.*)$/.exec(entry);

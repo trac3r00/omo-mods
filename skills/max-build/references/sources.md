@@ -211,3 +211,14 @@ still ask; a typo in a field name is not prose-only) passed 15/15. Planning
 only; nothing was built. Not an executed bench.
 Revisit the skill when OmO changes `eval`, task, team, goal, or monitor
 contracts.
+
+## User harness, 2026-12-22 (2.12.0)
+
+The user asked for checks that hold work to the project's direction, questions
+from a new engineer's view, and answers that are not what any AI would give.
+`harness.mjs`, [harness.md](harness.md) and [production.md](production.md) are
+the result. A text search of the 50 Markdown files in the max skills found no
+line on secret storage or rotation, and none on testing a schema change
+against the previous release, so production.md covers those first. The checks
+have tests. Their effect on an agent's results has not been compared with
+2.11.0.

@@ -1,0 +1,122 @@
+{
+  "goals": [
+    "복잡한 OmO 기능을 짧은 요청 한 번으로 쓰게 하고 반복 작업을 자동화한다",
+    "OmO에 이미 있는 기능은 다시 만들지 않고 확장한다",
+    "스킬 수를 늘리기 전에 기존 스킬과 스크립트를 넓힌다",
+    "구독 한도를 먼저 쓰고 유료 API는 그 한도가 찬 뒤에만 쓴다"
+  ],
+  "avoid": [
+    "호스티드 CI에 의존하는 검사",
+    "실행으로 확인하지 않은 완료 보고",
+    "사용자가 요청하지 않은 커밋, 푸시, 병합, 배포"
+  ],
+  "rules": [
+    {
+      "id": "dist-by-hand",
+      "level": "block",
+      "on": [
+        "edit"
+      ],
+      "paths": [
+        "dist/**"
+      ],
+      "why": "dist is build output and CI compares it with src.",
+      "instead": "edit src and run npm run build"
+    },
+    {
+      "id": "recipe-by-hand",
+      "level": "block",
+      "on": [
+        "edit"
+      ],
+      "paths": [
+        "src/modules/repair/recipes/**"
+      ],
+      "why": "Recipes are generated; a hand-edited hash breaks upgrades of repaired installs.",
+      "instead": "use scripts/recipe-amend.ts"
+    },
+    {
+      "id": "hosted-ci",
+      "level": "block",
+      "paths": [
+        ".github/workflows/**"
+      ],
+      "pattern": "^\\s+(?:-\\s*)?(?:push|pull_request(?:_target)?|schedule)\\s*:?\\s*$|^[\"']?on[\"']?:.*\\b(?:push|pull_request|schedule)",
+      "why": "There is no hosted CI here; npm run ci is the merge gate.",
+      "instead": "add the check to scripts/ci.ts"
+    }
+  ],
+  "terms": [
+    {
+      "said": [
+        "TX",
+        "tx 모드"
+      ],
+      "ko": "TX 키워드",
+      "en": "TX keyword",
+      "means": "메시지에 쓰면 스킬, 작업 깊이, 위임을 골라 주는 omo-mods 라우터",
+      "path": "src/modules/tx"
+    },
+    {
+      "said": [
+        "유저 하네싱",
+        "유저 하네스",
+        "User-Harness"
+      ],
+      "ko": "유저 하네스",
+      "en": "user harness",
+      "means": "에이전트가 아니라 사용자의 방향과 기준을 지키게 하는 검사 묶음",
+      "path": ".harness.json"
+    },
+    {
+      "said": [
+        "딸깍"
+      ],
+      "ko": "원클릭 실행",
+      "en": "one-click run",
+      "means": "짧은 명령 한 번으로 점검부터 정리까지 끝내기"
+    },
+    {
+      "said": [
+        "훜",
+        "훅"
+      ],
+      "ko": "훅",
+      "en": "hook",
+      "means": "도구 호출이나 턴이 끝날 때 자동으로 실행되는 코드",
+      "path": "src/modules/harness"
+    },
+    {
+      "said": [
+        "슬롭",
+        "slop"
+      ],
+      "ko": "슬롭",
+      "en": "AI slop",
+      "means": "변명 주석, 빈 catch, 건너뛴 테스트, 임시 구현처럼 slop 게이트가 잡는 코드",
+      "path": "skills/max-build/scripts/slop.mjs"
+    },
+    {
+      "said": [
+        "러너"
+      ],
+      "ko": "러너",
+      "en": "runner",
+      "means": "스킬과 MCP 없이 작업 하나만 맡는 원격 OmO 호스트",
+      "path": "skills/orchestrations"
+    },
+    {
+      "said": [
+        "밴치",
+        "벤치"
+      ],
+      "ko": "벤치",
+      "en": "bench",
+      "means": "스킬이 있을 때와 없을 때를 실제 실행으로 비교하는 측정",
+      "path": "bench/skills"
+    }
+  ],
+  "ship": {
+    "maxLines": 400
+  }
+}

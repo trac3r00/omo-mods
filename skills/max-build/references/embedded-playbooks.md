@@ -23,7 +23,7 @@ invoke it directly; no need to surrender control of the run.)
     checks that duplicate the operation's own error semantics.
 - **Refactoring safety:** lock existing public-seam tests green *before* moving
   code; use `lsp_find_references` / `lsp_prepare_rename` / `lsp_rename` for
-  symbols and `ast-grep` (`sg` / `ast_grep` MCP) for syntax-shape searches
+  symbols and `ast-grep` (`sg` CLI) for syntax-shape searches
   and dry-run-first codemods across files (never brittle regex over ASTs).
 - **Missing LSP?** Detect language server availability first; if diagnostics
   are unavailable for the edited language, configure/verify the server or run
