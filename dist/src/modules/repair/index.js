@@ -1,5 +1,5 @@
 import { locateRepairEngine, MAINTENANCE_NOTICE, recipeVersions, repair, repairStatus } from "./engine.js";
-import { runningStandaloneOmo } from "../../shared/paths.js";
+import { installedStandaloneOmo, runningStandaloneOmo } from "../../shared/paths.js";
 import { STANDALONE_REPAIR } from "../guard/standalone.js";
 /** One loader per reviewed engine build, in catalog.ts order, so startup and the repair CLI import only the builds they need. */
 const RECIPE_LOADERS = {
@@ -46,6 +46,11 @@ export async function repairCommand(argv) {
             || (flag !== undefined && (flag !== "--engine-root" || !root || root.startsWith("--")))
             || extra.length)
             throw new Error(usage);
+        const standalone = root || process.env.OMO_MODS_ENGINE_ROOT ? undefined : installedStandaloneOmo();
+        if (standalone) {
+            process.stdout.write(`OmO ${standalone.version} is one compiled binary, which runtime repairs cannot change. For an npm or Bun install, pass --engine-root PATH.\n`);
+            return action === "status" ? 0 : 1;
+        }
         const engineRoot = root ?? locateRepairEngine();
         process.stdout.write(`${MAINTENANCE_NOTICE}\n`);
         const options = { engineRoot, recipes: await loadRecipes(engineRoot) };

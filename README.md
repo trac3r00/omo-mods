@@ -184,7 +184,7 @@ is not a permanent opt-out: startup or an OmO update can reapply matching fixes.
 **Standalone OmO** (the `get.omo.dev` installer) is one compiled binary. `status` and `doctor` describe the
 one your `omo` command starts, and the guard checks it by the names left in the binary, which shows that an
 integration point still exists, not that it behaves the same. Runtime repairs and engine hotfixes cannot change
-it, so `hotfix` says so; pass `--engine-root` to inspect an npm or Bun install you also have.
+it, so `repair` and `hotfix` say so; pass `--engine-root` to inspect an npm or Bun install you also have.
 
 `omo-mods doctor --fleet` runs the same read-only checks on this computer and on every machine
 `hc machine ls` reaches (through `hc exec`) and lists what differs: the OmO engine version, which `omo` a
@@ -289,7 +289,7 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods export-setup [-o FILE] [--with-credentials]` | Pack this machine's OmO setup (models and roles, settings, providers, MCP servers, custom skills) into a `.tar.gz` with secrets redacted; `--with-credentials` adds `auth.json` |
 | `omo-mods import-setup <FILE\|DIR> [--dry-run] [--with-credentials]` | Apply an exported setup: backs up what it changes, never overwrites your skills or providers, lists values to fill in |
 | `omo-mods upgrade [version\|latest\|beta\|installed\|reviewed] [--no-wait\|--force\|--when-idle] [--allow-unreviewed]` | Update OmO and apply reviewed repairs; explicit manual opt-in permits a stock unreviewed release |
-| `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
+| `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first). A standalone OmO cannot be repaired. |
 | `omo-mods hotfix status [--json] [--engine-root PATH]` | Inspect bundle fixes and runtime copies without writing. JSON lists the engine, targets and each fix's state, detail and matching file paths; for a standalone OmO, its version, `"standalone": true` and empty lists. `not-applicable` means a different target version or no matching code, not proof of an upstream fix. |
 | `omo-mods hotfix apply\|revert [--engine-root PATH]` | Apply matching edits or restore known bytes. The tool-refresh fix preserves ongoing summaries on senpi 2026.12.19-12. A standalone OmO cannot be patched. |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
