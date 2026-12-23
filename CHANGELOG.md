@@ -23,6 +23,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Usage scans no longer slow down on long session logs that mention `usage` outside assistant replies, and the
+  dashboard clips plain ASCII lines faster under Node. Output and saved usage state are unchanged.
 - TX now asks its existing router whether to make changes, report findings or run a planner. Mentioning
   a planner need not start a planning turn. Typed planner commands still win, and recognized change bans
   block delivery even in quotes. Some other bans, such as `고치지 마`, and "~만" wording, such as `계획만 작성해줘`,
