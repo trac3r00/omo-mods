@@ -2,7 +2,7 @@
 // and known_hosts offer, the local reachability scan, and the add / reconnect / update / rename / remove commands.
 // main.js draws it and owns the inputs, focus and composer; it hands in `hooks` for the few places an action
 // reaches back: clearTyped(target) when a typed target connected.
-import { appHome, hc, exec, home, readTextFile } from "herdr";
+import { appHome, hc, exec, home, readTextFile, window } from "herdr";
 import {
   buildAddCommand,
   buildNearbyRecord,
@@ -49,7 +49,13 @@ function readStoredLastNearby() {
   }
 }
 
-async function expandGlob(pattern) {
+export async function expandGlob(pattern) {
+  if (window()?.platform === "windows") {
+    const encoded = encodeURIComponent(pattern).replaceAll("'", "%27");
+    const found = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Get-ChildItem -Path ([Uri]::UnescapeDataString('${encoded}')) -File -ErrorAction SilentlyContinue | ForEach-Object FullName`]);
+    return found.stdout.split(/\r?\n/).filter(Boolean);
+  }
   const glob = /^[a-z]:/i.test(pattern) ? pattern.replace(/\\/g, "/") : pattern;
   const r = await exec("sh", ["-c", 'IFS=; for p in "$@"; do for f in $p; do [ -f "$f" ] && printf "%s\\n" "$f"; done; done', "sh", glob]).catch(() => null);
   return (r?.stdout ?? "").split("\n").filter(Boolean);
@@ -67,7 +73,7 @@ async function loadPaths() {
 export class MachineStore {
   constructor(hooks) {
     this.hooks = hooks;
-    this.bunBin = `${home()}/.bun/bin/bun`;
+    this.bunBin = `${home()}/.bun/bin/bun${window()?.platform === "windows" ? ".exe" : ""}`;
     this.keyLogin = new Map();
     this.hosts = null;
     this.knownEntries = new Map();

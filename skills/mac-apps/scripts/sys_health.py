@@ -8,11 +8,27 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
+import sys
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 if TYPE_CHECKING:  # Python 3.11+ at runtime; annotations stay strings here.
     from typing import NotRequired
+
+PLATFORM = sys.platform
+WINDOWS_MEMORY = (
+    "$os=Get-CimInstance Win32_OperatingSystem;"
+    "@{total=$os.TotalVisibleMemorySize;free=$os.FreePhysicalMemory}|ConvertTo-Json -Compress"
+)
+WINDOWS_PROCESSES = (
+    "$total=(Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize*1024;"
+    "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process|"
+    "Where-Object{$_.IDProcess -gt 0 -and $_.Name -ne '_Total'}|"
+    "Sort-Object PercentProcessorTime -Descending|Select-Object -First {count}|ForEach-Object{@{"
+    "pid=$_.IDProcess;cpu_pct=$_.PercentProcessorTime;mem_pct=[math]::Round($_.WorkingSet/$total*100,1);"
+    "command=$_.Name}})"
+)
 
 
 class DiskReport(TypedDict):
@@ -50,13 +66,32 @@ class HealthReport(TypedDict):
     status: NotRequired[Literal["unavailable"]]
 
 
+def _cim(query: str):
+    """Run one read-only CIM query in Windows PowerShell and decode its JSON."""
+    script = (
+        "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + query
+    )
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if result.returncode:
+        raise OSError(result.stderr.strip())
+    return json.loads(result.stdout.lstrip("\ufeff"))
+
+
 def _disk(path: str) -> DiskReport | None:
     try:
-        stat = os.statvfs(path)
+        if PLATFORM == "win32":
+            usage = shutil.disk_usage(path)
+            total, free = usage.total, usage.free
+        else:
+            stat = os.statvfs(path)
+            total = stat.f_blocks * stat.f_frsize
+            free = stat.f_bavail * stat.f_frsize
     except OSError:
         return None
-    total = stat.f_blocks * stat.f_frsize
-    free = stat.f_bavail * stat.f_frsize
     used = total - free
     return {
         "mount": path,
@@ -67,6 +102,14 @@ def _disk(path: str) -> DiskReport | None:
 
 
 def _memory() -> MemoryReport | None:
+    if PLATFORM == "win32":
+        try:
+            info = _cim(WINDOWS_MEMORY)
+            total = int(info["total"]) * 1024
+            used = total - int(info["free"]) * 1024
+            return {"total_gb": round(total / 1e9, 1), "used_pct": round(used / total * 100, 1)}
+        except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+            return None
     try:
         size = subprocess.run(
             ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=False,
@@ -129,9 +172,23 @@ def _load() -> LoadReport | None:
 
 
 def _top_processes(count: int) -> list[ProcessReport] | None:
+    if PLATFORM == "win32":
+        try:
+            return [
+                {
+                    "pid": int(row["pid"]),
+                    "cpu_pct": float(row["cpu_pct"]),
+                    "mem_pct": float(row["mem_pct"]),
+                    "command": str(row["command"]).split("#")[0][:80],
+                }
+                for row in _cim(WINDOWS_PROCESSES.replace("{count}", str(count)))
+            ]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    by_cpu = ["--sort=-pcpu"] if PLATFORM.startswith("linux") else ["-r"]
     try:
         result = subprocess.run(
-            ["ps", "-eo", "pid,pcpu,pmem,comm", "-r"],
+            ["ps", "-eo", "pid,pcpu,pmem,comm", *by_cpu],
             capture_output=True,
             text=True,
             check=False,
@@ -156,6 +213,8 @@ def _top_processes(count: int) -> list[ProcessReport] | None:
 
 
 def _zombies() -> int | None:
+    if PLATFORM == "win32":
+        return 0
     try:
         result = subprocess.run(
             ["ps", "-eo", "stat"],
@@ -194,9 +253,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    disk = _disk("/")
+    windows = PLATFORM == "win32"
+    disk = _disk(os.environ.get("SystemDrive", "C:") + "\\" if windows else "/")
     memory = _memory()
-    load = _load()
+    load = None if windows else _load()
     top_processes = _top_processes(args.top)
     zombies = _zombies()
     alerts: list[str] = []
@@ -208,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         alerts.append("memory unavailable")
     elif args.max_mem_pct is not None and memory["used_pct"] > args.max_mem_pct:
         alerts.append(f"memory {memory['used_pct']}% > {args.max_mem_pct}%")
-    if load is None:
+    if load is None and not windows:
         alerts.append("load unavailable")
     if top_processes is None:
         alerts.append("processes unavailable")
@@ -224,7 +284,8 @@ def main(argv: list[str] | None = None) -> int:
         "zombies": zombies,
         "alerts": alerts,
     }
-    unavailable = any(value is None for value in (disk, memory, load, top_processes, zombies))
+    measured = (disk, memory, top_processes, zombies) if windows else (disk, memory, load, top_processes, zombies)
+    unavailable = any(value is None for value in measured)
     if unavailable:
         report["status"] = "unavailable"
 
@@ -233,7 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"disk: {disk['used_pct']}% of {disk['total_gb']}GB" if disk else "disk: unavailable")
         print(f"memory: {memory['used_pct']}% of {memory['total_gb']}GB" if memory else "memory: unavailable")
-        print(f"load: {load['m1']} {load['m5']} {load['m15']}" if load else "load: unavailable")
+        missing = "load: not reported by Windows" if windows else "load: unavailable"
+        print(f"load: {load['m1']} {load['m5']} {load['m15']}" if load else missing)
         for process in top_processes or []:
             print(f"  {process['pid']:>7} {process['cpu_pct']:>5.1f}%cpu {process['command']}")
         for alert in alerts:

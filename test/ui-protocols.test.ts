@@ -228,10 +228,10 @@ function mcpFixture() {
 	const sibling = join(root, "app-secrets");
 	mkdirSync(shared);
 	mkdirSync(sibling);
-	symlinkSync(sibling, join(shared, "escape"));
+	symlinkSync(sibling, join(shared, "escape"), "junction");
 	const deps: McpDeps = { dataDir: join(root, "data"), sessionsRoot: join(root, "sessions"), alive: () => false, now: () => 0 };
 	function session(cwd: string, id: string) {
-		const dir = join(deps.sessionsRoot, `--${cwd.replace(/\//g, "-")}--`);
+		const dir = join(deps.sessionsRoot, `--${cwd.replace(/[\\/:]/g, "-")}--`);
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(join(dir, `2026_${id}.jsonl`), [
 			{ type: "session", version: 3, id, cwd },

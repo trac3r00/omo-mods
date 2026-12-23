@@ -3,6 +3,7 @@ import { isRecord } from "../../shared/data.js";
 import { appWindowReady, coreRunner, defaultCoreExec, hcBin, inHerdrCore, osc7501, SPACE_NAME_LABEL } from "../../shared/herdr-core.js";
 import { health } from "../../shared/health.js";
 import { defaultRunner } from "../../shared/herdr.js";
+import { posixCommandLine, posixShell } from "../../shared/shell.js";
 import { quote } from "./sync.js";
 const hasCore = () => inHerdrCore() || existsSync(hcBin());
 /** Herdr.app and Doriterm both show herdr-core terminals, so runner work uses the legacy multiplexer only without `hc`. */
@@ -22,7 +23,7 @@ export async function openTerminal(spec, run, headless = headlessCore) {
     if (exec) {
         const labels = Object.entries({ ...spec.labels, [SPACE_NAME_LABEL]: spec.label }).flatMap(([key, value]) => ["--label", `${key}=${value}`]);
         try {
-            const created = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", "sh", "-c", spec.command]));
+            const created = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", posixShell("sh"), "-c", spec.command]));
             if (!isRecord(created) || typeof created.address !== "string")
                 throw new Error("no terminal address in its reply");
             return { paneId: created.address, workspaceId: "", core: true };
@@ -41,6 +42,6 @@ export async function openTerminal(spec, run, headless = headlessCore) {
     const core = !run && hasCore();
     if (core)
         await defaultCoreExec("hc", ["label", root.pane_id, ...Object.entries(spec.labels).map(([key, value]) => `${key}=${value}`)]).catch((error) => health.recordError("runner terminal labels", error));
-    await herdr(["pane", "run", root.pane_id, spec.command]);
+    await herdr(["pane", "run", root.pane_id, posixCommandLine(spec.command)]);
     return { paneId: root.pane_id, workspaceId: root.workspace_id, core };
 }

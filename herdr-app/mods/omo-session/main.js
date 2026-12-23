@@ -117,6 +117,19 @@ async function readRemote(path, on, via) {
   return r.code === 0 ? r.stdout : null;
 }
 
+/** When `file` on machine `on` last changed, in milliseconds. */
+export async function modifiedAt(file, on) {
+  let r;
+  if (!on && window()?.platform === "windows") {
+    r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      `$ErrorActionPreference='Stop'; [DateTimeOffset]::new((Get-Item -Force -LiteralPath ([Uri]::UnescapeDataString('${encodeURIComponent(file).replaceAll("'", "%27")}'))).LastWriteTimeUtc).ToUnixTimeSeconds()`]);
+  } else {
+    r = await exec("stat", ["-f", "%m", file], { on });
+    if (r.code !== 0) r = await exec("stat", ["-c", "%Y", file], { on });
+  }
+  return r.code === 0 ? Number(r.stdout.trim()) * 1000 : null;
+}
+
 // Local writes use the host file API; only the remote hop needs a shell.
 async function request(dir, on, id, body, via) {
   const folder = `${on || via ? relData(dir) : dir}/dashboard/requests/${safe(id)}`;
@@ -566,10 +579,7 @@ export default class OmoSession extends View {
       const r = await exec("git", ["branch", "--show-current"], { cwd, on });
       return r.code === 0 ? r.stdout.trim() || null : null;
     }, cx) : null);
-    const lastRunAt = hud.lastRunAt ?? (sessionFile && !via && (on || window()?.platform !== "windows") ? this.cached("lastrun", sessionFile, on, async () => {
-      const r = await exec("stat", ["-f", "%m", sessionFile], { on });
-      return r.code === 0 ? Number(r.stdout.trim()) * 1000 : null;
-    }, cx) : null);
+    const lastRunAt = hud.lastRunAt ?? (sessionFile && !via ? this.cached("lastrun", sessionFile, on, () => modifiedAt(sessionFile, on), cx) : null);
     const localHost = () => this.cached("host", "hostname", null, async () => {
       const r = await exec("hostname", window()?.platform === "windows" ? [] : ["-s"]);
       return r.code === 0 ? r.stdout.trim() : null;

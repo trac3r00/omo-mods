@@ -34,5 +34,6 @@ For a reply, draft first and use the exact chat name or ID the draft resolves.
 Slack status and DND changes need the same explicit approval; see [slack.md](references/slack.md).
 
 - No calls, deletes, leaves, blocks or reports, including through other tools.
-- Tokens go in on stdin only and live in macOS Keychain. Never put them in arguments, files, transcripts
+- Tokens go in on stdin only and live in the macOS Keychain, encrypted for the account on Windows,
+  or in the Linux keyring (else a private file). Without a token, reading the desktop app and KakaoTalk need macOS. Never put them in arguments, files, transcripts
   or logs.

@@ -7,12 +7,15 @@
 // Paths resolve from the current directory; the command runs there through sh -c, in its own process group.
 // Exit 0: every mutant killed and every file restored. 1: a survivor or a failed restore. 2: usage or input error
 // (missing or non-unique find, command failing on unmutated code). 130/143: interrupted, after restoring.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+const windows = process.platform === "win32";
+/** Git for Windows brings sh but leaves it off Path; `sh` or `bash` found there can be WSL, a separate Linux system. */
+const SHELL = process.platform === "win32" ? join(spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout?.trim() || "", "../../../bin/sh.exe") : "sh";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const usage = (message) => {
   process.stderr.write(`mutate: ${message}\nusage: node mutate.mjs <mutations.json> --cmd "<test command>" [--timeout <seconds>]\n`);
@@ -68,7 +71,7 @@ let active; // { path, original } while a file holds a mutant
 
 function runCmd(cmd, timeoutSec) {
   return new Promise((done) => {
-    child = spawn("sh", ["-c", cmd], { stdio: "inherit", detached: true });
+    child = spawn(SHELL, ["-c", cmd], { stdio: "inherit", detached: !windows });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -89,6 +92,10 @@ function runCmd(cmd, timeoutSec) {
 
 function killGroup() {
   if (!child?.pid) return;
+  if (windows) {
+    spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" });
+    return;
+  }
   try {
     process.kill(-child.pid, "SIGKILL");
   } catch {

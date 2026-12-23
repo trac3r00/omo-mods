@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
+
+// slop-ok: this skill drives macOS apps and never runs on Windows
+const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 
 const run = promisify(execFile);
 const helper = fileURLToPath(new URL("../scripts/finder.py", import.meta.url));

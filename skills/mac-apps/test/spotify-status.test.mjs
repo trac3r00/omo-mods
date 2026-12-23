@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
+
+// slop-ok: this skill drives macOS apps and never runs on Windows
+const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 
 const run = promisify(execFile);
 const helper = process.env.SPOTIFY_HELPER ?? fileURLToPath(new URL("../scripts/spotify.py", import.meta.url));

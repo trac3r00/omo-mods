@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { assertDispatchable, remoteOmo, remoteSrcDir, sshTarget } from "./config.js";
 import { runnerPolicy } from "./policy.js";
 import { ssh } from "./remote.js";
@@ -60,7 +60,7 @@ export async function prepareJob(dataDir, repo, runner, exec, input, log) {
 const blockedMcps = { mcpServers: { _ast_grep: { enabled: false }, context7: { enabled: false }, grep_app: { enabled: false } } };
 async function jobCommand(job, runner, input) {
     const { runnerSetup, runnerArgs } = await runnerPolicy();
-    const root = resolve(job.remoteDir, "../..");
+    const root = posix.resolve(job.remoteDir, "../..");
     const args = "prompt" in input ? `--print ${quote(`Assigned job:\n${input.prompt}`)} </dev/null` : `--rebind ${quote(`${root}/migrate/${basename(input.sessionFile)}`)}`;
     return `set -euo pipefail
 umask 077
@@ -89,7 +89,7 @@ const outputs = ["changes.patch", "new-commits.txt", "untracked.tgz", "state.tgz
 export function readJob(dataDir, id) {
     const job = JSON.parse(readFileSync(join(jobDirectory(dataDir, id), "job.json"), "utf8"));
     if (job.jobId !== id || job.name !== basename(job.cwd) || !job.remoteDir.endsWith(`/.omo-jobs/${id}/work/${job.name}`) ||
-        !job.remoteDir.startsWith("/") || resolve(job.remoteDir) !== job.remoteDir || !/^[a-f0-9]{40,64}$/.test(job.head)) {
+        !job.remoteDir.startsWith("/") || posix.resolve(job.remoteDir) !== job.remoteDir || !/^[a-f0-9]{40,64}$/.test(job.head)) {
         throw new Error("Invalid runner job receipt");
     }
     return job;
@@ -102,7 +102,7 @@ export async function collectJob(dataDir, runner, repo, id, exec) {
         throw new Error("Job does not match host or repository");
     const local = jobDirectory(dataDir, id);
     const result = join(local, "result");
-    const root = resolve(job.remoteDir, "../..");
+    const root = posix.resolve(job.remoteDir, "../..");
     const handoff = `"$HOME/.omo/agent/runner-handoffs/${id}.json"`;
     const ended = await must(ssh(runner, `cat ${handoff}`, exec), "job not confirmed ended");
     const record = JSON.parse(ended);

@@ -70,7 +70,7 @@ function claude(account: string, tier: AccountUsage["tier"] = "included", extra:
 test("API accounts prefer stored keys, scrub email labels and resolve refreshed OAuth tokens", async () => {
 	const h = pool({ accounts: [{ name: "default", key: "first" }, { name: "login-2", displayName: "person@example.com", key: "second" }] });
 	expect(await h.adapter.apiAccounts("anthropic")).toEqual([{ name: "default", label: "default", key: "first" }, { name: "login-2", label: "login-2", key: "second" }]);
-	expect(await pool({ key: "gateway" }).adapter.apiAccounts("opengateway")).toEqual([{ name: "default", label: "default", key: "gateway" }]);
+	expect(await pool({ key: "gateway" }).adapter.apiAccounts("vercel-ai-gateway")).toEqual([{ name: "default", label: "default", key: "gateway" }]);
 	expect(await pool({}).adapter.apiAccounts("openrouter")).toEqual([{ name: "default", label: "default", key: "registry-key" }]);
 	expect(await h.adapter.oauthToken("cursor")).toBe("fresh-oauth");
 	expect(await h.adapter.token(CODEX, "login-2")).toBe("fresh-login-2");

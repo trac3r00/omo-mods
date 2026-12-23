@@ -1,8 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { RECIPES } from "../src/modules/repair/catalog.ts";
 import { accountRoutingRepairState, recipeVersions, repair, repairStatus, syntaxCheck, type RepairOptions } from "../src/modules/repair/engine.ts";
 import { loadRecipes, REVIEWED_ENGINES } from "../src/modules/repair/index.ts";
@@ -10,6 +11,7 @@ import { applyHotfix, classify, ensureHotfixes, forTargets, HOTFIXES, hotfixStat
 import { trimAutoRepairLog } from "../src/modules/repair/auto.ts";
 import type { RepairRecipe } from "../src/modules/repair/types.ts";
 import { tree } from "./repair-fixture.ts";
+import { linkFile } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -105,7 +107,7 @@ test.each(["version", "dependency", "hash", "escape", "symlink", "duplicate", "o
 		if (kind === "symlink") {
 			rmSync(join(f.engineRoot, paths[0]));
 			put(join(f.root, "outside.js"), before);
-			symlinkSync(join(f.root, "outside.js"), join(f.engineRoot, paths[0]));
+			if (!linkFile(join(f.root, "outside.js"), join(f.engineRoot, paths[0]))) return;
 		}
 		if (kind === "duplicate") f.recipes = [{ ...recipe, files: [file, file] }];
 		if (kind === "output") f.recipes = [{ ...recipe, files: [{ ...file, afterSha256: sha("wrong") }] }];
@@ -388,9 +390,9 @@ test("a monitor state dir removed by a racing rm no longer fails kill_bash, whil
 
 test("hotfix CLI validates engine identity and flag positions before inspecting or writing", () => {
 	const f = fixture();
-	const cli = new URL("../bin/omo-mods.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../bin/omo-mods.ts", import.meta.url));
 	const run = (...args: string[]) => Bun.spawnSync([process.execPath, cli, "hotfix", ...args], {
-		env: { ...process.env, HOME: f.root, OMO_CODING_AGENT_DIR: join(f.root, "agent") },
+		env: { ...process.env, HOME: f.root, USERPROFILE: f.root, OMO_CODING_AGENT_DIR: join(f.root, "agent") },
 	});
 	const engine = ["--engine-root", f.engineRoot];
 	for (const args of [["--json", ...engine], [...engine, "--json"]]) {
@@ -599,8 +601,22 @@ test("hardlinked package.json manifests (Linux bun global installs) are accepted
 	linkSync(manifestPath, cacheCopy);
 	expect(repairStatus(f).state).toBe("pristine");
 	rmSync(manifestPath);
-	symlinkSync(cacheCopy, manifestPath);
-	expect(repairStatus(f).state).toBe("unsupported");
+	if (linkFile(cacheCopy, manifestPath)) expect(repairStatus(f).state).toBe("unsupported");
+});
+
+test("engine files hard-linked to Bun's cache are repaired and reverted without changing the cache", async () => {
+	const f = fixture();
+	const cached = paths.slice(0, 2).map((path, index) => {
+		const copy = join(f.root, `cache-${index}.js`);
+		linkSync(join(f.engineRoot, path), copy);
+		return copy;
+	});
+	expect(repairStatus(f).state).toBe("pristine");
+	expect((await repair("apply", f)).state).toBe("patched");
+	expect(readFileSync(join(f.engineRoot, paths[0]), "utf8")).toBe(after);
+	expect(cached.map((copy) => readFileSync(copy, "utf8"))).toEqual(cached.map(() => before));
+	expect((await repair("revert", f)).state).toBe("pristine");
+	expect(readFileSync(join(f.engineRoot, paths[0]), "utf8")).toBe(before);
 });
 
 test("forTargets reports stale instead of applied when only an older snapshot is patched", async () => {
@@ -618,4 +634,29 @@ test("forTargets reports stale instead of applied when only an older snapshot is
 	expect(status.state).toBe("stale");
 	expect(status.detail).toContain("install=not-applicable");
 	expect(status.detail).toContain("old-snapshot=applied");
+});
+
+test("an OmO installed by root still gets its hotfix in the copy this user runs", async () => {
+	const fix = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
+	if (!fix) throw new Error("missing monitor hotfix");
+	const f = fixture();
+	const snapshot = join(f.root, "agent", "runtime", "build");
+	put(join(snapshot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: recipe.engineVersion }));
+	put(join(snapshot, fix.dir, "chunk.js"), `var ${fix.edits[0]!.before}{};\n`);
+	const refusing = async (root: string, hotfix: typeof fix) => {
+		if (root === f.engineRoot) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+		return applyHotfix(root, hotfix, { stateRoot: f.stateRoot });
+	};
+	const status = await forTargets([f.engineRoot, snapshot], fix, refusing);
+	expect(status.state).toBe("applied");
+	expect(status.detail).not.toContain("install=");
+	expect(readFileSync(join(snapshot, fix.dir, "chunk.js"), "utf8")).toContain(fix.edits[0]!.after);
+	await expect(forTargets([f.engineRoot], fix, refusing)).rejects.toThrow("without sudo");
+	writeFileSync(join(snapshot, fix.dir, "chunk.js"), `var ${fix.edits[0]!.before}{};\n`);
+	const partial = await forTargets([f.engineRoot, snapshot], fix, async (root) => {
+		if (root === snapshot) throw Object.assign(new Error("permission denied"), { code: "EPERM" });
+		return hotfixStatus(root, fix);
+	});
+	expect(partial.state).toBe("pending");
+	await expect(forTargets([f.engineRoot, snapshot], fix, async () => { throw new Error("broken"); })).rejects.toThrow("broken");
 });

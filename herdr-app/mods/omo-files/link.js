@@ -1,5 +1,5 @@
 import * as herdr from "herdr";
-import { openFile } from "./media.js";
+import { encoded, openFile, powershell } from "./media.js";
 import { absolute, decodeFilePath, resolvePath } from "./paths.js";
 
 // Use the clicked terminal, never the currently focused one. A runner pane's
@@ -58,8 +58,9 @@ export async function handleLink({ link, source }) {
       if (owner.machine || owner.runner) return external(owner, { url });
     }
     const platform = herdr.window()?.platform;
-    const opener = platform === "windows" ? "explorer.exe" : platform === "linux" ? "xdg-open" : "/usr/bin/open";
-    const result = await herdr.exec(opener, [url], { on: null });
+    const result = platform === "windows"
+      ? await powershell(`$ErrorActionPreference='Stop'; Start-Process -FilePath (${encoded(url)})`)
+      : await herdr.exec(platform === "linux" ? "xdg-open" : "/usr/bin/open", [url], { on: null });
     if (result.code !== 0) throw new Error(result.stderr || `open exited ${result.code}`);
     return "handled";
   }

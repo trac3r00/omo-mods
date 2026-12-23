@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { slashPath } from "../src/shared/paths.ts";
 
 // CONTRIBUTING.md conventions that code can check. Each failure names its fix, so the rule needs no prose copy.
 const ROOT = resolve(import.meta.dir, "..");
 
 const files = (dir: string, pattern: RegExp): string[] =>
-	readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).filter((f) => pattern.test(f)).map((f) => join(dir, f)).sort();
+	readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).filter((f) => pattern.test(slashPath(f))).map((f) => slashPath(join(dir, f))).sort();
 
 const lines = (paths: string[], pattern: RegExp): string[] =>
 	paths.flatMap((path) => readFileSync(join(ROOT, path), "utf8").split("\n").flatMap((line, i) => (pattern.test(line) ? [`${path}:${i + 1}`] : [])));

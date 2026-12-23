@@ -1,11 +1,13 @@
 // Run from the evaluator's workspace. Keep the lock outside the optimizer's write scope.
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 class LockError extends Error {}
+
+const fromHere = path => relative(process.cwd(), path).split(sep).join("/");
 
 function snapshot(paths, lock, checking) {
   const files = new Map();
@@ -16,7 +18,7 @@ function snapshot(paths, lock, checking) {
     if (stat?.isDirectory()) {
       for (const name of readdirSync(path).sort()) visit(join(path, name));
     } else if (stat?.isFile()) {
-      const key = relative(process.cwd(), path);
+      const key = fromHere(path);
       files.set(key, createHash("sha256").update(readFileSync(path)).digest("hex"));
     } else {
       throw new LockError(`Expected a regular file or directory: ${path}`);
@@ -55,7 +57,7 @@ function main([command, ...args]) {
   if (!values.lock) throw new LockError("--lock FILE is required");
   const lock = resolve(values.lock);
   if (command === "freeze" && positionals.length) {
-    const paths = positionals.map(path => relative(process.cwd(), resolve(path)) || ".");
+    const paths = positionals.map(path => fromHere(resolve(path)) || ".");
     const files = snapshot(paths, lock, false);
     if (!files.size) throw new LockError("No evaluation files found");
     const record = { version: 1, paths, files: Object.fromEntries(files) };

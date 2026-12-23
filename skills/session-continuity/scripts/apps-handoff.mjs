@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { createReadStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve as absolute } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve as absolute } from 'node:path';
 import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -23,6 +24,46 @@ export class HandoffError extends Error {
 
 export const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 const shell = (argv) => argv.map(quote).join(' ');
+/** PowerShell reads the typographic quotes as string delimiters too. */
+const powershellQuote = (value) => `'${String(value).replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+
+/** One line for the shell a new terminal starts: PowerShell on Windows, sh elsewhere. */
+export function commandLine(cwd, variables, argv, platform = process.platform) {
+  const entries = Object.entries(variables);
+  if (platform !== 'win32') {
+    const prefix = entries.length ? ['env', ...entries.map(([name, value]) => `${name}=${value}`)] : [];
+    return `cd ${quote(cwd)} && ${shell([...prefix, ...argv])}`;
+  }
+  return [`Set-Location -LiteralPath ${powershellQuote(cwd)} -ErrorAction Stop`,
+    ...entries.map(([name, value]) => `$env:${name} = ${powershellQuote(value)}`),
+    `& ${argv.map(powershellQuote).join(' ')}`].join('; ');
+}
+
+const TERMINALS = [['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'],
+  ['xfce4-terminal', '-x'], ['kitty'], ['alacritty', '-e'], ['wezterm', 'start', '--'], ['foot'], ['xterm', '-e']];
+
+/** The program that opens a new terminal window running `command`; null where this computer has none. */
+export function terminalWindow(command, platform = process.platform, env = process.env) {
+  if (platform === 'darwin') {
+    return ['osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
+      '-e', 'do script (item 1 of argv)', '-e', 'activate', '-e', 'end tell', '-e', 'end run', command]];
+  }
+  if (platform === 'win32') {
+    const encoded = Buffer.from(command, 'utf16le').toString('base64');
+    return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `Start-Process powershell.exe -ArgumentList '-NoExit','-EncodedCommand','${encoded}'`]];
+  }
+  if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return null;
+  const found = TERMINALS.find(([name]) => (env.PATH ?? '').split(delimiter)
+    .some(dir => dir && existsSync(join(dir, name))));
+  return found ? ['setsid', ['-f', ...found, 'sh', '-c', `${command}; exec "\${SHELL:-sh}"`]] : null;
+}
+
+function desktopSettings(env, platform = process.platform) {
+  if (platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
+  if (platform === 'win32') return env.APPDATA || join(homedir(), 'AppData', 'Roaming');
+  return env.XDG_CONFIG_HOME || join(homedir(), '.config');
+}
 
 async function optionalJSON(path) {
   try {
@@ -35,8 +76,7 @@ async function optionalJSON(path) {
 
 async function desktopHome(env) {
   if (env.OMO_DESKTOP_HOME) return absolute(env.OMO_DESKTOP_HOME);
-  const pointer = await optionalJSON(join(homedir(), 'Library', 'Application Support',
-    'omo-desktop', 'omo-data-home.json'));
+  const pointer = await optionalJSON(join(desktopSettings(env), 'omo-desktop', 'omo-data-home.json'));
   if (pointer && (typeof pointer.path !== 'string' || !isAbsolute(pointer.path))) {
     throw new HandoffError('invalid_data_home_pointer', 5);
   }
@@ -45,7 +85,8 @@ async function desktopHome(env) {
 
 async function run(file, args) {
   try {
-    return (await exec(file, args, { timeout: 15000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+    const npmBatchFile = process.platform === 'win32' && file === 'omo';
+    return (await exec(file, args, { timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, shell: npmBatchFile })).stdout;
   } catch {
     // Child stderr can contain private session data. Do not echo it.
     throw new HandoffError('command_failed', 5, { executable: file, args: args.slice(0, 3) });
@@ -149,7 +190,7 @@ export async function resolveThread(prefix, { env = process.env, execute = run,
     row.session_path ?? row.session_file).filter(Boolean))];
   if (activePaths.length > 1) throw new HandoffError('conflicting_live_paths', 5);
   const selected = activePaths.length
-    ? files.find(file => file.path === activePaths[0])
+    ? files.find(file => absolute(file.path) === absolute(activePaths[0]))
     : files.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))[0];
   if (!selected) throw new HandoffError('live_path_not_desktop_transcript', 5);
   const data = await transcript(selected.path);
@@ -180,13 +221,12 @@ export async function resolveThread(prefix, { env = process.env, execute = run,
   const goal = storedGoal?.goal;
   const settings = await optionalJSON(join(homedir(), '.omo', 'agent', 'settings.json'));
   const argv = strategy === 'adopt'
-    ? ['env', `OMO_CODING_AGENT_SESSION_DIR=${sessionDir}`,
-      'omo', 'daemon', 'adopt', id, ...(interrupt ? ['--interrupt'] : []),
+    ? ['omo', 'daemon', 'adopt', id, ...(interrupt ? ['--interrupt'] : []),
       ...(force ? ['--force'] : [])]
     : ['omo', '--session', selected.path, '--session-dir', sessionDir,
       '--permission-preset', 'full-access'];
   const command = strategy === 'already-open' || !cwdExists
-    ? null : `cd ${quote(cwd)} && ${shell(argv)}`;
+    ? null : commandLine(cwd, strategy === 'adopt' ? { OMO_CODING_AGENT_SESSION_DIR: sessionDir } : {}, argv);
   return {
     threadId: id, desktopHome: home, sessionPath: selected.path, sessionDir,
     selection: activePaths.length ? 'live-sessionPath' : 'newest-mtime',
@@ -234,10 +274,9 @@ export async function openThread(id, options = {}) {
     output.paneId = pane;
     await execute('herdr', ['pane', 'run', pane, result.command]);
   } else {
-    // argv avoids AppleScript interpolation; do script without "in" creates a new window.
-    await execute('osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
-      '-e', 'do script (item 1 of argv)', '-e', 'activate', '-e', 'end tell',
-      '-e', 'end run', result.command]);
+    const window = terminalWindow(result.command, process.platform, env);
+    if (!window) throw new HandoffError('no_terminal_app', 4, { resolution: output });
+    await execute(...window);
   }
   return { ...output, dispatched: true };
 }

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useTempDir } from "./tmp.ts";
 
 const temp = useTempDir("formal-lazy-");
-const hook = new URL("../src/modules/intelligence/formal-hook.ts", import.meta.url).pathname;
+const hook = fileURLToPath(new URL("../src/modules/intelligence/formal-hook.ts", import.meta.url));
 const model = "formal/router.tla.ts";
 const manifest = "formal/models.json";
 
@@ -25,9 +26,9 @@ async function loaded(options: {
 		plugin({
 			name: "formal-load-observer",
 			setup(build) {
-				build.onLoad({ filter: /\\/(formal|unified-tla)\\.ts$/ }, ({ path }) => {
+				build.onLoad({ filter: /[\\\\/](formal|unified-tla)\\.ts$/ }, async ({ path }) => {
 					seen.push(path.endsWith("unified-tla.ts") ? "unified-tla" : "formal");
-					return undefined;
+					return { contents: await Bun.file(path).text(), loader: "ts" };
 				});
 			},
 		});

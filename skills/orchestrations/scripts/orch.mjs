@@ -9,7 +9,7 @@
 //   node orch.mjs collect --run <dir> --job <id> [--apply] [--release]
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, loadavg, tmpdir } from "node:os";
+import { cpus, freemem, loadavg, tmpdir, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { canonicalConfig, categoryName, modelConfigPath, runnerConfigPath } from "./config.mjs";
 import { runnerArgs, runnerModel, runnerSetup } from "./runner-policy.mjs";
@@ -354,7 +354,7 @@ function localMetrics() {
     const info = readFileSync("/proc/meminfo", "utf8");
     const kb = (k) => Number(new RegExp(`^${k}:\\s+(\\d+)`, "m").exec(info)?.[1]);
     if (kb("MemTotal")) freePct = Math.round((100 * kb("MemAvailable")) / kb("MemTotal"));
-  }
+  } else freePct = Math.round((100 * freemem()) / totalmem());
   let working = 0;
   const ls = spawnSync("hc", ["ls", "--json"], { encoding: "utf8", timeout: 20000 });
   try { working = (JSON.parse(ls.stdout).terminals ?? []).filter((t) => t.agent === "omo" && t.status === "working" && !String(t.address).includes("/")).length; } catch {}
@@ -404,6 +404,12 @@ async function place(f) {
   console.log(choice.where === "runner" ? `PLACE runner ${choice.runner}` : `PLACE host${choice.note ? ` (${choice.note})` : ""}`);
 }
 
+export function powershellIn(cwd, child) {
+  const quote = (text) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
+  const script = `Set-Location -LiteralPath ${quote(cwd)} -ErrorAction Stop; & ${child.map(quote).join(" ")}; exit $LASTEXITCODE`;
+  return ["powershell.exe", "-NoLogo", "-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+}
+
 function launch(f) {
   if (!f.run) fail(2, "--run is required");
   if (!JOB_ID.test(f.job ?? "")) fail(2, "job id must be 1-32 of a-z 0-9 - and start with a letter or digit");
@@ -421,7 +427,7 @@ function launch(f) {
   // The working directory and the task travel as separate argv entries, never through a shell string.
   // No --name: Herdr shows a session's name as its space's name, which would rename the orchestrator's space.
   const child = ["omo", "--model", model, `@${brief}`, childTask(report)];
-  const argv = ["/bin/sh", "-c", 'cd "$0" && exec "$@"', cwd, ...child];
+  const argv = process.platform === "win32" ? powershellIn(cwd, child) : ["/bin/sh", "-c", 'cd "$0" && exec "$@"', cwd, ...child];
   const known = f.where === "tab" ? f.space : f.pane;
   const place = known || f["dry-run"] ? { pane: f.pane ?? "<own pane>", space: f.space ?? "<own space>" } : ownPlace();
   let call;

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { repairRecipeCheck, testTotals } from "../scripts/compat.ts";
 import { candidateArguments, ciCandidateStatus, recipeReviewed, runPreflight, treeVersions } from "../scripts/preflight.ts";
 import { newestVersion } from "../scripts/omo-versions.mjs";
@@ -47,7 +47,7 @@ test.each(["account-routing", "account-management"] as const)("qualification dis
 const base = "a".repeat(40);
 test("candidate arguments parse explicit paths and reject ambiguous options", () => {
 	expect(candidateArguments(["--candidate", "/fixture", "--base", base, "--json", "--plan"])).toEqual({
-		candidate: "/fixture", base, engineRoot: "/fixture/.host/senpi", json: true, plan: true,
+		candidate: resolve("/fixture"), base, engineRoot: resolve("/fixture/.host/senpi"), json: true, plan: true,
 	});
 	for (const args of [
 		["--candidate", ".", "--base", "not-sha"],

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Herdr, Herdr as HerdrClient } from "../../shared/herdr.ts";
+import { onOmoRuntime } from "../../shared/paths.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { closeAgentPanes } from "./agents.ts";
 import { dashboardDir, readOwner } from "./config.ts";
@@ -30,7 +31,7 @@ export async function closeSessionPanes(herdr: Herdr, dataDir: string): Promise<
 export function isSessionPaneView(argv: readonly string[], ownerPane: string): boolean {
 	const owner = argv.indexOf("--owner");
 	const dashboard = argv.indexOf("dashboard");
-	return dashboard >= 0 && argv[dashboard + 1] === "agent" && owner >= 0 && argv[owner + 1] === ownerPane && argv.some((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
+	return dashboard >= 0 && argv[dashboard + 1] === "agent" && owner >= 0 && argv[owner + 1] === ownerPane && argv.some((part) => /(^|[\\/])omo-mods\.(ts|js)$/.test(part));
 }
 
 export interface RestartDeps {
@@ -71,7 +72,7 @@ function newestMtime(dir: string): number {
 
 /** The view's code is `bin/omo-mods.ts` beside `src/` (a checkout) or `dist/bin/omo-mods.js` beside `dist/src/`. */
 function viewCodeChangedAt(argv: readonly string[]): number | undefined {
-	const entry = argv.find((part) => /(^|\/)omo-mods\.(ts|js)$/.test(part));
+	const entry = argv.find((part) => /(^|[\\/])omo-mods\.(ts|js)$/.test(part));
 	if (!entry) return undefined;
 	const root = dirname(dirname(entry));
 	try {
@@ -111,7 +112,7 @@ export async function restartSessionPanes(herdr: Herdr, deps: RestartDeps = {}):
 			kill(view.pid);
 			for (let i = 0; i < 60 && alive(view.pid); i++) await wait(50);
 			if (alive(view.pid)) throw new Error(`the pane view in ${paneId} did not stop`);
-			await herdr.relaunch(paneId, view.argv);
+			await herdr.relaunch(paneId, onOmoRuntime(view.argv));
 			return true;
 		}),
 	);

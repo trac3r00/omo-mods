@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { secretStore } from "../scripts/secret-store.mjs";
+import { clipboard } from "../scripts/vw.mjs";
+
+const MAC = process.platform === "darwin";
+const WINDOWS = process.platform === "win32";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/vw.mjs", import.meta.url));
 // Fake secrets are made per run so no literal credential sits in the source; the non-ASCII part covers the Keychain encoding.
@@ -71,60 +76,63 @@ const FAKE_SECURITY = [
 
 const stored = (value) => "vw1:" + Buffer.from(value, "utf8").toString("base64");
 
-function fixture(t, { state = "loggedin", keychain = true } = {}) {
+async function fixture(t, { state = "loggedin", keychain = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "vw-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "bw"), FAKE_BW, { mode: 0o755 });
+  writeFileSync(join(dir, "bw.js"), FAKE_BW);
   writeFileSync(join(dir, "security"), FAKE_SECURITY, { mode: 0o755 });
   writeFileSync(join(dir, "items.json"), JSON.stringify(ITEMS));
   writeFileSync(join(dir, "state"), state);
-  if (keychain) writeFileSync(join(dir, "keychain.json"), JSON.stringify({
+  const secrets = secretStore({ service: "omo-vaultwarden", dir: join(dir, "state-dir", "secrets"), ...(WINDOWS ? {} : { run: async () => ({ code: 127, stdout: "", stderr: "" }) }) });
+  if (keychain && !MAC) for (const [name, value] of Object.entries({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, master_password: PASSWORD })) await secrets.set(HOST + "/" + name, value);
+  if (keychain && MAC) writeFileSync(join(dir, "keychain.json"), JSON.stringify({
     ["omo-vaultwarden|" + HOST + "/client_id"]: stored(CLIENT_ID),
     ["omo-vaultwarden|" + HOST + "/client_secret"]: stored(CLIENT_SECRET),
     ["omo-vaultwarden|" + HOST + "/master_password"]: stored(PASSWORD),
   }));
-  const env = { PATH: process.env.PATH, HOME: dir, FAKE_DIR: dir, VW_BW_BIN: join(dir, "bw"), VW_SECURITY_BIN: join(dir, "security"), VW_SESSION_FILE: join(dir, "state-dir", "session") };
+  const withoutKeyring = dir;
+  const system = Object.fromEntries(["SystemRoot", "PATHEXT", "TEMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA"].flatMap((name) => process.env[name] ? [[name, process.env[name]]] : []));
+  const env = { ...system, PATH: process.platform === "linux" ? withoutKeyring : process.env.PATH, HOME: dir, FAKE_DIR: dir, VW_BW_BIN: join(dir, "bw.js"), ...(MAC ? { VW_SECURITY_BIN: join(dir, "security") } : {}), VW_SESSION_FILE: join(dir, "state-dir", "session") };
   const run = (args, extra = {}) => new Promise((resolve) => {
     execFile(process.execPath, [SCRIPT, ...args], { env: { ...env, ...extra } }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
   });
   const json = async (args, extra) => { const r = await run(args, extra); return { ...r, body: JSON.parse(r.stdout) }; };
   const calls = () => readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const expireServerSide = () => { writeFileSync(join(dir, "state"), "unauthenticated"); writeFileSync(join(dir, "current"), ""); };
-  return { dir, env, run, json, calls, expireServerSide, sessionPath: env.VW_SESSION_FILE };
+  return { dir, env, secrets, run, json, calls, expireServerSide, sessionPath: env.VW_SESSION_FILE };
 }
 
 const secretsIn = (text) => [PASSWORD, CLIENT_SECRET, GH_SECRET_1, GH_SECRET_2, ROUTER_SECRET, GIST_SECRET, TOTP_SEED].filter((s) => text.includes(s));
 
 test("a missing bw reports how to install it instead of crashing", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const r = await f.json(["status"], { VW_BW_BIN: join(f.dir, "absent") });
   assert.equal(r.body.status, "bw_missing");
   assert.equal(r.code, 1);
 });
 
 test("status reports self-repair readiness without reading any secret", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const r = await f.json(["status"]);
   assert.deepEqual([r.body.status, r.body.selfHeal, r.body.missing], ["locked", true, []]);
-  const log = readFileSync(join(f.dir, "security.log"), "utf8");
-  assert.ok(!log.includes('"-w"'));
-  const bare = fixture(t, { keychain: false });
+  if (MAC) assert.ok(!readFileSync(join(f.dir, "security.log"), "utf8").includes('"-w"'));
+  const bare = await fixture(t, { keychain: false });
   const b = await bare.json(["status"]);
   assert.deepEqual([b.body.selfHeal, b.body.missing], [false, ["client_id", "client_secret", "master_password"]]);
 });
 
 test("ensure logs a logged-out CLI in with the stored API key and unlocks, secrets never in argv or output", async (t) => {
-  const f = fixture(t, { state: "unauthenticated" });
+  const f = await fixture(t, { state: "unauthenticated" });
   const r = await f.json(["ensure"]);
   assert.deepEqual([r.body.status, r.body.recovered], ["unlocked", "login+unlock"]);
   assert.deepEqual(secretsIn(r.stdout + JSON.stringify(f.calls())), []);
-  assert.equal(statSync(f.sessionPath).mode & 0o777, 0o600);
+  if (!WINDOWS) assert.equal(statSync(f.sessionPath).mode & 0o777, 0o600);
   assert.equal(readFileSync(f.sessionPath, "utf8").trim(), "session-1");
   assert.equal((await f.json(["status"])).body.status, "unlocked");
 });
 
 test("ensure on an unlocked vault changes nothing", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.json(["ensure"]);
   const before = f.calls().length;
   assert.equal((await f.json(["ensure"])).body.recovered, "none");
@@ -132,7 +140,7 @@ test("ensure on an unlocked vault changes nothing", async (t) => {
 });
 
 test("a vault command repairs a session the server ended and still answers", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.json(["ensure"]);
   f.expireServerSide();
   const r = await f.run(["get", "Router", "--field", "username"]);
@@ -141,14 +149,14 @@ test("a vault command repairs a session the server ended and still answers", asy
 });
 
 test("parallel callers on a locked vault share one unlock, and all succeed", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const results = await Promise.all([1, 2, 3, 4, 5, 6].map(() => f.run(["get", "Router", "--field", "username"])));
   assert.deepEqual(results.map((r) => r.stdout), Array(6).fill("admin\n"));
   assert.equal(f.calls().filter((c) => c[0] === "unlock").length, 1);
 });
 
 test("a lock left by a dead process does not block", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   mkdirSync(join(f.dir, "state-dir"), { recursive: true });
   writeFileSync(f.sessionPath + ".lock", "999999");
   assert.equal((await f.json(["ensure"])).body.status, "unlocked");
@@ -156,7 +164,7 @@ test("a lock left by a dead process does not block", async (t) => {
 });
 
 test("an empty lock left by a holder that crashed before writing its pid does not block", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   mkdirSync(join(f.dir, "state-dir"), { recursive: true });
   const lock = f.sessionPath + ".lock";
   writeFileSync(lock, "");
@@ -167,59 +175,61 @@ test("an empty lock left by a holder that crashed before writing its pid does no
 });
 
 test("unexpected bw status output is a bw_error, not a crash", async (t) => {
-  const f = fixture(t);
-  writeFileSync(join(f.dir, "bw-odd"), "#!/usr/bin/env node\nprocess.stdout.write('? Master password: [input is hidden]');\n", { mode: 0o755 });
-  const r = await f.json(["status"], { VW_BW_BIN: join(f.dir, "bw-odd") });
+  const f = await fixture(t);
+  writeFileSync(join(f.dir, "bw-odd.js"), "process.stdout.write('? Master password: [input is hidden]');\n");
+  const r = await f.json(["status"], { VW_BW_BIN: join(f.dir, "bw-odd.js") });
   assert.deepEqual([r.body.status, r.code], ["bw_error", 1]);
 });
 
 test("without stored secrets, ensure hands setup to the user and never prompts", async (t) => {
-  const f = fixture(t, { keychain: false });
+  const f = await fixture(t, { keychain: false });
   const r = await f.json(["ensure"]);
   assert.equal(r.body.status, "needs_user");
   assert.equal(r.code, 3);
   assert.match(r.body.command, /vw\.mjs" setup$/);
-  const out = fixture(t, { state: "unauthenticated", keychain: false });
+  const out = await fixture(t, { state: "unauthenticated", keychain: false });
   assert.equal((await out.json(["ensure"])).body.status, "needs_user");
 });
 
 test("environment credentials work without the Keychain", async (t) => {
-  const f = fixture(t, { state: "unauthenticated", keychain: false });
+  const f = await fixture(t, { state: "unauthenticated", keychain: false });
   const r = await f.json(["ensure"], { BW_CLIENTID: CLIENT_ID, BW_CLIENTSECRET: CLIENT_SECRET, BW_PASSWORD: PASSWORD });
   assert.equal(r.body.recovered, "login+unlock");
 });
 
 test("a wrong stored password fails cleanly and leaves no session", async (t) => {
-  const f = fixture(t, { keychain: false });
+  const f = await fixture(t, { keychain: false });
   const r = await f.json(["ensure"], { BW_PASSWORD: randomUUID() });
   assert.equal(r.body.status, "unlock_failed");
   assert.equal(existsSync(f.sessionPath), false);
 });
 
-test("a Keychain item not written by setup is reported, not used", async (t) => {
-  const f = fixture(t);
+test("a Keychain item not written by setup is reported, not used", { skip: !MAC && "Keychain items exist only on macOS" }, async (t) => {
+  const f = await fixture(t);
   const kc = JSON.parse(readFileSync(join(f.dir, "keychain.json"), "utf8"));
   kc["omo-vaultwarden|" + HOST + "/master_password"] = "70c3a4";
   writeFileSync(join(f.dir, "keychain.json"), JSON.stringify(kc));
   assert.equal((await f.json(["ensure"])).body.status, "keychain_error");
 });
 
-test("a session file others can read is ignored", async (t) => {
-  const f = fixture(t, { keychain: false });
+test("a session file others can read is ignored", { skip: WINDOWS && "Windows files have no mode bits" }, async (t) => {
+  const f = await fixture(t, { keychain: false });
   await f.json(["ensure"], { BW_PASSWORD: PASSWORD });
   chmodSync(f.sessionPath, 0o644);
   assert.equal((await f.json(["status"])).body.status, "locked");
+  await f.json(["ensure"], { BW_PASSWORD: PASSWORD });
+  assert.equal(statSync(f.sessionPath).mode & 0o777, 0o600);
 });
 
 test("search lists logins only, without any secret", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const r = await f.json(["search", "github"]);
   assert.deepEqual(r.body.items.map((i) => i.name), ["GitHub", "GitHub work"]);
   assert.deepEqual(secretsIn(r.stdout), []);
 });
 
 test("get prefers an exact name, reports ambiguity, and hides secrets by default", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const exact = await f.json(["get", "GitHub"]);
   assert.deepEqual([exact.body.username, exact.body.password, exact.body.totp], ["me@example.com", "<hidden>", "<hidden>"]);
   assert.deepEqual(secretsIn(exact.stdout), []);
@@ -229,7 +239,7 @@ test("get prefers an exact name, reports ambiguity, and hides secrets by default
 });
 
 test("secret fields print only with --reveal", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   assert.equal((await f.json(["get", "GitHub", "--field", "password"])).body.status, "hidden");
   assert.equal((await f.run(["get", "GitHub", "--field", "password", "--reveal"])).stdout, GH_SECRET_1 + "\n");
   assert.equal((await f.run(["get", "GitHub", "--field", "totp", "--reveal"])).stdout, "123456\n");
@@ -237,7 +247,7 @@ test("secret fields print only with --reveal", async (t) => {
 });
 
 test("a login is refused for a site its saved URIs do not cover", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const r = await f.json(["get", "11111111-1111-4111-8111-111111111111", "--url", "https://github.com.evil.test/login"]);
   assert.equal(r.body.status, "uri_mismatch");
   assert.deepEqual(secretsIn(r.stdout), []);
@@ -246,7 +256,7 @@ test("a login is refused for a site its saved URIs do not cover", async (t) => {
 });
 
 test("a login saved for a subdomain is not handed to its parent domain", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const parent = await f.json(["get", "55555555-5555-4555-8555-555555555555", "--url", "https://github.com/login"]);
   assert.equal(parent.body.status, "uri_mismatch");
   assert.deepEqual(secretsIn(parent.stdout), []);
@@ -255,7 +265,7 @@ test("a login saved for a subdomain is not handed to its parent domain", async (
 });
 
 test("getLogin returns the secrets in-process for direct form filling", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const saved = { ...process.env };
   t.after(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
   Object.assign(process.env, f.env);
@@ -265,11 +275,34 @@ test("getLogin returns the secrets in-process for direct form filling", async (t
 });
 
 test("lock removes the session, and forget removes the stored secrets", async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.json(["ensure"]);
   assert.equal((await f.json(["lock"])).body.status, "locked");
   assert.equal(existsSync(f.sessionPath), false);
   assert.equal((await f.json(["forget"])).body.status, "forgotten");
-  assert.deepEqual(JSON.parse(readFileSync(join(f.dir, "keychain.json"), "utf8")), {});
+  if (MAC) assert.deepEqual(JSON.parse(readFileSync(join(f.dir, "keychain.json"), "utf8")), {});
+  else assert.equal(await f.secrets.has(HOST + "/master_password"), false);
   assert.equal((await f.json(["ensure"])).body.status, "needs_user");
+});
+
+test("a stored secret that cannot be decrypted is reported, not treated as missing", { skip: !WINDOWS && "only Windows encrypts the file itself" }, async (t) => {
+  const f = await fixture(t);
+  const folder = join(f.dir, "state-dir", "secrets");
+  for (const name of readdirSync(folder)) writeFileSync(join(folder, name), Buffer.from("not encrypted here").toString("base64"));
+  assert.equal((await f.json(["ensure"])).body.status, "keychain_error");
+});
+
+test("the clipboard tool fits the desktop: Wayland, X11, WSL, or none", { skip: WINDOWS && "these are Linux desktops" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "vw-clip-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const add = (name) => writeFileSync(join(dir, name), "", { mode: 0o755 });
+  assert.equal(clipboard("linux", { PATH: dir, DISPLAY: ":0" }), undefined);
+  add("powershell.exe");
+  assert.equal(clipboard("linux", { PATH: dir }), undefined);
+  assert.equal(clipboard("linux", { PATH: dir, WSL_DISTRO_NAME: "Ubuntu" }).copy[0], "powershell.exe");
+  add("wl-copy");
+  add("xclip");
+  assert.equal(clipboard("linux", { PATH: dir, DISPLAY: ":0" }).copy[0], "xclip");
+  assert.equal(clipboard("linux", { PATH: dir, DISPLAY: ":0", WAYLAND_DISPLAY: "w" }).copy[0], "wl-copy");
+  assert.equal(clipboard("linux", { PATH: dir }), undefined);
 });

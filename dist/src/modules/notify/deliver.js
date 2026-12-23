@@ -25,7 +25,6 @@ const TAGS = {
     incident: "warning",
     cap: "moneybag",
     backlog: "calendar",
-    window: "chart_with_upwards_trend",
     switch: "arrows_counterclockwise",
     test: "bell",
 };
@@ -52,7 +51,8 @@ export async function sendPushover(target, alert, fetchImpl = fetch) {
 }
 export function runHook(command, alert, timeoutMs = 15_000) {
     return new Promise((resolve, reject) => {
-        const child = spawn("sh", ["-c", command], {
+        const child = spawn(command, {
+            shell: true,
             stdio: "ignore",
             env: {
                 ...process.env,

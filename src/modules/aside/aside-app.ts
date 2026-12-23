@@ -1,8 +1,9 @@
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
+import { commandOnPath } from "../../shared/paths.ts";
 
 export const PROVIDER_ID = "omo";
 
@@ -16,14 +17,8 @@ export function asideAccountDir(account = 0): string {
 }
 
 export function asideBin(): string | undefined {
-	const candidates = [process.env.ASIDE_BIN, join(homedir(), ".local", "bin", "aside")].filter((c): c is string => !!c);
-	const found = candidates.find((c) => existsSync(c));
-	if (found) return found;
-	try {
-		return execFileSync("which", ["aside"], { encoding: "utf8" }).trim() || undefined;
-	} catch {
-		return undefined;
-	}
+	const candidates = [process.env.ASIDE_BIN, join(homedir(), ".local", "bin", process.platform === "win32" ? "aside.exe" : "aside")].filter((c): c is string => !!c);
+	return candidates.find((c) => existsSync(c)) ?? commandOnPath("aside");
 }
 
 export interface ServedModel {
@@ -67,10 +62,13 @@ export class AsideRepl {
 	private constructor(bin: string) {
 		this.child = spawn(bin, ["mcp"], { stdio: ["pipe", "pipe", "ignore"] });
 		this.child.stdout?.setEncoding("utf8").on("data", (chunk: string) => this.read(chunk));
-		this.child.on("exit", (code) => {
-			for (const call of this.pending.values()) call.reject(new Error(`aside mcp exited (${code})`));
+		const end = (reason: string): void => {
+			for (const call of this.pending.values()) call.reject(new Error(reason));
 			this.pending.clear();
-		});
+		};
+		this.child.on("exit", (code) => end(`aside mcp exited (${code})`));
+		this.child.on("error", (error) => end(`aside mcp did not start: ${error.message}`));
+		this.child.stdin?.on("error", (error) => end(`aside mcp closed its input: ${error.message}`));
 	}
 
 	static async open(bin = asideBin()): Promise<AsideRepl> {
@@ -204,6 +202,10 @@ export async function asideMcpServer(repl: AsideRepl, name: string): Promise<unk
 	return JSON.parse(printed.trim().split("\n").at(-1) ?? "null");
 }
 
+const START_ASIDE = "Get-StartApps -Name Aside | Select-Object -First 1 | ForEach-Object { Start-Process \"shell:AppsFolder\\$($_.AppID)\" }";
+
+/** Aside runs on macOS and Windows. */
 export function bringAsideForward(): void {
-	execFile("open", ["-a", "Aside"], () => undefined);
+	if (process.platform === "win32") execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", START_ASIDE], { windowsHide: true }, () => undefined);
+	else if (process.platform === "darwin") execFile("open", ["-a", "Aside"], () => undefined);
 }

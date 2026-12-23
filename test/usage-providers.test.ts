@@ -4,7 +4,6 @@ import { parseWhamUsage, whamHeaders, windowKindForSeconds } from "../src/module
 import { parseCursorUsage, readCursorUsage } from "../src/modules/usage/providers/cursor.ts";
 import { parseOpenAiCosts, readOpenAiUsage } from "../src/modules/usage/providers/openai.ts";
 import { parseOpenCodeGo, parseOpenRouter, parseVercelCredits } from "../src/modules/usage/providers/api-credits.ts";
-import { parseOpenGatewayBilling } from "../src/modules/usage/providers/opengateway.ts";
 
 const NOW = Date.UTC(2026, 9, 25, 3);
 const RESET = { id: "weekly", label: "Free reset", resets_left: 1, resets_total: 2, usable_now: true, paused: false, clears: ["seven_day"], ends_at: "2026-12-01T04:59:00Z" };
@@ -146,11 +145,4 @@ test.each([200, 401, 403])("OpenAI reader distinguishes auth failure from unavai
 		expect(result.spend).toEqual(status === 200 ? { daily: 0, monthly: 0, currency: "USD" } : undefined);
 		expect(Boolean(result.error)).toBe(status !== 200);
 	}
-});
-
-test.each([["Current balance $1,234.56", 1234.56], ["Current balance$0.00", 0], ["Current balance -$0.04", -0.04], ["Current balance$-0.04", -0.04]] as const)("Billing reads only its labeled balance: %s", (balanceText, balance) => {
-	expect(parseOpenGatewayBilling({ balanceText })).toMatchObject({ credits: { balance, usable: balance > 0 }, tier: balance > 0 ? "included" : "exhausted" });
-});
-test("Billing login and malformed markup never invent a zero balance", () => {
-	for (const input of [{ loginRequired: true }, { balanceText: "$10 $30" }, { balanceText: "Current balance Loading..." }]) expect(() => parseOpenGatewayBilling(input)).toThrow();
 });

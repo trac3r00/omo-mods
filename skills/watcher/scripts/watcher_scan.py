@@ -3,10 +3,11 @@
 
 Read-only: it never stops, prompts, or edits a session. Output is one JSON
 document with --json, else a human table. Test seams are environment variables
-so the same code path runs in fixtures and on a real Mac/Linux host:
+so the same code path runs in fixtures and on a real Mac, Linux or Windows host:
 
   WATCHER_SESSIONS_ROOT   session store root (default: <agent dir>/sessions)
   WATCHER_PS_FIXTURE      file with "pid ppid etimes command" lines instead of ps
+  WATCHER_CIM_FIXTURE     file with Win32_Process JSON, read the way Windows is
   WATCHER_CWD_FIXTURE     JSON object {pid: cwd} instead of lsof//proc
   WATCHER_HERDR_JSON      file with `herdr agent list --json` output
   WATCHER_RUNNERS_JSON    file with `omo-mods runner status --json` output
@@ -23,6 +24,7 @@ import argparse
 import datetime
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -30,6 +32,66 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+WINDOWS = sys.platform == "win32"
+CIM_QUERY = (
+    "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+    "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process|ForEach-Object{@{"
+    "ProcessId=$_.ProcessId;ParentProcessId=$_.ParentProcessId;Name=$_.Name;CommandLine=$_.CommandLine;"
+    "CreationDate=if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')}}})"
+)
+CIM_ARGV = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", CIM_QUERY]
+VALUE_FLAGS = {"-r", "--require", "--import", "--loader", "--experimental-loader", "--preload", "--cwd"}
+
+
+def program_name(name: str, arguments: str) -> str:
+    """What a Windows process runs: its executable, or the script or package node/bun was given."""
+    stem = name.lower().removesuffix(".exe")
+    if stem not in ("node", "bun"):
+        return stem
+    tokens = iter(quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', arguments))
+    for token in tokens:
+        if token in VALUE_FLAGS:
+            next(tokens, None)
+        elif not token.startswith("-") and not (stem == "bun" and token in ("run", "x")):
+            script = token.replace("\\", "/")
+            leaf = re.sub(r"\.[cm]?[jt]s$", "", script.rsplit("/", 1)[-1])
+            packages = re.findall(r"node_modules/((?:@[^/]+/)?[^/]+)", script)
+            return f"{packages[-1]} {leaf}" if packages else leaf
+    return stem
+
+
+def elapsed_time(created: str | None, now: float) -> str:
+    """Format a CIM creation stamp the way `ps -o etime=` prints an age."""
+    if not created:
+        return "00:00"
+    seconds = max(0, int(now - datetime.datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    clock = f"{hours:02}:{minutes:02}:{seconds:02}" if days or hours else f"{minutes:02}:{seconds:02}"
+    return f"{days}-{clock}" if days else clock
+
+
+def windows_processes(payload: str, now: float) -> list[tuple[str, str, str, str, str]]:
+    """CIM JSON as (pid, ppid, etime, command, program) rows."""
+    try:
+        entries = json.loads(payload.lstrip("\ufeff"))
+    except ValueError:
+        return []
+    rows = []
+    for entry in entries:
+        name = str(entry.get("Name") or "")
+        arguments = re.sub(r'^\s*(?:"[^"]*"|\S+)\s*', "", str(entry.get("CommandLine") or ""))
+        command = f"{name.lower().removesuffix('.exe')} {arguments}".replace("\\", "/").strip()
+        rows.append((
+            str(entry.get("ProcessId")),
+            str(entry.get("ParentProcessId")),
+            elapsed_time(entry.get("CreationDate"), now),
+            command,
+            program_name(name, arguments),
+        ))
+    return rows
 
 OMO_PROCESS = re.compile(
     r"(?:\bomo(?:\.js)?\b|\bomo-ai\b|@code-yeongyu/senpi|senpi/dist/bundle/cli\.js)"
@@ -54,7 +116,8 @@ ERROR_HINTS = re.compile(
 def run(argv: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
     try:
         done = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, check=False
+            argv, capture_output=True, text=True, timeout=timeout, check=False,
+            **({"encoding": "utf-8", "errors": "replace"} if WINDOWS else {}),
         )
         return done.returncode, done.stdout, done.stderr
     except FileNotFoundError:
@@ -72,7 +135,13 @@ def agent_dir() -> Path:
 
 
 def session_key(cwd: str) -> str:
+    if WINDOWS:
+        return "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", cwd)) + "--"
     return "--" + cwd.lstrip("/").replace("/", "-") + "--"
+
+
+def leaf(cwd: str) -> str:
+    return (cwd.replace("\\", "/") if WINDOWS else cwd).rstrip("/").split("/")[-1]
 
 
 def read_head(path: Path, limit: int = 65_536) -> str:
@@ -166,22 +235,30 @@ def parse_session(path: Path) -> dict[str, Any] | None:
     }
 
 
-def ps_lines() -> list[str]:
+def process_table() -> list[tuple[str, str, str, str, str]]:
+    """(pid, ppid, etime, command, program) per process; under `ps` the program is the command line."""
+    now = int(os.environ.get("WATCHER_NOW_MS") or time.time() * 1000) / 1000
+    cim = os.environ.get("WATCHER_CIM_FIXTURE")
+    if cim:
+        return windows_processes(Path(cim).read_text(encoding="utf-8"), now)
     fixture = os.environ.get("WATCHER_PS_FIXTURE")
     if fixture:
-        return Path(fixture).read_text(encoding="utf-8").splitlines()
-    code, out, _ = run(["ps", "-axo", "pid=,ppid=,etime=,command="], timeout=8)
-    return out.splitlines() if code == 0 else []
+        lines = Path(fixture).read_text(encoding="utf-8").splitlines()
+    elif WINDOWS:
+        code, out, _ = run(CIM_ARGV, timeout=30)
+        return windows_processes(out, now) if code == 0 else []
+    else:
+        ps = ["ps", "-axo"] if sys.platform == "darwin" else ["ps", "-ww", "-eo"]
+        code, out, _ = run([*ps, "pid=,ppid=,etime=,command="], timeout=8)
+        lines = out.splitlines() if code == 0 else []
+    split = (line.strip().split(None, 3) for line in lines)
+    return [(*parts, parts[3]) for parts in split if len(parts) == 4]
 
 
-def process_rows(lines: list[str]) -> list[dict[str, Any]]:
+def process_rows(table: list[tuple[str, str, str, str, str]]) -> list[dict[str, Any]]:
     rows = []
-    for line in lines:
-        parts = line.strip().split(None, 3)
-        if len(parts) < 4:
-            continue
-        pid, ppid, etimes, command = parts
-        if not pid.isdigit() or not OMO_PROCESS.search(command) or NOT_A_SESSION.search(command):
+    for pid, ppid, etimes, command, program in table:
+        if not pid.isdigit() or not OMO_PROCESS.search(program) or NOT_A_SESSION.search(command):
             continue
         rows.append(
             {
@@ -212,6 +289,8 @@ def cwd_map(pids: list[int]) -> dict[int, str]:
             return {}
     if not pids:
         return {}
+    if WINDOWS:
+        return {pid: cwd for pid in pids if (cwd := windows_cwd(pid))}
     found: dict[int, str] = {}
     proc = Path("/proc")
     if proc.is_dir():
@@ -231,6 +310,47 @@ def cwd_map(pids: list[int]) -> dict[int, str]:
         elif line.startswith("n") and current is not None:
             found[current] = line[1:]
     return found
+
+
+def windows_cwd(pid: int) -> str | None:
+    """CIM has no working directory, so read it from the process's own parameter block (same user, 64-bit)."""
+    import ctypes
+    from ctypes import wintypes
+
+    if ctypes.sizeof(ctypes.c_void_p) != 8:
+        return None
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.ReadProcessMemory.argtypes = [
+        wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+    ]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    handle = kernel32.OpenProcess(0x0410, False, pid)
+    if not handle:
+        return None
+
+    def read(address: int, size: int) -> bytes:
+        buffer = ctypes.create_string_buffer(size)
+        if not kernel32.ReadProcessMemory(handle, address, buffer, size, None):
+            raise OSError("process memory unreadable")
+        return buffer.raw
+
+    def number(address: int, size: int = 8) -> int:
+        return int.from_bytes(read(address, size), "little")
+
+    try:
+        basic = (ctypes.c_void_p * 6)()
+        if query(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic), None) or not basic[1]:
+            return None
+        parameters = number(basic[1] + 0x20)
+        directory = read(number(parameters + 0x40), number(parameters + 0x38, 2)).decode("utf-16-le")
+    except OSError:
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+    return directory if directory.endswith(":\\") else directory.rstrip("\\")
 
 
 def herdr_agents() -> tuple[list[dict[str, Any]], str | None]:
@@ -466,13 +586,14 @@ def scan(stalled_minutes: int, use_herdr: bool, use_runners: bool) -> dict[str, 
     warnings: list[str] = []
     root = Path(os.environ.get("WATCHER_SESSIONS_ROOT") or agent_dir() / "sessions").expanduser()
 
-    processes = process_rows(ps_lines())
+    processes = process_rows(process_table())
     cwds = cwd_map([row["pid"] for row in processes])
     live: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    launcher_chains = WINDOWS or "WATCHER_CIM_FIXTURE" in os.environ
     for row in processes:
         cwd = cwds.get(row["pid"])
-        if not cwd:
+        if not cwd or (launcher_chains and cwds.get(row["ppid"]) == cwd):
             continue
         directory = root / session_key(cwd)
         candidates = sorted(
@@ -593,7 +714,7 @@ def scan(stalled_minutes: int, use_herdr: bool, use_runners: bool) -> dict[str, 
     ]
     return {
         "generatedAt": now_ms,
-        "host": os.uname().nodename,
+        "host": platform.node(),
         "sessionsRoot": str(root),
         "stalledMinutes": stalled_minutes,
         "herdrAgents": agents,
@@ -625,7 +746,7 @@ def human(report: dict[str, Any]) -> str:
     ]
     for session in report["sessions"]:
         where = session.get("runner") or "host"
-        repo = (session.get("cwd") or "?").rstrip("/").split("/")[-1]
+        repo = leaf(session.get("cwd") or "?")
         title = (session.get("title") or "").replace("\n", " ")[:52]
         lines.append(
             f"  {session['state']:<9} {where:<14} {repo:<24} {str(session.get('ageMinutes', 0)):>4}m  "
@@ -640,7 +761,7 @@ def human(report: dict[str, Any]) -> str:
     for agent in report["herdrAttention"]:
         lines.append(
             f"  attention {agent['paneId'] or '?'} {agent['status']} "
-            f"{str(agent.get('cwd') or '').rstrip('/').split('/')[-1]}: {str(agent.get('title') or '')[:70]}"
+            f"{leaf(str(agent.get('cwd') or ''))}: {str(agent.get('title') or '')[:70]}"
             f"{' [CHECK: destructive wording]' if agent.get('criticalHint') else ''}"
         )
     for runner in report["runners"]:
@@ -665,6 +786,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.stalled_minutes < 1:
         parser.error("--stalled-minutes must be >= 1")
+    if WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8")
     report = scan(args.stalled_minutes, not args.no_herdr, not args.no_runners)
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))

@@ -2,8 +2,9 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { isAbsolute, posix } from "node:path";
 import { runnerConfigPath } from "./config.mjs";
+import { SECRET_PATH, SECRET_TEXT } from "./secret-files.mjs";
 
 const UNAVAILABLE = 75;
 const PREFLIGHT_MS = 12000;
@@ -13,8 +14,6 @@ const MIN_AVAILABLE_MB = 2048;
 const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const SAFE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 const UBUNTU = /^Ubuntu(-\d+\.\d+)?$/;
-const SECRET_PATH = /(^|\/)((\.env[^/]*|\.git|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.?secrets?)(\/|$)|(\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)[^/]*|(auth|credentials?|secrets?|tokens?)(\.(json|ya?ml|toml|txt|ini|conf))?|[^/]*\.(pem|key|p12|pfx|jks|keystore|kdbx))$)/i;
-const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\b(AKIA|ASIA)[A-Z0-9]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[A-Za-z0-9_-]{35}/;
 const SSH_OPTIONS = ["-T", "-a", "-x", ...["BatchMode=yes", "StrictHostKeyChecking=yes", "ConnectTimeout=4", "ConnectionAttempts=1", "ServerAliveInterval=15", "ServerAliveCountMax=4", "ClearAllForwardings=yes"].flatMap((o) => ["-o", o])];
 
 class Refusal extends Error {
@@ -164,12 +163,12 @@ async function reserve(runner) {
 }
 
 function readInput(path) {
-  if (!path || isAbsolute(path) || /[\\\p{Cc}]/u.test(path) || normalize(path) !== path || path.split(sep).includes("..")) throw invalid(`--input ${JSON.stringify(path)} must be a plain relative file path`);
+  if (!path || isAbsolute(path) || /[\\\p{Cc}]/u.test(path) || posix.normalize(path) !== path || path.split("/").includes("..")) throw invalid(`--input ${JSON.stringify(path)} must be a plain relative file path`);
   if (SECRET_PATH.test(path)) throw invalid(`--input ${path} looks like a secret; not sent`);
-  const parts = path.split(sep);
+  const parts = path.split("/");
   let fd;
   try {
-    for (let i = 1; i <= parts.length; i++) if (lstatSync(join(...parts.slice(0, i))).isSymbolicLink()) throw invalid(`--input ${path} goes through a symlink`);
+    for (let i = 1; i <= parts.length; i++) if (lstatSync(parts.slice(0, i).join("/")).isSymbolicLink()) throw invalid(`--input ${path} goes through a symlink`);
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile()) throw invalid(`--input ${path} is not a regular file`);

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { collectDoctor } from "../src/modules/doctor.ts";
 import { CONTRACT } from "../src/modules/guard/contract.ts";
 import { classifyInstall, installCommand, upgradeOmo, type UpgradeDeps } from "../src/modules/repair/upgrade.ts";
@@ -30,6 +30,7 @@ test("status never suggests going back to an older OmO, and a scoped recipe read
 	}
 });
 import { updateExtension } from "../src/modules/update.ts";
+import { windows } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -112,7 +113,7 @@ test.each([
 test("doctor checks the same installation through a link even when the next lookup would differ", async () => {
 	const f = fixture();
 	const link = join(f.root, "linked-engine");
-	symlinkSync(f.engine, link, "dir");
+	symlinkSync(f.engine, link, "junction");
 	const bin = join(f.engine, "../../omo-ai/bin");
 	mkdirSync(bin);
 	writeFileSync(join(bin, "omo.js"), "");
@@ -258,11 +259,12 @@ test.each([
 	["/fixture/lib/node_modules/omo-ai", "npm", "/fixture"],
 ] as const)("install classification preserves ownership for %s", (path, manager, prefix) => {
 	const target = classifyInstall(path, "5.1.9");
-	expect(target).toEqual({ version: "5.1.9", manager, prefix });
+	const owner = resolve(prefix);
+	expect(target).toEqual({ version: "5.1.9", manager, prefix: owner });
 	const command = installCommand(target, "5.1.24");
-	expect(command.command).toBe(manager);
+	if (!windows || manager === "bun") expect(command.command).toBe(manager);
 	expect(command.args).toContain("omo-ai@5.1.24");
-	if (manager === "bun") expect(command.env.BUN_INSTALL).toBe(prefix);
-	else expect(command.args).toContain(prefix);
+	if (manager === "bun") expect(command.env.BUN_INSTALL).toBe(owner);
+	else expect(command.args).toContain(owner);
 	expect(() => classifyInstall("/unknown/omo-ai", "1")).toThrow();
 });

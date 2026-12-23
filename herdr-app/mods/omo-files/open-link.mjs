@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
+import { prepareFile, windowsOpen } from "./snapshot.mjs";
 
 /** @typedef {{machine?:string|null, runner?:string, path?:string, line?:number, column?:number, url?:string}} Request */
 /** @typedef {{command:string,args:string[],close:()=>Promise<void>,snapshot?:string,forwarded?:boolean}} Task */
@@ -13,7 +14,13 @@ const destination = /^(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9_][\w.-]*$/;
 const sshOptions = ["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=5", "-oClearAllForwardings=yes",
   "-oControlPath=none", "-oUpdateHostKeys=no", "-oForwardAgent=no", "-oForwardX11=no", "-oPermitLocalCommand=no"];
 const quote = (/** @type {string} */ value) => `'${value.replaceAll("'", "'\\''")}'`;
-const localHc = join(homedir(), ".local", "bin", process.platform === "win32" ? "hc.exe" : "hc");
+/** @param {NodeJS.ProcessEnv} env */
+export function localHcPath(env = process.env, platform = process.platform, home = homedir()) {
+  const name = platform === "win32" ? "hc.exe" : "hc";
+  const places = [join(home, ".local", "bin", name)];
+  if (platform === "win32") places.push(join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Programs", "herdr-core", name));
+  return places.find((path) => existsSync(path)) ?? "hc";
+}
 
 /** @param {string} command @param {string[]} args */
 async function run(command, args) {
@@ -31,7 +38,7 @@ async function run(command, args) {
 export async function transport({ machine, runner }, invoke = run) {
   if (!machine && !runner) throw new Error("Missing remote origin.");
   if ((machine && !/^[\w][\w.-]*$/.test(machine)) || (runner && !destination.test(runner))) throw new Error("Invalid remote origin.");
-  const hc = existsSync(localHc) ? localHc : "hc";
+  const hc = localHcPath();
   /** @type {string[] | null} */
   let targets = [];
   if (machine) {
@@ -55,15 +62,15 @@ export async function transport({ machine, runner }, invoke = run) {
 
 /** @param {string} url */
 function browser(url) {
-  const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "/usr/bin/open" : "xdg-open";
-  return { command, args: [url], close: async () => {} };
+  const [command, args] = process.platform === "win32" ? windowsOpen(url)
+    : [process.platform === "darwin" ? "/usr/bin/open" : "xdg-open", [url]];
+  return { command, args, close: async () => {} };
 }
 
 /** @param {Request} request @param {()=>void} [onActivity] @returns {Promise<Task>} */
 export async function prepare(request, onActivity) {
   if (!request.url) {
     if (!request.path) throw new Error("Missing remote file.");
-    const { prepareFile } = await import("./snapshot.mjs");
     return prepareFile({ path: request.path, line: request.line, column: request.column, ...await transport(request) });
   }
   const url = new URL(request.url);

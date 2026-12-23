@@ -5,16 +5,12 @@ import { accountChoices } from "./account-choices.ts";
 import type { UsageAction } from "./actions.ts";
 import { classifyFailure, compilePattern } from "./classify.ts";
 import { CODEX_PROVIDER, ROUTED_PROVIDERS } from "./pool.ts";
-import { finishOpenGatewayLogin, openOpenGatewayLogin } from "./providers/opengateway.ts";
-import { createPriceCache } from "./opengateway-pricing.ts";
-import { formatOpenGatewayPrices, formatOpenGatewayStatus, openGatewayWindowLines } from "./opengateway-status.ts";
 import type { ThemeLike } from "./render.ts";
 import { shortProvider, type UsageRuntime } from "./runtime.ts";
 import type { DashboardAction } from "./tui.ts";
 import { statusLine } from "./view.ts";
 
-const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors", "opengateway"] as const;
-const openGatewayPriceCache = createPriceCache({ ttlMs: 60_000 });
+const SUBCOMMANDS = ["refresh", "web", "paid", "steering", "routing", "account", "pin", "auto", "priority", "status", "cap", "snapshot", "errors"] as const;
 
 export function parseCap(words: readonly string[], current: { dailyUsd?: number; monthlyUsd?: number }): { dailyUsd?: number; monthlyUsd?: number } {
 	const [period, amount] = words;
@@ -72,39 +68,6 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 			return ctx.ui.notify(statusLine(rt.dashboard()) ?? "usage refreshed", "info");
 		case "web":
 			return openWeb(hub, ctx);
-		case "opengateway":
-			if (rest[0] === "login") {
-				if (ctx.mode !== "tui") throw new Error("usage: /usage opengateway login (in the TUI)");
-				await openOpenGatewayLogin();
-				if (!(await ctx.ui.confirm("OpenGateway monitor login", "Sign in in the separate Chrome window and select the team used by your API key. Choose Yes when done to close that window and resume headless monitoring."))) return;
-				await finishOpenGatewayLogin();
-				await run("refresh", {});
-				return ctx.ui.notify(rt.renderPlain(), "info");
-			}
-			if (rest[0] !== undefined && rest[0] !== "status" && rest[0] !== "prices") {
-				throw new Error("usage: /usage opengateway login | status | prices [filter]");
-			}
-			{
-				let prices;
-				try {
-					prices = await openGatewayPriceCache.get();
-				} catch (error) {
-					ctx.ui.notify(`OpenGateway prices unavailable: ${error instanceof Error ? error.message : String(error)}`, "warning");
-					return;
-				}
-				if (rest[0] === "prices") return ctx.ui.notify(formatOpenGatewayPrices(prices, rest[1]), "info");
-				const dashboard = rt.dashboard().api.find((entry) => entry.provider === "opengateway");
-				const credits = dashboard?.credits;
-				return ctx.ui.notify(formatOpenGatewayStatus({
-					lines: openGatewayWindowLines(prices),
-					balance: dashboard && credits?.balance !== undefined && credits.currency ? {
-						balance: credits.balance,
-						currency: credits.currency,
-						plan: dashboard.plan,
-						...((dashboard.refreshError) ? { stale: true } : {}),
-					} : undefined,
-				}), "info");
-			}
 		case "paid":
 			await run("paid", { value: rest[0] });
 			return ctx.ui.notify(`Paid credits / extra usage: ${store.config().paidPolicy}`, "info");
@@ -203,7 +166,7 @@ async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandC
 export function registerUsageCommand(pi: ExtensionAPI, rt: UsageRuntime, run: UsageAction, hub: Hub): void {
 	pi.registerCommand("usage", {
 		description: "Quota, usage and account routing dashboard (omo-mods)",
-		argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot|opengateway login|status|prices [filter]]",
+		argumentHint: "[refresh|web|paid <last-resort|never>|steering <on|off>|routing <priority|native>|account [provider]|pin <account>|auto|priority <a,b,c>|status|cap <daily|monthly> <usd>|cap off|snapshot]",
 		getArgumentCompletions: (prefix) => SUBCOMMANDS.filter((command) => command.startsWith(prefix.trim())).map((command) => ({ value: command, label: command })),
 		handler: async (args, ctx) => {
 			rt.init(ctx);

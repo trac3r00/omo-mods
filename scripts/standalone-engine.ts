@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveOmoHome, standaloneInstall } from "../src/shared/paths.ts";
+import { npmCommand } from "../src/shared/shell.ts";
 import { compareVersions, newestVersion } from "./omo-versions.mjs";
 
 const ENGINE = "@code-yeongyu/senpi";
@@ -50,7 +51,8 @@ export function installStandaloneEngine(release: StandaloneRelease, folder: stri
 	mkdirSync(folder, { recursive: true });
 	const omoRoot = realpathSync(folder);
 	writeFileSync(join(omoRoot, "package.json"), `${JSON.stringify({ name: "omo-ai", version: release.version, private: true })}\n`);
-	execFileSync("npm", ["i", "--prefix", omoRoot, `${ENGINE}@${release.engine}`, "--save-exact", "--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund"], { cwd: omoRoot, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	const [npm, ...args] = npmCommand(["i", "--prefix", omoRoot, `${ENGINE}@${release.engine}`, "--save-exact", "--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund"]);
+	execFileSync(npm, args, { cwd: omoRoot, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	cpSync(join(release.files, "plugin"), join(omoRoot, "plugin"), { recursive: true });
 	return join(omoRoot, "node_modules", ...ENGINE.split("/"));
 }

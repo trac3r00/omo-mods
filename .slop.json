@@ -1,3 +1,20 @@
 {
-	"ignore": ["bench/skills/exec/*/samples/**", "bench/skills/exec/*/*/samples/**", "bench/skills/exec/*/fixture/**", "bench/skills/exec/*/*/fixture/**"]
+	"ignore": [
+		"bench/skills/exec/*/samples/**",
+		"bench/skills/exec/*/*/samples/**",
+		"bench/skills/exec/*/fixture/**",
+		"bench/skills/exec/*/*/fixture/**"
+	],
+	"rules": [
+		{
+			"id": "one-platform",
+			"pattern": "platform\\s*!==?\\s*[\"'](?:darwin|win32|linux)[\"']\\s*\\)\\s*(?:\\{\\s*)?(?:return(?:\\s+(?:undefined|false|null|\\[\\]|\\{[^}]*\\}))?\\s*;|throw\\b)|sys\\.platform\\s*!=\\s*[\"'](?:darwin|win32|linux)[\"']\\s*:",
+			"paths": [
+				"src/**",
+				"herdr-app/**",
+				"skills/*/scripts/**"
+			],
+			"fix": "make the feature work on macOS, Windows and Linux here. If the other system has nothing to act on, end the line with slop-ok: <the external reason>"
+		}
+	]
 }

@@ -57,7 +57,7 @@ if [ -n "${HC_SESSION:-}" ] && [ "$HC_SESSION" != "default" ]; then
   IS_DEFAULT_HC_SESSION="false"
 elif [ -n "${HC_TERMINAL_SOCKET:-}" ] && [ -z "${HERDR_APP_HOME:-}" ]; then
   case "$HC_TERMINAL_SOCKET" in
-    */default/default.sock) ;;
+    */default/default.sock|*herdr-core-*-default.sock) ;;
     *) IS_DEFAULT_HC_SESSION="false" ;;
   esac
 fi

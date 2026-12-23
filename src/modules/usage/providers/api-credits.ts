@@ -2,7 +2,6 @@ import type { AccountUsage, UsageWindow } from "../types.ts";
 import { isRecord, num } from "../../../shared/data.ts";
 import { consoleBudgetFor, readConsoleCache, openCodePlanFor, type ConsoleCache } from "./console.ts";
 import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.ts";
-import { readOpenGatewayBalance } from "./opengateway.ts";
 import { readOpenAiUsage } from "./openai.ts";
 
 export interface ApiCreditReadContext {
@@ -154,12 +153,6 @@ export const API_CREDIT_READERS: readonly ApiCreditReader[] = [
 		provider: "openai",
 		label: "OpenAI API",
 		read: (key, signal) => readOpenAiUsage(key, signal),
-	},
-	{
-		provider: "opengateway",
-		label: "OpenGateway",
-		timeoutMs: 30_000,
-		read: readOpenGatewayBalance,
 	},
 	{
 		provider: "openrouter",

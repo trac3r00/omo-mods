@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { resolveThread, openThread } from '../scripts/apps-handoff.mjs';
+import { commandLine, openThread, resolveThread, terminalWindow } from '../scripts/apps-handoff.mjs';
 
 const exec = promisify(execFile);
 const packageDir = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -65,9 +65,11 @@ test('prefix resolves exact header, counts, goal and safe command', async t => {
   assert.equal(JSON.stringify(r).includes('do-not-project'), false);
   // Execute the constructed shell grammar against a shell-local fake omo.
   // No real OmO command or installed runtime is launched.
-  const result = await exec('/bin/sh', ['-c',
-    `omo() { printf '%s\\n' "$PWD" "$@"; }; ${r.command}`]);
-  assert.deepEqual(result.stdout.trimEnd().split('\n'), [
+  const result = await (process.platform === 'win32'
+    ? exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `function omo { (Get-Location).ProviderPath; $args }; ${r.command}`])
+    : exec('/bin/sh', ['-c', `omo() { printf '%s\\n' "$PWD" "$@"; }; ${r.command}`]));
+  assert.deepEqual(result.stdout.trimEnd().split(/\r?\n/), [
     f.cwd, '--session', path, '--session-dir', f.install,
     '--permission-preset', 'full-access',
   ]);
@@ -152,9 +154,7 @@ test('dry-run and print never dispatch even for forced interrupted adoption', as
   for (const opts of [{ dryRun: true, surface: 'herdr' }, { surface: 'print' }]) {
     const r = await openThread(id, { ...opts, env: f.env, execute, force: true, interrupt: true });
     assert.equal(r.dispatched, false);
-    assert.ok(r.command.includes(`OMO_CODING_AGENT_SESSION_DIR=${f.install}`));
-    assert.match(r.command, /'omo' 'daemon' 'adopt'/);
-    assert.match(r.command, /'--interrupt' '--force'/);
+    assert.equal(r.command, commandLine(f.cwd, { OMO_CODING_AGENT_SESSION_DIR: f.install }, ['omo', 'daemon', 'adopt', id, '--interrupt', '--force']));
   }
   await assert.rejects(openThread(id, { env: f.env, execute }), { code: 'attached' });
 });
@@ -178,15 +178,37 @@ test('Herdr uses returned pane id and a single safely quoted command', async t =
   ]);
 });
 
-test('Terminal receives command as argv, not AppleScript source', async t => {
+test('opening starts a new terminal window of this system running the command', async t => {
   const f = await fixture(t);
   await f.session();
+  await f.writeFile(join(f.home, 'xterm'), '', { mode: 0o755 });
   const calls = [];
-  const r = await openThread(id, { env: f.env, execute: async (...args) => { calls.push(args); return ''; } });
+  const env = { ...f.env, DISPLAY: ':0', PATH: f.home };
+  const r = await openThread(id, { env, execute: async (...args) => { calls.push(args); return ''; } });
   assert.equal(r.dispatched, true);
-  assert.equal(calls[0][0], 'osascript');
-  assert.equal(calls[0][1].at(-1), r.command);
-  assert.equal(calls[0][1].includes('do script (item 1 of argv)'), true);
+  assert.deepEqual(calls, [terminalWindow(r.command, process.platform, env)]);
+});
+
+test('each system gets the command as data, never as script source', async t => {
+  const f = await fixture(t);
+  await f.writeFile(join(f.home, 'xterm'), '', { mode: 0o755 });
+  const [mac, macArgs] = terminalWindow('cd x', 'darwin', {});
+  assert.deepEqual([mac, macArgs.at(-1), macArgs.includes('do script (item 1 of argv)')], ['osascript', 'cd x', true]);
+  const [windows, windowsArgs] = terminalWindow("cd 'x'", 'win32', {});
+  const encoded = /'-EncodedCommand','([^']+)'/.exec(windowsArgs.at(-1))[1];
+  assert.deepEqual([windows, Buffer.from(encoded, 'base64').toString('utf16le')], ['powershell.exe', "cd 'x'"]);
+  assert.deepEqual(terminalWindow('cd x', 'linux', { DISPLAY: ':0', PATH: f.home }),
+    ['setsid', ['-f', 'xterm', '-e', 'sh', '-c', 'cd x; exec "${SHELL:-sh}"']]);
+  assert.equal(terminalWindow('cd x', 'linux', { PATH: f.home }), null);
+});
+
+test('a folder named with a typographic apostrophe stays one PowerShell string', () => {
+  assert.match(commandLine('C:\\Riley\u2019s notes', {}, ['omo'], 'win32'), /'C:\\Riley\u2019\u2019s notes'/);
+});
+
+test('the Windows command quotes the folder and sets variables the PowerShell way', () => {
+  assert.equal(commandLine("C:\\it's $x", { A: "b'c" }, ['omo', 'daemon'], 'win32'),
+    "Set-Location -LiteralPath 'C:\\it''s $x' -ErrorAction Stop; $env:A = 'b''c'; & 'omo' 'daemon'");
 });
 
 test('unavailable or malformed live state fails closed', async t => {

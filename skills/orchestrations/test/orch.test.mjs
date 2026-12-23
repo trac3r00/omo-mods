@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerCheck, runnerInstructions, runnerScope } from "../scripts/runner-policy.mjs";
+
+// slop-ok: the Herdr, hc and ssh stand-ins are shell scripts, which Windows cannot start
+const posixTest = process.platform === "win32" ? test.skip : test;
 
 const script = fileURLToPath(new URL("../scripts/orch.mjs", import.meta.url));
 const fixedModel = "cpa/gpt-6-luna-fast:medium";
@@ -20,9 +23,20 @@ function scratch(t) {
 const NO_HOME = join(tmpdir(), "orchestrations-test-no-home");
 
 function orch(args, env = {}) {
-  const r = spawnSync(process.execPath, [script, ...args], { env: { PATH: process.env.PATH, HOME: NO_HOME, ...env }, encoding: "utf8", timeout: 10000 });
+  const r = spawnSync(process.execPath, [script, ...args], { env: { PATH: process.env.PATH, HOME: NO_HOME, USERPROFILE: env.HOME ?? NO_HOME, ...env }, encoding: "utf8", timeout: 10000 });
   assert.equal(r.error, undefined);
   return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+}
+
+function launched({ argv }) {
+  if (process.platform !== "win32") {
+    assert.deepEqual(argv.slice(0, 3), ["/bin/sh", "-c", 'cd "$0" && exec "$@"']);
+    return { cwd: argv[3], child: argv.slice(4) };
+  }
+  const script = Buffer.from(argv.at(-1), "base64").toString("utf16le");
+  assert.match(script, /^Set-Location -LiteralPath '(?:[^']|'')*' -ErrorAction Stop; & (?:'(?:[^']|'')*' ?)+; exit \$LASTEXITCODE$/);
+  const [cwd, ...child] = [...script.matchAll(/'((?:[^']|'')*)'/g)].map(([, part]) => part.replaceAll("''", "'"));
+  return { cwd, child };
 }
 
 function job(run, id, report) {
@@ -69,7 +83,7 @@ function configured(t, config = CONFIG) {
   writeFileSync(join(run, "omo.jsonc"), config);
   const pick = (...extra) => {
     const r = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--space", "sp1", "--config", join(run, "omo.jsonc"), "--dry-run", ...extra], { PI_PROVIDER: "cpa" });
-    return r.code === 0 ? JSON.parse(JSON.parse(r.out).argv[3]).argv[6] : r;
+    return r.code === 0 ? launched(JSON.parse(JSON.parse(r.out).argv[3])).child[2] : r;
   };
   return { run, pick };
 }
@@ -130,7 +144,7 @@ test("OMO_HOME and overrides select the runner pool but only change local child 
   const local = (...flags) => {
     const r = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--dry-run", ...flags], env);
     assert.equal(r.code, 0, r.err);
-    return JSON.parse(JSON.parse(r.out).argv[3]).argv[6];
+    return launched(JSON.parse(JSON.parse(r.out).argv[3])).child[2];
   };
   assert.equal(local(), "provider/json");
   assert.deepEqual(launch("default"), ["default", fixedModel]);
@@ -244,8 +258,8 @@ test("launch --dry-run builds a tab with the brief attached and no shell-interpo
   assert.equal(spec.name, "orch-fix-parser");
   assert.equal(spec.space, "sp1");
   assert.equal(spec.focus, false);
-  assert.deepEqual(spec.argv.slice(0, 4), ["/bin/sh", "-c", 'cd "$0" && exec "$@"', "/work/$(rm -rf ~)"]);
-  const child = spec.argv.slice(4);
+  assert.equal(launched(spec).cwd, resolve("/work/$(rm -rf ~)"));
+  const { child } = launched(spec);
   assert.deepEqual(child.slice(0, 3), ["omo", "--model", "claude-sonnet-5"]);
   assert.equal(child[3], `@${join(run, "fix-parser", "brief.md")}`);
   assert.match(child[4], /report\.md/);
@@ -258,7 +272,7 @@ test("a bare child model runs on the orchestrator's provider; an explicit provid
   const childModel = (model) => {
     const r = orch(["launch", "--run", run, "--job", "a", "--where", "tab", "--model", model, "--space", "sp1", "--dry-run"], { PI_PROVIDER: "cpa" });
     assert.equal(r.code, 0, r.err);
-    return JSON.parse(JSON.parse(r.out).argv[3]).argv[6];
+    return launched(JSON.parse(JSON.parse(r.out).argv[3])).child[2];
   };
   assert.equal(childModel("claude-haiku-5-5"), "cpa/claude-haiku-5-5");
   assert.equal(childModel("anthropic/claude-haiku-5-5"), "anthropic/claude-haiku-5-5");
@@ -305,7 +319,7 @@ test("launch without Herdr says to use child tasks instead", (t) => {
   assert.match(r.err, /Herdr is not available/);
 });
 
-test("launch runs herdr-app and records where the child went", (t) => {
+posixTest("launch runs herdr-app and records where the child went", (t) => {
   const run = scratch(t);
   job(run, "a");
   const bin = join(run, "bin");
@@ -326,7 +340,7 @@ test("launch runs herdr-app and records where the child went", (t) => {
   assert.equal(launch.model, "gpt-6");
 });
 
-test("a tab opens in the orchestrator's own space, not the one the window shows", (t) => {
+posixTest("a tab opens in the orchestrator's own space, not the one the window shows", (t) => {
   const run = scratch(t);
   job(run, "a");
   const bin = join(run, "bin");
@@ -385,7 +399,7 @@ test("status --wait does not take a report caught mid-write as final; a stable m
   assert.deepEqual(twice.out.split("\n"), ["REPORTED a malformed: first line must be STATUS: done|blocked|failed", "ALL_REPORTED 1/1"]);
 });
 
-test("launch records its space's name and status puts it back after Herdr renames the space", (t) => {
+posixTest("launch records its space's name and status puts it back after Herdr renames the space", (t) => {
   const run = scratch(t);
   job(run, "a");
   const bin = join(run, "bin");
@@ -436,7 +450,7 @@ test("place keeps work here while this computer has room, else picks the runner 
   assert.equal(at({ cores: 10, load: 30, freePct: 50, working: 0 }, []).at(-1), "PLACE host (no runners configured)");
 });
 
-test("computeVia runners get no AI job: not probed, placed from metrics, or launched by pin", (t) => {
+posixTest("computeVia runners get no AI job: not probed, placed from metrics, or launched by pin", (t) => {
   const run = join(scratch(t), "demo");
   job(run, "a");
   const pool = join(run, "r.json");
@@ -522,7 +536,7 @@ exit 9
   return { root, repo, run, remote: join(remoteHome, "orch", "demo", "edit"), log, call };
 }
 
-test("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (t) => {
+posixTest("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (t) => {
   const w = runnerWorld(t);
   const hook = { GIT_DIR: join(w.root, "elsewhere", ".git"), GIT_WORK_TREE: "." };
   const r = orch(["launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--cwd", w.repo, "--runners", join(w.root, "runners.json")], { PATH: `${join(w.root, "bin")}:${process.env.PATH}`, ...hook });
@@ -531,7 +545,7 @@ test("orch.mjs ignores a GIT_DIR and GIT_WORK_TREE inherited from a git hook", (
 });
 
 for (const bare of [false, true]) {
-  test(`a runner job ships the working tree, shows in Herdr, mirrors its report and comes back as a patch${bare ? " (bare repository with a work tree)" : ""}`, (t) => {
+  posixTest(`a runner job ships the working tree, shows in Herdr, mirrors its report and comes back as a patch${bare ? " (bare repository with a work tree)" : ""}`, (t) => {
     const w = runnerWorld(t, { bare });
     const launched = w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--to", "r1", "--category", "runner", "--cwd", w.repo);
     assert.equal(launched.code, 0, launched.err);
@@ -584,7 +598,7 @@ for (const bare of [false, true]) {
   });
 }
 
-test("the runner sandbox exposes only scoped CPA models and the referenced key, with private folders", (t) => {
+posixTest("the runner sandbox exposes only scoped CPA models and the referenced key, with private folders", (t) => {
   const root = scratch(t);
   const real = join(root, "real");
   mkdirSync(join(real, ".omo", "agent"), { recursive: true });
@@ -670,7 +684,7 @@ printf '%s\\000' "$HOME" "$(umask)" "$OMO_HOME" "$OMO_CODING_AGENT_DIR" "$SENPI_
   assert.equal(existsSync(log), false, "no fallback to unfiltered startup");
 });
 
-test("a patch that no longer applies is refused, and a runner job needs a known runner", (t) => {
+posixTest("a patch that no longer applies is refused, and a runner job needs a known runner", (t) => {
   const w = runnerWorld(t);
   const launch = (...flags) => w.call("launch", "--run", w.run, "--job", "edit", "--where", "runner", "--cwd", w.repo, ...flags);
   assert.match(launch().err, /--to <runner> is required/);

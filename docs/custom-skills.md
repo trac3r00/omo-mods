@@ -35,9 +35,9 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.1 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
+| [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.2 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
 | [`swarm`](../skills/swarm/SKILL.md) | 0.1.0 | explicit | `/swarm <task>`: the current model decides everything; small models carry out parts that a script has checked before and after. | executed bench available (decision only) |
-| [`watcher`](../skills/watcher/SKILL.md) | 2.2.1 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
+| [`watcher`](../skills/watcher/SKILL.md) | 2.3.0 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
 | [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
 | [`init`](../skills/init/SKILL.md) | 1.2.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (`readme`, `skill`; `rules`/`readme-overhaul` incomplete in print mode) |
 
@@ -45,8 +45,8 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`herdr`](../skills/herdr/SKILL.md) | 1.3.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes. | routing |
-| [`session-continuity`](../skills/session-continuity/SKILL.md) | 1.0.0 | auto | Opens an OmO desktop thread in a CLI, or creates, lists and resumes Herdr task checkouts. | routing |
+| [`herdr`](../skills/herdr/SKILL.md) | 1.5.0 | auto | Drives Herdr, `hc`, Herdr.app and Doriterm panes and agents. Lists running coding-agent processes. | routing |
+| [`session-continuity`](../skills/session-continuity/SKILL.md) | 1.1.0 | auto | Opens an OmO desktop thread in a CLI, or creates, lists and resumes Herdr task checkouts. | routing |
 | [`optimize-omo-config`](../skills/optimize-omo-config/SKILL.md) | 1.1.0 | auto | Inventories real model access and drafts evidence-backed OmO routing proposals. | routing |
 
 ## Git and pull requests
@@ -59,8 +59,8 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`mac-apps`](../skills/mac-apps/SKILL.md) | 1.1.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
-| [`moffice`](../skills/moffice/SKILL.md) | 1.1.3 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files via AppleScript. | routing |
+| [`mac-apps`](../skills/mac-apps/SKILL.md) | 1.2.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
+| [`moffice`](../skills/moffice/SKILL.md) | 1.2.0 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files on macOS and Windows. | routing |
 | [`messenger`](../skills/messenger/SKILL.md) | 1.0.0 | auto | Reads and replies on Slack, Discord and KakaoTalk; sends only after your approval. | routing |
 | [`claude-design`](../skills/claude-design/SKILL.md) | 0.3.0 | explicit | Creates or revises Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. | - |
 
@@ -68,8 +68,8 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`notes`](../skills/notes/SKILL.md) | 1.0.0 | auto | Answers from a configured Notion workspace (`notion` mode) or Obsidian vault (`obsidian` mode). Formerly `notion` and `obsidian-vault`. | routing |
-| [`vaultwarden`](../skills/vaultwarden/SKILL.md) | 1.1.0 | auto | Unlocks a Vaultwarden or Bitwarden vault with `bw` and signs in with a saved login. | routing |
+| [`notes`](../skills/notes/SKILL.md) | 1.1.0 | auto | Answers from a configured Notion workspace (`notion` mode) or Obsidian vault (`obsidian` mode). Formerly `notion` and `obsidian-vault`. | routing |
+| [`vaultwarden`](../skills/vaultwarden/SKILL.md) | 1.2.0 | auto | Unlocks a Vaultwarden or Bitwarden vault with `bw` and signs in with a saved login. | routing |
 | [`eli5`](../skills/eli5/SKILL.md) | 1.1.1 | auto | Explains a topic, code or an error for a named audience (age, grade, role, family). | routing |
 
 ## Origin

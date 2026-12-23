@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.ts";
+import { commandOnPath, extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.ts";
 import { hcBin } from "../shared/herdr-core.ts";
 import { hcMachines, runProcess, type Runner, shortHost } from "../shared/process.ts";
 import { HOTFIXES, hotfixStatus, type HotfixState } from "./repair/hotfix.ts";
@@ -27,7 +27,16 @@ export interface HostFacts {
 const VERSION = /\bomo\s+(\d+\.\d+\.\d+[\w.-]*)/;
 const MARK = "__omo_mods_fleet__";
 
+/** Windows has one user Path and no login shell, so scripts and terminals start the same program. */
+async function resolveOmoOnWindows(run: Runner): Promise<OmoResolution> {
+	const path = commandOnPath("omo");
+	if (!path) return { path: null, version: null };
+	const { stdout } = await run(path.endsWith(".cmd") ? ["cmd.exe", "/d", "/c", "omo", "--version"] : [path, "--version"], "", 30_000);
+	return { path, version: VERSION.exec(stdout)?.[1] ?? null };
+}
+
 async function resolveOmo(run: Runner, shellArgs: readonly string[]): Promise<OmoResolution> {
+	if (process.platform === "win32") return resolveOmoOnWindows(run);
 	const shell = process.env.SHELL || "/bin/sh";
 	const r = await run([shell, ...shellArgs, `printf '${MARK}%s\\n' "$(whence -p omo 2>/dev/null || type -P omo 2>/dev/null || command -v omo)"; omo --version 2>/dev/null | head -1`], "", 30_000);
 	const lines = r.stdout.split("\n");
@@ -73,7 +82,7 @@ export async function collectHostFacts(run: Runner = runProcess, agentDir = reso
 		git(run, root, ["rev-parse", "--short", "HEAD"]),
 		git(run, root, ["status", "--porcelain"]),
 		git(run, root, ["rev-parse", "--short", "origin/main"]),
-		run([process.env.SHELL || "/bin/sh", "-lc", "command -v omo-mods"], "", 15_000),
+		process.platform === "win32" ? commandOnPath("omo-mods") !== undefined : run([process.env.SHELL || "/bin/sh", "-lc", "command -v omo-mods"], "", 15_000).then((r) => r.code === 0 && r.stdout.trim() !== ""),
 	]);
 	const hotfixes = engineRoot ? await Promise.all(HOTFIXES.map(async (hotfix) => ({ id: hotfix.id, state: (await hotfixStatus(engineRoot, hotfix)).state }))) : [];
 	return {
@@ -83,7 +92,7 @@ export async function collectHostFacts(run: Runner = runProcess, agentDir = reso
 		omo: { login, interactive },
 		hotfixes,
 		otherHerdrReporters: otherHerdrReporters(agentDir),
-		cliOnPath: cli.code === 0 && cli.stdout.trim() !== "",
+		cliOnPath: cli,
 	};
 }
 

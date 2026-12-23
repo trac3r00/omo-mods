@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { mkdtempSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+
+// slop-ok: installed skills are copied, not linked, where Windows refuses file links
+const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 
 test("bundled helper CLIs execute through file and directory symlinks", (t) => {
   const root = mkdtempSync(join(tmpdir(), "skill-entrypoints-"));

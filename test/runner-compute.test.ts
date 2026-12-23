@@ -28,11 +28,13 @@ afterEach(() => {
 
 function recorder(reply: { code: number; stdout: string; stderr?: string }) {
 	const calls: string[][] = [];
-	const exec: Exec = async (argv) => {
+	const environments: unknown[] = [];
+	const exec: Exec = async (argv, options) => {
 		calls.push(argv);
+		environments.push(options?.env);
 		return { stderr: "", ...reply };
 	};
-	return { calls, exec };
+	return { calls, environments, exec };
 }
 
 async function cli(argv: string[], exec: Exec) {
@@ -88,14 +90,15 @@ test("automatic placement never probes or selects a compute host", async () => {
 
 test("status probes a compute host through compute.mjs with the active config", async () => {
 	writeFileSync(config, JSON.stringify({ runners: [desktop] }));
-	const { calls, exec } = recorder({ code: 0, stdout: `${JSON.stringify(facts)}\n` });
+	const { calls, environments, exec } = recorder({ code: 0, stdout: `${JSON.stringify(facts)}\n` });
 	const result = await cli(["status", "--json"], exec);
 	expect(result.code).toBe(0);
 	expect(JSON.parse(result.text)[0]).toMatchObject({ up: true, ...facts, sessions: [] });
 	expect(calls).toHaveLength(1);
-	expect(calls[0]?.slice(0, 3)).toEqual(["env", `OMO_RUNNER_CONFIG=${config}`, "node"]);
-	expect(calls[0]?.[3]).toEndWith(join("skills", "orchestrations", "scripts", "compute.mjs"));
-	expect(calls[0]?.slice(4)).toEqual(["probe"]);
+	expect(calls[0]?.[0]).toBe("node");
+	expect(calls[0]?.[1]).toEndWith(join("skills", "orchestrations", "scripts", "compute.mjs"));
+	expect(calls[0]?.slice(2)).toEqual(["probe"]);
+	expect(environments[0]).toEqual({ OMO_RUNNER_CONFIG: config });
 });
 
 test.each([
@@ -110,5 +113,5 @@ test.each([
 	expect(JSON.parse(status.text)[0].up).toBe(false);
 	const check = recorder(reply);
 	expect((await cli(["setup", "check"], check.exec)).code).toBe(1);
-	expect(check.calls.map((argv) => argv[0])).toEqual(["env"]);
+	expect(check.calls.map((argv) => argv[0])).toEqual(["node"]);
 });

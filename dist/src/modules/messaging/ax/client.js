@@ -69,11 +69,13 @@ export class Desktop {
     }
     status(service) {
         const name = service === "slack" ? "Slack" : "Discord";
+        if (this.io.platform !== "darwin")
+            return { path: "accessibility", installed: false, note: `No token. Sign in with: omo-mods ${service} login. Reading the desktop app without a token works only on macOS.` };
         return { path: "accessibility", installed: this.io.installed(`/Applications/${name}.app`), note: "No token. Requires the signed-in macOS app, Accessibility permission and recognized English AX labels. Live capabilities are checked on use." };
     }
     async helper(service) {
         if (this.io.platform !== "darwin")
-            throw new MessagingError("platform", "The desktop fallback requires macOS.");
+            throw new MessagingError("platform", "Reading the desktop app needs macOS. Here, sign in with a token: omo-mods " + service + " login."); // slop-ok: only macOS lets another program read the app's window; the token path covers the rest
         if (!this.status(service).installed)
             throw new MessagingError("app_missing", `${service === "slack" ? "Slack" : "Discord"} is not installed in /Applications. Install and sign in, or use token login.`);
         const source = fileURLToPath(new URL("./desktop.swift", import.meta.url));

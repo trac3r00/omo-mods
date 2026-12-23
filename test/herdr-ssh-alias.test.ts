@@ -2,10 +2,11 @@ import { expect, onTestFinished, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
 	chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
-	readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
+	readdirSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expectMode, linkFile, windows } from "./platform.ts";
 
 const target = { host: "192.0.2.42", user: "fixture", port: "2222" };
 const modulePath = "../herdr-app/mods/omo-machines/ssh-alias.mjs";
@@ -30,9 +31,9 @@ test("creates a private config resolving the exact IPv6 destination", () => {
 	const { dir, path } = fixture();
 	const alias = saveAlias(path, "lab-1", { ...target, host: "2001:db8::5" });
 	expect(alias).toBe("lab-1");
-	expect(statSync(dir).mode & 0o777).toBe(0o700);
-	expect(statSync(path).mode & 0o777).toBe(0o600);
-	const output = execFileSync("/usr/bin/ssh", ["-G", "-F", path, "-oCanonicalizeHostname=no", alias], {
+	expectMode(dir, 0o700);
+	expectMode(path, 0o600);
+	const output = execFileSync(windows ? "ssh" : "/usr/bin/ssh", ["-G", "-F", path, "-oCanonicalizeHostname=no", alias], {
 		encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"],
 	});
 	expect(output).toMatch(/^hostname 2001:db8::5$/m);
@@ -50,7 +51,7 @@ test("appends after an unterminated stanza without rewriting bytes or mode", () 
 	const updated = readFileSync(path);
 	expect(updated.subarray(0, original.length)).toEqual(original);
 	expect(updated.subarray(original.length).toString()).toMatch(/^\s+Host lab$/m);
-	expect(statSync(path).mode & 0o777).toBe(0o640);
+	expectMode(path, 0o640);
 	expect(readdirSync(dir)).toEqual(["config"]);
 });
 
@@ -112,19 +113,20 @@ test("refuses alternate paths, linked directories, linked files and writable con
 	const file = join(other, "config");
 	writeFileSync(file, "# untouched");
 	expect(() => saveAlias(file, "lab", target)).toThrow();
-	symlinkSync(other, dir);
+	symlinkSync(other, dir, "junction");
 	expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
 	rmSync(dir);
 	mkdirSync(dir);
-	symlinkSync(file, path);
-	expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
-	rmSync(path);
+	if (linkFile(file, path)) {
+		expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
+		rmSync(path);
+	}
 	linkSync(file, path);
 	expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
 	rmSync(path);
 	writeFileSync(path, "# original");
 	chmodSync(path, 0o666);
-	expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
+	if (!windows) expect(() => saveAlias(path, "lab", target)).toThrow(/unsafe/i);
 	expect(readFileSync(file, "utf8")).toBe("# untouched");
 	expect(readFileSync(path, "utf8")).toBe("# original");
 });

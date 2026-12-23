@@ -8,7 +8,7 @@ import { readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { configPath, type RunnerEntry, remoteHome, sshTarget } from "./config.ts";
 
 export interface Exec {
-	(argv: string[], options?: { input?: string; timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }>;
+	(argv: string[], options?: { input?: string; timeoutMs?: number; env?: Readonly<Record<string, string>> }): Promise<{ code: number; stdout: string; stderr: string }>;
 }
 
 // Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
@@ -16,7 +16,7 @@ export const defaultExec: Exec = (argv, options = {}) => {
 	const [file, ...args] = argv;
 	if (!file) return Promise.resolve({ code: 1, stdout: "", stderr: "empty command" });
 	return new Promise((resolve) => {
-		const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+		const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...options.env } }, (error, stdout, stderr) => {
 			if (!error) return resolve({ code: 0, stdout, stderr });
 			const code = (error as { code?: unknown }).code;
 			resolve({ code: typeof code === "number" ? code : 1, stdout, stderr: stderr || error.message });
@@ -280,7 +280,7 @@ async function runProbe(runner: RunnerEntry, exec: Exec, now: () => number): Pro
 /** A compute-only host is reachable only through compute.mjs; anything short of full capacity facts counts as down. */
 async function runComputeProbe(runner: RunnerEntry, exec: Exec, now: () => number, configFile: string): Promise<RunnerStatus> {
 	const script = join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs");
-	const result = await exec(["env", `OMO_RUNNER_CONFIG=${configFile}`, "node", script, "probe"], { timeoutMs: 55_000 });
+	const result = await exec(["node", script, "probe"], { timeoutMs: 55_000, env: { OMO_RUNNER_CONFIG: configFile } });
 	const down = (error: string): RunnerStatus => ({ runner, up: false, error, sessions: [], checkedAt: now() });
 	if (result.code !== 0) return down(firstLine(result.stderr) || (result.code === 75 ? "compute host unavailable" : `compute probe exit ${result.code}`));
 	try {

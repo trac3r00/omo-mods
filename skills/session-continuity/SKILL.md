@@ -1,10 +1,10 @@
 ---
 name: session-continuity
 description: "Open a desktop OmO thread in a CLI, or Herdr task checkouts (new/list/resume). Use for those. Not for same-dir /resume or transcripts (coding-agent-sessions)."
-compatibility: "Requires OmO and Node.js; Herdr (or macOS Terminal) for opening sessions; Git and the coding-agent-sessions skill with Python 3.11+ for task discovery."
+compatibility: "Requires OmO and Node.js; Herdr or a terminal app for opening sessions; Git and the coding-agent-sessions skill with Python 3.11+ for task discovery."
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   status: "unbenchmarked"
 ---
 

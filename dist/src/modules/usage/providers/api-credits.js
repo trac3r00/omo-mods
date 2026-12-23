@@ -1,7 +1,6 @@
 import { isRecord, num } from "../../../shared/data.js";
 import { consoleBudgetFor, readConsoleCache, openCodePlanFor } from "./console.js";
 import { CURSOR_PROVIDER, readCursorUsage } from "./cursor.js";
-import { readOpenGatewayBalance } from "./opengateway.js";
 import { readOpenAiUsage } from "./openai.js";
 function consoleCache(context) {
     return context?.cachePath ? readConsoleCache(context.cachePath) : { version: 1 };
@@ -135,12 +134,6 @@ export const API_CREDIT_READERS = [
         provider: "openai",
         label: "OpenAI API",
         read: (key, signal) => readOpenAiUsage(key, signal),
-    },
-    {
-        provider: "opengateway",
-        label: "OpenGateway",
-        timeoutMs: 30_000,
-        read: readOpenGatewayBalance,
     },
     {
         provider: "openrouter",

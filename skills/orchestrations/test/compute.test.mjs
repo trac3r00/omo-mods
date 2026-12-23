@@ -3,8 +3,11 @@ import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { fileURLToPath } from "node:url";
+
+// slop-ok: the ssh stand-in is a shell script; on Windows these would reach the real ssh and hosts
+const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 
 const script = fileURLToPath(new URL("../scripts/compute.mjs", import.meta.url));
 const ENTRY = { name: "cms-desktop", host: "cms-desktop", user: "runner", computeVia: "bob-mini" };

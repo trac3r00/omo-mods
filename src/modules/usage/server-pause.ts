@@ -22,7 +22,7 @@ export interface IncidentWatch {
  * once the page reports it resolved.
  *
  * The freeze only pays for itself where a status page can lift it. Transient latency
- * (stream start/idle timeouts), pre-header connection failures, and providers with no status page (opengateway) keep the
+ * (stream start/idle timeouts), pre-header connection failures, and providers with no status page keep the
  * engine's own retry and fallback chains instead of stopping the turn.
  */
 export function registerServerErrorPause(pi: ExtensionAPI, rt: UsageRuntime): IncidentWatch {

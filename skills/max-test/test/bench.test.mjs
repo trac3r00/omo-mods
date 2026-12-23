@@ -203,7 +203,7 @@ describe("bench CLI on a real repo (needs bun)", () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fx", devDependencies: {} }));
     writeFileSync(join(dir, "src/a.test.ts"), `import {test,expect} from "bun:test"; test("a",()=>expect(1).toBe(1)); test("b",()=>expect(2).toBe(2));`);
     writeFileSync(join(dir, "src/b.test.ts"), `import {test,expect} from "bun:test"; test("c",()=>expect(3).toBe(3));`);
-    assert.equal(spawnSync("sh", ["-c", "git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init"], { cwd: dir, env: cleanEnv }).status, 0);
+    for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]]) assert.equal(spawnSync("git", args, { cwd: dir, env: cleanEnv }).status, 0);
 
     assert.equal(run(["snap", "--out", "before.json", "--runs", "1", "--warmup", "0", "--cmd", "full=bun test"]).status, 0);
     const before = JSON.parse(readFileSync(join(dir, "before.json"), "utf8"));

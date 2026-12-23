@@ -5,6 +5,9 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// slop-ok: Windows cannot send SIGINT to one other process
+const posixTest = process.platform === "win32" ? test.skip : test;
+
 const MUTATE = join(import.meta.dirname, "../scripts/mutate.mjs");
 const NODE = JSON.stringify(process.execPath);
 const roots = [];
@@ -100,7 +103,7 @@ test("a mutant that hangs past --timeout is killed and the file restored", () =>
   assert.equal(readFileSync(join(dir, "lib.mjs"), "utf8"), ADD);
 });
 
-test("SIGINT during a mutant restores the file and exits 130", async () => {
+posixTest("SIGINT during a mutant restores the file and exits 130", async () => {
   const wait = 'import { add } from "./lib.mjs";\nif (add(2, 3) !== 5) { console.log("MUTANT-RUNNING"); setInterval(() => {}, 1e6); }\n';
   const dir = project(ADD, wait, [{ file: "lib.mjs", find: "a + b", replace: "a - b" }]);
   const child = spawn(process.execPath, [MUTATE, "mutations.json", "--cmd", `${NODE} check.mjs`], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });

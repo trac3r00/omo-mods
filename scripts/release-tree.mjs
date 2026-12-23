@@ -42,14 +42,14 @@ function build(output) {
 	try {
 		const source = join(scratch, "source");
 		const tree = join(scratch, "tree");
-		const archive = join(scratch, "source.tar");
 		mkdirSync(source);
-		git("archive", "--format=tar", `--output=${archive}`, revision, "--", ...runtime, ...buildOnly);
-		execFileSync("tar", ["-xf", archive], { cwd: source });
+		git("archive", "--format=tar", `--output=${join(scratch, "source.tar")}`, revision, "--", ...runtime, ...buildOnly);
+		execFileSync("tar", ["-xf", "../source.tar"], { cwd: source });
 
 		// Only the compiler needs these links. They stay outside the deliverable, even on failure.
 		for (const name of ["node_modules", ".host"]) symlinkSync(realpathSync(join(root, name)), join(source, name), "junction");
-		execFileSync("npm", ["--offline", "--no-update-notifier", "run", "build"], { cwd: source, stdio: "inherit" });
+		const [npm, ...args] = process.platform === "win32" ? ["cmd.exe", "/d", "/c", "npm"] : ["npm"];
+		execFileSync(npm, [...args, "--offline", "--no-update-notifier", "run", "build"], { cwd: source, stdio: "inherit" });
 
 		mkdirSync(tree);
 		for (const name of [...runtime, "dist"]) renameSync(join(source, name), join(tree, name));

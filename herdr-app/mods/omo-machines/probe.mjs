@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { networkInterfaces } from "node:os";
 import {
   classifyNetwork,
   dedupeByHostKeys,
@@ -100,6 +102,23 @@ async function resolveHostname(ip) {
   }
 }
 
+/** The adapter whose address the system picks to reach `ip`; connecting a UDP socket sends nothing. */
+function sourceInterface(ip) {
+  return new Promise((resolve) => {
+    const socket = createSocket(net.isIPv6(ip) ? "udp6" : "udp4");
+    const done = (name) => {
+      socket.close();
+      resolve(name);
+    };
+    socket.once("error", () => done(null));
+    socket.connect(9, ip, () => {
+      const local = socket.address().address;
+      const found = Object.entries(networkInterfaces()).find(([, addresses]) => addresses?.some((a) => a.address === local));
+      done(found?.[0] ?? null);
+    });
+  });
+}
+
 async function routeInterface(ip) {
   if (!ip || !net.isIP(ip)) return null;
   if (process.platform === "darwin") {
@@ -112,6 +131,7 @@ async function routeInterface(ip) {
     const m = out.match(/\bdev\s+(\S+)/);
     return m ? m[1] : null;
   }
+  if (process.platform === "win32") return sourceInterface(ip);
   return null;
 }
 
@@ -173,6 +193,17 @@ function safeRead(path) {
 }
 
 async function expandGlobPosix(pattern) {
+  if (process.platform === "win32") {
+    const parts = pattern.replace(/\\/g, "/").split("/");
+    const first = parts.findIndex((part) => /[*?[]/.test(part));
+    const cwd = `${parts.slice(0, first).join("/")}/`;
+    try {
+      return [...new Bun.Glob(parts.slice(first).join("/")).scanSync({ cwd, absolute: true })].sort();
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+  }
   const glob = /^[a-z]:/i.test(pattern) ? pattern.replace(/\\/g, "/") : pattern;
   const out = await runCmd("sh", ["-c", 'IFS=; for p in "$@"; do for f in $p; do [ -f "$f" ] && printf "%s\\n" "$f"; done; done', "sh", glob], 1500);
   return out.split("\n").filter(Boolean);

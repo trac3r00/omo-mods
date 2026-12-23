@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { commandOnPath } from "../../shared/paths.ts";
 import { asideBin } from "../aside/aside-app.ts";
 
 /** The browsers an OmO host can drive. Each installed browser skill ships its own "prefer me" default; this is the one policy. */
@@ -95,14 +95,7 @@ export function browserBrief(decision: BrowserDecision): string {
 	return `Browser: use ${NAME[decision.choice]}${skill}: ${decision.reason}.${only} Ignore other browser skills' "prefer me" defaults.`;
 }
 
-const onPath = (bin: string): boolean => {
-	try {
-		execFileSync("which", [bin], { stdio: "ignore" });
-		return true;
-	} catch { return false; }
-};
-
 /** Live availability of the host's browsers; the policy itself stays pure so it can be run against any inventory. */
 export function probeBrowsers(): BrowserProbe {
-	return { aside: asideBin() !== undefined, ego: onPath("ego-browser"), webview: typeof (globalThis as { Bun?: { WebView?: unknown } }).Bun?.WebView === "function" };
+	return { aside: asideBin() !== undefined, ego: commandOnPath("ego-browser") !== undefined, webview: typeof (globalThis as { Bun?: { WebView?: unknown } }).Bun?.WebView === "function" };
 }

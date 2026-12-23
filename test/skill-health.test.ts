@@ -34,7 +34,7 @@ function recordBundled(f: Fixture, dirs: string[]): void {
 function health(f: Fixture, ...args: string[]) {
 	const result = Bun.spawnSync([process.execPath, CLI, "skills", "health", ...args], {
 		cwd: f.base,
-		env: { PATH: process.env.PATH ?? "", HOME: join(f.base, "home"), OMO_AI_ROOT: join(f.base, "omo-ai"), OMO_CODING_AGENT_DIR: f.agentDir },
+		env: { PATH: process.env.PATH ?? "", HOME: join(f.base, "home"), USERPROFILE: join(f.base, "home"), OMO_AI_ROOT: join(f.base, "omo-ai"), OMO_CODING_AGENT_DIR: f.agentDir },
 	});
 	return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 }

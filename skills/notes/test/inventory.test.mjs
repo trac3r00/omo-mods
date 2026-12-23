@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { inventory } from "../scripts/inventory.mjs";
+import { inventory, obsidianPrograms } from "../scripts/inventory.mjs";
 import { excerpt } from "../scripts/excerpt.mjs";
 
 function fixture(t) {
@@ -89,9 +89,11 @@ test("inaccessible, relative, and symlink-root vault paths fail closed", async (
   const linked = join(box.root, "alias");
   symlinkSync(box.vault, linked, "dir");
   assert.equal((await inventory({ app: box.app, vault: join(box.root, "missing") })).status, "vault_inaccessible");
-  chmodSync(box.vault, 0);
-  assert.equal((await inventory({ app: box.app, vault: box.vault })).status, "vault_inaccessible");
-  chmodSync(box.vault, 0o700);
+  if (process.platform !== "win32") {
+    chmodSync(box.vault, 0);
+    assert.equal((await inventory({ app: box.app, vault: box.vault })).status, "vault_inaccessible");
+    chmodSync(box.vault, 0o700);
+  }
   assert.equal((await inventory({ app: box.app, vault: linked })).status, "path_unsafe");
   const parentLink = join(box.root, "parent-alias");
   symlinkSync(box.root, parentLink, "dir");
@@ -146,4 +148,14 @@ test("selected excerpts reject external symlinks and never read beyond the byte 
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(JSON.parse(cli.stdout).bytesRead, 8192);
   assert.equal(cli.stdout.includes("PRIVATE_TAIL"), false);
+});
+
+test("a single-file Obsidian program counts as installed, as Windows and Linux ship it", async (t) => {
+  const box = fixture(t);
+  const program = join(box.root, "Obsidian.exe");
+  writeFileSync(program, "fixture executable", { mode: 0o755 });
+  writeFileSync(join(box.vault, "note.md"), "A real note");
+  assert.equal((await inventory({ app: program, vault: box.vault })).status, "candidates");
+  assert.ok(obsidianPrograms("win32", { LOCALAPPDATA: "L" }, "H").some((path) => path.endsWith("Obsidian.exe")));
+  assert.ok(obsidianPrograms("linux", {}, "/h").includes("/usr/bin/obsidian"));
 });

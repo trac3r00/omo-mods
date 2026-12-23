@@ -45,13 +45,30 @@ caches, not more background model calls.
 
 ## Install
 
-One line, no npm (POSIX `sh`, so it works the same under sh, dash, bash and zsh):
+omo-mods runs on macOS, Linux and Windows. Tested on macOS, Ubuntu 24.04 in WSL and Windows 11.
+
+| | You need first |
+| --- | --- |
+| Every platform | [OmO](https://github.com/code-yeongyu/oh-my-openagent), Git, and [Bun](https://bun.sh) 1.4+ or Node.js 24+ with its npm. While the repository is private: access to it and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` |
+| Linux and WSL | `curl` and `unzip` (`sudo apt install git curl unzip` covers Git and what Bun's installer needs on Ubuntu). The dashboard opens with `xdg-open`; WSL without it uses the Windows browser. |
+| Windows | [Git for Windows](https://git-scm.com/download/win): `winget install --id Git.Git -e`. OmO runs its own shell commands in the same Git Bash. |
+
+WSL is a separate Linux computer to OmO: an install there and one on Windows share nothing, so install omo-mods on each side
+you use.
+
+**macOS, Linux and WSL**, one line (POSIX `sh`, so it works the same under sh, dash, bash and zsh):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 ```
 
-Then check it:
+That line answers 404 while the repository is private: use the `gh` line below instead, on every platform.
+
+**Windows:** run the install line in **Git Bash** (Start menu), not in PowerShell. It also writes `omo-mods.cmd`, so afterwards
+`omo-mods` works in PowerShell, cmd and Git Bash.
+
+The command goes to `~/.local/bin`. If that folder is not on your `PATH`, the installer's last lines say what to add; do that and
+open a new terminal. Then check it:
 
 ```sh
 omo-mods status             # version, OmO registration, update check, OmO and repair state
@@ -80,6 +97,26 @@ Options: `--ref <branch|tag>`, `--dir <path>`, `--repo <owner/name|url|path>`,
 `OMO_MODS_BIN_DIR`). Requires git, Node.js 24+ (or Bun) and OmO; the builds it is
 tested and repaired on are listed in [docs/compatibility.md](docs/compatibility.md), and any other build runs
 under the guard, which switches off only what changed.
+
+### What each platform can do
+
+| Feature | macOS | Linux, WSL | Windows |
+| --- | --- | --- | --- |
+| Usage, account routing, dashboard, chat, skills, `/pause`, `/timer`, TX, direction and slop checks, `status`, `doctor`, `update` | yes | yes | yes |
+| Herdr panels and subagent tabs | yes | yes | yes, in Herdr's default PowerShell terminals |
+| Notification hooks | `sh` | `sh` | `cmd.exe` |
+| Remote runners | yes | yes | needs Git for Windows and OpenSSH, and a key the runner accepts |
+| Slack and Discord with a token; logins kept by `vaultwarden` | Keychain | desktop keyring, else a file only you can read | file encrypted for your Windows account |
+| Laptop battery pause, desktop notifications | yes | yes; notifications need `notify-send`, or Windows under WSL | yes |
+| `omo-open` file links | yes | needs `xdg-utils` | yes |
+| Word, Excel and PowerPoint (`moffice`) | Microsoft Office | no: Microsoft Office does not exist for Linux | Microsoft Office |
+| Process scans (`watcher`, `herdr` session finder), computer health, screenshots | yes | yes; screenshots need `grim` or ImageMagick | yes |
+| Opening Aside | yes | no: Aside does not exist for Linux | yes |
+| Slack and Discord without a token, KakaoTalk | through the Mac app | no: they read the Mac app's window | no: same reason |
+| Notes, Reminders, Mail, Finder, Home and the other apps in `mac-apps` | yes | no: Apple's apps | no: Apple's apps |
+| Freeze watchdog | yes | not needed: the freeze is a macOS notification helper of terminal Herdr | not needed |
+
+A command that cannot work on a platform says why and changes nothing.
 
 From a checkout you develop in: `omo install ./path/to/omo-mods`; `omo-mods
 setup` tells you if another copy is still registered.
@@ -123,6 +160,8 @@ then changes nothing and says so, even when an older npm or Bun install is still
    sh ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
+   On Windows run it in Git Bash.
+
    The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
 
 3. Optional: delete this extension's data (usage history, settings, dashboard state) in
@@ -162,7 +201,9 @@ are listed with the reason instead of failing the run. It exits 1 when it finds 
 | `runtime repairs pristine` or `outdated` (often after an OmO update) | Nothing: they are re-applied automatically once every OmO window is closed (footer: `re-applied when OmO closes`; log in `~/.omo/agent/omo-mods/repair/auto.log`). With `OMO_MODS_AUTO_REPAIR=0`: close OmO, then `omo-mods repair apply` |
 | `no reviewed runtime repairs for this OmO` | Compatible extension features still run. Try `omo-mods update` for new recipes. A recipe that covers only Anthropic account management shows as `runtime repairs pristine` plus a coverage note instead |
 | `not in this extension's tested list` | It still runs: the startup guard switches off only features whose engine seams changed (`/mods health`) |
-| `omo-mods: command not found` | The npm global bin directory is not on `PATH`; see `npm prefix -g` |
+| `omo-mods: command not found` | `~/.local/bin` is not on `PATH`; the installer prints the line to add. On Windows add `%USERPROFILE%\.local\bin` to your user `Path`, then open a new terminal |
+| Windows: `trust-load-mismatch`, or `omo install … exited with 78` | OmO 5.1.184 cannot start from a user folder whose name has letters outside the console's code page, such as Korean. Set the user environment variable `OMO_HOME` to a folder with a plain name, for example `C:\omo`, open a new terminal and run the installer again |
+| Windows: `Git for Windows is required for this` | `winget install --id Git.Git -e`, then open a new terminal. The `bash` in `System32` is WSL and is not used |
 | Dashboard panels are missing | Run `omo-mods herdr install`, then switch Herdr.app to `omo-main`; terminal herdr has no dashboard panes |
 | An agent tab shows old code | `/omo-mods reload` restarts this session's agent-tab views; `/reload` reloads OmO's side |
 
@@ -203,7 +244,7 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | Command | What it does |
 | --- | --- |
 | `/mods [tab]` | Opens the console in your browser (tabs: chat, usage, skills, activity, setup); `/mods health` lists engine checks and background errors; `/mods update` updates and reloads; `/mods modules [list\|lite\|full\|on <id>\|off <id>]` chooses which modules load; `list` shows each module's state in this session (on, off, failed at import/init/startup) and what a reload will change |
-| `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. `/usage opengateway login` sets up its isolated balance-monitor profile; `/usage opengateway status` shows the balance and each scheduled model's live discount and next change (local time), and `prices [filter]` lists live prices. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
+| `/usage` | Quota and routing overlay in the terminal; `/usage account` picks the current provider's account or Auto. The pane separates last-used identity from the native account pin. Also: `web`, `refresh`, `pin <account>`, `priority a,b,c`, `paid never\|last-resort`, `steering on\|off`, `cap daily\|monthly <usd>\|off`, `snapshot`, `errors` |
 | `/notify` | Phone push through ntfy or Pushover, plus shell hooks per event; `/notify ntfy <topic>`, `pushover <user> <token>`, `events <list>`, `hook <event> <command>`, `test` |
 | `/watchdog` | Warns (or stops and continues) when a turn makes no progress; `/watchdog 10m notify`, `/watchdog 15m retry`, `/watchdog off` |
 | `/backlog` | Tasks that start by themselves as `/parallel` agents when subscription quota would reset unused; `/backlog add [--model p/m] <task>`, `run <n>`, `remove <n>`, `auto on\|off [min%]` |
@@ -506,7 +547,6 @@ The page is on this Mac only (`127.0.0.1`).
 - **API after the subscription.** When every ChatGPT or Claude login is freshly read as spent (windows at 100%, no usable credits or extra usage), the session switches to the same model on the paid API: `openai`, or `anthropic-api` then `anthropic`, whichever has a stored key. It switches back once a login has quota again, unless you picked another model in between. The API spend cap still applies.
 - **Server errors pause instead of switching.** A 5xx, overload or stream stall stops the turn instead of hopping to another account or model, since hopping can't fix an outage and only throws the cache away. Quota and auth errors still fall through natively: next account first, then your model fallback chain.
 - **Tracks everything.** Per account: 5h, weekly and monthly windows, credits, sub-model limits (reserve pools, per-model availability), the OpenCode Go rolling, weekly and monthly windows, and API balances for OpenRouter and the Vercel AI Gateway. A CLIProxyAPI hub (the `cpa` provider in `models.json`) lists each of its Claude and ChatGPT logins with the same windows once its management key is saved in `~/.cpa/management-key`. When the provider's address is a public front (a reverse proxy that answers 404 for `/v0/management`), save the hub's direct addresses in `~/.cpa/hub-url`, one per line (for example LAN, then tailnet); they are tried in order before the provider's address. From your session logs: tokens, cache-hit rate and cost per day and per model.
-- **OpenGateway balance.** On macOS with Google Chrome installed, `/usage opengateway login` opens an ordinary, separate profile for one-time sign-in. Select the team used by your API key, then confirm in OmO. The quota poller reads that team's labeled Billing balance headlessly and closes the browser after each check. It never attaches to your live Aside or Chrome profile. The selected team is shown with the reading; a failed refresh retains the previous timestamp and is marked stale. Re-run the login command if the session expires.
 - **Performance.** Response time (p50/p95), output tokens per second, error rate and cache savings per provider, a 48-hour hourly chart, per-project and per-session totals, and 5-hour usage blocks. OmO logs don't record time to first token, so it is shown as unavailable rather than guessed.
 - **Other tools.** Token use from Codex CLI (`~/.codex/sessions`) and Claude Code (`~/.claude/projects`, interactive sessions only, so OmO's own Claude sidecar isn't counted twice). Neither log records cost, so none is shown.
 - **Provenance.** Every reading is labelled *official* (read from the provider), *estimate* (projected, such as forecasts) or *stale* (the last refresh failed or is overdue).
@@ -515,22 +555,9 @@ The page is on this Mac only (`127.0.0.1`).
 - **Your own error patterns.** `/usage errors server add <regex>` makes an error text count as an outage (pause), and `/usage errors account add <regex>` makes it count as an account problem (switch account, then the fallback chain). Yours are checked before the built-in lists. `/usage errors test <message>` shows how a message would be handled.
 - **Snapshot for scripts.** `omo-mods usage snapshot` prints a versioned JSON document (`schema: omo-mods.usage/v1`) and exits `0` when fine, `3` for stale data, `4` when every account is exhausted and `5` when the spend cap is reached. The extension also keeps a copy at `~/.omo/agent/omo-mods/usage/state.json`.
 
-It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes native OAuth tokens itself or copies native credentials. Chrome retains the OpenGateway website login only in the dedicated monitor profile. Account labels never show an email address.
+It works by steering OmO's own credential pool: it writes pins and health blocks that every OmO process reads on its next request, including subagents, title generation, compaction and memory runs. It never refreshes native OAuth tokens itself or copies native credentials. Account labels never show an email address.
 
 **Task model selection.** Before a task starts, the usage module checks its local snapshot without making a provider request. Category planning skips models with fresh evidence of exhaustion across applicable accounts. An explicit model pin follows the configured fallback chain, not an arbitrary paid model; a blocked pin with no eligible fallback stops before spawning. Unknown, stale or reset readings are not proof of exhaustion. The spend cap and subscription preference still apply.
-
-### OpenGateway price monitoring
-
-OmO sends requests directly to your configured OpenGateway endpoint. If you previously
-set a local base URL manually, restore the provider endpoint (`https://apis.opengateway.ai/v1`).
-The [public price table](https://opengateway.ai/api/model-prices) supplies the schedule
-for notices only. Prices do not block requests or trigger a model switch.
-
-- Nothing to ask for by hand: the extension watches the schedule in the background - it checks only around a real transition, roughly twice a day per model, and re-reads within a minute if the table has not rolled over yet - and posts one session notification listing every scheduled model that changed. It's red when any listed model is off its deepest scheduled discount (the peak window) or has left the schedule, and each line says when its next change is. `/notify` can hook the `window` event to a phone or a script.
-- While a scheduled OpenGateway model is selected, a line above the editor shows its window: a solid red `PEAK PRICE` badge at the peak price, a green `DEEP DISCOUNT` badge in the deep one, with the price, when it changes and what comes next. It updates on its own when the window changes.
-- Times are shown in your system time zone with a countdown, and name the weekday when the change is not today (e.g. `Sun 21:00 EDT (in 21h 47m)`).
-
-Inside OmO, `/usage opengateway status` shows the balance and each scheduled model's current discount with the next change in local time; `/usage opengateway prices [filter]` lists live prices.
 
 ### OpenCode Go recovery gateway
 
@@ -579,8 +606,9 @@ upstream availability.
 `clear CHAT`, `login`, `logout` and `status`. Add `--json` for scripts.
 
 Official APIs come first: give `login` a Slack xoxp/xoxb token or a Discord bot
-token on stdin, never as a command argument; tokens live only in the macOS
-Keychain. Setup scopes and permissions are in the bundled messenger skills.
+token on stdin, never as a command argument; tokens are kept in the
+macOS Keychain, encrypted for your account on Windows, or in the desktop keyring on Linux (a private file where there
+is none). Setup scopes and permissions are in the bundled messenger skills.
 Discord bots cannot read your private DMs; the Message Content intent and
 channel permissions decide what is readable.
 
@@ -592,7 +620,7 @@ and an uncertain send is never retried automatically.
 change without contacting Slack. Review the text, emoji and expiration before
 using the returned `rerun` command. It quotes the text for a POSIX shell.
 
-Without a token the commands fall back to the signed-in macOS desktop app
+On macOS, without a token, the commands fall back to the signed-in desktop app
 through Accessibility (needs Accessibility permission and Xcode Command Line
 Tools). Only recognised English labels and loaded content are supported, and
 unsupported layouts fail explicitly; open the target chat yourself. A fallback
@@ -716,7 +744,7 @@ Built for long unattended runs and laptops:
 
 - **Pause:** `/pause` interrupts the current turn and holds automatic follow-ups. Type a message, send RPC input or run `/pause` again to resume. Held text and images replay in order. An external answer to a pending question stays with that question and does not resume a paused session.
 - **Timer:** `/timer` checks its deadline every few seconds rather than relying on one long sleep, so it survives the laptop sleeping and works for days or weeks.
-- **Laptop mode (macOS, automatic):** on battery at 10% or less, OmO pauses, and plugging in resumes it. Change the threshold with `pauseBelowBatteryPercent` in `~/.omo/agent/omo-mods/control/config.json`; `0` turns it off. Closing the lid sleeps the machine. If a turn died from the lost connection, OmO continues where it stopped once the network is back after wake.
+- **Laptop mode (automatic):** on battery at 10% or less, OmO pauses, and plugging in resumes it. Change the threshold with `pauseBelowBatteryPercent` in `~/.omo/agent/omo-mods/control/config.json`; `0` turns it off. Closing the lid sleeps the machine. If a turn died from the lost connection, OmO continues where it stopped once the network is back after wake.
 
 - **Watchdog:** `/watchdog 10m` warns when a turn has shown no progress for 10 minutes (30 while a tool is running, since builds can be quiet). `/watchdog 15m retry` stops the stuck turn and asks OmO to continue, at most twice in a row. OmO's own timeouts only cover a provider stream that never starts; this catches a turn that is alive but going nowhere.
 
@@ -744,7 +772,7 @@ Every pane (activity, timer) splits beside *this* session's own pane, never whic
 
 ### Herdr.app (herdr-core)
 
-omo-mods also runs inside [Herdr.app](https://herdr.dev), the macOS window over herdr-core (`hc`). herdr-core is a different program from the terminal `herdr`: terminals are addressed like `t7`, the window is driven by the `herdr-app` CLI and terminals by `hc`. omo-mods picks the host from the pane's environment: `HERDR_ENV=1` with `HERDR_PANE_ID` means terminal herdr, `HC_TERMINAL_ID` means Herdr.app. If both are set, terminal herdr wins.
+omo-mods also runs inside [Herdr.app](https://herdr.dev), the desktop window over herdr-core (`hc`). herdr-core is a different program from the terminal `herdr`: terminals are addressed like `t7`, the window is driven by the `herdr-app` CLI and terminals by `hc`. omo-mods picks the host from the pane's environment: `HERDR_ENV=1` with `HERDR_PANE_ID` means terminal herdr, `HC_TERMINAL_ID` means Herdr.app. If both are set, terminal herdr wins.
 
 The same features work through a translation layer:
 
@@ -752,7 +780,7 @@ The same features work through a translation layer:
 - Explicit panes are sized by their share of each split (the same weights a drag sets, through `herdr-app do layout.resize`). A new pane's size shows once the window draws that tab. `zoom on|off` isn't honoured; the toggle works.
 - Sibling agents come from `hc ls` plus `herdr-app ls`. Focus uses `herdr-app do agent.focus`, steering `hc send`, interrupt `hc interrupt`.
 - Space naming renames the session's Herdr.app space. `/parallel` runs `git worktree add` into `<repo>-worktrees/<slug>` and opens it as a new space.
-- Notifications go through macOS notifications.
+- Notifications are the system's own: macOS notifications, Windows toasts, or `notify-send` on Linux.
 - OmO reports working, blocked (permission, question or auth) and idle as OSC 7501 records under the app name `omo`, so Herdr.app's agent list, badges and `hc wait` see it. The same records reach Doriterm and headless `hc`, which share herdr-core; `/herdr` names the window that shows the session.
 - Runner work uses herdr-core whenever `hc` is installed: a new space while a Herdr.app window is open, else an `hc` terminal on this computer that Doriterm lists. A running job shows as `omo-runner`, `working`; `hc ls --label runner=NAME` lists one runner's terminals. Without `hc`, it opens in terminal herdr.
 
@@ -811,10 +839,10 @@ below are a short tour; `/skills` shows what is actually installed and which cop
 - `swarm` (explicit only): `/swarm <task>` keeps every decision with the current model and gives small models parts of at most three files, each with a check that can fail. `swarm.mjs` reruns those checks, so a false "done" does not count.
 - `init`: one skill for four kinds of project-writing work, each its own mode: `rules` (create or update a repo's root Rules.md of DO/MUST rule records grounded in project docs), `readme` (create or refresh a README from the repo's code, manifests and commands), `readme-overhaul` (overhaul the root README from file-cited explore evidence with an independent review gate) and `skill` (author or revise Agent Skill packages from reports, docs and workflows). Use `$init <mode> <task>` or `/skill:init <mode> <task>`; with no mode named it picks the one whose trigger matches and reads only that mode's procedure.
 - `notes`: answer from an already-authorized Notion connection (`notion` mode) or an installed Obsidian vault (`obsidian` mode) with bounded, attributable excerpts. App presence, search titles and credentials alone do not prove usable content, and a vault is never modified to test access.
-- `vaultwarden`: unlock a Vaultwarden (or Bitwarden) vault through the official `bw` CLI and use its saved usernames, passwords and TOTP codes to sign in to sites and tools. After a one-time `setup` in the user's terminal (API key and master password, proven and then kept in the macOS Keychain), `ensure` logs in and unlocks again by itself whenever the CLI is locked, logged out or expired, and parallel agents share one unlock. Secrets are filled from code, piped, or copied with a clipboard clear, never printed or put on a command line; a login is refused for a site its saved URIs do not cover. Read-only: it never edits vault items.
+- `vaultwarden`: unlock a Vaultwarden (or Bitwarden) vault through the official `bw` CLI and use its saved usernames, passwords and TOTP codes to sign in to sites and tools. After a one-time `setup` in the user's terminal (API key and master password, proven and then kept in the macOS Keychain, encrypted for your Windows account, or in the Linux keyring), `ensure` logs in and unlocks again by itself whenever the CLI is locked, logged out or expired, and parallel agents share one unlock. Secrets are filled from code, piped, or copied with a clipboard clear, never printed or put on a command line; a login is refused for a site its saved URIs do not cover. Read-only: it never edits vault items.
 - `optimize-omo-config`: prepare repeatable role/category model recommendations from the host's real catalog, access checks, and versioned capability evidence. Keep the inventory and ranking policy fixed for a reproducible proposal, validate it, and get an independent review before claiming it ready; no live configuration is silently rewritten.
 - `mac-apps`: one entry point for the Mac's own apps, each with a stdlib Python helper and its own reference: Notes, Reminders, Calendar, Mail, Contacts, Photos, Shortcuts and Maps (AppleScript); Finder selection, listings, tags and gated Trash/eject; System Settings panes, appearance, volume and gated Wi-Fi power; Home rooms, accessory state, scenes and toggles (Accessibility API; locks, doors and garage doors refused unless explicitly allowed); the TV app's library and player; Spotify playback, volume, shuffle/repeat and search; Phone/FaceTime call URLs (opened only after explicit confirmation, never placed for testing), call state and recents; and iPhone Mirroring state, screenshots and navigation (needs Accessibility and Screen Recording permission).
-- `moffice`: Microsoft Word, Excel and PowerPoint through their AppleScript dictionaries. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
+- `moffice`: Microsoft Word, Excel and PowerPoint, driven through AppleScript on macOS and COM on Windows. It reads, creates and edits documents, workbooks and decks, and exports them to PDF. It also reports which other Office apps (Outlook, OneNote, Teams, OneDrive) are installed.
 They are installed into `~/.agents/skills` the first time OmO starts with this extension, and only if you don't already have a skill with that name, so nothing ever collides. When a bundled skill is retired, an unedited copy moves to the restorable `/skills` trash; an edited copy is kept, becomes user-owned, and is reported once. The Skills tab shows installed copies as *imported* from `omo-mods (bundled)`.
 
 The bundled skills come in four groups: **core** (build, test, QA, speed, PRs, project docs; always on), **operations** (Herdr, runners, supervision, model routing), **productivity** (Mac apps, Office, chat, notes, logins, ELI5) and **specialized** (explicit-only eval, hillclimb and Claude artifact workflows). Every group is installed unless you opt out: `/skills groups off productivity` takes that group's unedited copies out of OmO's skill list (they move to the `/skills` disabled folder, nothing is deleted) and `/skills groups on productivity` puts the same copies back. Edited copies stay active, and skills you disabled yourself stay off. The group of each skill is in [docs/skills.md](docs/skills.md#skill-groups).

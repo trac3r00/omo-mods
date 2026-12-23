@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { posixTest } from "./platform.ts";
 import { LIMITS, MAX_STDOUT, prepareFile } from "../herdr-app/mods/omo-files/snapshot.mjs";
 
 const CODE = "/opt/vscode/bin/code";
@@ -29,7 +30,7 @@ function fixture() {
 	return { home, temp, calls, base };
 }
 
-test("ordinary documents never request VS Code even when Remote SSH is installed", async () => {
+posixTest("ordinary documents never request VS Code even when Remote SSH is installed", async () => {
 	const { home, base } = fixture();
 	for (const name of ["README.md", "notes.txt", "report.html", "events.log", "table.csv", "unknown.blob"]) {
 		writeFileSync(join(home, name), "sample");
@@ -43,7 +44,7 @@ test("ordinary documents never request VS Code even when Remote SSH is installed
 	}
 });
 
-test("direct POSIX source opens VS Code Remote SSH at line and column, with no local copy", async () => {
+posixTest("direct POSIX source opens VS Code Remote SSH at line and column, with no local copy", async () => {
 	const { home, temp, calls, base } = fixture();
 	const name = "a b;$(touch pwned).ts";
 	writeFileSync(join(home, "src", name), "const x = 1;\n");
@@ -59,7 +60,7 @@ test("direct POSIX source opens VS Code Remote SSH at line and column, with no l
 	await result.close();
 });
 
-test("nested, hc via, missing editor or unsupported authority fall back to a marked read-only snapshot", async () => {
+posixTest("nested, hc via, missing editor or unsupported authority fall back to a marked read-only snapshot", async () => {
 	const { home, temp, base } = fixture();
 	writeFileSync(join(home, "src", "a.ts"), "export const a = 1;\n");
 	const variants = [
@@ -87,7 +88,7 @@ test("nested, hc via, missing editor or unsupported authority fall back to a mar
 	expect(readdirSync(temp)).toEqual([]);
 });
 
-test("media keeps its safe extension; executable or active text becomes inert .txt", async () => {
+posixTest("media keeps its safe extension; executable or active text becomes inert .txt", async () => {
 	const { home, base } = fixture();
 	writeFileSync(join(home, "src", "shot.PNG"), PNG);
 	writeFileSync(join(home, "src", "run.sh"), "#!/bin/sh\necho hi\n");
@@ -109,7 +110,7 @@ test("media keeps its safe extension; executable or active text becomes inert .t
 	await media.close();
 });
 
-test("rejects bad input, non-regular, binary, oversize, mislabeled or forged data, leaving no files", async () => {
+posixTest("rejects bad input, non-regular, binary, oversize, mislabeled or forged data, leaving no files", async () => {
 	const { home, temp, calls, base } = fixture();
 	mkdirSync(join(home, "src", "dir.ts"));
 	writeFileSync(join(home, "src", "real.ts"), "x\n");
@@ -152,8 +153,11 @@ test("Windows paths snapshot through an encoded PowerShell command that never ca
 	const script = Buffer.from(argv.at(-1), "base64").toString("utf16le");
 	expect(script).toContain(Buffer.from(path, "utf8").toString("base64"));
 	expect(script.includes("it's")).toBe(false);
-	expect(result.snapshot.endsWith("/it_s_x_.md.txt")).toBe(true);
+	expect(basename(result.snapshot) === "it_s_x_.md.txt").toBe(true);
 	expect(readFileSync(result.snapshot, "utf8")).toBe("# hi\n");
-	expect([result.command, result.args, result.copy]).toEqual(["notepad.exe", [result.snapshot], true]);
+	expect([result.command, result.copy]).toEqual(["powershell.exe", true]);
+	const launch = Buffer.from(result.args.at(-1), "base64").toString("utf16le");
+	expect(launch).toContain(Buffer.from("notepad.exe").toString("base64"));
+	expect(launch).toContain(Buffer.from(`"${result.snapshot}"`).toString("base64"));
 	await result.close();
 });

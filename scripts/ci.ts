@@ -10,10 +10,11 @@
 // `rtk recall` id for the full output; without it, the last 40 raw lines.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, existsSync, readFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadModels, selectedModels } from "../src/modules/intelligence/formal.ts";
 import { linkedEngineNote } from "./standalone-engine.ts";
+import { BUN_TEST, nodeBinary, skillTestFiles } from "./suites.ts";
 
 const root = join(import.meta.dir, "..");
 // Run as a git hook, git exports GIT_DIR and GIT_WORK_TREE for this repository (a push with --work-tree sets
@@ -41,6 +42,8 @@ interface Step {
 	rtk?: string[];
 	/** Runs after typecheck and the build have ended, one such step at a time. */
 	afterBuild?: boolean;
+	/** Runs on other machines: starts once the build has ended and does not wait for the local suites. */
+	elsewhere?: boolean;
 	after?: () => Promise<string | undefined>;
 }
 
@@ -58,7 +61,7 @@ function changedPaths(): string[] | undefined {
 
 function run(argv: string[]): Promise<{ code: number; out: string }> {
 	return new Promise((resolve) => {
-		const [cmd, ...args] = argv as [string, ...string[]];
+		const [cmd, ...args] = (process.platform === "win32" && argv[0] === "npm" ? ["cmd.exe", "/d", "/c", ...argv] : argv) as [string, ...string[]];
 		const child = spawn(cmd, args, { cwd: root, env: { ...process.env, FORCE_COLOR: "0" } });
 		let out = "";
 		child.stdout.on("data", (chunk) => (out += String(chunk)));
@@ -68,27 +71,15 @@ function run(argv: string[]): Promise<{ code: number; out: string }> {
 	});
 }
 
-// Skill suites use node:test, which Bun cannot run; Bun-managed shells may put a `node` shim for Bun first on PATH.
-function realNode(): string {
-	for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-		const candidate = join(dir, "node");
-		if (dir && existsSync(candidate) && spawnSync(candidate, ["-p", "typeof Bun"], { encoding: "utf8", timeout: 5_000 }).stdout.trim() === "undefined") return candidate;
-	}
-	return "node";
-}
-
-const skillTests = readdirSync(join(root, "skills"))
-	.map((skill) => join("skills", skill, "test"))
-	.filter((dir) => existsSync(join(root, dir)))
-	.flatMap((dir) => readdirSync(join(root, dir)).filter((f) => f.endsWith(".test.mjs")).map((f) => join(dir, f)));
+const skillTests = skillTestFiles(root);
 const distBeforeBuild = distSnapshot(join(root, "dist"));
 
 // The skill suites depend only on skills/ (skills are standalone) and on how this runner starts them.
 const changed = process.argv.includes("--changed") ? changedPaths() : undefined;
 const formal = selectedModels(loadModels(root), changed?.some((file) =>
 	/^(scripts\/(ci|formal(-update)?)\.ts|src\/modules\/intelligence\/(formal(-hook|-tools|-python)?|unified-tla)\.ts)$/.test(file)) ? undefined : changed);
-const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/ci\.ts$|package\.json$)/.test(path));
-const node = realNode();
+const skipSkills = changed !== undefined && !changed.some((path) => /^(skills\/|scripts\/(?:ci|suites)\.ts$|package\.json$)/.test(path));
+const node = nodeBinary();
 
 function slopBase(): string | undefined {
 	for (const ref of ["@{upstream}", "origin/main"]) {
@@ -101,7 +92,7 @@ const slopFrom = slopBase();
 
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
-	{ name: "typecheck", argv: ["npx", "tsc", "--noEmit", "-p", "tsconfig.json"] },
+	{ name: "typecheck", argv: ["npm", "run", "--silent", "typecheck"] },
 	...(formal.length ? [{ name: `unified-TLA (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
@@ -116,7 +107,8 @@ const steps: Step[] = [
 			return changed.length > 0 ? `build changed dist/; rebuild and commit the generated files:\n${changed.map((file) => `  ${file}`).join("\n")}` : undefined;
 		},
 	},
-	{ name: "bun tests", argv: ["bun", "test"], rtk: ["rtk", "test", "bun", "test"], afterBuild: true },
+	{ name: "Windows, Linux and macOS", argv: ["bun", "scripts/platforms.ts"], elsewhere: true },
+	{ name: "bun tests", argv: ["bun", ...BUN_TEST], rtk: ["rtk", "test", "bun", ...BUN_TEST], afterBuild: true },
 	// `rtk test` keeps only the last lines of node:test output; `rtk err` keeps each failure.
 	...(skillTests.length && !skipSkills ? [{ name: "skill tests", argv: [node, "--test", ...skillTests], rtk: ["rtk", "err", node, "--test", ...skillTests], afterBuild: true }] : []),
 ];
@@ -140,8 +132,9 @@ async function runStep(step: Step): Promise<string> {
 }
 
 const runs = new Map<Step, Promise<string>>();
-for (const step of steps.filter((s) => !s.afterBuild)) runs.set(step, runStep(step));
+for (const step of steps.filter((s) => !s.afterBuild && !s.elsewhere)) runs.set(step, runStep(step));
 let previous = Promise.all(runs.values()).then(() => "");
+for (const step of steps.filter((s) => s.elsewhere)) runs.set(step, previous.then(() => runStep(step)));
 for (const step of steps.filter((s) => s.afterBuild)) {
 	previous = previous.then(() => runStep(step));
 	runs.set(step, previous);

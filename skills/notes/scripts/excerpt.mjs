@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { lstat, open, realpath } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { sameRealPath } from "./inventory.mjs";
 import { isMain } from "./is-main.mjs";
 import { inventory } from "./inventory.mjs";
 
@@ -15,7 +16,7 @@ export async function excerpt({ app, vault, path, offset = 0 } = {}) {
   const file = resolve(root, path);
   if (!file.startsWith(root + sep)) return result("path_unsafe");
   try {
-    if (await realpath(root) !== root || await realpath(file) !== file) return result("path_unsafe");
+    if (!(await sameRealPath(root)) || !(await sameRealPath(file))) return result("path_unsafe");
     if (!(await lstat(file)).isFile()) return result("path_unsafe");
     const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {

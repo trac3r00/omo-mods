@@ -285,14 +285,14 @@ export function hotfixTargets(engineRoot, agentDir) {
     }
     return targets;
 }
-function combine(id, entries) {
+function combine(id, entries, install) {
     const files = entries.flatMap(({ status }) => status.files);
-    const currentVersion = entries[0] ? engineVersion(entries[0].root) : "unknown";
-    const active = entries.filter(({ root }, index) => index === 0 || engineVersion(root) === currentVersion);
-    const older = entries.filter(({ root }, index) => index > 0 && engineVersion(root) !== currentVersion);
+    const currentVersion = install ? engineVersion(install) : "unknown";
+    const active = entries.filter(({ root }) => engineVersion(root) === currentVersion);
+    const older = entries.filter(({ root }) => engineVersion(root) !== currentVersion);
     const activeState = ["conflict", "pending", "applied"].find((state) => active.some(({ status }) => status.state === state)) ?? "not-applicable";
     const state = activeState === "not-applicable" && older.some(({ status }) => status.state === "applied") ? "stale" : activeState;
-    const summary = entries.map(({ root, status }, index) => `${index === 0 ? "install" : basename(root)}=${status.state}`).join(", ");
+    const summary = entries.map(({ root, status }) => `${root === install ? "install" : basename(root)}=${status.state}`).join(", ");
     const detail = [...new Set(active.filter(({ status }) => status.state === activeState).map(({ status }) => status.detail))].join("; ");
     const copies = entries.length === 1 ? "1 engine copy" : `${entries.length} copies: ${summary}`;
     return { id, state, detail: `${detail} (${copies})`, files };
@@ -307,14 +307,28 @@ function checkedTargets(engineRoot, agentDir) {
 }
 export async function forTargets(targets, hotfix, action) {
     const entries = [];
-    for (const root of targets)
-        entries.push({ root, status: await action(root, hotfix) });
-    return combine(hotfix.id, entries);
+    let refused;
+    const install = targets[0];
+    for (const root of targets) {
+        try {
+            entries.push({ root, status: await action(root, hotfix) });
+        }
+        catch (error) {
+            if (!/^(?:EACCES|EPERM|EROFS)$/.test(error.code ?? ""))
+                throw error;
+            refused = root;
+            if (root !== install)
+                entries.push({ root, status: await hotfixStatus(root, hotfix) });
+        }
+    }
+    if (refused && !entries.length)
+        throw new Error(`This user cannot change ${refused}; reinstall OmO without sudo, or run omo-mods hotfix as the user who installed it`);
+    return combine(hotfix.id, entries, install);
 }
 /**
- * Session-start entry: applies what is pending and reports one line per hotfix. A chunk directory's mtime moves
- * whenever an update, a new snapshot or a hotfix replaces a file in it, so an unchanged stamp skips reading the
- * multi-MB bundles.
+ * Session-start entry: applies what is pending and reports one line per hotfix. A chunk directory's mtime or its
+ * hashed file names change whenever an update, a new snapshot or a hotfix replaces a file in it, so an unchanged stamp
+ * skips reading the multi-MB bundles.
  */
 export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}) {
     const stampPath = join(dataDir, "hotfix.json");
@@ -322,7 +336,7 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
     const stamp = () => targets.flatMap((root) => HOTFIXES.map((hotfix) => {
         const dir = join(root, hotfix.dir);
         const variant = hotfix.versionEdits ? digest(JSON.stringify(bundleEdits(root, hotfix))) : "";
-        return `${root}/${hotfix.id}:${variant}:${existsSync(dir) ? statSync(dir).mtimeMs : 0}`;
+        return `${root}/${hotfix.id}:${variant}:${existsSync(dir) ? `${statSync(dir).mtimeMs}:${digest(readdirSync(dir).sort().join("\n"))}` : 0}`;
     })).join("|");
     try {
         const saved = JSON.parse(readFileSync(stampPath, "utf8"));
@@ -335,6 +349,8 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
     const statuses = [];
     for (const hotfix of HOTFIXES)
         statuses.push(await forTargets(targets, hotfix, (root, fix) => applyHotfix(root, fix, options)));
+    if (statuses.some(({ state }) => state === "pending"))
+        return statuses;
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(stampPath, JSON.stringify({ stamp: stamp(), statuses: statuses.map(({ id, state, detail }) => ({ id, state, detail, files: [] })) }));
     return statuses;

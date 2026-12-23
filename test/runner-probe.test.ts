@@ -8,6 +8,7 @@ import { parseProbe, PROBE_SCRIPT, probeAll, probeRunner, type Exec } from "../s
 import { leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { writeOwner } from "../src/modules/dashboard/config.ts";
+import { posixTest } from "./platform.ts";
 
 const dirs: string[] = [];
 function temporary(): string {
@@ -45,7 +46,7 @@ test("a crashed probe reports its error, not bun's source frame", async () => {
 	expect(status?.error).toBe("ENOENT: no such file or directory, open '/proc/loadavg'");
 });
 
-test("the probe script reports host facts on the platform it runs on", async () => {
+posixTest("the probe script reports host facts on the platform it runs on", async () => {
 	// An empty home keeps the scan off this machine's own transcripts.
 	const child = spawn(process.execPath, ["-e", PROBE_SCRIPT], { env: { ...process.env, HOME: temporary() }, stdio: ["ignore", "pipe", "pipe"] });
 	let out = "";

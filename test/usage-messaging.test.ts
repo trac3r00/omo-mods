@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { messagingCommand, type MessagingRuntime } from "../src/modules/messaging/index.ts";
@@ -11,6 +11,7 @@ import { composeBoxes, desktopMessages, parseSnapshot, type AxNode } from "../sr
 import { selectChat } from "../src/modules/messaging/types.ts";
 import type { Fetch } from "../src/modules/messaging/http.ts";
 import type { ProcessRequest } from "../src/modules/messaging/process.ts";
+import { expectMode } from "./platform.ts";
 
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -25,7 +26,7 @@ function command() {
 	const posts: unknown[] = [];
 	const io: MessagingRuntime = {
 		dataDir: dir, output: (value) => { output.push(value); }, input: async () => "user.fake.token",
-		keychain: { get: async () => token, set: async (_service, value) => { token = value; }, remove: async () => { token = undefined; } },
+		keychain: { get: async () => token, set: async (_service, value) => { token = value; return "a test store"; }, remove: async () => { token = undefined; } },
 		desktop: { status: () => ({ path: "accessibility", installed: false, note: "fixture" }), execute: async () => { desktop++; return { path: "accessibility", chats: [] }; } },
 		fetcher: wire(async (req) => {
 			const path = new URL(req.url).pathname;
@@ -43,14 +44,14 @@ function command() {
 
 test("Keychain writes secrets to stdin, not argv, and distinguishes absent from inaccessible items", async () => {
 	const calls: ProcessRequest[] = [];
-	const keychain = new Keychain(async (req) => { calls.push(req); return { code: 0, stdout: "" }; }, "darwin");
+	const keychain = new Keychain(async (req) => { calls.push(req); return { code: 0, stdout: "" }; });
 	await keychain.set("slack", "xoxp-private");
 	expect(calls[0]).toMatchObject({ command: "/usr/bin/security", args: ["-i"] });
 	expect(calls[0]?.input).toContain('"xoxp-private"');
 	expect(calls[0]?.args.join(" ")).not.toContain("xoxp-private");
-	expect(await new Keychain(async () => ({ code: 44, stdout: "" }), "darwin").get("slack")).toBeUndefined();
-	await expect(new Keychain(async () => ({ code: 36, stdout: "private" }), "darwin").get("slack")).rejects.toMatchObject({ code: "keychain" });
-	await expect(new Keychain(async () => ({ code: 1, stdout: "xoxp-private" }), "darwin").set("slack", "xoxp-private")).rejects.not.toThrow("xoxp-private");
+	expect(await new Keychain(async () => ({ code: 44, stdout: "" })).get("slack")).toBeUndefined();
+	await expect(new Keychain(async () => ({ code: 36, stdout: "private" })).get("slack")).rejects.toMatchObject({ code: "keychain" });
+	await expect(new Keychain(async () => ({ code: 1, stdout: "xoxp-private" })).set("slack", "xoxp-private")).rejects.not.toThrow("xoxp-private");
 });
 test.each(["xoxp-a\"\nquit", "xoxp-a;other", "xoxc-cookie"])("tokens reject command-like or unsupported material: %s", (token) => { expect(() => parseToken("slack", token)).toThrow(); });
 test("options preserve literal text and reject unsafe or invalid operations", () => {
@@ -137,7 +138,7 @@ test.each([false, true])("exact draft approval allows at most one POST even if r
 	const files = readdirSync(path);
 	expect(files).toHaveLength(1);
 	for (const file of files) {
-		expect(statSync(join(path, file)).mode & 0o777).toBe(0o600);
+		expectMode(join(path, file), 0o600);
 		expect(readFileSync(join(path, file), "utf8")).not.toContain("xoxp-fixture");
 	}
 	if (lost) h.lose();
@@ -184,7 +185,7 @@ test("Slack status confirmation preserves literal text, emoji and expiration in 
 test("unverified Discord login and unconfirmed Slack administrative actions never mutate remote state", async () => {
 	const h = command();
 	let writes = 0;
-	const io = { ...h.io, keychain: { ...h.io.keychain, set: async () => { writes++; } }, fetcher: wire(() => Response.json({ bot: false })) };
+	const io = { ...h.io, keychain: { ...h.io.keychain, set: async () => { writes++; return "a test store"; } }, fetcher: wire(() => Response.json({ bot: false })) };
 	expect(await messagingCommand("discord", ["login", "--json"], io)).toBe(1);
 	expect(writes).toBe(0);
 	expect(await messagingCommand("slack", ["status-set", "fixture", "--json"], h.io)).toBe(2);

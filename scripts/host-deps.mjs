@@ -26,7 +26,7 @@ export function linkHostDeps(engineDir, hostDir) {
 	const agentCore = resolveFrom(engineDir, "@earendil-works/pi-agent-core");
 	if (agentCore) {
 		mkdirSync(hostDir, { recursive: true });
-		symlinkSync(dirname(dirname(agentCore)), modules);
+		symlinkSync(dirname(dirname(agentCore)), modules, "junction");
 	}
 	for (const name of HOST_DEPS) {
 		const link = join(hostDir, "deps", name);
@@ -37,7 +37,7 @@ export function linkHostDeps(engineDir, hostDir) {
 			continue;
 		}
 		mkdirSync(dirname(link), { recursive: true });
-		symlinkSync(target, link);
+		symlinkSync(target, link, "junction");
 	}
 	return missing;
 }

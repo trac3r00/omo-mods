@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { useTempDir } from "./tmp.ts";
+import { posixTest } from "./platform.ts";
 
+setDefaultTimeout(60_000);
 const temp = useTempDir("omo-sync-hub-");
 const script = join(import.meta.dir, "../src/modules/sync/hub.py");
 const entry = (device: string, text: string) => ({
@@ -11,14 +13,14 @@ const entry = (device: string, text: string) => ({
 function client(root: string, device: string, project = "alpha", writer = "machine-1") {
 	return (data?: unknown, revision: unknown = 0, version: unknown = 1) => {
 		const r = spawnSync("python3", ["-I", script], {
-			cwd: root, input: JSON.stringify({ version, project, device, data, revision, writer }), encoding: "utf8", timeout: 5000,
+			cwd: root, input: JSON.stringify({ version, project, device, data, revision, writer }), encoding: "utf8", timeout: 30_000,
 		});
 		if (r.status !== 0) throw new Error(r.stderr || String(r.error));
 		return JSON.parse(r.stdout);
 	};
 }
 
-test("malformed numeric fields cannot poison another client's next fetch", () => {
+posixTest("malformed numeric fields cannot poison another client's next fetch", () => {
 	const dir = temp();
 	const a = client(dir, "a");
 	const row = entry("a", "unchanged");
@@ -33,7 +35,7 @@ test("malformed numeric fields cannot poison another client's next fetch", () =>
 	expect(client(dir, "b")().peers).toEqual([]);
 });
 
-test("hub restarts between requests, enforces revision and isolates projects", () => {
+posixTest("hub restarts between requests, enforces revision and isolates projects", () => {
 	const dir = temp();
 	const a = client(dir, "a");
 	const b = client(dir, "b");

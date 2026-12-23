@@ -7,11 +7,8 @@ import { type ProviderStatus, StatusCache } from "./providers/status.ts";
 import type { SessionIdentity, UsageEvent, UsageStore } from "./store.ts";
 import type { AccountUsage, ModelInfo, SteeringReport, UsageConfig } from "./types.ts";
 import { CURSOR_PROVIDER } from "./providers/cursor.ts";
-import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
 import { readOmoVersionInfo, type OmoVersionInfo } from "../../shared/version.ts";
 import type { RepairStatus } from "../repair/engine.ts";
-
-export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.ts";
 
 export interface AccountView extends AccountUsage {
 	active: boolean;
@@ -224,22 +221,6 @@ export function buildDashboard(input: {
 		seenApi.add(provider);
 	};
 	addLocalApiRow("anthropic", "Anthropic API");
-	// OpenGateway keeps its actionable login row when no reading exists; local spend is still real.
-	if (!seenApi.has("opengateway") && models.some((model) => model.available && model.provider === "opengateway")) {
-		api.push({
-			provider: "opengateway",
-			account: "default",
-			label: "OpenGateway",
-			source: "api",
-			windows: [],
-			subLimits: [],
-			models: [],
-			tier: "unknown",
-			fetchedAt: now,
-			localSpend: localSpend("opengateway"),
-			error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
-		});
-	}
 	return {
 		generatedAt: now,
 		updatedAt: snapshot.updatedAt,

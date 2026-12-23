@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
 import { assertDispatchable, remoteOmo, sshTarget } from "./config.js";
@@ -51,7 +51,7 @@ export async function openSpace(options) {
     const handoffId = options.jobId ?? (options.spaces ? randomUUID() : undefined);
     const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
     // Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
-    const guarded = options.jobId && options.remoteDir ? `mkdir ${quote(join(options.remoteDir, "../..", "started"))} || exit 255; ${remote}` : remote;
+    const guarded = options.jobId && options.remoteDir ? `mkdir ${quote(posix.join(options.remoteDir, "../..", "started"))} || exit 255; ${remote}` : remote;
     const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(`umask 077; ${guarded}`)}`;
     const busy = options.jobId ? `${busyCommand(options.label)}; ` : "";
     const command = options.collect ? `( ${busy}c=0; ${launch} || c=$?; if [ "$c" -eq 255 ]; then echo 'SSH uncertain; job retained' >&2; exit 255; fi; ${options.collect} || exit 1; exit "$c" )` : launch;
@@ -84,7 +84,7 @@ async function launchJob(options) {
     const exec = options.exec ?? defaultExec;
     const dataDir = options.spaces ? dirname(dirname(options.spaces)) : extensionDataDir(resolveAgentDir());
     const job = await prepareJob(dataDir, options.repo, options.runner, exec, options, options.log);
-    const script = quote(join(job.remoteDir, "../..", "run.sh"));
+    const script = quote(posix.join(job.remoteDir, "../..", "run.sh"));
     const bin = fileURLToPath(new URL(`../../../bin/omo-mods.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
     const collect = scriptCommand(bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir).map(quote).join(" ");
     const launched = await openSpace({ runner: options.runner, cwd: job.cwd, label: options.name ?? `${job.host}: ${job.name} (${job.jobId.slice(0, 8)})`,

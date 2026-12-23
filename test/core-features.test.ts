@@ -17,6 +17,7 @@ import { parseOpenCodeGo } from "../src/modules/usage/providers/api-credits.ts";
 import { StatusCache } from "../src/modules/usage/providers/status.ts";
 import { UsageStore } from "../src/modules/usage/store.ts";
 import { Herdr } from "../src/shared/herdr.ts";
+import { linkFile } from "./platform.ts";
 
 const roots: string[] = [];
 const servers: RunningReview[] = [];
@@ -57,13 +58,31 @@ test.each([false, true])("failed usage polls preserve history integrity (prior=%
 	} finally { request.mockRestore(); }
 });
 
+test("a full refresh retires a saved API account whose provider has no reader", async () => {
+	const store = new UsageStore(directory());
+	store.mergeAccounts([{
+		provider: "retired-gateway", account: "default", label: "Retired", source: "api",
+		windows: [], subLimits: [], models: [], tier: "included", fetchedAt: 1_000,
+	}], 1_000);
+	const pool = PoolAdapter.from({
+		modelRuntime: {
+			loadCredentialPool: async () => ({ rotation: { listRotationSlots: async () => [] } }),
+			getAuth: async () => undefined, credentials: { read: async () => undefined },
+		},
+		authStorage: { modify: async () => undefined },
+	});
+	if ("unavailable" in pool) throw new Error(pool.unavailable);
+	const snapshot = await new UsageEngine(store, pool, () => 2_000).refresh();
+	expect(snapshot.accounts.map((account) => account.provider)).not.toContain("retired-gateway");
+});
+
 test.each([
 	["chatgpt-subscription", "529 overloaded_error: Overloaded", true],
 	["chatgpt-subscription", "401 Unauthorized", false],
 	["chatgpt-subscription", "429 rate limit exceeded", false],
 	["chatgpt-subscription", "Provider stream start timed out after 90000ms", false],
 	["chatgpt-subscription", "upstream connect error or disconnect/reset before headers", false],
-	["opengateway", "503 Service Unavailable", false],
+	["openrouter", "503 Service Unavailable", false],
 ] as const)("native message callback suppresses only pausable failures: %s/%s", async (provider, errorMessage, paused) => {
 	const root = directory();
 	const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
@@ -167,8 +186,9 @@ test("review documents enforce project containment and unchanged snapshots", () 
 	expect(f.loaded.rendered).toContain("<strong>exact</strong>");
 	expect(f.loaded.sha256).toMatch(/^[0-9a-f]{64}$/);
 	const other = directory();
-	symlinkSync(f.path, join(other, "linked.md"));
-	expect(code(() => loadReviewDocument(other, "linked.md"))).toBe("outside-project");
+	if (linkFile(f.path, join(other, "linked.md"))) expect(code(() => loadReviewDocument(other, "linked.md"))).toBe("outside-project");
+	symlinkSync(f.root, join(other, "linked"), "junction");
+	expect(code(() => loadReviewDocument(other, "linked/notes.md"))).toBe("outside-project");
 	expect(code(() => loadReviewDocument(f.root, "missing.md"))).toBe("not-found");
 	mkdirSync(join(f.root, "dir"));
 	writeFileSync(join(f.root, "code.ts"), "export {}");

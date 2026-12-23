@@ -41,6 +41,11 @@ say() { printf 'omo-mods: %s\n' "$*"; }
 die() { printf 'omo-mods: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
 
+case "$(uname -s)" in
+	MINGW*|MSYS*|CYGWIN*) WINDOWS=1; DIR=$(cygpath -m "$DIR"); BIN_DIR=$(cygpath -u "$BIN_DIR") ;;
+	*) WINDOWS=0 ;;
+esac
+
 need git "to fetch omo-mods"
 need omo "install OmO first: https://github.com/code-yeongyu/oh-my-openagent"
 # Bun first: OmO itself runs on it, and the CLI starts several times faster than under Node.
@@ -53,8 +58,13 @@ else
 fi
 
 if [ "$UNINSTALL" = 1 ]; then
-	[ -d "$DIR" ] && omo remove "$(cd "$DIR" && pwd -P)" || true
+	if [ -d "$DIR" ]; then
+		registered=$(cd "$DIR" && pwd -P)
+		[ "$WINDOWS" = 0 ] || registered=$(cygpath -w "$registered")
+		omo remove "$registered" || true
+	fi
 	rm -f "$BIN_DIR/omo-mods"
+	[ "$WINDOWS" = 0 ] || rm -f "$BIN_DIR/omo-mods.cmd"
 	say "unregistered $DIR from OmO and removed $BIN_DIR/omo-mods."
 	say "The checkout and your data (~/.omo/agent/omo-mods) are kept; delete them by hand if you want them gone."
 	exit 0
@@ -62,7 +72,7 @@ fi
 
 clone() {
 	case "$REPO" in
-		/*|.*|~*|*://*|git@*) git clone --quiet --branch "$REF" "$REPO" "$DIR"; return ;;
+		/*|.*|~*|[A-Za-z]:[/\\]*|*://*|git@*) git clone --quiet --branch "$REF" "$REPO" "$DIR"; return ;;
 	esac
 	# Public repos clone over https; a private repo needs gh (gh auth login) or an SSH key with access.
 	if GIT_TERMINAL_PROMPT=0 git clone --quiet --branch "$REF" "https://github.com/$REPO.git" "$DIR" 2>/dev/null; then return; fi
@@ -133,11 +143,33 @@ shell_quote() {
 	printf ' "$@"\n'
 } > "$BIN_DIR/omo-mods"
 chmod +x "$BIN_DIR/omo-mods"
+if [ "$WINDOWS" = 1 ]; then
+	home=$(cygpath -w "$USERPROFILE")
+	ascii_when_possible() { # slop-ok: cmd.exe reads batch files in the console code page, which cannot spell every user name
+		path=$(cygpath -w "$1")
+		case "$path" in
+			"$home"\\*) printf '%%USERPROFILE%%%s' "${path#"$home"}" ;;
+			*) printf '%s' "$path" ;;
+		esac
+	}
+	printf '@"%s" "%s" %%*\r\n' "$(ascii_when_possible "$RUNTIME")" "$(ascii_when_possible "$DIR/dist/bin/omo-mods.js")" > "$BIN_DIR/omo-mods.cmd"
+fi
 
 "$BIN_DIR/omo-mods" setup --replace
 
 case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;
-	*) say "add $BIN_DIR to PATH to use the omo-mods command (e.g. echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.zshrc)" ;;
+	*)
+		case "${SHELL:-}" in
+			*/zsh) profile=.zshrc ;;
+			*/bash) profile=.bashrc ;;
+			*) profile=.profile ;;
+		esac
+		if [ "$WINDOWS" = 1 ]; then
+			say "add $(cygpath -w "$BIN_DIR") to your user Path to use the omo-mods command (Settings > System > About > Advanced system settings > Environment Variables)"
+		else
+			say "add $BIN_DIR to PATH to use the omo-mods command (e.g. echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/$profile)"
+		fi
+		;;
 esac
 say "done: $(cd "$DIR" && git describe --tags --always 2>/dev/null) at $DIR. Restart OmO (or /reload) to load it; /mods opens the console."

@@ -37,7 +37,10 @@ test("web routing neither opens credentials nor mistakes lookalikes for loopback
     await expect(prepare({ url })).rejects.toThrow();
   }
   const url = "https://localhost.example.com/a?x=2#b";
-  expect((await prepare({ url })).args).toEqual([url]);
+  const { args } = await prepare({ url });
+  const powershell = Buffer.from(args.at(-1), "base64").toString("utf16le");
+  if (process.platform === "win32") expect(Buffer.from(/FromBase64String\('([^']+)/.exec(powershell)?.[1] ?? "", "base64").toString()).toBe(url);
+  else expect(args).toEqual([url]);
 });
 
 test("the real detached worker reports an invalid route to the caller and exits", async () => {

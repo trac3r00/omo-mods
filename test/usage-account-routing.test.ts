@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { locateRepairEngine } from "../src/modules/repair/engine.ts";
+import { fileURLToPath } from "node:url";
 import { UsageStore } from "../src/modules/usage/store.ts";
 
-const engineRoot = locateRepairEngine();
-const cli = new URL("../bin/omo-mods.ts", import.meta.url).pathname;
+const engineRoot = realpathSync(join(import.meta.dir, "../.host/senpi"));
+const cli = fileURLToPath(new URL("../bin/omo-mods.ts", import.meta.url));
 
 test.each(["anthropic-subscription", "chatgpt-subscription"])("standalone pin/auto/pins preserve credentials and routing for %s", async (provider) => {
 	const dir = mkdtempSync(join(tmpdir(), "omo-account-routing-"));

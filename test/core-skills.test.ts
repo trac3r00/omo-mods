@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
+import { slashPath } from "../src/shared/paths.ts";
 import { allowedAnswers, catalogSkills, grade, isValidAnswer, leftOut } from "../bench/skills/routing.ts";
 import { isIncompleteRun, readSkillPath } from "../bench/skills/exec/run.ts";
 import { readGroupManifest, SKILL_GROUPS } from "../src/modules/manager/skill-groups.ts";
@@ -54,7 +55,7 @@ function folderIssues(skill: Skill): string[] {
 		if (!statSync(path).isFile()) continue;
 		const bytes = readFileSync(path);
 		if (bytes.includes(0)) continue;
-		const at = relative(ROOT, path);
+		const at = slashPath(relative(ROOT, path));
 		bytes.toString("utf8").split("\n").forEach((line, i) => {
 			for (const [home, user] of line.matchAll(/\/(?:Users|home)\/([^/\s"'`)]+)/g)) {
 				if (!EXAMPLE_HOMES.has(user as string)) issues.push(`${at}:${i + 1}: machine path ${home}; use <skill-dir>, ~ or a placeholder`);
@@ -63,7 +64,7 @@ function folderIssues(skill: Skill): string[] {
 		if (!/\.[cm]?[jt]s$/.test(file)) continue;
 		for (const [, , spec] of bytes.toString("utf8").matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\1/gm)) {
 			const s = spec as string;
-			const inside = /^[./]/.test(s) ? resolve(path, "..", s).startsWith(`${skill.dir}/`) : isBuiltin(s) || s.startsWith("bun:");
+			const inside = /^[./]/.test(s) ? resolve(path, "..", s).startsWith(`${skill.dir}${sep}`) : isBuiltin(s) || s.startsWith("bun:");
 			if (!inside) issues.push(`${at}: imports ${s}, which a copied skill folder does not have; vendor it into the skill or use a node: builtin`);
 		}
 	}
@@ -98,7 +99,7 @@ function retiredAgents(text: string): string[] {
 test("no bundled skill sends work to the librarian agent, which explore replaced in OmO 5.1.168", () => {
 	expect(retiredAgents("Use `librarian`.\n## Historical tiers\n`librarian`\n## Now\n```\n`librarian`\n```\nnow `explore`")).toEqual(["Use `librarian`."]);
 	const stale = folders.flatMap((folder) => readdirSync(join(ROOT, "skills", folder), { recursive: true, encoding: "utf8" })
-		.filter((file) => file.endsWith(".md") && !file.endsWith("references/bench.md"))
+		.filter((file) => file.endsWith(".md") && !slashPath(file).endsWith("references/bench.md"))
 		.flatMap((file) => retiredAgents(readFileSync(join(ROOT, "skills", folder, file), "utf8")).map((line) => `${folder}/${file}: ${line.trim()}`)));
 	expect(stale).toEqual([]);
 });

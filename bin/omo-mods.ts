@@ -149,7 +149,7 @@ function printHelp(): void {
   omo-mods timer [--watch]                              The running OmO timer
   omo-mods herdr doctor|recover|watch                   Check a Herdr window for a freeze, end a frozen one, or watch continuously
   omo-mods herdr install                                Install the OmO, Quota and Agents panels and the omo-main layout into Herdr.app
-  omo-mods herdr link-handler install|uninstall|status   Register or remove the macOS omo-open file handler
+  omo-mods herdr link-handler install|uninstall|status   Register or remove the omo-open file handler
   omo-mods runner status|run|resume|push|pull|switch|setup  Heavy work on remote omo-runner hosts; switch = pane over every runner session (omo-mods runner help)
   omo-mods session send <omo://ref> [text|-] [--json]   Message the session a Session Ref names over its SSH/Herdr route (no OmO account relay); session resolve <ref> shows the route
   omo-mods sync preview|fetch|once|watch|status|apply-settings   Share selected OmO project context via a private hub (see docs/sync.md)

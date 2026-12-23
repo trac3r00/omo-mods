@@ -91,7 +91,7 @@ export class Drafts {
             let source;
             try {
                 const stat = await handle.stat();
-                if ((stat.mode & 0o077) !== 0)
+                if (process.platform !== "win32" && (stat.mode & 0o077) !== 0)
                     throw new MessagingError("draft_permissions", "Draft file permissions must be 0600. Clear and draft again.");
                 source = await readFile(handle, "utf8");
             }

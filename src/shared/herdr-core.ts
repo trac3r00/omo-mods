@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord } from "./data.ts";
+import { desktopNotify } from "./desktop-notify.ts";
 import { isSessionHost } from "./paths.ts";
 
 /**
@@ -67,8 +68,12 @@ export type CoreExec = (program: "hc" | "app" | "doc", args: readonly string[], 
 
 async function readCoreDoc(name: string, signal?: AbortSignal, on?: string): Promise<string> {
 	const child = spawn(hcBin(), ["connect"], { stdio: ["pipe", "pipe", "ignore"], ...(signal ? { signal } : {}) });
+	const failed = new Promise<never>((_, reject) => {
+		child.once("error", reject);
+		child.stdin.once("error", reject);
+	});
 	const timer = setTimeout(() => child.kill(), 5_000);
-	try {
+	const answer = async (): Promise<string> => {
 		child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.get", params: { name, ...(on ? { on } : {}) } })}\n`);
 		let buffered = "";
 		for await (const chunk of child.stdout) {
@@ -80,6 +85,9 @@ async function readCoreDoc(name: string, signal?: AbortSignal, on?: string): Pro
 			throw new Error(`herdr-core doc.get ${name} failed`);
 		}
 		throw new Error(`herdr-core closed before answering doc.get ${name}`);
+	};
+	try {
+		return await Promise.race([answer(), failed]);
 	} finally {
 		clearTimeout(timer);
 		child.kill();
@@ -372,12 +380,6 @@ export interface CoreRunnerOptions {
 	hasApp?: () => boolean | Promise<boolean>;
 }
 
-const defaultNotify = async (title: string, body: string): Promise<void> => {
-	if (process.platform !== "darwin") return;
-	const quote = (text: string): string => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-	await execFileAsync("osascript", ["-e", `display notification ${quote(body)} with title ${quote(title)}`], { timeout: 5_000 }).catch(() => undefined);
-};
-
 /**
  * Runs the legacy `herdr` pane/tab/agent command lines against herdr-core and Herdr.app, and answers in
  * the legacy `{ result }` shapes, so the Herdr client and everything on it work unchanged. Pane ids are
@@ -387,7 +389,7 @@ const defaultNotify = async (title: string, body: string): Promise<void> => {
 export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) => Promise<string> {
 	const exec = options.exec ?? defaultCoreExec;
 	const appAvailable = async (): Promise<boolean> => (options.hasApp ? options.hasApp() : options.exec ? true : appWindowReady());
-	const notify = options.notify ?? defaultNotify;
+	const notify = options.notify ?? desktopNotify;
 	const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const git = options.git ?? (async (cwd: string, args: readonly string[]) => (await execFileAsync("git", [...args], { cwd, timeout: 30_000 })).stdout);
 	const hc = (args: readonly string[]): Promise<string> => exec("hc", args, options.signal);
@@ -479,7 +481,7 @@ export function coreRunner(options: CoreRunnerOptions = {}): (args: string[]) =>
 				const ratio = flag(rest, "--ratio");
 				const created: unknown = JSON.parse(await hc(["run", "--bg", "--json", "--label", `herdr.space=${space}`, ...(tab ? ["--label", `herdr.tab=${tab}`] : []),
 					"--label", `omo.split.from=${from}`, "--label", `omo.split.direction=${direction}`, ...(ratio !== undefined ? ["--label", `omo.split.ratio=${ratio}`] : []),
-					"--label", `omo.owner=${from}`, "--", process.env.SHELL || (process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : "/bin/zsh")]));
+					"--label", `omo.owner=${from}`, "--", process.platform === "win32" ? "powershell.exe" : process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh")]));
 				const address = isRecord(created) && typeof created.address === "string" ? created.address : undefined;
 				if (!address) throw new Error("hc did not report the new terminal");
 				return ok({ pane: { pane_id: address } });

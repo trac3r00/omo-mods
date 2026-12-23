@@ -1,10 +1,10 @@
 # Slack Messenger
 
-Use `omo-mods slack`. Primary: official Slack Web API. Setup: create a Slack app, install it in the workspace, and supply its `xoxp` user token or `xoxb` bot token to `omo-mods slack login` on stdin. Never put tokens in command arguments, files, transcripts or logs. In an interactive zsh terminal: `read -rs 'TOKEN?Token: '; printf '%s' "$TOKEN" | omo-mods slack login; unset TOKEN`. Tokens live only in macOS Keychain. `status` shows the selected path; `logout` removes the local token.
+Use `omo-mods slack`. Primary: official Slack Web API. Setup: create a Slack app, install it in the workspace, and supply its `xoxp` user token or `xoxb` bot token to `omo-mods slack login` on stdin. Never put tokens in command arguments, files, transcripts or logs. In an interactive zsh terminal: `read -rs 'TOKEN?Token: '; printf '%s' "$TOKEN" | omo-mods slack login; unset TOKEN`. Tokens live only in the macOS Keychain, a file encrypted for the account on Windows, or the Linux keyring (else a private file). `status` shows the selected path; `logout` removes the local token.
 
 Request `channels:read`, `groups:read`, `im:read`, `mpim:read`, corresponding `*:history` scopes, `users:read`, and `chat:write` where that token type supports them. Desktop controls additionally use `users.profile:write`, `dnd:read`, and `dnd:write`. Invite a bot to the channels it needs. Scope changes require reinstalling the Slack app.
 
-Without a token, the fallback reads the signed-in Slack desktop app in `/Applications` through Accessibility. Open Slack and allow the terminal in System Settings > Privacy & Security > Accessibility. Xcode Command Line Tools compile the bundled native helper on first use. It enables Electron screen-reader support, but never guesses an unsupported layout.
+Without a token, on macOS only, the fallback reads the signed-in Slack desktop app in `/Applications` through Accessibility. Open Slack and allow the terminal in System Settings > Privacy & Security > Accessibility. Xcode Command Line Tools compile the bundled native helper on first use. It enables Electron screen-reader support, but never guesses an unsupported layout.
 
 ## What the user wants -> what to run
 

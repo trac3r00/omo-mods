@@ -12,7 +12,7 @@ export const defaultExec = (argv, options = {}) => {
     if (!file)
         return Promise.resolve({ code: 1, stdout: "", stderr: "empty command" });
     return new Promise((resolve) => {
-        const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+        const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...options.env } }, (error, stdout, stderr) => {
             if (!error)
                 return resolve({ code: 0, stdout, stderr });
             const code = error.code;
@@ -227,7 +227,7 @@ async function runProbe(runner, exec, now) {
 /** A compute-only host is reachable only through compute.mjs; anything short of full capacity facts counts as down. */
 async function runComputeProbe(runner, exec, now, configFile) {
     const script = join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs");
-    const result = await exec(["env", `OMO_RUNNER_CONFIG=${configFile}`, "node", script, "probe"], { timeoutMs: 55_000 });
+    const result = await exec(["node", script, "probe"], { timeoutMs: 55_000, env: { OMO_RUNNER_CONFIG: configFile } });
     const down = (error) => ({ runner, up: false, error, sessions: [], checkedAt: now() });
     if (result.code !== 0)
         return down(firstLine(result.stderr) || (result.code === 75 ? "compute host unavailable" : `compute probe exit ${result.code}`));

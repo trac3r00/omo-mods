@@ -1,16 +1,33 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { applyRunnerRequest, canPullRunner } from "../src/modules/dashboard/runner-requests.ts";
 import { handoffRows, writeStatusCache } from "../src/modules/runner/handoffs.ts";
 import { jumpToSession, listPanes, readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
 import { defaultExec, parseProbe, PROBE_SCRIPT, type Exec } from "../src/modules/runner/remote.ts";
 import { collectJob } from "../src/modules/runner/jobs.ts";
+import { pushRepo } from "../src/modules/runner/sync.ts";
 import { openTerminal } from "../src/modules/runner/terminal.ts";
+import { posixShell } from "../src/shared/shell.ts";
+import { asLocal, asRemote, posixPath, posixTest, testShell, typedCommand, windows } from "./platform.ts";
 
+if (windows) setDefaultTimeout(30_000);
 const roots: string[] = [];
+const gitBash = join(dirname(testShell), "bash.exe");
+let sshProgram = "";
+/** Windows starts only programs, so its stand-in for ssh is compiled once instead of being a script. */
+beforeAll(() => {
+	if (!windows) return;
+	const dir = mkdtempSync(join(tmpdir(), "runner-ssh-"));
+	writeFileSync(join(dir, "ssh.ts"), `const { FAKE_HOME: home = "" } = process.env;
+const run = Bun.spawnSync([${JSON.stringify(gitBash)}, "-c", process.argv.at(-1)!], { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, HOME: home, OMO_HOME: home + "/external", OMO_MEMORY_HOME: home + "/memory" } });
+process.exit(run.exitCode);`);
+	execFileSync(process.execPath, ["build", "--compile", join(dir, "ssh.ts"), "--outfile", join(dir, "ssh.exe")], { stdio: "ignore" });
+	sshProgram = join(dir, "ssh.exe");
+});
+afterAll(() => { if (sshProgram) rmSync(dirname(sshProgram), { recursive: true, force: true }); });
 afterEach(() => {
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -23,11 +40,14 @@ function fixture() {
 	const repo = join(root, "source repo");
 	const dataDir = join(root, "data");
 	const bin = join(home, ".bun/bin");
-	const runner = { name: "fixture", srcDir: join(home, "src") };
+	const runner = { name: "fixture", srcDir: `${asRemote(home)}/src` };
 	for (const path of [bin, join(home, ".omo/agent"), join(repo, ".omo"), dataDir]) mkdirSync(path, { recursive: true });
 	writeFileSync(join(dataDir, "config-omo-runner.json"), JSON.stringify({ runners: [runner] }));
 	const file = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o700 });
-	file("ssh", 'export HOME="$FAKE_HOME" OMO_HOME="$FAKE_HOME/external" OMO_MEMORY_HOME="$FAKE_HOME/memory"; exec bash -c "${!#}"');
+	if (windows) {
+		linkSync(sshProgram, join(bin, "ssh.exe"));
+		file("sha256sum", 'test "$1" = -c || set -- --text "$@"; exec /usr/bin/sha256sum "$@"');
+	} else file("ssh", 'export HOME="$FAKE_HOME" OMO_HOME="$FAKE_HOME/external" OMO_MEMORY_HOME="$FAKE_HOME/memory"; exec bash -c "${!#}"');
 	file("omo", `if [[ "$*" == *--list-models* ]]; then
   printf 'provider model context\\nanthropic opus 1M\\nopenai gpt 1M\\n'
   exit 0
@@ -71,14 +91,18 @@ exit "\${FAKE_EXIT:-0}"`);
 	} }));
 	writeFileSync(join(home, ".omo/agent/mcp.json"), '{"mcpServers":{"private":{"enabled":true}}}');
 	writeFileSync(join(repo, ".omo/prior"), "private");
-	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env: { ...process.env, GIT_CONFIG_GLOBAL: join(root, "no-config"), GIT_CONFIG_NOSYSTEM: "1" } });
 	git("init", "-q");
 	writeFileSync(join(repo, "base"), "clean");
 	git("add", "base", ".omo/prior");
 	git("-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture", "commit", "-qm", "fixture");
 	writeFileSync(join(repo, "base"), "dirty");
 	writeFileSync(join(repo, "extra"), "input");
-	const exec: Exec = (argv, options) => defaultExec(["env", `PATH=${bin}:${process.env.PATH}`, `FAKE_HOME=${home}`, ...argv], options);
+	const exec: Exec = ([program = "", ...args], options = {}) => {
+		const argv = !windows ? [program, ...args] : [posixShell("bash"), "bash"].includes(program) ? [gitBash, ...args] : [gitBash, "-c", '"$0" "$@"', program, ...args];
+		const PATH = windows ? `${posixPath(bin)};${process.env.PATH}` : `${bin}:${process.env.PATH}`;
+		return defaultExec(argv, { ...options, env: { ...options.env, PATH, FAKE_HOME: asRemote(home), ...(windows ? { SENPI_GIT_BASH_PATH: gitBash } : {}) } });
+	};
 	let command = "";
 	const run = async (args: string[]) => {
 		if (args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: "p", workspace_id: "w" } } });
@@ -90,12 +114,25 @@ exit "\${FAKE_EXIT:-0}"`);
 		command = "";
 		const options = { repo, runner, exec, run, spaces: spacesPath(dataDir) };
 		const launch = sessionFile ? await resumeOnRunner({ ...options, sessionFile }) : await runOnRunner({ ...options, prompt: "read 'this' literally" });
-		return { ...launch, command };
+		return { ...launch, command: typedCommand(command) };
 	};
 	return { home, repo, dataDir, runner, start, exec };
 }
 
-test("consecutive jobs auto-collect success and failure before removing only their own sandbox", async () => {
+test("a job reaches the runner, comes back verified, leaves nothing there and cannot be started twice", async () => {
+	const f = fixture();
+	const job = await f.start();
+	expect(existsSync(asLocal(job.remoteDir))).toBe(true);
+	const ran = await f.exec(["bash", "-c", job.command]);
+	expect(ran.stdout + ran.stderr).toContain(`job ${job.jobId} exited`);
+	const local = join(f.dataDir, "runner/jobs", job.jobId);
+	expect(["changes.patch", "output.log", "sessions.tgz", "handoff.json"].filter((name) => !existsSync(join(local, "result", name)))).toEqual([]);
+	expect(existsSync(join(local, "released"))).toBe(true);
+	expect(existsSync(join(asLocal(job.remoteDir), "../.."))).toBe(false);
+	expect((await f.exec(["bash", "-c", job.command])).stderr).toContain("SSH uncertain; job retained");
+});
+
+posixTest("consecutive jobs auto-collect success and failure before removing only their own sandbox", async () => {
 	const f = fixture();
 	const first = await f.start();
 	const second = await f.start();
@@ -103,10 +140,10 @@ test("consecutive jobs auto-collect success and failure before removing only the
 	for (const [job, code] of [[first, 0], [second, 7]] as const) {
 		const ran = await f.exec(["env", `FAKE_EXIT=${code}`, "bash", "-c", job.command]);
 		expect(ran.code, ran.stderr + ran.stdout).toBe(code);
-		expect(existsSync(job.remoteDir)).toBe(false);
-		expect(existsSync(join(job.remoteDir, "../.."))).toBe(false);
+		expect(existsSync(asLocal(job.remoteDir))).toBe(false);
+		expect(existsSync(join(asLocal(job.remoteDir), "../.."))).toBe(false);
 		expect(existsSync(join(f.home, ".omo/agent/runner-handoffs", `${job.jobId}.json`))).toBe(false);
-		if (job === first) expect(existsSync(second.remoteDir)).toBe(true);
+		if (job === first) expect(existsSync(asLocal(second.remoteDir))).toBe(true);
 		const result = join(f.dataDir, "runner/jobs", job.jobId, "result");
 		expect(readFileSync(join(result, "changes.patch"), "utf8")).toContain("+result");
 		expect(readFileSync(join(result, "output.log"), "utf8")).toContain("worker evidence");
@@ -143,7 +180,7 @@ test("consecutive jobs auto-collect success and failure before removing only the
 	expect(rows[0]).toMatchObject({ sessionId: second.jobId, failed: true, error: "Runner exited with code 7", canResume: false });
 });
 
-test("missing exit, wrong identity and corrupt transfers retain the job until a verified pull", async () => {
+posixTest("missing exit, wrong identity and corrupt transfers retain the job until a verified pull", async () => {
 	const f = fixture();
 	const job = await f.start();
 	const collect = (id: string, exec = f.exec) => collectJob(f.dataDir, f.runner, f.repo, id, exec);
@@ -152,10 +189,10 @@ test("missing exit, wrong identity and corrupt transfers retain the job until a 
 	await expect(collectJob(f.dataDir, { name: "other" }, f.repo, job.jobId, f.exec)).rejects.toThrow("match");
 	const disconnected = await f.exec(["env", "FAKE_EXIT=255", "bash", "-c", job.command]);
 	expect(disconnected.code).toBe(255);
-	expect(existsSync(job.remoteDir)).toBe(true);
+	expect(existsSync(asLocal(job.remoteDir))).toBe(true);
 	const replay = await f.exec(["bash", "-c", job.command]);
 	expect(replay.code).toBe(255);
-	expect(existsSync(job.remoteDir)).toBe(true);
+	expect(existsSync(asLocal(job.remoteDir))).toBe(true);
 	const probe = await f.exec(["env", `HOME=${f.home}`, process.execPath, "-e", PROBE_SCRIPT]);
 	const status = { ...parseProbe(probe.stdout), up: true, runner: f.runner, checkedAt: Date.now() };
 	expect(status.sessions).toContainEqual(expect.objectContaining({ id: job.jobId, cwd: job.remoteDir, live: false }));
@@ -168,16 +205,16 @@ test("missing exit, wrong identity and corrupt transfers retain the job until a 
 	const corrupt: Exec = async (argv, options) => {
 		const result = await f.exec(argv, options);
 		if (argv.some(arg => arg.includes("changes.patch"))) {
-			const path = argv.at(-1)?.match(/> '([^']+\/changes.patch)'/)?.[1];
-			if (path) writeFileSync(path, "truncated");
+			const path = argv.at(-1)?.match(/> '([^']+[\\/]changes.patch)'/)?.[1];
+			if (path) writeFileSync(asLocal(path), "truncated");
 		}
 		return result;
 	};
 	await expect(collect(job.jobId, corrupt)).rejects.toThrow("checksum");
-	expect(existsSync(job.remoteDir)).toBe(true);
+	expect(existsSync(asLocal(job.remoteDir))).toBe(true);
 	const result = await collect(job.jobId);
 	expect(result.exitCode).toBe(255);
-	expect(existsSync(job.remoteDir)).toBe(false);
+	expect(existsSync(asLocal(job.remoteDir))).toBe(false);
 	expect(canPullRunner(f.dataDir, runnerId, f.repo)).toBe(false);
 	let retryCommand = "";
 	await applyRunnerRequest(retry, { ...deps, run: async args => {
@@ -187,11 +224,11 @@ test("missing exit, wrong identity and corrupt transfers retain the job until a 
 	} });
 	const retried = readSpaces(spacesPath(f.dataDir)).at(-1)!;
 	expect(retried.jobId).not.toBe(job.jobId);
-	expect((await f.exec(["bash", "-c", retryCommand])).code).toBe(0);
-	expect(existsSync(retried.remoteDir)).toBe(false);
+	expect((await f.exec(["bash", "-c", typedCommand(retryCommand)])).code).toBe(0);
+	expect(existsSync(asLocal(retried.remoteDir))).toBe(false);
 });
 
-test("a missing worker model blocks before starting OmO instead of choosing another available model", async () => {
+posixTest("a missing worker model blocks before starting OmO instead of choosing another available model", async () => {
 	const f = fixture();
 	const file = join(f.home, ".omo/agent/models.json");
 	const catalog = JSON.parse(readFileSync(file, "utf8"));
@@ -205,7 +242,7 @@ test("a missing worker model blocks before starting OmO instead of choosing anot
 	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
 });
 
-test("resume stages only the named history and companion files, then disposes them", async () => {
+posixTest("resume stages only the named history and companion files, then disposes them", async () => {
 	const f = fixture();
 	const file = join(f.dataDir, "history.jsonl");
 	writeFileSync(file, "migrated");
@@ -221,12 +258,12 @@ test("resume stages only the named history and companion files, then disposes th
 	expect(flags).toContain("--omo-senpi-task-disabled");
 	const inventory = JSON.parse(execFileSync("tar", ["-xOzf", archive, "inventory"], { encoding: "utf8" }));
 	expect(inventory.providers.cpa.whitelist).toEqual(["gpt-6-luna-fast", "claude-sonnet-5-5", "opencode-go/deepseek-v4.1-flash"]);
-	expect(existsSync(join(job.remoteDir, "../.."))).toBe(false);
+	expect(existsSync(join(asLocal(job.remoteDir), "../.."))).toBe(false);
 	expect(existsSync(join(f.home, ".omo/agent/sessions/migrate"))).toBe(false);
 	expect(readFileSync(file, "utf8")).toBe("migrated");
 });
 
-test("without a Herdr window a job runs in one busy hc terminal and still collects its result", async () => {
+posixTest("without a Herdr window a job runs in one busy hc terminal and still collects its result", async () => {
 	const f = fixture();
 	const calls: Array<readonly string[]> = [];
 	const headless = async () => async (program: string, args: readonly string[]) => {
@@ -243,7 +280,7 @@ test("without a Herdr window a job runs in one busy hc terminal and still collec
 	const ran = await f.exec([...call.slice(at + 1)]);
 	expect(ran.code, ran.stderr + ran.stdout).toBe(0);
 	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo-runner:msg=${Buffer.from(`fixture: source repo (${job.jobId.slice(0, 8)})`).toString("base64")}\u0007`);
-	expect(existsSync(job.remoteDir)).toBe(false);
+	expect(existsSync(asLocal(job.remoteDir))).toBe(false);
 	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
 	expect(readSpaces(spacesPath(f.dataDir)).at(-1)).toMatchObject({ paneId: "t9", jobId: job.jobId });
 });
@@ -275,7 +312,7 @@ async function withPrograms(programs: Record<string, string>, body: (root: strin
 	}
 }
 
-test("runner panes come from hc when it is installed and from legacy Herdr when it is not", async () => {
+posixTest("runner panes come from hc when it is installed and from legacy Herdr when it is not", async () => {
 	await withPrograms({
 		HC_BIN_PATH: `echo '{"terminals":[{"address":"t1","state":"live"}]}'`,
 		HERDR_BIN_PATH: `echo '{"result":{"panes":[{"pane_id":"w1:p1"}]}}'`,
@@ -286,7 +323,7 @@ test("runner panes come from hc when it is installed and from legacy Herdr when 
 	});
 });
 
-test("with hc but no Herdr window, a runner session opens headless and asking to show it names the attach command", async () => {
+posixTest("with hc but no Herdr window, a runner session opens headless and asking to show it names the attach command", async () => {
 	const f = fixture();
 	await withPrograms({
 		HC_BIN_PATH: `case "$1" in run) echo '{"address":"t3","state":"live"}';; ls) echo '{"terminals":[{"address":"t3","state":"live"}]}';; esac`,
@@ -299,7 +336,7 @@ test("with hc but no Herdr window, a runner session opens headless and asking to
 	});
 });
 
-test("a runner opened in a Herdr.app window carries the same labels, and a label failure does not stop it", async () => {
+posixTest("a runner opened in a Herdr.app window carries the same labels, and a label failure does not stop it", async () => {
 	await withPrograms({
 		HC_BIN_PATH: `echo "$*" >> "$0.log"; test "$1" != label`,
 		HERDR_APP_BIN_PATH: `case "$*" in *space.new*) echo '{"space":"sp1","terminal":"t5"}';; *) echo '{}';; esac`,
@@ -308,4 +345,22 @@ test("a runner opened in a Herdr.app window carries the same labels, and a label
 		expect(opened).toEqual({ paneId: "t5", workspaceId: "sp1", core: true });
 		expect(readFileSync(join(root, "HC_BIN_PATH.log"), "utf8")).toBe("label t5 app=omo-runner runner=r\nsend t5 work\n");
 	});
+});
+
+test("runner push carries unpushed commits, edits and new files of a repository whose name has a space", async () => {
+	const f = fixture();
+	const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: join(f.dataDir, "no-config"), GIT_CONFIG_NOSYSTEM: "1" } }).trim();
+	const origin = join(f.home, "origin.git");
+	git(f.repo, "clone", "-q", "--bare", ".", origin);
+	git(f.repo, "remote", "add", "origin", origin);
+	writeFileSync(join(f.repo, "unpushed"), "committed");
+	git(f.repo, "add", "unpushed");
+	git(f.repo, "commit", "-qm", "unpushed");
+	writeFileSync(join(f.repo, "unpushed"), "edited");
+	writeFileSync(join(f.repo, "new file"), "untracked");
+	const pushed = await pushRepo(f.repo, f.runner, f.exec);
+	expect(pushed.bundled).toBe(true);
+	const remote = join(f.home, "src", "source repo");
+	expect(git(remote, "rev-parse", "HEAD")).toBe(git(f.repo, "rev-parse", "HEAD"));
+	expect(["unpushed", "new file"].map((name) => readFileSync(join(remote, name), "utf8"))).toEqual(["edited", "untracked"]);
 });

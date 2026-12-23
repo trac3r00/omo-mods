@@ -98,6 +98,21 @@ if (Test-Path -LiteralPath $path) {
 `;
 }
 
+// The remote login shell may be any shell, so the work runs in sh. slop-ok: constraint of the remote host
+const appendKey = 'umask 077; mkdir -p "$HOME/.ssh" && IFS= read -r key && f="$HOME/.ssh/authorized_keys" && ' +
+  '{ grep -qxF "$key" "$f" 2>/dev/null || printf "\\n%s\\n" "$key" >> "$f"; }';
+
+/**
+ * How this computer puts its key on a Mac or Linux host. Windows ships no ssh-copy-id, so there the key goes in
+ * on standard input. slop-ok: vendor behavior
+ * @param {string[]} args @returns {[string, string[]]}
+ */
+export function unixKeyCommand(args, local = process.platform) {
+  return local === "win32"
+    ? ["ssh", ["-T", ...options, ...args, `exec sh -c '${appendKey}'`]]
+    : ["ssh-copy-id", ["-i", publicFile, ...options, ...args]];
+}
+
 /** @param {string[]} args @param {string} platform */
 function installKey(args, platform) {
   const key = readFileSync(publicFile, "utf8").trim();
@@ -105,14 +120,18 @@ function installKey(args, platform) {
   if (!match || spawnSync("ssh-keygen", ["-lf", publicFile], { stdio: "ignore", timeout: 5000 }).status !== 0) {
     throw new Error("Expected one valid Ed25519 public key in ~/.ssh/id_ed25519.pub.");
   }
-  const unix = platform === "unix";
-  const result = unix
-    ? spawnSync("ssh-copy-id", ["-i", publicFile, ...options, ...args], { stdio: "inherit", timeout: 180000 })
-    : spawnSync("ssh", [
-        "-T", ...options, ...args,
-        "powershell.exe -NoProfile -NonInteractive -EncodedCommand " +
-          Buffer.from(windowsInstall(platform === "admin"), "utf16le").toString("base64"),
-      ], { input: `${match[1]}\n`, stdio: ["pipe", "inherit", "inherit"], timeout: 180000 });
+  const piped = /** @type {const} */ ({ input: `${match[1]}\n`, stdio: ["pipe", "inherit", "inherit"], timeout: 180000 });
+  let result;
+  if (platform === "unix") {
+    const [command, rest] = unixKeyCommand(args);
+    result = spawnSync(command, rest, command === "ssh" ? piped : { stdio: "inherit", timeout: 180000 });
+  } else {
+    result = spawnSync("ssh", [
+      "-T", ...options, ...args,
+      "powershell.exe -NoProfile -NonInteractive -EncodedCommand " +
+        Buffer.from(windowsInstall(platform === "admin"), "utf16le").toString("base64"),
+    ], piped);
+  }
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error("Key installation failed. Check host trust and account permissions.");
 }

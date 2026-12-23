@@ -41,6 +41,14 @@ const BOT_AVATAR = {
   "grok-bot": "#8b7cf6",
 };
 
+/** @param {string} file */
+function editFile(file) {
+  const platform = window()?.platform;
+  if (platform !== "windows") return platform === "linux" ? exec("xdg-open", [file]) : exec("open", ["-t", file]);
+  return exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `$f=[Uri]::UnescapeDataString('${encodeURIComponent(file).replaceAll("'", "%27")}'); Start-Process -ErrorAction Stop -FilePath notepad.exe -ArgumentList ([char]34 + $f + [char]34)`]);
+}
+
 export default class OmoBots extends View {
   init(_props, cx) {
     this.chat = props()?.chat ?? null;
@@ -619,7 +627,7 @@ export default class OmoBots extends View {
             this.button(
               "bots-edit",
               svg("mods/workspace-chrome/square-pen.svg").size(13),
-              () => window()?.platform === "windows" ? exec("notepad.exe", [BOTS_FILE()]) : exec("open", ["-t", BOTS_FILE()]),
+              () => editFile(BOTS_FILE()),
               `Edit ${BOTS_FILE()}`,
             ),
           )

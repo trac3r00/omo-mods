@@ -12,6 +12,20 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- Windows and Linux: `omo-mods slack|discord login` and `vaultwarden` keep logins (encrypted for your account on Windows, in
+  the keyring or a private file on Linux); `omo-open` file links, desktop notifications, the battery pause, session reopening
+  in a new terminal, watcher and session scans, computer health, screenshots and Herdr's PDF and image previews work there
+  too. `moffice` drives Microsoft Office on Windows. The README table names what stays macOS-only and why.
+- `npm run ci` runs both suites on Windows and Linux as well and fails when one of them fails or was not checked.
+- Runner jobs start from Windows. Their paths on the runner were built with backslashes, so no job could launch or be collected.
+- An OmO installed with `sudo` on Linux gets its engine hotfixes in the copy you run, instead of a background error in every session.
+- `max-test` and `swarm` find Git's `sh` on Windows without it being on `Path`.
+- The pre-push hook checks the commits you push instead of whatever the folder holds, so an uncommitted fix no longer hides a
+  broken commit. A failed rerun also withdraws the earlier pass.
+- `omo-mods upgrade` stops a program only when it is OmO: a file named `omo.js` in another project is left alone.
+- Herdr's Quota panel finds Bun outside `~/.bun`, instead of saying "Cannot read subscription pins". `/bot status` asks a remote
+  Linux or Windows machine for its app the way that system names it.
+- `vaultwarden` replaces a session file that others could read instead of writing the new key into it.
 - TX restates standard and heavy requests in precise Korean and English, explains slang and typos, and names the usual AI
   answer to beat. Your own words stay first and win; a restatement that adds a file, number or action, or loses a limit,
   or adds a ban you did not ask for, is dropped. Turn it off with `"dictionary": "off"` in `tx.json`.
@@ -33,6 +47,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- omo-mods supports Windows and Linux as well as macOS. The README lists
+  [what to install first and what each platform can do](README.md#install).
 - `max-build`, `orchestrations` and `claude-design` send library and documentation research to `explore`, since OmO
   retired `librarian`. `max-build` also suggests `/goal-wake lanes` when a goal only waits on child tasks.
 - For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
@@ -68,9 +84,35 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - Two engine hotfixes no current OmO needs: `mcp-schema-cache`, which OmO has had since senpi 2026.12.12, and
   `replay-history`, which only matched senpi 2026.12.14-5. On an older OmO, update it instead.
+- OpenGateway support: the peak and discount notices (shown as `Error: OpenGateway peak pricing`), the price line above
+  the editor, `/usage opengateway`, the balance reader with its Chrome profile, and the `window` alert only they sent.
+  Models you configured on OpenGateway keep working, and their local spend still counts.
 
 ### Fixed
 
+- **Windows:** `install.sh` runs in Git Bash and also writes `omo-mods.cmd` for PowerShell and cmd. `omo-mods update` and
+  `/mods update` find Git Bash themselves and never use the WSL `bash` in `System32`.
+- **Windows:** `.harness.json` rules, the slop gate and model checks match `src/**` paths. Backslashes kept every rule from
+  matching, so a `block` rule let the edit through. Pushes from the `powershell` tool are checked too.
+- **Windows:** a standalone OmO is recognised, subagent tabs start in Herdr's PowerShell terminals, and
+  `/omo-mods reload` finds them again.
+- **Windows:** saving an SSH alias, sending an approved messenger draft, importing a skill from `C:\...`, engine repairs,
+  notification hooks, `doctor --fleet`, the Herdr skill's detector and `compute.mjs` with files in subfolders work. Each
+  relied on a POSIX permission, path or program.
+- **Windows:** `runner push` and a pushed or launched project work from folders with spaces, `&` or a Git Bash `/c/...` path.
+  A launch stops when its folder does not exist, and `omo-mods upgrade` sees only OmO's own processes.
+- `omo-mods runner push` delivers unpushed commits, and repositories whose name has a space. The runner reported
+  `unable to read tree` because the commits were never fetched there.
+- **Linux:** opening the dashboard no longer ends OmO when `xdg-open` is missing. WSL uses the Windows browser.
+- **Linux:** runtime repairs apply to OmO installed with Bun, which hard-links every file to its cache. They were refused with
+  `Unsupported runtime layout`. The cache copy is not changed.
+- **Linux:** usage totals credit a forked session's messages to the same file on every computer. The order depended on the
+  file system.
+- OmO no longer ends with an uncaught error when a command such as `/timer` needs `hc` and it is not installed.
+- Daybreak models are available on a computer that has only the standalone OmO. The module stopped with
+  `could not find the OmO engine for Daybreak`.
+- `/omo-mods reload` restarts agent tabs of a standalone OmO as tabs, not as new OmO sessions.
+- A checkout keeps LF line endings whatever Git's `core.autocrlf` says, so scripts run and bundled skills do not look edited.
 - Aside 2.26 no longer raises a false "no longer has capability-list" warning at start. That version marks tool
   results as untrusted for every model, so it has no list of trusted models.
 - On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They

@@ -10,6 +10,7 @@ import { parseFrontmatter, SkillManager } from "../src/modules/manager/skills.ts
 import { MODULE_INFO, MODULE_LOADERS } from "../src/modules/registry.ts";
 import { parseShortstat, slugify, WorktreeRegistry } from "../src/modules/worktrees/core.ts";
 import { changeModules, enabledModules, loadModulesConfig, modulesConfigPath, readModulesConfig, writeModulesConfig } from "../src/shared/modules-config.ts";
+import { posixTest } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -94,7 +95,7 @@ test("bundled sync adopts unrecorded identical copies and reports unrecorded edi
 	f.skills.recordProvenance({ [join(f.custom, "delta")]: { source: "omo-extension (bundled)", importedAt: 0 } });
 	skill(join(f.custom, "beta"), "beta", "USER_BYTES");
 	skill(join(f.root, "elsewhere/gamma"), "gamma", "LINKED_BYTES");
-	symlinkSync(join(f.root, "elsewhere/gamma"), join(f.custom, "gamma"));
+	symlinkSync(join(f.root, "elsewhere/gamma"), join(f.custom, "gamma"), "junction");
 	const first = bundled.installBundledSkills(f.skills, f.pkg);
 	expect([first.installed, first.updated, first.outdated]).toEqual([[], [], ["beta", "delta"]]);
 	expect(bundled.outdatedBundledSkills(f.skills, f.pkg)).toEqual(["beta", "delta"]);
@@ -335,7 +336,7 @@ test.each([
 	expect(loadModulesConfig(f.root)).toMatchObject({ config: saved, source: "last-good", problem: expect.stringContaining(reason) });
 });
 
-test("a broken last good copy still leaves lite, and a save that cannot move the broken file aside changes nothing", () => {
+posixTest("a broken last good copy still leaves lite, and a save that cannot move the broken file aside changes nothing", () => {
 	const f = fixture();
 	const path = modulesConfigPath(f.root);
 	writeFileSync(join(f.root, "modules.last-good.json"), "not json");

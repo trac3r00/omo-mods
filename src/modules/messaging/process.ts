@@ -17,7 +17,7 @@ export const runProcess: RunProcess = (request) => new Promise((resolve, reject)
 		stdout += chunk;
 		if (stdout.length > 8_000_000) child.kill("SIGKILL");
 	});
-	child.once("error", () => reject(new MessagingError("process", "Messaging helper could not start. Check the macOS tools installation.")));
+	child.once("error", () => reject(new MessagingError("process", "Messaging helper could not start. Check that its program is installed.")));
 	child.once("close", (code) => resolve({ code: code ?? -1, stdout }));
 	child.stdin.on("error", () => reject(new MessagingError("process", "Messaging helper closed its input before accepting the request.")));
 	child.stdin.end(request.input ?? "");

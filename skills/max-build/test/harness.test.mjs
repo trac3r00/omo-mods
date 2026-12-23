@@ -86,7 +86,7 @@ test("a branch behind trunk syncs first, and a merge in progress outranks everyt
   r.commit("feat: theirs");
   r.git("switch", "-q", "work");
   assert.ok(r.ship().includes("  first: sync with main: 1 commit behind"));
-  assert.equal(spawnSync("git", ["merge", "main"], { cwd: r.root, env }).status, 1);
+  assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "main"], { cwd: r.root, env }).status, 1);
   assert.deepEqual(r.ship(), ["ship: resolve (Git is in the middle of another operation)", "  first: finish or abort the merge in progress"]);
 });
 
@@ -280,8 +280,10 @@ test("odd names, plus signs, Git prefixes and links do not hide a line or stop t
   r.git("config", "diff.noprefix", "true");
   r.put("src/a b.js", "1;\nprisma.a();\n");
   r.put("src/plus.js", "1;\n++ x;\nprisma.b();\n");
-  symlinkSync("missing", join(r.root, "src/broken"));
-  symlinkSync(".", join(r.root, "src/loop"));
+  if (process.platform !== "win32") {
+    symlinkSync("missing", join(r.root, "src/broken"));
+    symlinkSync(".", join(r.root, "src/loop"));
+  }
   const { code, err } = r.harness("direction");
   assert.equal(code, 1);
   assert.deepEqual(err.map((line) => line.split(" no-orm")[0]), ["block src/a b.js:2", "block src/plus.js:3"]);

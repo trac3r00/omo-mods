@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
@@ -13,7 +14,7 @@ import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../share
 import { DEFAULT_STALL, parseStallArgs, type StallConfig, StallWatch } from "./stall.ts";
 import { writeWatchdogState } from "./watch-state.ts";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.ts";
-import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork, type PowerState } from "./laptop.ts";
+import { isConnectionFailure, LaptopWatch, parsePmset, parsePowerSupplies, parseWindowsPower, waitForNetwork, type PowerState } from "./laptop.ts";
 import { PauseGate, replayContent, RESUME_NUDGE } from "./pause-gate.ts";
 import { isDue, readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "./timer.ts";
 import { addAutomation, automationIntent, cancelAutomation, finishAutomation, publishAutomations, type AutomationScope } from "../dashboard/automations.ts";
@@ -23,8 +24,25 @@ const TICK_MS = 5_000;
 const POWER_EVERY_TICKS = 12;
 const execFileAsync = promisify(execFile);
 
+const POWER_SUPPLY = "/sys/class/power_supply";
+const WINDOWS_POWER = "Add-Type -AssemblyName System.Windows.Forms; $p = [Windows.Forms.SystemInformation]::PowerStatus; '{0} {1} {2}' -f $p.PowerLineStatus, [int]$p.BatteryChargeStatus, $p.BatteryLifePercent";
+let noBattery = false;
+
 async function readPower(): Promise<PowerState | undefined> {
-	if (process.platform !== "darwin") return undefined;
+	if (process.platform === "linux") {
+		const supplies = existsSync(POWER_SUPPLY) ? readdirSync(POWER_SUPPLY) : [];
+		return parsePowerSupplies(supplies.map((name) => Object.fromEntries(["type", "scope", "status", "capacity", "online"].flatMap((key) => {
+			const path = join(POWER_SUPPLY, name, key);
+			return existsSync(path) ? [[key, readFileSync(path, "utf8").trim()]] : [];
+		}))));
+	}
+	if (process.platform === "win32") {
+		if (noBattery) return undefined;
+		const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_POWER], { timeout: 10_000, windowsHide: true });
+		const power = parseWindowsPower(stdout);
+		noBattery = power === undefined;
+		return power;
+	}
 	return parsePmset((await execFileAsync("pmset", ["-g", "batt"], { timeout: 4_000 })).stdout);
 }
 

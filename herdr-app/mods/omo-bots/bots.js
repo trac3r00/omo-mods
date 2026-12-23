@@ -26,14 +26,40 @@ const uuid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slic
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const run = (bot, args) => exec(bot.command, args, { on: bot.machine ?? null, ...(bot.cwd ? { cwd: bot.cwd } : {}) });
 
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // A pgrep -f pattern for an app's own binary, "/[G]rok Bot\.app/Contents/MacOS/": anchored to the bundle's MacOS folder
 // (helpers run from Contents/Frameworks/), regex-escaped, and with the first letter bracketed so the pattern never
 // matches a command line that carries the pattern itself (another check running at the same time).
 const appPattern = (app) => {
-  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const head = /^[A-Za-z0-9]/.test(app) ? `[${app[0]}]` : escape(app[0]);
-  return `/${head}${escape(app.slice(1))}\\.app/Contents/MacOS/`;
+  const head = /^[A-Za-z0-9]/.test(app) ? `[${app[0]}]` : escapeRegex(app[0]);
+  return `/${head}${escapeRegex(app.slice(1))}\\.app/Contents/MacOS/`;
 };
+
+const linuxSlug = (app) => app.replace(/\.desktop$/, "").toLowerCase().replace(/\s+/g, "-");
+const linuxPattern = (app) =>
+  app.startsWith("/")
+    ? `^${escapeRegex(app)}( |$)`
+    : `^((/[^/]*[^ /])*/)?${app.replace(/\.desktop$/, "").split(/\s+/).map(escapeRegex).join("[ _-]?")}( |$)`;
+const LINUX_OPEN = 'for n in "$1" "$2"; do command -v gtk-launch >/dev/null && gtk-launch "${n%.desktop}" >/dev/null 2>&1 && exit 0; done; ' +
+  'for n in "$1" "$2"; do p=$(command -v "$n") && { setsid -f "$p" >/dev/null 2>&1; exit; }; done; ' +
+  'printf \'No app "%s" here. Set "app" to its desktop id or command in omo-bots.json.\\n\' "$1" >&2; exit 1';
+
+const systems = new Map();
+async function systemOf(on) {
+  if (!on) return window()?.platform ?? "macos";
+  if (systems.has(on)) return systems.get(on);
+  let name = "Windows_NT";
+  try {
+    name = (await exec("uname", ["-s"], { on })).stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:Darwin|Linux|(?:MINGW\d*|MSYS|CYGWIN|Windows)_NT\S*)$/.test(line)) ?? "";
+  } catch (error) {
+    if (!/cannot start uname: program not found/i.test(String(error))) throw error;
+  }
+  if (!name) throw new Error(`${on} did not say which system it runs`);
+  const system = name === "Darwin" ? "macos" : name === "Linux" ? "linux" : "windows";
+  systems.set(on, system);
+  return system;
+}
 
 // Each adapter: status() -> { state: "ready"|"busy"|"unavailable"|"unknown", detail }, send(text, memo) -> reply text
 // (or a pending job id the panel polls), optional poll(bot, id) for bots that answer later, and open() for an app.
@@ -96,22 +122,28 @@ const ADAPTERS = {
     async status(bot) {
       if (!bot.app) return { state: "unavailable", detail: "no app named in omo-bots.json" };
       const where = bot.machine ? ` on ${bot.machine}` : "";
+      const on = bot.machine ?? null, system = await systemOf(on);
       let running;
-      if (!bot.machine && window()?.platform === "windows") {
+      if (system === "windows") {
         const image = bot.app.split(/[\\/]/).at(-1).replace(/\.exe$/i, "") + ".exe";
-        const r = await exec("tasklist.exe", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"]);
+        const r = await exec("tasklist.exe", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"], { on });
         running = r.code === 0 && r.stdout.trimStart().startsWith('"');
       } else {
-        const r = await exec("/usr/bin/pgrep", ["-f", appPattern(bot.app)], { on: bot.machine ?? null });
+        const r = system === "linux"
+          ? await exec("pgrep", ["-i", "-f", linuxPattern(bot.app)], { on })
+          : await exec("/usr/bin/pgrep", ["-f", appPattern(bot.app)], { on });
         running = r.code === 0;
       }
       return running ? { state: "unknown", detail: `app running${where} · its chats live in the app (no API)` } : { state: "unavailable", detail: `app not running${where}` };
     },
     async open(bot) {
-      const r = !bot.machine && window()?.platform === "windows"
+      const on = bot.machine ?? null, system = await systemOf(on);
+      const r = system === "windows"
         ? await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-          `Start-Process -ErrorAction Stop -FilePath ([Uri]::UnescapeDataString('${encodeURIComponent(bot.app).replaceAll("'", "%27")}'))`])
-        : await exec("open", ["-a", bot.app], { on: bot.machine ?? null });
+          `Start-Process -ErrorAction Stop -FilePath ([Uri]::UnescapeDataString('${encodeURIComponent(bot.app).replaceAll("'", "%27")}'))`], { on })
+        : system === "linux"
+          ? await exec("sh", ["-c", LINUX_OPEN, "sh", bot.app, linuxSlug(bot.app)], { on })
+          : await exec("open", ["-a", bot.app], { on });
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || `Opening "${bot.app}" exited ${r.code}`);
     },
   },

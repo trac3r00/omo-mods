@@ -64,6 +64,7 @@ test("a lock cannot overwrite a scoring input or follow a symlink inside the cas
   const before = readFileSync(path("runner.json"));
   assert.equal(run("freeze", "--lock", "runner.json", "eval").code, 2);
   assert.deepEqual(readFileSync(path("runner.json")), before);
+  if (process.platform === "win32") return;
   symlinkSync(path("runner.json"), path("eval/link"));
   assert.equal(freeze().code, 2);
 });

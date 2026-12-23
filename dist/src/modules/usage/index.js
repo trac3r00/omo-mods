@@ -2,20 +2,16 @@ import { join } from "node:path";
 import { readdirSync, statSync, watch } from "node:fs";
 import { emitAlert } from "../../shared/alerts.js";
 import { loadEngine } from "../../shared/engine.js";
-import { truncateToWidth } from "../../shared/ansi.js";
 import { extensionPackageRoot } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
 import { guarded, safeInterval, safeTimeout } from "../../shared/timers.js";
 import { ensureGoProxy } from "../proxy/auto.js";
-import { createPriceCache, findModelPrice } from "./opengateway-pricing.js";
-import { checkOpenGatewayWindows } from "./opengateway-windows.js";
 import { dropForeignThinking } from "../proxy/foreign-thinking.js";
 import { applyGoSessionHeader } from "../proxy/session-header.js";
 import { installGoAuxiliaryPolicy } from "../proxy/auxiliary.js";
 import { installGoProxyRouting } from "../proxy/go-routing.js";
 import { createUsageActions } from "./actions.js";
 import { registerUsageCommand } from "./command.js";
-import { formatActiveModelNotice, formatWindowBanner, formatWindowNotice } from "./opengateway-notice.js";
 import { updateModelCatalog } from "./model-catalog.js";
 import { ROUTED_PROVIDERS } from "./pool.js";
 import { ApiFallbackRouter, subscriptionLane } from "./subscription-fallback.js";
@@ -28,61 +24,6 @@ import { refreshOmoVersionInfo } from "../../shared/version.js";
 const STATUS_REFRESH_MS = 5 * 60_000;
 import { isApiProvider } from "./insights.js";
 import { readJson } from "../../shared/data.js";
-// One price-table reader serves every session's model-switch notice; the TTL matches /usage opengateway reads.
-const openGatewayNoticePrices = createPriceCache({ ttlMs: 60_000 });
-const WINDOW_BANNER = "opengateway-window";
-const xterm = (index) => ({ kind: "indexed", index });
-const BADGE_TEXT = xterm(231);
-const BADGE_FILL = { error: xterm(160), success: xterm(28) };
-// The poll repaints live banners so the countdown and a passed change stay current while the session is idle.
-const bannerRepaints = new Set();
-/** The selected scheduled OpenGateway model's window stays above the editor: red at peak price, green in the deep discount. */
-function syncWindowBanner(ctx, model) {
-    if (ctx.mode !== "tui" || !ctx.hasUI)
-        return;
-    if (model?.provider !== "opengateway") {
-        ctx.ui.setWidget(WINDOW_BANNER, undefined);
-        return;
-    }
-    guarded("opengateway window banner", async () => {
-        const prices = await openGatewayNoticePrices.get();
-        if (!findModelPrice(prices, model.id)?.scheduled) {
-            ctx.ui.setWidget(WINDOW_BANNER, undefined);
-            return;
-        }
-        ctx.ui.setWidget(WINDOW_BANNER, (tui, theme) => {
-            const repaint = () => tui.requestRender();
-            bannerRepaints.add(repaint);
-            return {
-                render: (width) => {
-                    const banner = formatWindowBanner(model.id, openGatewayNoticePrices.peek() ?? prices);
-                    if (!banner)
-                        return [];
-                    // Theme reds and greens are soft (salmon 174 in the dark theme), so the badge is a solid red or green block.
-                    const fill = BADGE_FILL[banner.tone];
-                    const badge = fill
-                        ? theme.style(` ${banner.badge} `, { fg: BADGE_TEXT, bg: fill, bold: true })
-                        : theme.style(` ${banner.badge} `, { fg: banner.tone, bold: true, inverse: true });
-                    return [truncateToWidth(`${badge} ${theme.style(banner.text, { fg: banner.tone, bold: true })}`, width)];
-                },
-                invalidate: () => undefined,
-                dispose: () => {
-                    bannerRepaints.delete(repaint);
-                },
-            };
-        });
-    })();
-}
-async function refreshWindowBanners() {
-    if (bannerRepaints.size === 0)
-        return;
-    const cached = openGatewayNoticePrices.peek();
-    const passed = cached === undefined || [...cached.values()].some((price) => price.scheduled && price.next?.at !== undefined && Date.parse(price.next.at) <= Date.now());
-    if (passed)
-        await openGatewayNoticePrices.get();
-    for (const repaint of bannerRepaints)
-        repaint();
-}
 const EXTENSION_VERSION = readJson(join(extensionPackageRoot(), "package.json"), {}).version ?? "0";
 /** Newest source file this process loaded from: two windows on the same version can still run different code. */
 const EXTENSION_BUILD = (() => {
@@ -114,21 +55,6 @@ export default function usageModule(pi, hub) {
     pi.on("context", (event, ctx) => {
         const messages = dropForeignThinking(event.messages, ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
         return messages ? { messages } : undefined;
-    });
-    // Selecting a scheduled OpenGateway model shows its current discount window at once - red while
-    // it bills the shallower peak price - instead of the user waiting for the next window change.
-    pi.on("model_select", async (event, ctx) => {
-        if (ctx.mode === "tui") {
-            syncWindowBanner(ctx, event.model);
-            return;
-        }
-        if (event.model.provider !== "opengateway" || !ctx.hasUI)
-            return;
-        guarded("opengateway switch notice", async () => {
-            const notice = formatActiveModelNotice(event.model.id, await openGatewayNoticePrices.get());
-            if (notice)
-                ctx.ui.notify(notice.message, notice.level);
-        })();
     });
     const rt = new UsageRuntime();
     registerTaskRouting(pi, rt);
@@ -213,19 +139,6 @@ export default function usageModule(pi, hub) {
                 // Go proxy recovery is advisory; polling must keep going.
             }
         }
-        if (knownModels.some((model) => model.provider === "opengateway")) {
-            try {
-                const notice = formatWindowNotice(await checkOpenGatewayWindows({ agentDir: store.agentDir }));
-                if (notice) {
-                    rt.lastCtx?.ui.notify(notice.message, notice.level);
-                    emitAlert({ kind: "window", title: "OpenGateway discount change", body: notice.message, ...(notice.urgent ? { urgent: true } : {}) });
-                }
-                await refreshWindowBanners();
-            }
-            catch (error) {
-                store.appendEvent({ at: Date.now(), kind: "error", provider: "opengateway", reason: `window check failed: ${error instanceof Error ? error.message : String(error)}` });
-            }
-        }
         if (!engine.holdPollLease(config.pollSeconds * 2_000, { mode: rt.lastCtx?.mode ?? "unknown", version: EXTENSION_VERSION, root: extensionPackageRoot(), ...(EXTENSION_BUILD !== undefined ? { build: EXTENSION_BUILD } : {}) })) {
             await rt.refreshIdentity();
             rt.updateStatus();
@@ -271,7 +184,6 @@ export default function usageModule(pi, hub) {
         liveSessions++;
         void refreshOmoVersionInfo().catch(() => undefined);
         const { parts, created } = rt.init(ctx);
-        syncWindowBanner(ctx, ctx.model);
         const hasGoModels = ctx.modelRegistry.getAll().some((model) => model.provider === "opencode-go")
             || Object.values(parts.store.models()).some((model) => model.provider === "opencode-go");
         const modelRuntime = ctx.modelRegistry.modelRuntime;

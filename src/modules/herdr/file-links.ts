@@ -2,12 +2,14 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { slashPath } from "../../shared/paths.ts";
 
 const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|_[^\x1b]*(?:\x1b\\))/g;
 const TOKENS = /(["'`])([^"'`\r\n]+)\1|[^\s<>"'`(){}\[\]\x00-\x1f]+/g;
 
 export function fileLinkURL(path: string): string {
-	return `omo-open://${path.split("/").map(encodeURIComponent).join("/")}`;
+	const slashed = slashPath(path);
+	return `omo-open://${slashed.startsWith("/") ? "" : "/"}${slashed.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** Only remove our links; leave web links and every byte of visible/styled text intact. */
@@ -40,6 +42,7 @@ export class FileLinker {
 	private readonly cache = new Map<string, { at: number; file: boolean }>();
 	readonly cwd: string;
 	private readonly options: { home?: string; now?: () => number; isFile?: (path: string) => boolean };
+	private readonly windows = process.platform === "win32";
 	constructor(
 		cwd: string,
 		options: { home?: string; now?: () => number; isFile?: (path: string) => boolean } = {},
@@ -127,9 +130,10 @@ export class FileLinker {
 				candidate = emphasis[2];
 			}
 			candidate = candidate.replace(/[.,;:!?]+$/, "");
-			if (!candidate || /(?:^[a-z][a-z\d+.-]*:\/\/|[=<>\\])/i.test(candidate)) continue;
+			if (!candidate || /(?:^[a-z][a-z\d+.-]*:\/\/|[=<>])/i.test(candidate) || (!this.windows && candidate.includes("\\"))) continue;
 			const hint = /:\d+(?::\d+)?$/.exec(candidate)?.[0] ?? "";
-			const path = hint ? candidate.slice(0, -hint.length) : candidate;
+			const written = hint ? candidate.slice(0, -hint.length) : candidate;
+			const path = this.windows ? written.replaceAll("\\", "/") : written;
 			if (!/(?:^|\/)[^/]+\.[\p{L}\p{N}_-]+$/u.test(path)) continue;
 			if (linked.slice(start, start + candidate.length).some(Boolean)) continue;
 			const absolute = path.startsWith("~/") ? join(this.options.home ?? homedir(), path.slice(2)) : isAbsolute(path) ? path : resolve(this.cwd, path);

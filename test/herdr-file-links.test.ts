@@ -1,11 +1,12 @@
-import { afterEach, expect, test } from "bun:test";
-import { Markdown, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../.host/deps/@earendil-works/pi-tui/dist/index.js";
+import { afterEach, expect, onTestFinished, test } from "bun:test";
+import { getCapabilities, Markdown, setCapabilities, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../.host/deps/@earendil-works/pi-tui/dist/index.js";
 import type { MarkdownTheme } from "@earendil-works/pi-tui";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readDashboardConfig, writeDashboardConfig } from "../src/modules/dashboard/config.ts";
+import { posixTest, windows } from "./platform.ts";
 import { FileLinker, fileLinkURL, stripFileLinks } from "../src/modules/herdr/file-links.ts";
 
 const roots: string[] = [];
@@ -15,12 +16,12 @@ function box(): string {
 	roots.push(root);
 	mkdirSync(join(root, "src"));
 	mkdirSync(join(root, "folder.ts"));
-	for (const file of ["README.md", "src/main.ts", "space #?%.ts", "한글.ts"]) writeFileSync(join(root, file), "fixture");
+	for (const file of ["README.md", "src/main.ts", ...(windows ? [] : ["space #?%.ts"]), "한글.ts"]) writeFileSync(join(root, file), "fixture");
 	return root;
 }
 const urls = (text: string): string[] => [...text.matchAll(/\x1b\]8;;(omo-open:\/\/[^\x1b]+)\x1b\\/g)].map((match) => match[1] ?? "");
 
-test("existing absolute, cwd and home paths retain punctuation and line hints", () => {
+posixTest("existing absolute, cwd and home paths retain punctuation and line hints", () => {
 	const root = box();
 	const linker = new FileLinker(root, { home: root });
 	const text = `${root}/README.md:42:3, ./src/main.ts ../${root.split("/").at(-1)}/README.md ~/README.md \`README.md:7\` missing.ts folder.ts ordinary`;
@@ -33,7 +34,7 @@ test("existing absolute, cwd and home paths retain punctuation and line hints", 
 	expect(urls(result).some((url) => /\/(?:missing|folder)\.ts$/.test(url))).toBe(false);
 });
 
-test("quoted spaces, unicode and reserved characters use segment encoding", () => {
+posixTest("quoted spaces, unicode and reserved characters use segment encoding", () => {
 	const root = box();
 	const linker = new FileLinker(root);
 	const result = linker.linkify('"space #?%.ts" `한글.ts`');
@@ -42,7 +43,7 @@ test("quoted spaces, unicode and reserved characters use segment encoding", () =
 	expect(decodeURIComponent(new URL(urls(result)[0] ?? "").pathname)).toBe(join(root, "space #?%.ts"));
 });
 
-test("existing hyperlinks are not nested and web URLs are not treated as files", () => {
+posixTest("existing hyperlinks are not nested and web URLs are not treated as files", () => {
 	const root = box();
 	const linker = new FileLinker(root);
 	const source = "README.md";
@@ -63,7 +64,7 @@ test("existing hyperlinks are not nested and web URLs are not treated as files",
 	expect(urls(linker.linkify(relative))).toEqual([fileLinkURL(join(root, "src/main.ts") + ":2:3")]);
 });
 
-test("color boundaries preserve visible text, terminal width and truncation", () => {
+posixTest("color boundaries preserve visible text, terminal width and truncation", () => {
 	const root = box();
 	const linker = new FileLinker(root);
 	const source = "前 \x1b[32msrc/\x1b[1mmain.ts:2:3\x1b[0m tail";
@@ -77,7 +78,10 @@ test("color boundaries preserve visible text, terminal width and truncation", ()
 	}
 });
 
-test("real Markdown and Text components preserve OSC links through code and wrapping", () => {
+posixTest("real Markdown and Text components preserve OSC links through code and wrapping", () => {
+	const terminal = getCapabilities();
+	onTestFinished(() => setCapabilities(terminal));
+	setCapabilities({ ...terminal, hyperlinks: true });
 	const root = box();
 	const linker = new FileLinker(root);
 	const identity = (text: string): string => text;
@@ -105,7 +109,7 @@ test("real Markdown and Text components preserve OSC links through code and wrap
 	expect(text.map(visibleWidth)).toEqual(new Text("README.md", 0, 0).render(8).map(visibleWidth));
 });
 
-test("existence cache bounds stats and refreshes positive and negative entries without sleeps", () => {
+posixTest("existence cache bounds stats and refreshes positive and negative entries without sleeps", () => {
 	let now = 0;
 	const calls: string[] = [];
 	let exists = true;

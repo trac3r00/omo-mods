@@ -20,11 +20,16 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { engineEntryCandidates } from "../../shared/engine.js";
+import { runningStandaloneOmo } from "../../shared/paths.js";
 import { applyDaybreak, withDaybreak } from "./runtime.js";
-export default async function daybreakModule(pi) {
+/** Queue the native providers before the CLI resolves --model or a saved default. */
+async function registerEarly(pi) {
     const entry = engineEntryCandidates().find((candidate) => existsSync(candidate));
-    if (!entry)
+    if (!entry) {
+        if (runningStandaloneOmo())
+            return;
         throw new Error("could not find the OmO engine for Daybreak");
+    }
     const require = createRequire(entry);
     const root = (require.resolve.paths("@earendil-works/pi-ai") ?? [])
         .map((base) => join(base, "@earendil-works", "pi-ai", "dist", "providers"))
@@ -33,9 +38,12 @@ export default async function daybreakModule(pi) {
         throw new Error("could not find native OpenAI providers for Daybreak");
     const openai = await import(__rewriteRelativeImportExtension(pathToFileURL(join(root, "openai.js")).href));
     const subscription = await import(__rewriteRelativeImportExtension(pathToFileURL(join(root, "chatgpt-subscription.js")).href));
-    // Queue native providers before the CLI resolves --model or a saved default.
     pi.registerProvider(withDaybreak(openai.openaiProvider()));
     pi.registerProvider(withDaybreak(subscription.chatgptSubscriptionProvider()));
+}
+/** A standalone OmO has no provider files to load early, so there the models join its own providers when the session starts. */
+export default async function daybreakModule(pi) {
+    await registerEarly(pi);
     pi.on("session_start", async (_event, ctx) => {
         await applyDaybreak(ctx.modelRegistry);
     });
