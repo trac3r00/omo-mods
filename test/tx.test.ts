@@ -153,16 +153,18 @@ test("router models: same family fast model first, then other fast ones on that 
 
 test("a refused router model (quota) falls through to the next one instead of dropping to rules", async () => {
 	const { pi, ctx, handlers } = fakePi();
-	const tried: string[] = [];
+	const tried: Record<"route" | "dictionary", string[]> = { route: [], dictionary: [] };
 	const session = m("cpa", "claude-opus-5-5");
 	Object.assign(ctx, {
 		model: session,
 		modelRegistry: {
 			getAvailable: () => [m("cpa", "claude-haiku-5-5"), session],
 			modelRuntime: {
-				completeSimple: async (model: any) => {
-					tried.push(model.id);
+				completeSimple: async (model: any, context: any) => {
+					const kind = context.messages[0].content[0].text.startsWith("Route only") ? "route" : "dictionary";
+					tried[kind].push(model.id);
 					if (model.id === "claude-haiku-5-5") return { stopReason: "error", errorMessage: "429 quota reached", content: [] };
+					if (kind === "dictionary") return { stopReason: "stop", content: [{ type: "text", text: '{"terms":[{"said":"signup flow","ko":"가입 흐름","en":"sign-up journey","means":"account creation"}],"ko":"","en":"","usual":""}' }] };
 					return { stopReason: "stop", content: [{ type: "text", text: '{"intent":"x","skills":[{"name":"max-qa","mode":"dft"}],"tier":"standard"}' }] };
 				},
 			},
@@ -170,7 +172,8 @@ test("a refused router model (quota) falls through to the next one instead of dr
 	});
 	txModule(pi as any);
 	const result = await handlers.get("input")!({ text: "TX QA the signup flow", source: "interactive", attribution: "user" }, ctx) as { text: string };
-	expect(tried).toEqual(["claude-haiku-5-5", "claude-opus-5-5"]);
+	expect(tried).toEqual({ route: ["claude-haiku-5-5", "claude-opus-5-5"], dictionary: ["claude-haiku-5-5", "claude-opus-5-5"] });
+	expect(result.text).toContain('- "signup flow" = 가입 흐름 / sign-up journey: account creation');
 	expect(result.text.startsWith("$max-qa dft QA the signup flow\n")).toBe(true);
 });
 

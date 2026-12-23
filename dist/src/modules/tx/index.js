@@ -1,13 +1,15 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.js";
 import { loadEngine } from "../../shared/engine.js";
+import { harnessScript, loadHarnessCore } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
-import { goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
+import { continuation, goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
 import { correction, namedReview, resolveFlow } from "./flow.js";
 import { detectTx, explicitSkills } from "./detect.js";
+import { dictionaryPrompt, parseDictionary } from "./dictionary.js";
 import { effort } from "./effort.js";
 import { withTxHighlight } from "./highlight.js";
 import { compactTxSkills } from "./skills.js";
@@ -30,6 +32,7 @@ function readConfig(agentDir) {
         tools: tools === "minimal" || tools === "discover" ? tools : "auto",
         model: typeof config.model === "string" ? config.model : undefined,
         thinking: config.thinking !== false,
+        dictionary: (process.env.OMO_TX_DICTIONARY ?? config.dictionary) !== "off",
         context: mode === "off" || mode === "full" || mode === "recent" ? mode : "auto",
     };
 }
@@ -58,7 +61,10 @@ export function routerModels(ctx, configured) {
     add(session);
     return out;
 }
-const modelClassify = (configured) => async (prompt, ctx, signal) => {
+const ROUTE = { timeoutMs: CLASSIFY_TIMEOUT_MS, maxTokens: 1_600 };
+/** Restating needs little reasoning, and a reply cut off by the deadline still holds usable parts. */
+const RESTATE = { timeoutMs: 15_000, maxTokens: 3_000, reasoning: "low", keepPartial: true };
+const modelClassify = (configured, { timeoutMs, maxTokens, reasoning, keepPartial } = ROUTE) => async (prompt, ctx, signal) => {
     const models = routerModels(ctx, configured);
     if (models.length === 0)
         throw new Error("no model available for the router");
@@ -69,9 +75,12 @@ const modelClassify = (configured) => async (prompt, ctx, signal) => {
         try {
             const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
                 messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
-            }, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 1_600, transport: "sse" });
+            }, { signal, timeoutMs, maxRetries: 0, maxTokens, transport: "sse", ...(reasoning ? { reasoning } : {}) });
+            const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
             if (result.stopReason !== "error" && result.stopReason !== "aborted")
-                return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+                return text;
+            if (keepPartial && result.stopReason === "aborted" && text)
+                return text;
             refusals.push(`${model.provider}/${model.id}: ${result.errorMessage?.slice(0, 160) ?? result.stopReason}`);
         }
         catch (error) {
@@ -152,6 +161,38 @@ export async function routeRequest(input, catalog, classify, browsers) {
     const routed = explicit.length > 0 ? { ...route, skills: explicit.map((name) => ({ name, mode: null })), via: "explicit" } : route;
     return withBrowser(routed, subject, catalog, explicit, browsers);
 }
+function gitRoot(cwd) {
+    for (let dir = cwd; dir; dir = dirname(dir)) {
+        if (existsSync(join(dir, ".git")))
+            return dir;
+        if (dirname(dir) === dir)
+            return undefined;
+    }
+    return undefined;
+}
+async function projectWords(root) {
+    if (!root)
+        return undefined;
+    try {
+        return (await loadHarnessCore()).loadHarness(root);
+    }
+    catch (error) {
+        health.recordError("tx dictionary: .harness.json", error);
+        return undefined;
+    }
+}
+/** A failed or slow restatement costs only itself: the request is routed and sent without it. */
+async function restate(request, history, root, ask) {
+    try {
+        const words = await projectWords(root);
+        const raw = await ask(dictionaryPrompt(request, words, history));
+        return raw ? parseDictionary(raw, request, words, history) : undefined;
+    }
+    catch (error) {
+        health.recordError("tx dictionary", error);
+        return undefined;
+    }
+}
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir, entry) {
     try {
@@ -169,6 +210,7 @@ const label = (route) => [
     ...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
     ...(route.connectors.length ? [route.connectors.join(", ")] : []),
     ...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
+    ...(route.dictionary ? [`dictionary ${route.dictionary.terms.length} term${route.dictionary.terms.length === 1 ? "" : "s"}`] : []),
     route.via,
     ...(route.excluded?.length ? [`not started: ${route.excluded.join(", ")} (type $${route.excluded[0]} to use it)`] : []),
 ].join(" · ");
@@ -182,7 +224,7 @@ async function loadScan() {
         return undefined;
     }
 }
-export default function txModule(pi, _hub, classify, scanner = loadScan) {
+export default function txModule(pi, _hub, classify, scanner = loadScan, rewriter) {
     let restore;
     let pending;
     pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -227,6 +269,10 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
         // An explicitly configured router may use a different provider. Don't send it prior turns.
         const external = config.model && config.model.split("/")[0] !== ctx.model?.provider;
         const history = external || resume ? [] : await sessionHistory(ctx.sessionManager, config.context, request);
+        const root = gitRoot(ctx.cwd);
+        const rewrite = rewriter ?? (classify ? undefined : modelClassify(config.model, RESTATE));
+        const wanted = config.dictionary && rewrite && !resume && !continuation(request) && ruleRoute(request, catalog).tier !== "quick";
+        const restated = wanted ? restate(request, history, root, prompt => rewrite(prompt, ctx, AbortSignal.timeout(RESTATE.timeoutMs + 1_000))) : undefined;
         const routed = resume
             ? { ...ruleRoute(request, catalog), tier: resume, reason: "active TX follow-through" }
             : await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal), browserInventory(catalog.skills.map(s => s.name), probeBrowsers()));
@@ -238,16 +284,19 @@ export default function txModule(pi, _hub, classify, scanner = loadScan) {
         };
         if (policy.flow === "deliver")
             policy.review = namedReview(request, catalog.categories);
+        if (root)
+            policy.harness = harnessScript();
+        const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
         const explicit = explicitSkills(request);
         const { excluded, ...selected } = routed;
-        let choice = explicit.length ? selected : routed;
+        let choice = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}) };
         if (policy.flow === "plan" && !explicit.length)
             choice = { ...choice, skills: [] };
         if (policy.review)
             choice = { ...choice, delegation: choice.delegation.map(step => ({ ...step, parallel: false })) };
         const route = containRoute(choice, request, explicit, policy, scan);
         // Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
-        const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
+        const decision = history.length ? { ...route, intent: "", dictionary: route.dictionary && { terms: route.dictionary.terms.length }, delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
         recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(request).slice(0, 500), ms: Date.now() - started, policy,
             historyTurns: history.length, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route: decision });
         if (config.thinking && !event.streamingBehavior) {
