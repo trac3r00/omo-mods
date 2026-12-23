@@ -1,7 +1,9 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { readJson, writeJsonAtomic } from "../../shared/data.js";
+import { usageRecords } from "./ledger-records.js";
 import { localDay } from "./util.js";
+export { parseUsageLine } from "./ledger-records.js";
 /** A session file untouched for this long no longer grows, so its dedup keys are dead weight. */
 export const KEY_PRUNE_AGE_MS = 30 * 86_400_000;
 export function emptyAggregate() {
@@ -23,76 +25,6 @@ export function cacheHitRate(aggregate) {
     const prompt = aggregate.input + aggregate.cacheRead + aggregate.cacheWrite;
     return prompt === 0 ? undefined : aggregate.cacheRead / prompt;
 }
-/** One model call an Aside handoff served on the session's model, as recorded in its handoff log. */
-function parseHandoffMetric(line) {
-    let entry;
-    try {
-        entry = JSON.parse(line);
-    }
-    catch {
-        return undefined;
-    }
-    if (!isRecord(entry) || entry.type !== "metric" || typeof entry.model !== "string" || !entry.model.includes("/"))
-        return undefined;
-    const input = num(entry.input) ?? 0;
-    const output = num(entry.output) ?? 0;
-    const cacheRead = num(entry.cacheRead) ?? 0;
-    const cacheWrite = num(entry.cacheWrite) ?? 0;
-    const total = input + output + cacheRead + cacheWrite;
-    const at = num(entry.at);
-    if (total === 0 || at === undefined)
-        return undefined;
-    return {
-        key: `aside:${at}:${entry.model}:${total}:${output}`,
-        day: localDay(at),
-        bucket: entry.model,
-        aggregate: { messages: 1, input, output, cacheRead, cacheWrite, total, cost: num(entry.cost) ?? 0 },
-    };
-}
-function parseAssistantUsage(line) {
-    let entry;
-    try {
-        entry = JSON.parse(line);
-    }
-    catch {
-        return undefined;
-    }
-    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message))
-        return undefined;
-    const message = entry.message;
-    if (message.role !== "assistant" || !isRecord(message.usage))
-        return undefined;
-    const usage = message.usage;
-    const input = num(usage.input) ?? 0;
-    const output = num(usage.output) ?? 0;
-    const cacheRead = num(usage.cacheRead) ?? 0;
-    const cacheWrite = num(usage.cacheWrite) ?? 0;
-    const total = num(usage.totalTokens) ?? input + output + cacheRead + cacheWrite;
-    if (total === 0)
-        return undefined;
-    const cost = isRecord(usage.cost) ? (num(usage.cost.total) ?? 0) : 0;
-    const at = num(message.timestamp) ?? (typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN);
-    if (!Number.isFinite(at))
-        return undefined;
-    const provider = typeof message.provider === "string" ? message.provider : "unknown";
-    const model = typeof message.model === "string" ? message.model : "unknown";
-    return {
-        key: `${at}:${provider}:${model}:${total}:${output}`,
-        day: localDay(at),
-        bucket: `${provider}/${model}`,
-        aggregate: { messages: 1, input, output, cacheRead, cacheWrite, total, cost },
-    };
-}
-export function parseUsageLine(line) {
-    if (line.includes('"type":"metric"'))
-        return parseHandoffMetric(line);
-    if (!line.includes('"usage"') || !line.includes('"assistant"'))
-        return undefined;
-    return parseAssistantUsage(line);
-}
-const METRIC_BYTES = Buffer.from('"type":"metric"');
-const USAGE_BYTES = Buffer.from('"usage"');
-const ASSISTANT_BYTES = Buffer.from('"assistant"');
 function listJsonl(dir, out = []) {
     let entries;
     try {
@@ -215,35 +147,8 @@ export class Ledger {
                 changed = true;
                 continue;
             }
-            let metricHit = chunk.indexOf(METRIC_BYTES);
-            let usageHit = chunk.indexOf(USAGE_BYTES);
-            let pos = 0;
-            while (pos <= lastNewline) {
-                if (metricHit !== -1 && metricHit < pos)
-                    metricHit = chunk.indexOf(METRIC_BYTES, pos);
-                if (usageHit !== -1 && usageHit < pos)
-                    usageHit = chunk.indexOf(USAGE_BYTES, pos);
-                const hasMetric = metricHit !== -1 && metricHit < lastNewline;
-                const hasUsage = usageHit !== -1 && usageHit < lastNewline;
-                if (!hasMetric && !hasUsage)
-                    break;
-                const hit = hasMetric && (!hasUsage || metricHit <= usageHit) ? metricHit : usageHit;
-                const lineStart = hit === 0 ? 0 : chunk.lastIndexOf(0x0a, hit - 1) + 1;
-                let lineEnd = chunk.indexOf(0x0a, hit);
-                if (lineEnd === -1 || lineEnd > lastNewline)
-                    lineEnd = lastNewline;
-                pos = lineEnd + 1;
-                let parsed;
-                if (hasMetric && metricHit < lineEnd) {
-                    parsed = parseHandoffMetric(chunk.toString("utf8", lineStart, lineEnd));
-                }
-                else {
-                    const assistHit = chunk.indexOf(ASSISTANT_BYTES, lineStart);
-                    if (assistHit === -1 || assistHit >= lineEnd)
-                        continue;
-                    parsed = parseAssistantUsage(chunk.toString("utf8", lineStart, lineEnd));
-                }
-                if (!parsed || seen.has(parsed.key))
+            for (const parsed of usageRecords(chunk, lastNewline)) {
+                if (seen.has(parsed.key))
                     continue;
                 seen.add(parsed.key);
                 state.keys.push(parsed.key);
