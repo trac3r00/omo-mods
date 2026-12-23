@@ -7,7 +7,7 @@ import { agentPaneCommand } from "../src/modules/dashboard/config.ts";
 import daybreakModule from "../src/modules/daybreak/index.ts";
 import { CONTRACT } from "../src/modules/guard/contract.ts";
 import { guardNotice } from "../src/modules/guard/index.ts";
-import { probeStandalone, standaloneContract, standaloneVersions } from "../src/modules/guard/standalone.ts";
+import { probeStandalone, standaloneContract, standaloneEngineVersion, standaloneVersions } from "../src/modules/guard/standalone.ts";
 import { hotfixCommand } from "../src/modules/repair/hotfix.ts";
 import { PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
 import { switcherPaneSpec } from "../src/modules/runner/index.ts";
@@ -114,7 +114,13 @@ test("a name split across two reads of the binary is still found", async () => {
 	expect((await probeStandalone(omo)).filter(({ ok }) => !ok)).toEqual([]);
 });
 
-test("a warning about a tested standalone OmO does not call the build untested", async () => {
+test("a standalone OmO that cannot start has no engine version instead of failing the check", async () => {
+	const command = join(box(), OMO);
+	writeFileSync(command, "not a program");
+	expect(await standaloneEngineVersion({ command })).toBeUndefined();
+});
+
+posixTest("a warning about a tested standalone OmO does not call the build untested", async () => {
 	const failures = [{ feature: "aside" as const, ok: false, detail: "gone" }];
 	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [ENGINE])).toStartWith("omo-mods on OmO 5.1.184: switched off");
 	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [])).toContain("not yet tested");

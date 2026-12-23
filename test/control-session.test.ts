@@ -76,7 +76,7 @@ test("idle tick writes one watchdog heartbeat and no unchanged ledger", async ()
 	const f = await fixture();
 	const writes = spyOn(data, "writeJsonAtomic");
 	await f.advance(5_000);
-	expect(writes.mock.calls.map(([path]) => path.slice(f.dataDir.length))).toEqual(["/control/watchdog/B.json"]);
+	expect(writes.mock.calls.map(([path]) => path.slice(f.dataDir.length))).toEqual([join("/", "control", "watchdog", "B.json")]);
 	await f.emit("timer", "2m");
 	const ledger = join(f.dataDir, "control/automations/B.json");
 	expect(data.readJson(ledger, [])).toMatchObject([{ kind: "timer", state: "waiting" }]);

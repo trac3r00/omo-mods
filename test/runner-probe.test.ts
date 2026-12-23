@@ -63,7 +63,7 @@ posixTest("the probe script reports host facts on the platform it runs on", asyn
 	expect(facts.sessions).toEqual([]);
 }, 30_000);
 
-test("a runner's version is asked from the omo it launches", async () => {
+posixTest("a runner's version is asked from the omo it launches", async () => {
 	const home = temporary();
 	const omo = join(home, "my tools", "omo");
 	for (const [path, version] of [[omo, "omo 5.1.184"], [join(home, ".bun/bin/omo"), "omo 5.1.164"], [join(home, ".local/bin/omo"), "omo 5.1.184"]] as const) {

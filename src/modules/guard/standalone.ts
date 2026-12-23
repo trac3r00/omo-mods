@@ -99,9 +99,11 @@ export async function standaloneVersions(omo: StandaloneOmo, failing: boolean): 
 /** The engine build inside a standalone OmO, which only the binary itself says; undefined when it cannot run or names none. */
 export async function standaloneEngineVersion(omo: Pick<StandaloneOmo, "command">): Promise<string | undefined> {
 	const { BUN_BE_BUN: _asBun, ...env } = process.env;
-	const answer = await run(omo.command, ["--version"], { timeout: 15_000, env }).then(({ stdout }) => stdout, (error: unknown) => {
+	try {
+		const { stdout } = await run(omo.command, ["--version"], { timeout: 15_000, env });
+		return /\bsenpi (\d[\w.-]*)/.exec(stdout)?.[1];
+	} catch (error) {
 		health.recordError("standalone OmO version", error);
-		return "";
-	});
-	return /\bsenpi (\d[\w.-]*)/.exec(answer)?.[1];
+		return undefined;
+	}
 }
