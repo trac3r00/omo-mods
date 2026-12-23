@@ -81,6 +81,28 @@ test.each(folders)("%s keeps its routing line, links, folder and bench units in 
 	expect([...contractIssues(skill, folder), ...folderIssues(skill)]).toEqual([]);
 });
 
+/** Lines that send work to an agent OmO retired. Fenced quotes, benchmark records and sections titled Historical keep the names of their day. */
+function retiredAgents(text: string): string[] {
+	let fence = "";
+	let historical = false;
+	return text.split("\n").filter((line) => {
+		const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+		const fenced = fence !== "";
+		if (!fenced) fence = mark;
+		else if (mark.startsWith(fence) && line.trim() === mark) fence = "";
+		if (!fenced && !mark && /^#+ /.test(line)) historical = /^#+ Historical\b/.test(line);
+		return !fenced && !historical && line.includes("`librarian`");
+	});
+}
+
+test("no bundled skill sends work to the librarian agent, which explore replaced in OmO 5.1.168", () => {
+	expect(retiredAgents("Use `librarian`.\n## Historical tiers\n`librarian`\n## Now\n```\n`librarian`\n```\nnow `explore`")).toEqual(["Use `librarian`."]);
+	const stale = folders.flatMap((folder) => readdirSync(join(ROOT, "skills", folder), { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".md") && !file.endsWith("references/bench.md"))
+		.flatMap((file) => retiredAgents(readFileSync(join(ROOT, "skills", folder, file), "utf8")).map((line) => `${folder}/${file}: ${line.trim()}`)));
+	expect(stale).toEqual([]);
+});
+
 test("a description cut by the catalog fails the contract", () => {
 	const skill = { name: "x", dir: ROOT, explicit: false, body: "" };
 	expect(contractIssues({ ...skill, description: "Do x. Use when asked for x. Not for y (z)." }, "x")).toEqual([]);

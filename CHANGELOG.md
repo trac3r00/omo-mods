@@ -33,6 +33,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- `max-build`, `orchestrations` and `claude-design` send library and documentation research to `explore`, since OmO
+  retired `librarian`. `max-build` also suggests `/goal-wake lanes` when a goal only waits on child tasks.
 - For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
 - The slop checker reads file names with Korean letters or spaces as written, follows custom Git diff prefixes and no
   longer stops on an untracked link.

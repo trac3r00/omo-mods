@@ -11,7 +11,7 @@ host, note it once and take the fallback.
 | Phase | Mandatory OmO power tools to reach for | Never downgrade to |
 | --- | --- | --- |
 | **Phase 0-1 (Frame, History, Debate)** | Recalled `memory` + `coding-agent-sessions` + `git log`; `request_user_input` for user decisions (2–3 options per question, recommended first); `create_goal` + `todo` for M/L durable state | Guessing silently, skipping history, keeping plans only in prose |
-| **Phase 2 (Discovery & Research)** | One batched JS `eval` with `parallel([...thunks])`; `lsp_symbols` / `lsp_find_references` / `lsp_goto_definition`; `ast-grep` for syntax shapes; `context7` MCP for library docs; `web_search` / `webfetch`; `research-browsing.md` tiers for blocked/authenticated web; `team_create` + `explore`/`librarian` for deep saturation | Serial one-by-one reads, regex guessing over symbols, giving up on 403/JS pages |
+| **Phase 2 (Discovery & Research)** | One batched JS `eval` with `parallel([...thunks])`; `lsp_symbols` / `lsp_find_references` / `lsp_goto_definition`; `ast-grep` for syntax shapes; `context7` MCP for library docs; `web_search` / `webfetch`; `research-browsing.md` tiers for blocked/authenticated web; `team_create` + `explore` for deep saturation | Serial one-by-one reads, regex guessing over symbols, giving up on 403/JS pages |
 | **Phase 3-4 (Build & Orchestrate)** | `eval` batched edits + verification; `lsp_prepare_rename` / `lsp_rename` for safe renames; `apply_patch` for multi-file atomic patches; `task` (`run_in_background: true`, `isolated: true` for risky parallel edits); `team_create` for interdependent lanes; `tool.workflow` + `dag-library` for real dependency graphs; `tool.monitor` for long builds/watches | Unnecessary child spawns for tiny edits, overlapping writes, `sleep` polling |
 | **Phase 5 (Prove & Inspect)** | `lsp_diagnostics` on every changed file; `Bun.WebView` / `omowright` for real UI layout & screenshots; `opencua` MCP for Mac/iPhone GUI; `py` kernel (DuckDB/Polars/NumPy) for data; `rea` MCP for binaries/Electron; `look_at` / `read_video` / `media_ocr` for visual/media QA; `tool.monitor` for async gates | Claiming UI works from CSS source, dumping raw logs into context, timing-luck sleeps |
 | **Phase 6 (Gate, Deliver & Compound)** | `omo-native-gate-reviewer` for M/L review gates; `show_html_page` when a visual report/chart/diagram beats chat prose; `memory` tool immediately for lessons/pitfalls; `team_delete` + resource cleanup; `update_goal` | Ending with raw file paths when visual report fits, leaving live teams/temp dirs, forgetting lessons |
@@ -48,6 +48,7 @@ host, note it once and take the fallback.
 | Syntax-shape search or codemod | `ast-grep` (`sg` CLI) |
 | Atomic multi-file patch | `apply_patch` |
 | Independent parallel units | `task` batch (`run_in_background: true`, category per [delegation.md](delegation.md)) |
+| A goal that only waits on child tasks | Suggest the user type `/goal-wake lanes`: no periodic goal checks while a child runs. Only the user can run it; `/goal-wake default` undoes it |
 | Risky parallel edits | `task` with `isolated: true` + `merge: "patch" \| "branch"` |
 | Interdependent cooperating lanes | `team_create`, `task_send`, `task_create`/`task_list`/`task_update`, `team_delete` |
 | Dependency-ordered DAGs | `tool.workflow` + `dag-library` |
@@ -57,7 +58,7 @@ host, note it once and take the fallback.
 
 | Need | Feature |
 | --- | --- |
-| Library or framework docs | `context7` MCP (`resolve-library-id` -> `query-docs`), else `librarian` |
+| Library or framework docs | `context7` MCP (`resolve-library-id` -> `query-docs`), else `explore` |
 | Web, WAF-blocked hosts, signed-in sites | [research-browsing.md](research-browsing.md) (Tier 0 -> 1 -> 1.5 -> 2a -> 2b) |
 | Binaries, Electron apps, native bundles | `rea` MCP; isolate bulky output to files/children |
 | Infrastructure / VMs / private CI host | `proxmox` MCP (search/describe endpoints first; check UPID status/log) |

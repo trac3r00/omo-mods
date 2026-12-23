@@ -53,8 +53,8 @@ higher-priority instructions when mapping the prompt; report unavailable
 mechanisms rather than inventing commands or claiming they ran.
 
 - `ulw explore` and `explorian, librarian`: before deciding anything, gather
-  evidence in parallel with the `explore` agent (code, history, config) and the
-  `librarian` agent (external docs, libraries, APIs).
+  evidence in parallel with separate `explore` agents: code, history and config
+  in one, external docs, libraries and APIs in another.
 - The final user: name who touches TASK's result (code, another programmer, or
   a customer) and write the ideal state from their side, with reasons, before
   planning.

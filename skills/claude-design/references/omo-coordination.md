@@ -41,7 +41,7 @@ Do not pass `model` with a category; use the host's shipped routing.
 | Independent track | Appropriate worker | Returned evidence |
 | --- | --- | --- |
 | Product/component context | `explore` | Relevant files, tokens, constraints and existing tests |
-| Changing vendor guidance | `librarian` | Verified primary links and explicit uncertainties |
+| Changing vendor guidance | `explore` | Verified primary links and explicit uncertainties |
 | Visual critique of captured output | `visual-engineering` | Screen/state-specific discrepancies against the brief |
 | Disjoint local implementation unit | Host category matching that unit | Diff plus focused test results |
 
