@@ -2,8 +2,7 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { existsSync, readdirSync, unlinkSync, watch } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { hcBin } from "../../shared/herdr-core.ts";
-import { hcMachines, type HcMachine, runProcess, type Runner, type RunResult, shortHost } from "../../shared/process.ts";
+import { hcMachines, type HcMachine, loginShell, runOmoMods, runProcess, type Runner, type RunResult, shortHost } from "../../shared/process.ts";
 import { safeInterval } from "../../shared/timers.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { configPath, findRunner, readRunnerConfig, sshTarget } from "../runner/config.ts";
@@ -129,8 +128,7 @@ export async function deliverHere(dataDir: string, sessionId: string, text: stri
 
 /** `omo-mods session deliver` arguments; the text goes on stdin and the id is validated, so nothing reaches a shell unquoted. */
 const deliverArgs = (id: string, timeoutMs: number, runner?: string): string[] =>
-	["--json", "--timeout", String(Math.ceil(timeoutMs / 1000)), ...(runner ? ["--runner", runner] : []), id];
-const loginShell = (args: readonly string[]): string[] => ["sh", "-lc", 'exec omo-mods session deliver "$@"', "sh", ...args];
+	["session", "deliver", "--json", "--timeout", String(Math.ceil(timeoutMs / 1000)), ...(runner ? ["--runner", runner] : []), id];
 const quote = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`;
 
 export function remoteOutcome(where: string, r: RunResult): SendOutcome {
@@ -189,7 +187,7 @@ export async function sendToRef(refText: string, text: string, deps: SendDeps): 
 			: await deliverHere(deps.dataDir, ref.id, text, timeoutMs);
 		return { ...outcome, host: label };
 	}
-	const r = await run([hcBin(), "exec", "--on", route.machine, "-i", ...loginShell(deliverArgs(ref.id, timeoutMs, route.runner))], text, timeoutMs + 30_000);
+	const r = await runOmoMods(route.machine, deliverArgs(ref.id, timeoutMs, route.runner), text, timeoutMs + 30_000, run);
 	return { ...remoteOutcome(route.machine, r), host: label };
 }
 

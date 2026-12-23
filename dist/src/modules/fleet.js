@@ -2,8 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { commandOnPath, extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
-import { hcBin } from "../shared/herdr-core.js";
-import { hcMachines, runProcess, shortHost } from "../shared/process.js";
+import { hcMachines, runOmoMods, runProcess, shortHost } from "../shared/process.js";
 import { HOTFIXES, hotfixStatus } from "./repair/hotfix.js";
 import { standaloneEngineVersion } from "./guard/standalone.js";
 import { locateRepairEngine } from "./repair/engine.js";
@@ -105,7 +104,7 @@ export function compareFleet(rows) {
     const engine = newest(hosts.map((row) => row.facts.engine.version));
     for (const row of rows) {
         if (row.kind === "unreachable" || row.kind === "old-omo-mods" || row.kind === "no-omo-mods") {
-            findings.push({ machine: row.machine, issue: row.detail, fix: row.kind === "unreachable" ? "bring the machine online and check `hc machine ls`" : "install or update omo-mods there (install.sh / omo-mods update)" });
+            findings.push({ machine: row.machine, issue: row.detail, fix: row.kind === "unreachable" ? "check that `hc machine ls` shows it connected, then run `omo-mods doctor` on that machine" : "install or update omo-mods there (install.sh / omo-mods update)" });
         }
     }
     for (const { machine, facts } of hosts) {
@@ -143,7 +142,7 @@ export async function collectFleet(run = runProcess, local = () => collectHostFa
     const remote = await Promise.all(machines.map(async (machine) => {
         if (machine.state && machine.state !== "connected")
             return { machine: machine.name, kind: "unreachable", detail: `hc lists it as ${machine.state}` };
-        const r = await run([hcBin(), "exec", "--on", machine.name, "sh", "-lc", "omo-mods doctor --host-facts --json"], "", 90_000);
+        const r = await runOmoMods(machine.name, ["doctor", "--host-facts", "--json"], "", 90_000, run);
         try {
             const facts = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
             if (facts && typeof facts.host === "string" && facts.omoMods)

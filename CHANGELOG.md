@@ -112,6 +112,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- **Windows:** `omo-mods doctor --fleet` reads Windows machines, and a message to a Session Ref reaches a session on one. Both ran
+  `sh` there and reported a connected machine as offline.
 - **Windows:** `install.sh` runs in Git Bash and also writes `omo-mods.cmd` for PowerShell and cmd. `omo-mods update` and
   `/mods update` find Git Bash themselves and never use the WSL `bash` in `System32`.
 - **Windows:** `.harness.json` rules, the slop gate and model checks match `src/**` paths. Backslashes kept every rule from
