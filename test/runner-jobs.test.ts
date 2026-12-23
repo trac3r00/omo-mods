@@ -8,6 +8,7 @@ import { handoffRows, writeStatusCache } from "../src/modules/runner/handoffs.ts
 import { jumpToSession, listPanes, readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
 import { defaultExec, parseProbe, PROBE_SCRIPT, type Exec } from "../src/modules/runner/remote.ts";
 import { collectJob } from "../src/modules/runner/jobs.ts";
+import { runnerPolicy } from "../src/modules/runner/policy.ts";
 import { openTerminal } from "../src/modules/runner/terminal.ts";
 
 const roots: string[] = [];
@@ -308,4 +309,19 @@ test("a runner opened in a Herdr.app window carries the same labels, and a label
 		expect(opened).toEqual({ paneId: "t5", workspaceId: "sp1", core: true });
 		expect(readFileSync(join(root, "HC_BIN_PATH.log"), "utf8")).toBe("label t5 app=omo-runner runner=r\nsend t5 work\n");
 	});
+});
+
+test("a standalone omo on the runner gets no plugin switches, which it refuses as unknown", async () => {
+	const { runnerSetup } = await runnerPolicy();
+	const root = mkdtempSync(join(tmpdir(), "runner-omo-"));
+	try {
+		const script = join(root, "script-omo");
+		writeFileSync(script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
+		const launcher = runnerSetup.slice(runnerSetup.indexOf("exec_runner_omo()"));
+		const run = (omo: string) => execFileSync("sh", ["-euc", `${launcher}\nexec_runner_omo "$@"`, "sh", omo, "--omo-senpi-task-disabled", "--print", "two  words", "--omo-senpi-memory-disabled"], { encoding: "utf8" });
+		expect(run(script)).toBe("--omo-senpi-task-disabled\n--print\ntwo  words\n--omo-senpi-memory-disabled\n");
+		expect(run("/bin/echo")).toBe("--print two  words\n");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
