@@ -1,5 +1,5 @@
 import { browserBrief } from "./browser.js";
-import { dictionaryBrief } from "./dictionary.js";
+import { dictionaryBrief, existingBrief } from "./dictionary.js";
 import { effort } from "./effort.js";
 import { instructions } from "./flow.js";
 export const WORKFLOWS = new Set(["ultrawork", "mass-ulw", "ulw-plan", "ulw-loop", "ulw-execute", "ulw-research", "hyperplan"]);
@@ -18,6 +18,7 @@ const RULES = [
     { pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
     { pattern: /worktree|워크트리|브랜치\s*정리/i, skill: "finish-pr", mode: "cleanup" },
     { pattern: /dogfood|acceptance|release\s*(?:check|gate)|QA|검수|출시\s*점검/i, skill: "max-qa" },
+    { pattern: /(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b).*(?:테스트|\btests?\b|회귀)|(?:테스트|\btests?\b|회귀).*(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b)/isu, skill: "max-test", mode: "dogfood" },
     { pattern: /\btests?\b|테스트|fuzz|회귀|flaky|slow\s*ci/i, skill: "max-test" },
     { pattern: /faster|speed|latency|perf|optimi[sz]e|느려|빠르게|최적화|경량/i, skill: "max-fast" },
     { pattern: /readme|rules\.md|문서\s*작성|스킬\s*작성/i, skill: "init" },
@@ -145,6 +146,7 @@ export function containRoute(route, request, explicit, policy, scan) {
     let delegation = route.delegation.filter(step => scan && !unsafe(step.part) && !unsafe(step.category));
     let connectors = route.connectors.filter(c => !unsafe(c));
     let dictionary = scan && route.dictionary ? safeDictionary(route.dictionary, unsafe) : undefined;
+    let existing = scan ? route.existing?.filter(part => !unsafe([part.path, ...part.exports].join(" "))) : undefined;
     const original = scan?.(request) ?? [];
     const prefix = () => skillTokens({ ...route, skills }, explicit);
     function preserves(rendered) {
@@ -167,8 +169,10 @@ export function containRoute(route, request, explicit, policy, scan) {
                 skills = [];
         }
     }
-    const candidate = () => ({ ...route, skills, intent, delegation, connectors, dictionary });
+    const candidate = () => ({ ...route, skills, intent, delegation, connectors, dictionary, existing });
     const safeMessage = () => preserves(composeMessage(request, candidate(), explicit, policy));
+    if (scan && existing?.length && !safeMessage())
+        existing = undefined;
     if (scan && dictionary && !safeMessage())
         dictionary = undefined;
     if (scan && !safeMessage()) {
@@ -185,6 +189,8 @@ export function containRoute(route, request, explicit, policy, scan) {
         dropped.add("delegation");
     if (connectors.length !== route.connectors.length)
         dropped.add("connector");
+    if (existing?.length !== route.existing?.length)
+        dropped.add("existing");
     if (route.dictionary && JSON.stringify(dictionary) !== JSON.stringify(route.dictionary))
         dropped.add("dictionary");
     return dropped.size ? { ...candidate(), dropped: [...dropped] } : candidate();
@@ -218,7 +224,8 @@ export function composeMessage(request, route, explicit, policy) {
     const directive = plan ? PLAN_DIRECTIVE : DIRECTIVES[route.tier];
     const draft = routingBrief(plan ? { ...route, intent: "", delegation: [] } : route, policy?.review);
     const dictionary = !plan && route.dictionary ? dictionaryBrief(route.dictionary) : "";
-    const brief = [policy && instructions(policy, route), dictionary, draft].filter(Boolean).join("\n\n");
+    const existing = existingBrief(route.existing ?? []);
+    const brief = [policy && instructions(policy, route), dictionary, existing, draft].filter(Boolean).join("\n\n");
     const flow = policy ? ` flow="${policy.flow}"` : "";
     return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${directive}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.12.1"
+  version: "2.13.0"
   status: "unbenchmarked"
 ---
 
@@ -21,6 +21,7 @@ owns its verification even when several Max skills contribute.
 
 | Argument | Action |
 | --- | --- |
+| `prompt ask <idea>` | Write a sharper request with [anti-algorithm.md](references/anti-algorithm.md) only, then stop. |
 | `prompt [preview] <task>` | Follow [prompt-builder.md](references/prompt-builder.md) only. Source: prompt-builder-sources.md. |
 | `master [FOCUS]` | Rework the project from past requests using [master-prompt.md](references/master-prompt.md) only. It uses master-prompt-article.md and master-prompt-sources.md. |
 | `harness [init]` | Run the pass, or draft `.harness.json`, from [harness.md](references/harness.md) only. |
@@ -140,6 +141,8 @@ Preserve others' edits and identify concurrent changes under Open.
 
 ## Phase 2: Trace the operation
 
+Before the first edit run `harness.mjs existing "<request in English>"` and
+`harness.mjs map <files>`: extend, replace or delete what already does the job.
 Follow one real input through the entry point, caller, state owner and
 consumer. Find where it first differs from the contract. Check the tests,
 history and a working sibling before copying a local pattern. A workaround
@@ -178,7 +181,7 @@ work to the cheapest capable category; escalate one tier on evidence.
 2. Change the owner and wire real consumers, errors, recovery and UI states.
    Trace changed names, flags, values and behavior into tests, fixtures, CI,
    docs, catalogs, changelogs, examples, types and mirrors. Fix stale consumers.
-3. Run focused tests and diagnostics or strict typechecking. Test a producer
+3. Run `harness.mjs test` (the tests this change reaches) and diagnostics or strict typechecking. Test a producer
    and consumer together across accepted inputs. Keep boundary cases in the
    suite. Never weaken an existing check to get a pass.
 4. In a disposable copy, break up to five behavior-bearing lines one at a

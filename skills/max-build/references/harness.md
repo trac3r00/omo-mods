@@ -16,7 +16,8 @@ Work on the current change only. No change means report that and stop.
    user's. Editing the rule does not help: `check` and `direction` also apply
    the block rules the base had. A new direction lands in its own change first.
    A push is judged by its commits, so an unstaged repair does not count.
-3. Run the listed tests. For `no test reaches`, add one through a real caller or
+3. Run the listed tests with `harness.mjs test`. For `repeated`, keep one of the two
+   or rename the one that means something else. For `no test reaches`, add one through a real caller or
    say how the behavior was checked.
 4. Remove what this change made dead: the old path, its flag, its test, its
    docs. A test goes only when the behavior it guards is gone, or another test
@@ -37,6 +38,29 @@ Work on the current change only. No change means report that and stop.
 | `resolve`, `nothing` | a merge or rebase is open; there is no change |
 
 With permission to commit or open a PR, `finish-pr` takes over from here.
+
+## Only the tests that matter
+
+`harness.mjs test` follows imports from the changed files to the nearest tests,
+runs those, and records each pass with a hash of the test, everything it imports,
+the runner version and the project's settings. Identical code is not tested twice,
+in this checkout or another worktree. A test that lists folders or fetches always
+runs, because its imports do not show its inputs. Records live in the Git folder
+and are never committed. bun:test, node:test, Vitest and Jest are recognised.
+
+In a trusted project with `.harness.json` the omo-mods module runs this when a
+turn that changed files ends, and sends a failure back to the agent up to three
+times. A test that reads a file it never names can still be missed, so the full
+suite runs once before a merge.
+
+## What is already there
+
+`harness.mjs existing "<request>"` ranks files whose path, exports or summary share
+words with the request; TX adds the result to its brief. It matches words, not
+meaning: write the request in English words, and read a file before trusting it.
+`harness.mjs map <file>` prints exports, users, neighbours and tests. The module
+shows that map, once per folder, when a session tries to edit code in a folder it
+never looked at.
 
 ## First-day questions
 
