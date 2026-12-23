@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { defaultRunner } from "../../shared/herdr.js";
 import { runnerCommand } from "../runner/cli.js";
 import { configPath, readRunnerConfig, remoteSrcDir } from "../runner/config.js";
 import { readStatusCache, writeStatusCache } from "../runner/handoffs.js";
 import { jobDirectory, readJob } from "../runner/jobs.js";
 import { jumpToSession, listPanes, openSpace, readSpaces, runOnRunner, sendPrompt, spaceForSession, spacesPath } from "../runner/launch.js";
 import { expandSessionPath, probeRunner } from "../runner/remote.js";
+import { runnerHerdr } from "../runner/terminal.js";
 export function parseRunnerRequest(raw) {
     // id alone addresses a runner and doubles as the receipt id. runnerId permits unique receipts.
     const runnerId = raw.runnerId ?? raw.id;
@@ -114,7 +114,7 @@ export async function applyRunnerRequest(request, deps) {
     }
     if (!status.up)
         throw new Error("Runner host is unreachable");
-    const run = deps.run ?? defaultRunner;
+    const run = deps.run ?? runnerHerdr;
     switch (request.op) {
         case "open":
         case "resume":
@@ -123,7 +123,7 @@ export async function applyRunnerRequest(request, deps) {
                 throw new Error("Runner session is already running; use open");
             if (request.op === "retry" && session.live)
                 throw new Error("Runner session is still running; retry after it exits");
-            await jumpToSession({ runner, session, localCwd: deps.cwd, run, spaces: spacesPath(deps.dataDir), ...(request.op === "retry" ? { restart: true } : {}) });
+            await jumpToSession({ runner, session, localCwd: deps.cwd, run: deps.run, spaces: spacesPath(deps.dataDir), ...(request.op === "retry" ? { restart: true } : {}) });
             return;
         case "message": {
             if (!session.live)

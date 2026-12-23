@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { inHerdrCore } from "../../shared/herdr-core.js";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, remoteOmo, userHome, writeRunnerConfig } from "./config.js";
 import { writeStatusCache } from "./handoffs.js";
@@ -104,8 +103,8 @@ export async function runnerCommand(argv, deps = {}) {
                 const runner = await choose(config, flag(rest, "--to"), exec);
                 const name = flag(rest, "--name");
                 const result = await runOnRunner({ repo, prompt, runner, ...(name ? { name } : {}), exec, log: out, spaces: spacesPath(dataDir) });
-                out(`started on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
-                out(`watch: ${inHerdrCore() ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   automatic collection; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
+                out(`started on ${runner.name} in ${result.core ? "hc terminal" : "Herdr pane"} ${result.paneId} (space "${result.label}")`);
+                out(`watch: ${result.core ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   automatic collection; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
                 return 0;
             }
             case "resume": {
@@ -116,7 +115,7 @@ export async function runnerCommand(argv, deps = {}) {
                 }
                 const runner = await choose(config, flag(rest, "--to"), exec);
                 const result = await resumeOnRunner({ repo, sessionFile, runner, exec, log: out, spaces: spacesPath(dataDir) });
-                out(`resumed on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
+                out(`resumed on ${runner.name} in ${result.core ? "hc terminal" : "Herdr pane"} ${result.paneId} (space "${result.label}")`);
                 out(`automatic collection on exit; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
                 return 0;
             }

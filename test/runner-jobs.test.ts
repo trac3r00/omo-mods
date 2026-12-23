@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyRunnerRequest, canPullRunner } from "../src/modules/dashboard/runner-requests.ts";
 import { handoffRows, writeStatusCache } from "../src/modules/runner/handoffs.ts";
-import { readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
+import { listPanes, readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
 import { defaultExec, parseProbe, PROBE_SCRIPT, type Exec } from "../src/modules/runner/remote.ts";
 import { collectJob } from "../src/modules/runner/jobs.ts";
+import { openTerminal } from "../src/modules/runner/terminal.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -222,4 +223,75 @@ test("resume stages only the named history and companion files, then disposes th
 	expect(existsSync(join(job.remoteDir, "../.."))).toBe(false);
 	expect(existsSync(join(f.home, ".omo/agent/sessions/migrate"))).toBe(false);
 	expect(readFileSync(file, "utf8")).toBe("migrated");
+});
+
+test("without a Herdr window a job runs in one busy hc terminal and still collects its result", async () => {
+	const f = fixture();
+	const calls: Array<readonly string[]> = [];
+	const headless = async () => async (program: string, args: readonly string[]) => {
+		calls.push([program, ...args]);
+		return JSON.stringify({ address: "t9", state: "live" });
+	};
+	const job = await runOnRunner({ repo: f.repo, runner: f.runner, exec: f.exec, headless, spaces: spacesPath(f.dataDir), prompt: "fix %s and 100%" });
+	expect(job).toMatchObject({ paneId: "t9", core: true });
+	expect(calls).toHaveLength(1);
+	const call = calls[0]!;
+	const at = call.indexOf("--");
+	expect(call.slice(0, 2)).toEqual(["hc", "run"]);
+	expect(call.slice(0, at)).toEqual(expect.arrayContaining(["--no-parent", "app=omo-runner", "runner=fixture", "repo=source repo", `job=${job.jobId}`]));
+	const ran = await f.exec([...call.slice(at + 1)]);
+	expect(ran.code, ran.stderr + ran.stdout).toBe(0);
+	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo:msg=fixture - source repo (${job.jobId.slice(0, 8)})\u0007`);
+	expect(existsSync(job.remoteDir)).toBe(false);
+	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
+	expect(readSpaces(spacesPath(f.dataDir)).at(-1)).toMatchObject({ paneId: "t9", jobId: job.jobId });
+});
+
+test("an hc launch without a terminal address fails instead of recording a runner space", async () => {
+	const f = fixture();
+	const headless = async () => async () => JSON.stringify({ error: { kind: "refused" } });
+	await expect(runOnRunner({ repo: f.repo, runner: f.runner, exec: f.exec, headless, spaces: spacesPath(f.dataDir), prompt: "work" })).rejects.toThrow("did not report");
+	expect(readSpaces(spacesPath(f.dataDir))).toEqual([]);
+});
+
+async function withPrograms(programs: Record<string, string>, body: (root: string) => Promise<void>) {
+	const root = mkdtempSync(join(tmpdir(), "runner-host-"));
+	roots.push(root);
+	const names = ["HC_BIN_PATH", "HERDR_BIN_PATH", "HERDR_APP_BIN_PATH", "HC_TERMINAL_ID"];
+	const saved = names.map(name => [name, process.env[name]] as const);
+	try {
+		delete process.env.HC_TERMINAL_ID;
+		for (const [name, script] of Object.entries(programs)) {
+			writeFileSync(join(root, name), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+			process.env[name] = join(root, name);
+		}
+		await body(root);
+	} finally {
+		for (const [name, value] of saved) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	}
+}
+
+test("runner panes come from hc when it is installed and from legacy Herdr when it is not", async () => {
+	await withPrograms({
+		HC_BIN_PATH: `echo '{"terminals":[{"address":"t1","state":"live"}]}'`,
+		HERDR_BIN_PATH: `echo '{"result":{"panes":[{"pane_id":"w1:p1"}]}}'`,
+	}, async root => {
+		expect((await listPanes()).map(pane => pane.pane_id)).toEqual(["t1"]);
+		process.env.HC_BIN_PATH = join(root, "missing");
+		expect((await listPanes()).map(pane => pane.pane_id)).toEqual(["w1:p1"]);
+	});
+});
+
+test("a runner opened in a Herdr.app window carries the same labels, and a label failure does not stop it", async () => {
+	await withPrograms({
+		HC_BIN_PATH: `echo "$*" >> "$0.log"; test "$1" != label`,
+		HERDR_APP_BIN_PATH: `case "$*" in *space.new*) echo '{"space":"sp1","terminal":"t5"}';; *) echo '{}';; esac`,
+	}, async root => {
+		const opened = await openTerminal({ cwd: root, label: "r: repo", command: "work", labels: { app: "omo-runner", runner: "r" } }, undefined, async () => undefined);
+		expect(opened).toEqual({ paneId: "t5", workspaceId: "sp1", core: true });
+		expect(readFileSync(join(root, "HC_BIN_PATH.log"), "utf8")).toBe("label t5 app=omo-runner runner=r\nsend t5 work\n");
+	});
 });
