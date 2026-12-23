@@ -44,6 +44,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   heavy, and a leading `ULW 쓰지 말고` or `ulw-execute` no longer does by itself.
   [Details and limits](README.md#tx-the-tx-keyword-a-smarter-ultrawork).
 
+### Fixed
+
+- Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
+  ended early with exit code 0 and its remaining steps undone. Check older jobs that ran long tests or builds.
+
 ## [1.5.0] - 2026-12-20
 
 ### Changed

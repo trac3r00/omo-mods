@@ -83,5 +83,6 @@ const fallbackChains = Object.fromEntries(ids.map((id, i) => [`cpa/${id}`, route
 save("settings.json", {
   defaultProvider: "cpa", defaultModel: ids[0], defaultThinkingLevel: chain[0].effort,
   todo: { firstTurnPlan: "off" },
+  terminal: { timeoutAction: "kill" },
   retry: { enabled: true, modelFallback: true, fallbackRevertPolicy: "never", fallbackChains },
 });

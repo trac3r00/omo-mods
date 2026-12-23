@@ -120,6 +120,7 @@ test("consecutive jobs auto-collect success and failure before removing only the
 		expect(inventory.providers.cpa.whitelist).toEqual(ids);
 		expect(inventory.providers.cpa.apiKey.$file).toBe(join(f.home, ".cpa/key"));
 		const policy = JSON.parse(extract("untracked.tgz", "policy"));
+		expect(policy.terminal).toEqual({ timeoutAction: "kill" });
 		expect(policy.retry.fallbackChains).toEqual({
 			"cpa/gpt-6-luna-fast": ["cpa/claude-sonnet-5-5:medium", "cpa/opencode-go/deepseek-v4.1-flash:high"],
 			"cpa/claude-sonnet-5-5": ["cpa/opencode-go/deepseek-v4.1-flash:high"],
