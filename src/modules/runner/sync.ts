@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { posixShell, shellQuote } from "../../shared/shell.ts";
+import { posixShell, quoteRemotePath, shellQuote } from "../../shared/shell.ts";
 import { assertDispatchable, type RunnerEntry, remoteHome, remoteSrcDir, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, ssh } from "./remote.ts";
 
@@ -107,7 +107,3 @@ export function sessionKey(absoluteDir: string): string {
 }
 
 export const quote = shellQuote;
-
-export function quoteRemotePath(path: string): string {
-	return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
-}

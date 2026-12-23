@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { isRecord } from "../../shared/data.ts";
 import { appWindowReady, type CoreExec, coreRunner, defaultCoreExec, hcBin, inHerdrCore, osc7501, SPACE_NAME_LABEL } from "../../shared/herdr-core.ts";
 import { health } from "../../shared/health.ts";
@@ -11,6 +11,8 @@ export interface TerminalSpec {
 	label: string;
 	command: string;
 	focus?: boolean;
+	/** Keeps the command here and types only `sh FILE`: a terminal drops what passes 1024 bytes (macOS) before its shell reads the line. */
+	script?: string;
 	labels: Readonly<Record<string, string>>;
 }
 
@@ -61,6 +63,7 @@ export async function openTerminal(spec: TerminalSpec, run?: HerdrRunner, headle
 	}
 	const core = !run && hasCore();
 	if (core) await defaultCoreExec("hc", ["label", root.pane_id, ...Object.entries(spec.labels).map(([key, value]) => `${key}=${value}`)]).catch((error: unknown) => health.recordError("runner terminal labels", error));
-	await herdr(["pane", "run", root.pane_id, posixCommandLine(spec.command)]);
+	if (spec.script) writeFileSync(spec.script, `${spec.command}\n`, { mode: 0o600 });
+	await herdr(["pane", "run", root.pane_id, posixCommandLine(spec.script ? `sh ${quote(spec.script)}` : spec.command)]);
 	return { paneId: root.pane_id, workspaceId: root.workspace_id, core };
 }

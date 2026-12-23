@@ -129,7 +129,7 @@ export interface UsageConfig {
 	autopilot: boolean;
 	/** Minimum headroom (percent of the tightest window) an account must keep to start a new run. */
 	reservePercent: number;
-	/** Stop the turn on server-side provider errors instead of retrying or falling back to another model. */
+	/** Stop the turn on a server error while the provider's status page declares an incident; otherwise OmO retries or falls back. */
 	pauseOnServerError: boolean;
 	pollSeconds: number;
 	statusLine: boolean;

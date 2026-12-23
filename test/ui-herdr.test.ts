@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -330,8 +330,10 @@ function arrangerFixture() {
 		["remote/t6", {}], ["remote/t10", { "omo.split.from": "t6", "omo.split.direction": "down", "omo.owner": "t6" }],
 	]);
 	let focus = "p1";
+	const gets: string[] = [];
 	const mutations: Array<{ name: string; params: Record<string, unknown> }> = [];
 	const exec: CoreExec = async (program, args) => {
+		if (program === "hc" && args[0] === "get") gets.push(args[1] ?? "");
 		if (program === "hc") return JSON.stringify({ address: args[1], state: "live", labels: labels.get(args[1] ?? "") ?? {} });
 		if (args[0] === "ls") return JSON.stringify({ spaces: ["local", "remote"].map(machine => ({
 			id: `${machine}/sp1`, tabs: [{ id: `${machine}/tb1`, terminals: [...panes].filter(([terminal]) => terminal.includes("/") === (machine === "remote")).map(([terminal, pane]) => ({ terminal, pane })) }],
@@ -345,11 +347,35 @@ function arrangerFixture() {
 		return '{"pending":true}';
 	};
 	return {
-		dir, panes, labels, mutations,
+		dir, panes, labels, mutations, gets,
 		make: () => new RemotePaneArranger(dir, { exec, hasApp: () => true, lease: () => true }),
 		saved: (): { arranged: string[]; pending?: { phase: string } } => JSON.parse(readFileSync(join(dir, "herdr", "arranged.json"), "utf8")),
 	};
 }
+
+test("remote labels share one read and a late split is noticed within three ticks", async () => {
+	const f = arrangerFixture();
+	const arranger = f.make();
+	f.labels.clear();
+	let now = 100_000;
+	const clock = spyOn(Date, "now").mockImplementation(() => now);
+	try {
+		await arranger.tick();
+		const first = f.gets.length;
+		for (let i = 0; i < 2; i++) {
+			now += 3_000;
+			await arranger.tick();
+		}
+		const idle = f.gets.length - first;
+		f.labels.set("remote/t10", { "omo.split.from": "t6", "omo.owner": "t6", "omo.split.direction": "down" });
+		now += 3_000;
+		await arranger.tick();
+		expect(f.mutations).toContainEqual({ name: "terminal.park", params: { terminal: "remote/t10" } });
+		expect({ first, idle, total: f.gets.length }).toEqual({ first: 2, idle: 0, total: 4 });
+	} finally {
+		clock.mockRestore();
+	}
+});
 
 test("remote pane moves wait for observed completion across reloads and never repeat a completed move", async () => {
 	const f = arrangerFixture();

@@ -23,9 +23,16 @@ function processAlive(pid) {
 export function compareVersions(a, b) {
     return a.localeCompare(b, undefined, { numeric: true });
 }
+function covers(running, wanted) {
+    const reading = running.providers ?? ROUTED_PROVIDERS;
+    return (wanted.providers ?? ROUTED_PROVIDERS).every((provider) => reading.includes(provider))
+        && ((running.includeApi ?? true) || !(wanted.includeApi ?? true))
+        && (running.forceConsole === true || wanted.forceConsole !== true);
+}
 export class UsageEngine {
     inflight;
     /** When the in-flight refresh stops counting; past it a poll starts a fresh read instead of joining a hung one. */
+    inflightOptions = {};
     inflightUntil = 0;
     lastProviderRefresh = new Map();
     lastFull = 0;
@@ -68,7 +75,7 @@ export class UsageEngine {
      * clears the in-flight slot when it is still the one on record.
      */
     refresh(options = {}) {
-        if (this.inflight && this.now() < this.inflightUntil)
+        if (this.inflight && this.now() < this.inflightUntil && covers(this.inflightOptions, options))
             return this.inflight;
         let started;
         started = this.doRefresh(options).finally(() => {
@@ -76,6 +83,7 @@ export class UsageEngine {
                 this.inflight = undefined;
         });
         this.inflight = started;
+        this.inflightOptions = options;
         this.inflightUntil = this.now() + REFRESH_DEADLINE_MS;
         return started;
     }

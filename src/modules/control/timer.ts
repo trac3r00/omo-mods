@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { color } from "../../shared/ansi.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { formatRemaining, formatWallClock } from "./duration.ts";
+import { readWatchdogState } from "./watch-state.ts";
 
 export type TimerAction = "stop" | "pause" | "handoff";
 
@@ -32,6 +33,15 @@ export function readTimer(path: string): TimerState | undefined {
 
 export function writeTimer(path: string, state: TimerState | undefined): void {
 	writeJsonAtomic(path, state ?? {});
+}
+
+const OWNER_SILENT_MS = 60_000;
+
+export function requireTimerOwner(dataDir: string, sessionId: string, now: number): void {
+	const timer = readTimer(timerPath(dataDir));
+	if (!timer || timer.sessionId === sessionId || timer.firedAt !== undefined) return;
+	const heartbeat = readWatchdogState(dataDir, timer.sessionId)?.updatedAt;
+	if (heartbeat !== undefined && now - heartbeat < OWNER_SILENT_MS) throw new Error("The control timer belongs to another session");
 }
 
 export function isDue(state: TimerState, now: number): boolean {

@@ -43,7 +43,7 @@ import { registerSessionSendTool } from "./session-ref.ts";
 const COMMANDS = ["help", "close", "status", "subagents on", "subagents off", "subagents max", "mouse on", "mouse off", "footer native", "footer hidden", "notify on", "notify off", "links on", "links off"];
 const USAGE = `usage: /dashboard [help|close|status|subagents on|off|subagents max 1-${MAX_AGENT_PANES}|mouse on|off|footer native|hidden|notify on|off|links on|off]`;
 
-export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
+export default function dashboardModule(pi: ExtensionAPI, hub: Hub): void {
 	const fileLinks = new HerdrFileLinks(pi);
 	registerSessionSendTool(pi, extensionDataDir(resolveAgentDir()));
 	let dataDir: string | undefined;
@@ -408,7 +408,7 @@ export default function dashboardModule(pi: ExtensionAPI, _hub: Hub): void {
 						return applyMcpRequest(request, current, pluginsSnapshot(pi, current, current.model, mcpInventory).mcp.map((item) => item.name));
 					},
 					runner: (request) => applyRunnerRequest(request, { dataDir: scope.dataDir, cwd: current.cwd }),
-					bot: (request) => applyBotRequest(pi, current, request),
+					bot: (request) => applyBotRequest(hub, current, request),
 					message: async (request) => {
 						if (request.sessionId && request.sessionId !== scope.sessionId) throw new Error(`Session ${request.sessionId} is no longer in this pane (it now runs ${scope.sessionId})`);
 						const queued = !current.isIdle();

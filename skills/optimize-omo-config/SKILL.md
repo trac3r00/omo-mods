@@ -36,7 +36,7 @@ schema-driven, not a closed list, so take them from the installed host.
    tokens.
 2. Inventory the native registry's complete `getAll()` catalog separately from
    `getAvailable()` when the host exposes them. The safe CLI catalog is
-   `omo --offline --list-models` (both flags appear in `omo --help`; confirm on the
+   `omo --offline --list-models` (`--list-models` is in the host's `docs/models.md`, not `omo --help`; confirm on the
    host before relying on its output). It includes unconfigured providers.
 3. Check each configured provider with
    `omo auth check --provider PROVIDER --json --no-refresh`, then each relevant

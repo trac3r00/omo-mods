@@ -133,14 +133,14 @@ async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
             const [kind, verb, ...value] = rest;
             if (!kind) {
                 const list = (name) => (patterns[name].length ? patterns[name].map((p, i) => `  ${i + 1}. ${p}`).join("\n") : "  (none)");
-                return ctx.ui.notify(`Your error patterns (checked before the built-in lists)\nserver → pause:\n${list("server")}\naccount → switch account/model:\n${list("account")}\n/usage errors <server|account> add <regex> · remove <n> · /usage errors test <message>`, "info");
+                return ctx.ui.notify(`Your error patterns (checked before the built-in lists)\nserver → pause during a declared incident, else retry or fallback chain:\n${list("server")}\naccount → switch account/model:\n${list("account")}\n/usage errors <server|account> add <regex> · remove <n> · /usage errors test <message>`, "info");
             }
             if (kind === "test") {
                 const message = [verb, ...value].filter(Boolean).join(" ");
                 if (!message)
                     throw new Error("usage: /usage errors test <error message>");
                 const verdict = classifyFailure(message, patterns);
-                const effect = verdict === "server" ? "pause (no account or model switch)" : verdict === "timeout" ? "retry or fallback chain (no pause)" : verdict === "account" ? "switch account, then fallback chain" : verdict === "context" ? "context handling" : "left to OmO";
+                const effect = verdict === "server" ? "pause during a declared incident (no account or model switch), else retry or fallback chain" : verdict === "timeout" ? "retry or fallback chain (no pause)" : verdict === "account" ? "switch account, then fallback chain" : verdict === "context" ? "context handling" : "left to OmO";
                 return ctx.ui.notify(`${verdict} → ${effect}`, "info");
             }
             if (kind !== "server" && kind !== "account")

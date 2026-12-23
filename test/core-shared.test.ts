@@ -9,7 +9,6 @@ import { drainOrder, planRouting, type RoutingInput } from "../src/modules/usage
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import omoMods, { MODULES } from "../src/index.ts";
 import { MODULE_LOADERS } from "../src/modules/registry.ts";
-import { early, isEarly } from "../src/shared/early-start.ts";
 import { health } from "../src/shared/health.ts";
 import { writeModulesConfig } from "../src/shared/modules-config.ts";
 import { engineEntryCandidates } from "../src/shared/engine.ts";
@@ -156,11 +155,7 @@ test("laptop state transitions use supplied times and emit only once", () => {
 	expect(parsePmset("No batteries available")).toBeUndefined();
 });
 
-test("early and preview wrappers preserve registration and invocation contracts", async () => {
-	const handler = early((value: number) => value * 2);
-	expect(isEarly(handler)).toBe(true);
-	expect(handler(4)).toBe(8);
-	expect(isEarly(undefined)).toBe(false);
+test("preview wrapper preserves registration and invocation contracts", async () => {
 	let calls = 0;
 	const registrations: unknown[] = [];
 	const wrapped = onBeforeAgentStart({ on: (name: string, _fn: unknown, options: unknown) => registrations.push({ name, options }) } as never, () => { calls++; });

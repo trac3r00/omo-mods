@@ -269,3 +269,28 @@ test("UsageStore prunes stale dead-pid session identities and stops history scan
 	expect(recent[0]?.t).toBe(NOW - 10 * 60_000);
 	expect(recent.at(-1)?.t).toBe(NOW - 60_000);
 });
+
+test("Analytics counts the replies after a record larger than one read", () => {
+	const sessions = join(dir, "sessions");
+	mkdirSync(sessions);
+	const huge = JSON.stringify({ type: "message", message: { role: "user", timestamp: NOW, content: "x".repeat(9 * 1024 * 1024) } });
+	writeFileSync(join(sessions, "a_big.jsonl"), `${huge}\n${assistant(NOW + 2000)}\n`);
+	const analytics = new Analytics(sessions, join(dir, "analytics.json"));
+	const added = analytics.scan(NOW) + analytics.scan(NOW);
+	expect({ added, caughtUp: analytics.caughtUp }).toEqual({ added: 1, caughtUp: true });
+});
+
+test("a refresh joins a running one only when that one reads everything it asked for", async () => {
+	const reads: string[] = [];
+	const release = Promise.withResolvers<void>();
+	const pool = { slots: async (provider: string) => { reads.push(provider); await release.promise; return []; } } as unknown as PoolAdapter;
+	const engine = new UsageEngine(new UsageStore(dir), pool, () => NOW);
+	const codex = engine.refresh({ providers: ["chatgpt-subscription"], includeApi: false });
+	const both = engine.refresh({ providers: ["chatgpt-subscription", "anthropic-subscription"], includeApi: false });
+	const claude = engine.refresh({ providers: ["anthropic-subscription"], includeApi: false });
+	expect(both).not.toBe(codex);
+	expect(claude).toBe(both);
+	release.resolve();
+	await Promise.all([codex, both]);
+	expect(reads).toEqual(["chatgpt-subscription", "chatgpt-subscription", "anthropic-subscription"]);
+});

@@ -31,17 +31,17 @@ interface BotRuntime {
 	deps?: DeliveryDeps;
 	publish?: (ctx: ExtensionContext, snapshot: ReturnType<BotDeliveries["snapshot"]>) => void;
 }
-const sessions = new WeakMap<ExtensionAPI, { book: BotDeliveries; send: (bot: string, text: string, context: boolean, wait: boolean, ctx: ExtensionContext) => Promise<ReturnType<BotDeliveries["send"]>> }>();
+const sessions = new WeakMap<Hub, { book: BotDeliveries; send: (bot: string, text: string, context: boolean, wait: boolean, ctx: ExtensionContext) => Promise<ReturnType<BotDeliveries["send"]>> }>();
 
-export async function applyBotRequest(pi: ExtensionAPI, ctx: ExtensionContext, request: BotRequest): Promise<void> {
-	const current = sessions.get(pi);
+export async function applyBotRequest(hub: Hub, ctx: ExtensionContext, request: BotRequest): Promise<void> {
+	const current = sessions.get(hub);
 	if (!current || current.book.sessionId !== ctx.sessionManager.getSessionId()) throw new BotError("Bots unavailable in this session");
 	if (request.op === "insert") ctx.ui.pasteToEditor(current.book.reply(request.deliveryId));
 	else await current.send(request.botId, request.text, request.withContext !== false, false, ctx);
 }
 
 /** Runtime injections keep tests entirely off the user's real bots. */
-export function registerBots(pi: ExtensionAPI, runtime: BotRuntime = {}): void {
+export function registerBots(pi: ExtensionAPI, hub: Hub, runtime: BotRuntime = {}): void {
 	let current: { book: BotDeliveries; ctx: ExtensionContext } | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	const publish = runtime.publish ?? ((ctx, snapshot) => {
@@ -59,7 +59,7 @@ export function registerBots(pi: ExtensionAPI, runtime: BotRuntime = {}): void {
 	};
 	pi.on("session_start", async (_event, ctx) => {
 		if (timer) clearInterval(timer);
-		sessions.delete(pi);
+		sessions.delete(hub);
 		const previous = current;
 		current = undefined;
 		await previous?.book.stop();
@@ -82,7 +82,7 @@ export function registerBots(pi: ExtensionAPI, runtime: BotRuntime = {}): void {
 			},
 		});
 		current = { book, ctx };
-		sessions.set(pi, { book, send });
+		sessions.set(hub, { book, send });
 		publish(ctx, book.snapshot());
 		guarded("bot status", () => book.refresh())();
 		// Only the Herdr.app Bots panel follows statuses between commands; `/bot status` refreshes on demand elsewhere.
@@ -91,7 +91,7 @@ export function registerBots(pi: ExtensionAPI, runtime: BotRuntime = {}): void {
 	pi.on("session_shutdown", async () => {
 		if (timer) clearInterval(timer);
 		timer = undefined;
-		sessions.delete(pi);
+		sessions.delete(hub);
 		const previous = current;
 		current = undefined;
 		await previous?.book.stop();
@@ -140,4 +140,4 @@ export function registerBots(pi: ExtensionAPI, runtime: BotRuntime = {}): void {
 	});
 }
 
-export default function botsModule(pi: ExtensionAPI, _hub: Hub): void { registerBots(pi); }
+export default function botsModule(pi: ExtensionAPI, hub: Hub): void { registerBots(pi, hub); }

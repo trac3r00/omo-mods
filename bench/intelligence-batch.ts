@@ -64,7 +64,7 @@ try {
 	await using child = Bun.spawn(["omo", "-p", "--mode", "json", "--model", `fixture/${model}`,
 		"--offline", "--no-session", "--no-model-fallback", "--no-approve", "--no-ask-user", "--tools", "eval",
 		"--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates",
-		"--omo-senpi-memory-disabled", "--omo-senpi-telemetry-disabled", `Read ${files.join(", ")} and return their values in order.`], {
+		`Read ${files.join(", ")} and return their values in order.`], {
 		cwd: dir, stdout: "pipe", stderr: "pipe", timeout: 30_000,
 		env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, OMO_CODING_AGENT_DIR: agent,
 			SENPI_CODING_AGENT_DIR: agent, OMO_MODS_AUTO_REPAIR: "0", FORCE_COLOR: "0" },

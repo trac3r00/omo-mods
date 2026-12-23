@@ -32,4 +32,15 @@ mkdir -p "$checkHome/.omo/agent" || exit 1
 ${bootstrap} "$checkHome/.omo/agent" "\${omo:-omo}" || exit 1
 printf '%s\\n' ${quote(`runner ready: ${runnerScope}`)})`;
 export const runnerSetup = `${bootstrap} "$agent" "\${omo:-omo}"
-export OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" PI_CODING_AGENT_DIR="$agent"`;
+export OMO_CODING_AGENT_DIR="$agent" SENPI_CODING_AGENT_DIR="$agent" PI_CODING_AGENT_DIR="$agent"
+# An npm or Bun omo is a script that loads the OmO plugin even with --no-extensions, so it needs the plugin's own
+# off switches. A standalone omo is a binary that leaves the plugin out and refuses those switches as unknown.
+exec_runner_omo() {
+  if [ "$(head -c 2 "$(command -v "$1")")" != '#!' ]; then
+    for arg do
+      shift
+      case "$arg" in --omo-senpi-*-disabled) ;; *) set -- "$@" "$arg" ;; esac
+    done
+  fi
+  exec "$@"
+}`;

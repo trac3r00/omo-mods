@@ -32,7 +32,7 @@ the right directory, do not duplicate its work; report the native route instead.
 - Default to the repository containing the caller's directory. Accept an explicit
   project path; never require the user to enter a worktree or supply a UUID.
 - Read the installed `herdr` and `coding-agent-sessions` skills before using them.
-  Read `git-master` when the host provides it before running Git.
+  Read the host's `git` skill (`git-master` on older hosts) before running Git.
 - A request to list is read-only. `new` authorizes one isolated task checkout and
   its new conversation; `resume` reuses the selected task and conversation.
   Neither authorizes sending a coding prompt, approving dialogs, or changing

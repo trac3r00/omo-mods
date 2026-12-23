@@ -347,8 +347,8 @@ export default function usageModule(pi, hub) {
             return;
         rt.init(ctx);
         try {
-            await rt.refreshIdentity(ctx);
-            rt.updateStatus(ctx);
+            if (await rt.refreshIdentity(ctx))
+                rt.updateStatus(ctx);
         }
         catch (error) {
             rt.ready().store.appendEvent({ at: Date.now(), kind: "error", reason: `account identity refresh failed: ${error instanceof Error ? error.message : String(error)}` });

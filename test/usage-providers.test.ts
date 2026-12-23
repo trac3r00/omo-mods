@@ -146,3 +146,13 @@ test.each([200, 401, 403])("OpenAI reader distinguishes auth failure from unavai
 		expect(Boolean(result.error)).toBe(status !== 200);
 	}
 });
+
+test.each([
+	[{ allowed: true, limit_reached: false }, "included"],
+	[{ allowed: true, limit_reached: true }, "exhausted"],
+	[{ allowed: false, limit_reached: false }, "exhausted"],
+	[{}, "exhausted"],
+])("a full Codex window with %j reads as %s", (verdict, tier) => {
+	const reading = parseWhamUsage({ rate_limit: { ...verdict, primary_window: { used_percent: 100, limit_window_seconds: 18000 } } }, "one", undefined, NOW);
+	expect(reading.tier).toBe(tier as typeof reading.tier);
+});

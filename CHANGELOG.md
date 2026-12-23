@@ -49,6 +49,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - omo-mods supports Windows and Linux as well as macOS. The README lists
   [what to install first and what each platform can do](README.md#install).
+- **Intelligence v17** restores what replacing OmO 5.1.182's Opus 5.6 prompt had lost: the form of the handoff block the
+  `todo` tool asks for, taken from the engine for each model, and rules against ending a turn with work left or
+  staying silent about unrelated defects. [Live comparison](docs/intelligence.md#version-17-the-omo-51182-prompts).
+- A server error pauses OmO only while the provider's status page declares an incident. A single 503 used to stop the turn;
+  now OmO retries and then uses your model fallback chain. `pauseOnServerError` still turns the pause off entirely.
+- TX sends no dictionary request before a typed planner, and looks for installed browsers only for browser work.
+- Bundled skills use the tool, skill and command names of OmO 5.1.184.
+- An ordinary turn starts one Git process in the background instead of ten that blocked OmO (232 ms to 6 ms in a test
+  repository). An idle session writes one state file every five seconds instead of four, and the Herdr arranger runs `hc`
+  less often.
+- Synced peer history sends only excerpts that match your message when any do.
 - `max-build`, `orchestrations` and `claude-design` send library and documentation research to `explore`, since OmO
   retired `librarian`. `max-build` also suggests `/goal-wake lanes` when a goal only waits on child tasks.
 - For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
@@ -113,14 +124,37 @@ private npm registry; the public npm package stopped at 0.3.0.
   `could not find the OmO engine for Daybreak`.
 - `/omo-mods reload` restarts agent tabs of a standalone OmO as tabs, not as new OmO sessions.
 - A checkout keeps LF line endings whatever Git's `core.autocrlf` says, so scripts run and bundled skills do not look edited.
+- A runner job no longer hangs at a `>` prompt when its Herdr terminal opens slowly. The terminal cut the long start command
+  at 1024 bytes; omo-mods now keeps the command in the job's folder and types a short one.
+- Runner jobs start on a standalone OmO again. It refused the plugin switches omo-mods passes (`session initialization
+  failed`); they now go only to an npm or Bun OmO, which needs them.
+- A ChatGPT login that OpenAI still allows is no longer read as used up because a window shows 100%, which could move a
+  session to the paid API early.
+- When a pinned subagent model is out of quota, OmO's own fallback chains, such as Opus 5.6 to Kimi K3.1 Pro, now find
+  whichever provider serves the next model, a subscription first.
+- A Claude limit named by its display name (`Claude Opus 5.6`) blocks that model for subagents.
+- Spend tracking and caps continue past a session record larger than 8 MB. They used to stop at it for good.
+- A manual quota refresh no longer returns early because a smaller refresh was running.
+- TX keeps the spaces and code indentation of your message. It used to collapse them.
+- A chat page no longer sends a prompt or Stop to whatever session its terminal has since switched to, and a retry after a
+  lost reply no longer sends the prompt twice or to another chat.
+- Send and Insert in Herdr's Bots panel find their session.
+- `/timer` in one session no longer cancels or overwrites a timer another running session set.
+- Reloading OmO stops its wake recovery, and closes the port Aside used, so Aside can reconnect right away.
+- The direction check sees where a patch moves a file, and checks the pushed branch when one command commits and pushes.
+  The slop gate checks `apply_patch` edits.
+- `/learning` accepts evidence from before a compaction.
+- The Intelligence benchmarks run on a standalone OmO, which refused two of their options.
 - Aside 2.26 no longer raises a false "no longer has capability-list" warning at start. That version marks tool
   results as untrusted for every model, so it has no list of trusted models.
 - On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They
   started a second OmO in the pane, as did collecting a finished runner job and Aside's OmO server.
 - `/mods health`, `omo-mods status` and `omo-mods doctor` check the standalone OmO that is running. They skipped
   the engine checks or described an older Bun or npm install. [What is checked](README.md#troubleshooting).
-- The runner list counts sessions that run on a standalone OmO.
-- Herdr's OmO panel, `/usage` and the dashboard show the version of a standalone OmO. With an older Bun or npm
+- The runner list counts sessions that run on a standalone OmO, and shows the version of the `omo` each runner launches.
+- Daybreak uses the providers of a running standalone OmO. It took them from an older npm or Bun install, or failed
+  without one.
+- Herdr's OmO panel, `/usage`, `omo-mods usage` and the dashboard show the version of a standalone OmO. With an older Bun or npm
   install still present they showed that one, such as 5.1.164 while 5.1.184 was running.
 - Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
   ended early with exit code 0 and its remaining steps undone. Check older jobs that ran long tests or builds.

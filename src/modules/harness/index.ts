@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { errorText, isRecord } from "../../shared/data.ts";
-import { type DirectionFinding, type Harness, type HarnessCore, harnessScript, loadHarnessCore } from "../../shared/harness.ts";
+import { type DirectionFinding, type Harness, type HarnessCore, harnessScript, loadHarnessCore, patchTargets } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
 import { slashPath } from "../../shared/paths.ts";
 import { typedPath } from "../../shared/shell.ts";
@@ -69,15 +69,21 @@ export function publishFolder(command: string, cwd: string): string | undefined 
 
 const readText = (path: string): string => existsSync(path) ? readFileSync(path, "utf8") : "";
 
+function baseRefs(cwd: string): Promise<string | undefined> {
+	return new Promise(done => {
+		execFile("git", ["show-ref", "--head", "HEAD", "main", "master"], { cwd, timeout: CHECK_TIMEOUT_MS }, (error, stdout) => {
+			done(error ? undefined : stdout);
+		});
+	});
+}
+
 /** The text each native edit tool is about to put in each file; empty for a call this cannot read. */
 export function plannedEdits(toolName: string, input: unknown, cwd: string): Edit[] {
 	if (!isRecord(input)) return [];
 	if (toolName === "apply_patch") {
-		const patch = [input.input, input.patch].find((value): value is string => typeof value === "string") ?? "";
-		return patch.split(/^\*\*\* (?:Add|Update) File: /m).slice(1).map((part) => {
-			const [path = "", ...body] = part.split("\n");
+		return patchTargets(input, cwd).map(({ path, body }) => {
 			const side = (mark: string) => body.filter((line) => line.startsWith(mark)).map((line) => line.slice(1)).join("\n");
-			return { path: resolve(cwd, path.trim()), before: side("-"), after: side("+") };
+			return { path, before: side("-"), after: side("+") };
 		});
 	}
 	if (typeof input.path !== "string" || !input.path) return [];
@@ -90,7 +96,8 @@ export function plannedEdits(toolName: string, input: unknown, cwd: string): Edi
 export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck = runCheck, core: () => Promise<HarnessCore> = loadHarnessCore): void {
 	const before = new Map<string, string>();
 	const known = new Set<string>();
-	const bases = new Map<string, Harness>();
+	const bases = new Map<string, { base: Harness; refs?: string; turn: number }>();
+	let turn = 0;
 	let touched = false;
 	let active = false;
 	let tried = false;
@@ -99,8 +106,13 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 	const project = async (file: string, cwd: string): Promise<{ root: string; harness: Harness; lib: HarnessCore } | undefined> => {
 		const lib = await core();
 		const root = projectRoot(file, lib.CONFIG_FILE, cwd);
-		let base = bases.get(root);
-		if (!base) bases.set(root, base = lib.baseHarnessAt(root));
+		let cached = bases.get(root);
+		if (cached?.turn !== turn) {
+			const refs = await baseRefs(root);
+			const base = refs && cached?.refs === refs ? cached.base : lib.baseHarnessAt(root);
+			bases.set(root, cached = { base, refs, turn });
+		}
+		const { base } = cached;
 		let now = lib.EMPTY_HARNESS;
 		try {
 			now = lib.loadHarness(root);
@@ -118,9 +130,10 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		return result.code === 2 || /^direction\b/m.test(result.stdout) ? result : { ...result, code: 2 };
 	};
 	const states = (command: string): string[][] => {
-		if (COMMITS.test(command)) return [["--staged"], ...(STAGES.test(command) ? [[]] : [])];
+		const commit = COMMITS.test(command) ? [["--staged"], ...(STAGES.test(command) ? [[]] : [])] : [];
 		const refs = publishedRefs(command);
-		return refs[0] === "--ref" ? refs.filter((word) => word !== "--ref").map((ref) => ["--ref", ref]) : refs.length ? [refs] : [];
+		const publish = refs[0] === "--ref" ? refs.filter((word) => word !== "--ref").map((ref) => ["--ref", ref]) : refs.length ? [refs] : [];
+		return [...commit, ...publish];
 	};
 	const opted = async (cwd: string): Promise<boolean> => Boolean(await project(resolve(cwd, "x"), cwd));
 	/** Like `opted`, but a direction file too broken to load still counts: its project asked for checks. */
@@ -180,7 +193,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 					result = await judge(state, folder);
 					if (result.code === 2 && result.stderr.startsWith("unknown ref ")) result = await judge(["--committed"], folder);
 					if (result.code === 2) {
-						failure = result.stderr.trim().split("\n")[0] || "no output";
+						if (!failure.startsWith(".harness.json")) failure = result.stderr.trim().split("\n")[0] || "no output";
 						health.recordError("harness: publish check", new Error(failure));
 					}
 				}
@@ -190,7 +203,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 			if (!["edit", "write", "apply_patch"].includes(event.toolName)) return undefined;
 			const blocked: string[] = [];
 			for (const edit of plannedEdits(event.toolName, event.input, ctx.cwd)) {
-				if (!before.has(edit.path)) before.set(edit.path, readText(edit.path));
+				if (!before.has(edit.path)) before.set(edit.path, event.toolName === "write" ? edit.before : readText(edit.path));
 				const found = await project(edit.path, ctx.cwd);
 				if (!found) continue;
 				const lines = (await loadSlopCore()).addedLines(edit.before, edit.after);
@@ -215,9 +228,9 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		try {
 			const notes: string[] = [];
 			const lib = await core();
-			for (const { path } of plannedEdits(event.toolName, event.input, ctx.cwd)) {
+			for (const { path, before: snapshot } of plannedEdits(event.toolName, event.input, ctx.cwd)) {
 				const was = before.get(path) ?? "";
-				const now = readText(path);
+				const now = event.toolName === "write" ? snapshot : readText(path);
 				const root = projectRoot(path, lib.CONFIG_FILE, ctx.cwd);
 				const removed = /\.[cm]?[jt]sx?$/.test(path) ? lib.removedExports(was, now) : [];
 				if (removed.length) notes.push(`omo-mods harness: ${slashPath(relative(root, path))} no longer exports ${removed.join(", ")}. Check every user with lsp_find_references (or \`sg run -p '${removed[0]}'\`) before moving on.`);
@@ -239,7 +252,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 	pi.on("agent_end", async (event, ctx) => {
 		if (!touched || event.aborted || event.willRetry) return;
 		touched = false;
-		bases.clear();
+		turn++;
 		tried = false;
 		try {
 			if (!(await opted(ctx.cwd))) return;

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { health } from "../../shared/health.ts";
 import type { StandaloneOmo } from "../../shared/paths.ts";
+import type { EngineVersions } from "./seams.ts";
 import { CONTRACT, type ContractItem, type ContractResult } from "./contract.ts";
 
 const run = promisify(execFile);
@@ -88,6 +89,11 @@ export async function standaloneContract(omo: StandaloneOmo, dataDir: string): P
 	const results = await probeStandalone(omo);
 	writeJsonAtomic(path, { stamp, missing: results.filter(({ ok }) => !ok).map(({ id, detail }) => ({ id, detail })) });
 	return results;
+}
+
+/** Asking the binary for its engine starts it, so a session that has nothing to report skips that. */
+export async function standaloneVersions(omo: StandaloneOmo, failing: boolean): Promise<EngineVersions> {
+	return { senpi: (failing ? await standaloneEngineVersion(omo) : undefined) ?? omo.version, omo: omo.version };
 }
 
 /** The engine build inside a standalone OmO, which only the binary itself says; undefined when it cannot run or names none. */

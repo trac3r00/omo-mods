@@ -87,13 +87,13 @@ invoke it directly; no need to surrender control of the run.)
   3. Fix every criterion-cited blocker and re-verify only the delta (max 2
      re-reviews); log non-blocking notes with keep/decline rationale.
 
-## 6. Durable Loops, DAG Workflows, Adversarial Planning & Multi-Device (`ulw-loop` + `mass-ulw` + `hyperplan` + `dag-library` + `omo-relay`)
+## 6. Durable Loops, DAG Workflows, Adversarial Planning & Multi-Device (`ulw-loop` + `mass-ulw` + `hyperplan` + `omo-relay`)
 
 - **Durable goal loops (`ulw-loop`):** for multi-turn/long work, register a
   concrete `create_goal` with binary stop criteria, keep an append-only
   ledger/notepad that survives context compaction, and never mark `blocked`
   while a live monitor or child notification can still wake the run.
-- **Dependency DAGs (`mass-ulw` + `dag-library`):** use plain parallel
+- **Dependency DAGs (`mass-ulw`):** use plain parallel
   `task` batches for independent disjoint units; reach for `tool.workflow`
   only when real task dependencies exist (C needs A + B). Save repeatable
   multi-agent graphs as named JSON definitions when the user will re-run them.
@@ -105,7 +105,7 @@ invoke it directly; no need to surrender control of the run.)
   peer session, use the OmO fleet SDK (`bunshin`) and `tool.thread_*`
   (`thread_list` first; paste returned thread links rather than raw IDs).
 
-## 7. Git, Repo Docs & Session Forensics (`git-master` + `init-deep` + `coding-agent-sessions`)
+## 7. Git, Repo Docs & Session Forensics (`git` + `init-deep` + `coding-agent-sessions`)
 
 - **Git discipline:** never commit unless explicitly asked. Before committing
   or rebasing, read `git log --oneline -20` + path history to mimic local

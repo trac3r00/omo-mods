@@ -22,10 +22,10 @@ python3 scripts/iphone_mirroring.py spotlight            # View > Spotlight
 ```
 
 **Taps, scrolling, typing, keys and app launches go through the `opencua`
-skill** (OpenCUA, formerly apple-cua; CLI `opencua ios`, "Control an iPhone through iPhone Mirroring").
+skill** (OpenCUA, formerly apple-cua; MCP app `iPhone Mirroring`).
 The user forbids ad-hoc input scripts and OmO's native computer-use, so don't
 use this script's `tap`, `scroll`, `type`, `key` or `launch`; they post raw
-CoreGraphics events. Read `opencua ios --help` for its subcommands before the
+CoreGraphics events. Observe the window with `get_app_state` and a screenshot before the
 first input; this skill doesn't restate them.
 
 ## Working loop

@@ -28,7 +28,7 @@ async function trial(dir: string, model: string, arm: Arm, scenario: Scenario, l
 	const child = Bun.spawn(["omo", "-p", "--mode", "json", "--model", `${provider}/${model}`, "--thinking", "high",
 		"--no-session", "--no-model-fallback", "--no-approve", "--no-ask-user", "--no-tools", "--no-skills",
 		"--no-extensions", "-e", import.meta.path, "--no-context-files", "--no-prompt-templates",
-		"--omo-senpi-memory-disabled", "--omo-senpi-telemetry-disabled", ...(local ? ["--offline"] : []), prompt], {
+		...(local ? ["--offline"] : []), prompt], {
 		cwd: dir, stdout: "pipe", stderr: "pipe", timeout: 180_000,
 		env: {
 			PATH: process.env.PATH, HOME: local ? dir : process.env.HOME, TMPDIR: dir, FORCE_COLOR: "0",
@@ -41,7 +41,7 @@ async function trial(dir: string, model: string, arm: Arm, scenario: Scenario, l
 	const proof = err.split("\n").filter(line => line.startsWith(receipt));
 	if (code || proof.length !== 1) throw new Error(`${where}: exit ${code}, ${proof.length} prompt receipts`);
 	const { profiles, id, provider: active, effort } = JSON.parse(proof[0]!.slice(receipt.length));
-	if (active !== provider || id !== model || effort !== "high" || JSON.stringify(profiles) !== JSON.stringify(arm === "native" ? [] : [profileFor({ id: model })])) {
+	if (active !== provider || id !== model || effort !== "high" || JSON.stringify(profiles) !== JSON.stringify(arm === "native" ? [] : [profileFor({ id: model }) ?? "common"])) {
 		throw new Error(`${where}: wrong model, profile or effort: ${proof[0]}`);
 	}
 	const events = out.split("\n").filter(s => s.startsWith("{")).map(s => JSON.parse(s));

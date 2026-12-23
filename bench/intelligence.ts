@@ -7,6 +7,7 @@ import { VERSION } from "../src/modules/intelligence/profiles.ts";
 
 const models = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.3-astra", "gemini-4-neon"];
 const optionalModels = ["claude-opus-5-6", "claude-sonnet-5-6", "codex", "claude-fable-5-1", "gpt-6.2-sol"];
+const commonModels = ["gpt-6.1-terra", "gpt-6-luna"];
 const goModels = ["muse-ember-1.1", "deepseek-v4.1-flash", "deepseek-v4.1-flash-fast"];
 const tag = "INTELLIGENCE_PREVIEW:";
 
@@ -65,7 +66,7 @@ if (import.meta.main && process.argv[2] === "--first-principles") {
 	let selected = go ? goModels : models;
 	if (args[0] === "--model") {
 		const id = args[1];
-		const available = go ? goModels : [...models, ...optionalModels];
+		const available = go ? goModels : [...models, ...optionalModels, ...commonModels];
 		if (!id || !available.includes(id)) throw new Error(`Expected --model followed by one of: ${available.join(", ")}`);
 		selected = [id];
 		args.splice(0, 2);
@@ -75,7 +76,7 @@ if (import.meta.main && process.argv[2] === "--first-principles") {
 	const root = mkdtempSync(join(tmpdir(), "omo-intelligence-"));
 	try {
 		const baseline = process.argv[2] === "--baseline";
-		const aliases = new Map([["claude-mythos-5-2", "claude-fable-5-2"], ["gemini-4-hydrogen", "common"], ["gemini-4-carbon", "common"]]);
+		const aliases = new Map([["claude-mythos-5-2", "claude-fable-5-2"], ["gemini-4-hydrogen", "common"], ["gemini-4-carbon", "common"], ...commonModels.map(id => [id, "common"] as const)]);
 		const previewModels = baseline ? goModels : [...models, ...optionalModels, ...goModels, ...aliases.keys()];
 		mkdirSync(join(root, "agent/omo-mods"), { recursive: true });
 		mkdirSync(join(root, "fixture"));

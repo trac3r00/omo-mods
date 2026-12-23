@@ -1,11 +1,13 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { agentPaneCommand } from "../src/modules/dashboard/config.ts";
+import daybreakModule from "../src/modules/daybreak/index.ts";
 import { CONTRACT } from "../src/modules/guard/contract.ts";
-import { probeStandalone, standaloneContract } from "../src/modules/guard/standalone.ts";
+import { guardNotice } from "../src/modules/guard/index.ts";
+import { probeStandalone, standaloneContract, standaloneVersions } from "../src/modules/guard/standalone.ts";
 import { hotfixCommand } from "../src/modules/repair/hotfix.ts";
 import { PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
 import { switcherPaneSpec } from "../src/modules/runner/index.ts";
@@ -105,9 +107,35 @@ test("a compiled engine that lost an integration point is reported, and an intac
 test("a name split across two reads of the binary is still found", async () => {
 	const chunk = 8 * 1024 * 1024;
 	const omo = standalone(box(), "");
-	const padding = "x".repeat(chunk - 10);
+	const name = '"senpi:no-turn-retry:"';
+	const padding = "x".repeat(chunk - COMPLETE.indexOf(name) - 5);
 	writeFileSync(omo.command, `${padding}${COMPLETE}`);
+	expect(readFileSync(omo.command, "latin1").indexOf(name)).toBe(chunk - 5);
 	expect((await probeStandalone(omo)).filter(({ ok }) => !ok)).toEqual([]);
+});
+
+test("a warning about a tested standalone OmO does not call the build untested", async () => {
+	const failures = [{ feature: "aside" as const, ok: false, detail: "gone" }];
+	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [ENGINE])).toStartWith("omo-mods on OmO 5.1.184: switched off");
+	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [])).toContain("not yet tested");
+});
+
+test("on a standalone OmO, Daybreak wraps the providers the binary serves, not an installed package's", async () => {
+	const native = (id: string) => ({ id, name: id, auth: {}, getModels: () => [], stream: () => undefined, streamSimple: () => undefined });
+	mock.module("@earendil-works/pi-ai/providers/all", () => ({ builtinProviders: () => ["anthropic", "openai", "chatgpt-subscription"].map((id) => ({ ...native(id), served: true })) }));
+	const registered: { id: string; served?: boolean }[] = [];
+	process.execPath = standalone().command;
+	await daybreakModule({ registerProvider: (provider: { id: string }) => void registered.push(provider), on: () => undefined } as never);
+	expect(registered.map(({ id, served }) => [id, served])).toEqual([["openai", true], ["chatgpt-subscription", true]]);
+});
+
+posixTest("outside a session, the version shown is the standalone OmO that PATH starts", () => {
+	const home = box();
+	const omo = standalone(join(home, ".omo", "binary-runtime", "5.1.184"));
+	writeFileSync(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", version: "5.1.184", binPath: omo.command }));
+	const script = `import { omoVersion } from ${JSON.stringify(join(import.meta.dir, "../src/shared/paths.ts"))}; console.log(omoVersion());`;
+	const child = Bun.spawnSync([execPath, "-e", script], { cwd: home, env: { HOME: home, PATH: `${omo.root}:/usr/bin:/bin` } });
+	expect(child.stdout.toString().trim()).toBe("5.1.184");
 });
 
 posixTest("status describes the standalone OmO and never asks for an engine package", async () => {
@@ -136,9 +164,9 @@ test("the runner list counts standalone sessions but not that binary's services,
 	const isSession = new Function(`${body}return isSession;`)() as (args: string) => boolean;
 	const omo = "/home/bop/.omo/binary-runtime/5.1.184/omo";
 	const cli = "/home/bop/.bun/bin/bun /home/bop/x/senpi/dist/bundle/cli.js";
-	for (const args of [omo, `${omo} --senpi-osc7577-token-fd=5`, `${omo} --session /home/bop/a.jsonl`, cli, `${cli} --session a`]) expect([args, isSession(args)]).toEqual([args, true]);
+	for (const args of [omo, `${omo} --senpi-osc7577-token-fd=5`, `${omo} --session /home/bop/a.jsonl`, `${omo} explain bin/omo-mods.ts`, cli, `${cli} --session a`]) expect([args, isSession(args)]).toEqual([args, true]);
 	for (const args of [`${omo} -p hello`, `${omo} --no-extensions -p hello`, `${omo} --print hi`, `${omo} --mode rpc --multi-session`, `${omo} --internal-rpc-host-supervisor --socket x`,
-		`${omo} host ensure`, `${omo} /home/bop/omo-mods/bin/omo-mods.ts runner switch`, `${cli} --mode rpc`, `python3 -u /home/bop/.omo/binary-runtime/5.1.184/node_modules/x/prelude.py`, "vim omo"]) {
+		`${omo} host ensure`, `${omo} /home/bop/omo-mods/bin/omo-mods.ts runner switch`, `${omo} /Users/bop/my mods/bin/omo-mods.ts timer --watch`, `${cli} --mode rpc`, `python3 -u /home/bop/.omo/binary-runtime/5.1.184/node_modules/x/prelude.py`, "vim omo"]) {
 		expect([args, isSession(args)]).toEqual([args, false]);
 	}
 });

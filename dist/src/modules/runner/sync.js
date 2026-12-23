@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { posixShell, shellQuote } from "../../shared/shell.js";
+import { posixShell, quoteRemotePath, shellQuote } from "../../shared/shell.js";
 import { assertDispatchable, remoteHome, remoteSrcDir, sshTarget } from "./config.js";
 import { defaultExec, ssh } from "./remote.js";
 export function bash(exec, script, options = {}) {
@@ -71,6 +71,3 @@ export function sessionKey(absoluteDir) {
     return `--${absoluteDir.replace(/^\//, "").replace(/\//g, "-")}--`;
 }
 export const quote = shellQuote;
-export function quoteRemotePath(path) {
-    return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
-}

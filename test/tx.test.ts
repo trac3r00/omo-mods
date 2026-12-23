@@ -318,3 +318,24 @@ test("session start swaps in an editor with the TX rainbow, keeping an editor an
 	await handlers.get("session_start")!({}, ctx);
 	expect(set).toBe(false);
 });
+
+test("TX removes only its keyword and keeps the spacing of the user's text", () => {
+	const code = "explain `a  b`\n```py\nif x:\n    return  1\n```";
+	expect(detectTx(`TX ${code}`)?.request).toBe(code);
+	expect(detectTx(`TX: ${code}\nTX`)?.request).toBe(code);
+});
+
+test("TX looks for browsers only for browser work and restates only a request that keeps it", async () => {
+	const { pi, ctx, handlers } = fakePi();
+	const calls = { probe: 0, restate: 0 };
+	txModule(pi as any, undefined, async () => '{"intent":"x","skills":[],"tier":"standard"}', undefined,
+		async () => { calls.restate++; return undefined; }, () => { calls.probe++; return {}; });
+	const send = async (text: string) => {
+		Object.assign(calls, { probe: 0, restate: 0 });
+		await handlers.get("input")!({ text, source: "interactive", attribution: "user" }, ctx);
+		return { ...calls };
+	};
+	expect(await send("TX rename the billing helper and update every caller")).toEqual({ probe: 0, restate: 1 });
+	expect(await send("TX take a screenshot of the website and check the header")).toEqual({ probe: 1, restate: 1 });
+	expect(await send("TX $ulw-plan design the billing migration in detail")).toEqual({ probe: 0, restate: 0 });
+});

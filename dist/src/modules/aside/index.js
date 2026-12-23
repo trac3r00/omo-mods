@@ -132,6 +132,14 @@ export default function asideModule(pi) {
     let dataDir;
     let active;
     let lingering;
+    const closeLingering = async () => {
+        if (!lingering)
+            return;
+        const { server, timer } = lingering;
+        lingering = undefined;
+        clearTimeout(timer);
+        await server.close();
+    };
     let starting = false;
     const stateFile = () => join(dataDir ?? "", "handoff.json");
     /** A handoff whose OmO process died left Aside pointed at a dead endpoint; put the user's models back. */
@@ -148,12 +156,10 @@ export default function asideModule(pi) {
             return;
         active = undefined;
         handoff.session.ended = true;
-        lingering = handoff.server;
-        setTimeout(() => {
-            if (lingering === handoff.server)
-                lingering = undefined;
-            void handoff.server.close();
-        }, reason === "shutdown" ? 0 : CLOSE_GRACE_MS).unref();
+        if (reason === "shutdown")
+            await handoff.server.close();
+        else
+            lingering = { server: handoff.server, timer: safeTimeout("aside handoff close", closeLingering, CLOSE_GRACE_MS) };
         try {
             await withRepl((repl) => restoreAsideModels(repl, handoff.saved));
             rmSync(stateFile(), { force: true });
@@ -232,10 +238,7 @@ export default function asideModule(pi) {
                     return decision.defer;
                 },
             });
-            if (lingering) {
-                await lingering.close();
-                lingering = undefined;
-            }
+            await closeLingering();
             let server;
             try {
                 server = await startProviderServer({ port, token: secret, respond: session.respond, admit: session.admit, modelId: () => ctx.model?.id ?? "omo", onRequest: (body) => debug("request", body) });
@@ -298,6 +301,7 @@ export default function asideModule(pi) {
         if (compatTimer)
             clearTimeout(compatTimer);
         compatTimer = undefined;
+        await closeLingering();
         await finish("shutdown");
     });
     pi.registerTool({

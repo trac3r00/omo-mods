@@ -3,7 +3,6 @@ import { health } from "./shared/health.js";
 import { errorText } from "./shared/data.js";
 import { changeModules, enabledModules, loadModulesConfig, moduleRows, rememberModulesConfig, writeModulesConfig } from "./shared/modules-config.js";
 import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "./shared/paths.js";
-import { isEarly } from "./shared/early-start.js";
 import { refreshOmoVersionInfo } from "./shared/version.js";
 export const MODULES = MODULE_INFO;
 const TABS = ["chat", "usage", "skills", "activity", "setup"];
@@ -104,15 +103,23 @@ export default async function omoMods(pi) {
             return ignoreStale(error);
         }
     }, options);
-    const starts = [];
     const modulePi = (id) => new Proxy(pi, {
         get(target, key) {
             if (key === "on") {
                 return (event, handler, options) => {
-                    if (event === "session_start")
-                        starts.push({ id, handler, options });
-                    else
-                        on(event, handler, options);
+                    if (event !== "session_start")
+                        return on(event, handler, options);
+                    on(event, async (...args) => {
+                        await new Promise((resolve) => setImmediate(resolve));
+                        try {
+                            return await handler(...args);
+                        }
+                        catch (error) {
+                            if (error instanceof Error && error.name === "StaleExtensionContextError")
+                                throw error;
+                            fail(id, "startup", error);
+                        }
+                    }, options);
                 };
             }
             const value = Reflect.get(target, key);
@@ -131,19 +138,6 @@ export default async function omoMods(pi) {
         catch (error) {
             fail(id, "init", error);
         }
-    }
-    for (const { id, handler, options } of [...starts.filter((entry) => isEarly(entry.handler)), ...starts.filter((entry) => !isEarly(entry.handler))]) {
-        on("session_start", async (...args) => {
-            await new Promise((resolve) => setImmediate(resolve));
-            try {
-                return await handler(...args);
-            }
-            catch (error) {
-                if (error instanceof Error && error.name === "StaleExtensionContextError")
-                    throw error;
-                fail(id, "startup", error);
-            }
-        }, options);
     }
     if (enabled.has("dashboard")) {
         let dashboardLog;

@@ -6,7 +6,8 @@ import { collectJob } from "./jobs.js";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.js";
 import { describeRunnerPolicy, runnerPolicy } from "./policy.js";
 import { defaultExec, probeAll, probeRunner, rankRunners, ssh } from "./remote.js";
-import { pullRepo, pushRepo, quote, quoteRemotePath } from "./sync.js";
+import { quoteRemotePath } from "../../shared/shell.js";
+import { pullRepo, pushRepo, quote } from "./sync.js";
 import { switcherPane } from "./switch.js";
 export const RUNNER_HELP = `omo-mods runner - heavy OmO work on remote runners (config: ${configPath(extensionDataDir(resolveAgentDir()))})
   runner policy                                Show the execution-only worker chain and coordinator responsibilities
@@ -48,7 +49,7 @@ export function statusLines(statuses, now = Date.now()) {
             continue;
         }
         const live = s.sessions.filter((x) => x.live);
-        const work = s.runner.computeVia ? `compute only via ${s.runner.computeVia}` : `${s.omoVersion ?? "omo ?"}, ${live.length} live session${live.length === 1 ? "" : "s"}`;
+        const work = s.runner.computeVia ? `compute only via ${s.runner.computeVia}` : `${s.omoVersion ?? "omo not found"}, ${live.length} live session${live.length === 1 ? "" : "s"}`;
         lines.push(`${s.runner.name}: up, load ${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"} cores, ${s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "memory ?"}, ${work}`);
         for (const session of s.sessions.slice(0, 6)) {
             const repo = session.cwd.split("/").pop() ?? session.cwd;

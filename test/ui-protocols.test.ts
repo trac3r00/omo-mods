@@ -287,9 +287,9 @@ test("chat projections retain protocol data, clip tool results, and reject remot
 test("chat inbox consumption and transcript continuation are exactly once", () => {
 	const root = box();
 	const inbox = new Inbox(join(root, "inbox"));
-	inbox.push(7, { kind: "prompt", text: "fixture", at: 1 });
+	inbox.push(7, { kind: "prompt", sessionId: "a", text: "fixture", at: 1 });
 	expect(inbox.take(8)).toEqual([]);
-	expect(inbox.take(7)).toEqual([{ kind: "prompt", text: "fixture", at: 1 }]);
+	expect(inbox.take(7)).toEqual([{ kind: "prompt", sessionId: "a", text: "fixture", at: 1 }]);
 	expect(inbox.take(7)).toEqual([]);
 	const path = join(root, "session.jsonl");
 	const entry = JSON.stringify({ type: "message", message: { role: "user", content: "fixture" } });

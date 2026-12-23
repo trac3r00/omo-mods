@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { statusLines } from "../src/modules/runner/cli.ts";
 import { parseProbe, PROBE_SCRIPT, probeAll, probeRunner, type Exec } from "../src/modules/runner/remote.ts";
 import { leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
 import { Herdr } from "../src/shared/herdr.ts";
@@ -61,6 +62,25 @@ posixTest("the probe script reports host facts on the platform it runs on", asyn
 	expect(facts.availMb).toBeGreaterThan(0);
 	expect(facts.sessions).toEqual([]);
 }, 30_000);
+
+test("a runner's version is asked from the omo it launches", async () => {
+	const home = temporary();
+	const omo = join(home, "my tools", "omo");
+	for (const [path, version] of [[omo, "omo 5.1.184"], [join(home, ".bun/bin/omo"), "omo 5.1.164"], [join(home, ".local/bin/omo"), "omo 5.1.184"]] as const) {
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 });
+	}
+	symlinkSync(process.execPath, join(home, ".bun/bin/bun"));
+	const local: Exec = async (argv) => {
+		const child = Bun.spawnSync(["/bin/sh", "-c", (argv.at(-1) ?? "").replace(/\btimeout -k 5s 45s /, "")], { env: { HOME: home, PATH: "/usr/bin:/bin" } });
+		return { code: child.exitCode ?? 1, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+	};
+	expect(await probeRunner({ name: "own", omo }, local)).toMatchObject({ up: true, omoVersion: "omo 5.1.184" });
+	expect(await probeRunner({ name: "own" }, local)).toMatchObject({ up: true, omoVersion: "omo 5.1.164" });
+	const missing = await probeRunner({ name: "own", omo: "~/retired/omo" }, local);
+	expect([missing.up, missing.omoVersion]).toEqual([true, undefined]);
+	expect(statusLines([missing])[0]).toContain("omo not found");
+});
 
 test("independent processes use one lease and reuse its result until the TTL expires", async () => {
 	const dir = temporary();

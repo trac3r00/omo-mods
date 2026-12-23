@@ -87,6 +87,10 @@ export default function chatModule(pi: ExtensionAPI, hub: Hub): void {
 		const ctx = ctxRef;
 		if (!ctx || !inbox) return;
 		for (const command of inbox.take(process.pid)) {
+			if (!command.sessionId || command.sessionId !== ctx.sessionManager.getSessionId()) {
+				ctx.ui.notify(`Chat ${command.kind} refused: the terminal session changed.`, "warning");
+				continue;
+			}
 			if (command.kind === "abort") ctx.abort("user");
 			else pi.sendUserMessage(command.text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
 		}

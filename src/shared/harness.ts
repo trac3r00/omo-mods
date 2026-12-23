@@ -1,6 +1,17 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commandOnPath, extensionPackageRoot } from "./paths.ts";
+import { isRecord } from "./data.ts";
+
+export function patchTargets(input: unknown, cwd: string) {
+	if (!isRecord(input)) return [];
+	const patch = [input.input, input.patch].find((value): value is string => typeof value === "string") ?? "";
+	return patch.split(/^\*\*\* (?:Add|Update) File: /m).slice(1).flatMap(part => {
+		const [path = "", ...body] = part.split("\n");
+		const move = /^\*\*\* Move to: (.+)/.exec(body[0] ?? "")?.[1];
+		return (move ? [path, move] : [path]).map(name => ({ path: resolve(cwd, name.trim()), body }));
+	});
+}
 
 export interface HarnessTerm { readonly said: readonly string[]; readonly ko: string; readonly en: string; readonly means: string; readonly path?: string }
 export interface Harness { readonly present: boolean; readonly goals: readonly string[]; readonly avoid: readonly string[]; readonly rules: readonly unknown[]; readonly terms: readonly HarnessTerm[]; readonly maxLines: number }

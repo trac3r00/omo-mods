@@ -154,7 +154,7 @@ function launchBrand() {
     return undefined;
 }
 function installedOmoVersion() {
-    const root = omoPackageInstall();
+    const root = omoAiRoot();
     if (!root)
         return "";
     try {

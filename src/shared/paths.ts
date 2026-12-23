@@ -150,7 +150,7 @@ function launchBrand(): string | undefined {
 }
 
 function installedOmoVersion(): string {
-	const root = omoPackageInstall();
+	const root = omoAiRoot();
 	if (!root) return "";
 	try {
 		const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown }).version;

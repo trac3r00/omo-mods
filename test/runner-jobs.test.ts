@@ -9,6 +9,7 @@ import { jumpToSession, listPanes, readSpaces, resumeOnRunner, runOnRunner, spac
 import { defaultExec, parseProbe, PROBE_SCRIPT, type Exec } from "../src/modules/runner/remote.ts";
 import { collectJob } from "../src/modules/runner/jobs.ts";
 import { pushRepo } from "../src/modules/runner/sync.ts";
+import { runnerPolicy } from "../src/modules/runner/policy.ts";
 import { openTerminal } from "../src/modules/runner/terminal.ts";
 import { posixShell } from "../src/shared/shell.ts";
 import { asLocal, asRemote, posixPath, posixTest, testShell, typedCommand, windows } from "./platform.ts";
@@ -363,4 +364,38 @@ test("runner push carries unpushed commits, edits and new files of a repository 
 	const remote = join(f.home, "src", "source repo");
 	expect(git(remote, "rev-parse", "HEAD")).toBe(git(f.repo, "rev-parse", "HEAD"));
 	expect(["unpushed", "new file"].map((name) => readFileSync(join(remote, name), "utf8"))).toEqual(["edited", "untracked"]);
+});
+
+posixTest("a standalone omo on the runner gets no plugin switches, which it refuses as unknown", async () => {
+	const { runnerSetup } = await runnerPolicy();
+	const root = mkdtempSync(join(tmpdir(), "runner-omo-"));
+	try {
+		const script = join(root, "script-omo");
+		writeFileSync(script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
+		const launcher = runnerSetup.slice(runnerSetup.indexOf("exec_runner_omo()"));
+		const run = (omo: string) => execFileSync("sh", ["-euc", `${launcher}\nexec_runner_omo "$@"`, "sh", omo, "--omo-senpi-task-disabled", "--print", "two  words", "--omo-senpi-memory-disabled"], { encoding: "utf8" });
+		expect(run(script)).toBe("--omo-senpi-task-disabled\n--print\ntwo  words\n--omo-senpi-memory-disabled\n");
+		expect(run("/bin/echo")).toBe("--print two  words\n");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+posixTest("a job typed before its terminal's shell is ready still starts whole", async () => {
+	const f = fixture();
+	const job = await f.start();
+	const done = Promise.withResolvers<number | null>();
+	const deadline = setTimeout(() => done.reject(new Error("the typed command never finished")), 15_000);
+	const terminal = Bun.spawn(["bash", "-c", 'read -r line; eval "$line"'], {
+		env: { ...process.env, PATH: `${join(f.home, ".bun/bin")}:${process.env.PATH}`, FAKE_HOME: f.home },
+		terminal: { cols: 80, rows: 24, data() {} }, onExit: (_child, code) => done.resolve(code),
+	});
+	try {
+		terminal.terminal?.write(`${job.command}\n`);
+		expect(await done.promise).toBe(0);
+		expect(existsSync(job.remoteDir)).toBe(false);
+	} finally {
+		clearTimeout(deadline);
+		terminal.kill();
+	}
 });
