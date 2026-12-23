@@ -141,6 +141,9 @@ test.each([
 		expect(proposal?.observations).toHaveLength(1);
 		expect(proposal?.observations[0]).toMatchObject({ sessionId: "s1", entryId: "entry-1", tool: "bash" });
 	}
+	const compacted = { ...ctx, sessionManager: { ...ctx.sessionManager, getBranch: () => [], getFullBranch: async () => entries } };
+	await learningCommand(`outcome ${outcome} entry-1 | FIXTURE_RESULT | earlier task | lesson`, compacted);
+	expect(await store.read()).toHaveLength(accepted ? 2 : 0);
 });
 
 test("corrupt learning queues fail closed without overwriting bytes", async () => {
