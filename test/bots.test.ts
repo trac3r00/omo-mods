@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Hub } from "../src/hub/hub.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,7 +170,7 @@ test.each([false, true])("bot_send returns immediately and only wait=%s controls
 	const completed = Promise.withResolvers<void>();
 	const payloads: string[] = [];
 	let briefs = 0;
-	registerBots(f.pi, {
+	registerBots(f.pi, new Hub(), {
 		read: () => [hermes],
 		brief: async (_ctx, text) => { briefs++; return `context:${text}`; },
 		publish: (_ctx, snapshot) => f.snapshots.push(snapshot),
@@ -198,9 +199,12 @@ test.each([false, true])("bot_send returns immediately and only wait=%s controls
 
 test("slash command and dashboard requests use the same deliveries and insert replies without submitting", async () => {
 	const f = fixture();
+	const bots = new Proxy(f.pi, {});
+	const dashboard = new Proxy(f.pi, {});
+	const hub = new Hub();
 	let completed = Promise.withResolvers<void>();
 	const payloads: string[] = [];
-	registerBots(f.pi, {
+	registerBots(bots, hub, {
 		read: () => [hermes], brief: async (_ctx, text) => `brief:${text}`,
 		publish: (_ctx, snapshot) => f.snapshots.push(snapshot),
 		deps: {
@@ -211,7 +215,7 @@ test("slash command and dashboard requests use the same deliveries and insert re
 	});
 	const actions = {
 		mcp: async () => async () => {}, agent: async () => {}, automation: async () => {},
-		bot: (request: Parameters<typeof applyBotRequest>[2]) => applyBotRequest(f.pi, f.ctx, request),
+		bot: (request: Parameters<typeof applyBotRequest>[2]) => applyBotRequest(hub, f.ctx, request),
 	};
 	try {
 		await f.fire("session_start");
@@ -222,10 +226,10 @@ test("slash command and dashboard requests use the same deliveries and insert re
 		await completed.promise;
 		expect(payloads).toEqual(["brief:slash task"]);
 		completed = Promise.withResolvers<void>();
-		await handlePanelRequest({ id: "send", action: "bot", op: "send", botId: "hermes", text: "panel task", withContext: false }, f.pi, f.ctx, actions);
+		await handlePanelRequest({ id: "send", action: "bot", op: "send", botId: "hermes", text: "panel task", withContext: false }, dashboard, f.ctx, actions);
 		await completed.promise;
 		const id = f.snapshots.at(-1)?.deliveries.at(-1)?.id;
-		await handlePanelRequest({ id: "insert", action: "bot", op: "insert", deliveryId: id }, f.pi, f.ctx, actions);
+		await handlePanelRequest({ id: "insert", action: "bot", op: "insert", deliveryId: id }, dashboard, f.ctx, actions);
 		expect(payloads).toEqual(["brief:slash task", "panel task"]);
 		expect(f.pasted).toEqual(["panel reply"]);
 		expect(f.messages.map((row) => row.options)).toEqual([{ triggerTurn: false, deliverAs: "nextTurn" }, { triggerTurn: false, deliverAs: "nextTurn" }]);
@@ -238,8 +242,9 @@ test("slash command and dashboard requests use the same deliveries and insert re
 			{ id: "bad", action: "bot", op: "delete" },
 		]) await expect(handlePanelRequest(raw, f.pi, f.ctx, actions)).rejects.toThrow();
 		f.switchSession();
+		await expect(actions.bot({ action: "bot", op: "insert", deliveryId: id ?? "" })).rejects.toThrow("Bots unavailable");
 		await f.fire("session_start");
-		await expect(applyBotRequest(f.pi, f.ctx, { action: "bot", op: "insert", deliveryId: id ?? "" })).rejects.toThrow("Completed bot reply");
+		await expect(actions.bot({ action: "bot", op: "insert", deliveryId: id ?? "" })).rejects.toThrow("Completed bot reply");
 		expect((await f.tool({ bot: "missing", message: "task" })).isError).toBe(true);
 		expect((await f.tool({ bot: "hermes", message: "task", wait: "yes" })).isError).toBe(true);
 	} finally { await f.fire("session_shutdown"); }
@@ -255,7 +260,7 @@ test("configured bot delivery publishes the sanitized per-pane dashboard file", 
 	process.env.HERDR_ENV = "1";
 	try {
 		writeFileSync(join(root, "omo-bots.json"), JSON.stringify({ version: 1, bots: [{ ...hermes, apiKey: "fixture-secret" }] }));
-		registerBots(f.pi, {
+		registerBots(f.pi, new Hub(), {
 			brief: async (_ctx, text) => text,
 			deps: {
 				now: () => 400,

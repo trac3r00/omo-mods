@@ -19,8 +19,8 @@ export function parseBotRequest(raw) {
     }
 }
 const sessions = new WeakMap();
-export async function applyBotRequest(pi, ctx, request) {
-    const current = sessions.get(pi);
+export async function applyBotRequest(hub, ctx, request) {
+    const current = sessions.get(hub);
     if (!current || current.book.sessionId !== ctx.sessionManager.getSessionId())
         throw new BotError("Bots unavailable in this session");
     if (request.op === "insert")
@@ -29,7 +29,7 @@ export async function applyBotRequest(pi, ctx, request) {
         await current.send(request.botId, request.text, request.withContext !== false, false, ctx);
 }
 /** Runtime injections keep tests entirely off the user's real bots. */
-export function registerBots(pi, runtime = {}) {
+export function registerBots(pi, hub, runtime = {}) {
     let current;
     let timer;
     const publish = runtime.publish ?? ((ctx, snapshot) => {
@@ -51,7 +51,7 @@ export function registerBots(pi, runtime = {}) {
     pi.on("session_start", async (_event, ctx) => {
         if (timer)
             clearInterval(timer);
-        sessions.delete(pi);
+        sessions.delete(hub);
         const previous = current;
         current = undefined;
         await previous?.book.stop();
@@ -76,7 +76,7 @@ export function registerBots(pi, runtime = {}) {
             },
         });
         current = { book, ctx };
-        sessions.set(pi, { book, send });
+        sessions.set(hub, { book, send });
         publish(ctx, book.snapshot());
         guarded("bot status", () => book.refresh())();
         // Only the Herdr.app Bots panel follows statuses between commands; `/bot status` refreshes on demand elsewhere.
@@ -87,7 +87,7 @@ export function registerBots(pi, runtime = {}) {
         if (timer)
             clearInterval(timer);
         timer = undefined;
-        sessions.delete(pi);
+        sessions.delete(hub);
         const previous = current;
         current = undefined;
         await previous?.book.stop();
@@ -145,4 +145,4 @@ export function registerBots(pi, runtime = {}) {
         },
     });
 }
-export default function botsModule(pi, _hub) { registerBots(pi); }
+export default function botsModule(pi, hub) { registerBots(pi, hub); }
