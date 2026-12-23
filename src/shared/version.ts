@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "./data.ts";
-import { checkOmoUpdate, type OmoUpdateCheck } from "./omo-update.ts";
+import { checkOmoUpdate, checkStandaloneUpdate, type OmoUpdateCheck } from "./omo-update.ts";
 import { extensionStateDir, omoVersion } from "./paths.ts";
 
 export interface OmoVersionInfo {
@@ -78,7 +78,7 @@ export async function refreshOmoVersionInfo(
 	lastAttempt.set(cachePath, now);
 	const started = (async (): Promise<OmoVersionInfo> => {
 		try {
-			const result = await (options.check ?? checkOmoUpdate)(current);
+			const result = options.check ? await options.check(current) : await checkStandaloneUpdate(current) ?? await checkOmoUpdate(current);
 			if (result.source === "none") return { current };
 			const info: CachedVersion = {
 				current,

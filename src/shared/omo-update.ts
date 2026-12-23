@@ -1,11 +1,14 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { engineEntryCandidates } from "./engine.ts";
+import { standaloneInstall } from "./standalone.ts";
 
 export interface OmoUpdateCheck {
 	available?: string;
-	source: "host" | "registry" | "none";
+	source: "host" | "registry" | "standalone" | "none";
 }
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -39,6 +42,21 @@ async function hostRelease(currentVersion: string): Promise<Release | undefined>
 	const checker = await import(pathToFileURL(entry).href);
 	const release: unknown = await checker.checkForNewPiVersion(currentVersion);
 	return isRelease(release) ? release : undefined;
+}
+
+/** The newest release in what `omo update --dry-run` prints: "omo X is the newest ..." or "omo X is available ...". */
+export function newestInDryRun(text: string): string | undefined {
+	return /^omo (\S+) is (?:the newest|available)\b/m.exec(text)?.[1];
+}
+
+/** A standalone OmO updates from its own release channel, which npm's omo-ai can trail; undefined when `omo` is a package. */
+export async function checkStandaloneUpdate(currentVersion: string, dryRun?: () => Promise<string>): Promise<OmoUpdateCheck | undefined> {
+	const install = dryRun ? undefined : standaloneInstall();
+	const ask = dryRun ?? (install && (async () => (await promisify(execFile)(install.command, ["update", "--dry-run"], { timeout: 30_000 })).stdout));
+	if (!ask) return undefined;
+	const newest = await ask().then(newestInDryRun, () => undefined);
+	if (!newest) return { source: "none" };
+	return { source: "standalone", ...((compareReleaseVersions(newest, currentVersion) ?? 0) > 0 ? { available: newest } : {}) };
 }
 
 async function registryRelease(currentVersion: string, fetchImpl: FetchLike, timeoutMs: number): Promise<string | undefined> {

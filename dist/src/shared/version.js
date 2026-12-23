@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "./data.js";
-import { checkOmoUpdate } from "./omo-update.js";
+import { checkOmoUpdate, checkStandaloneUpdate } from "./omo-update.js";
 import { extensionStateDir, omoVersion } from "./paths.js";
 const REFRESH_MS = 60 * 60_000;
 const DISPLAY_MS = 24 * 60 * 60_000;
@@ -66,7 +66,7 @@ export async function refreshOmoVersionInfo(options = {}) {
     lastAttempt.set(cachePath, now);
     const started = (async () => {
         try {
-            const result = await (options.check ?? checkOmoUpdate)(current);
+            const result = options.check ? await options.check(current) : await checkStandaloneUpdate(current) ?? await checkOmoUpdate(current);
             if (result.source === "none")
                 return { current };
             const info = {

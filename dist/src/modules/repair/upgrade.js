@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.js";
+import { standaloneInstall } from "../../shared/standalone.js";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from "./engine.js";
 /** Background services restart on OmO's next launch; anything else is a window the user may still be using. */
 export function isBackgroundService(processLine) {
@@ -165,6 +166,11 @@ export async function upgradeOmo(argv, deps) {
     const flags = ["--no-wait", "--force", "--when-idle", "--allow-unreviewed"];
     if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && !flags.includes(arg)) || [noWait, force, whenIdle].filter(Boolean).length > 1 || (allowUnreviewed && whenIdle))
         throw new Error(USAGE);
+    const standalone = deps.standalone?.();
+    if (standalone) {
+        deps.write(`${standalone.command} is the standalone OmO ${standalone.version}: it updates itself and takes no runtime repairs. Run omo update. Nothing was changed.\n`);
+        return 2;
+    }
     const spec = specs[0] ?? "latest";
     const target = spec === "reviewed" ? [...deps.reviewedVersions].sort((a, b) => {
         const [coreA, preA] = a.split("-");
@@ -400,6 +406,7 @@ export async function upgradeCommand(argv, overrides = {}) {
         return await upgradeOmo(argv, {
             reviewedVersions: ACCOUNT_ROUTING_RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
             maintainableVersions: RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
+            standalone: () => process.env.OMO_MODS_ENGINE_ROOT ? undefined : standaloneInstall(),
             resolveVersion: publishedVersion,
             current: installedOmo,
             consumers: () => detectLiveConsumers(locateRepairEngine()),
