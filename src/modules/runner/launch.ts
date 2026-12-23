@@ -7,7 +7,8 @@ import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/p
 import { type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession } from "./remote.ts";
 import { prepareJob, type RunnerJob } from "./jobs.ts";
-import { quote, quoteRemotePath } from "./sync.ts";
+import { quoteRemotePath } from "../../shared/shell.ts";
+import { quote } from "./sync.ts";
 import { busyCommand, headlessCore, type HeadlessCore, openTerminal, type OpenedTerminal, parseResult, runnerHerdr } from "./terminal.ts";
 
 export interface Launched extends OpenedTerminal {

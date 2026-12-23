@@ -4,7 +4,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { remoteOmo, remoteSrcDir, sshTarget, type RunnerEntry } from "./config.ts";
 import { runnerPolicy } from "./policy.ts";
 import { ssh, type Exec } from "./remote.ts";
-import { bash, must, quote, quoteRemotePath } from "./sync.ts";
+import { quoteRemotePath } from "../../shared/shell.ts";
+import { bash, must, quote } from "./sync.ts";
 
 export interface RunnerJob {
 	jobId: string;

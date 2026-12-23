@@ -4,7 +4,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { remoteOmo, remoteSrcDir, sshTarget } from "./config.js";
 import { runnerPolicy } from "./policy.js";
 import { ssh } from "./remote.js";
-import { bash, must, quote, quoteRemotePath } from "./sync.js";
+import { quoteRemotePath } from "../../shared/shell.js";
+import { bash, must, quote } from "./sync.js";
 export function jobDirectory(dataDir, id) {
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
         throw new Error("Invalid runner job id");

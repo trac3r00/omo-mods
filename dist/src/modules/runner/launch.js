@@ -6,7 +6,8 @@ import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/p
 import { remoteOmo, sshTarget } from "./config.js";
 import { defaultExec, expandSessionPath } from "./remote.js";
 import { prepareJob } from "./jobs.js";
-import { quote, quoteRemotePath } from "./sync.js";
+import { quoteRemotePath } from "../../shared/shell.js";
+import { quote } from "./sync.js";
 import { busyCommand, headlessCore, openTerminal, parseResult, runnerHerdr } from "./terminal.js";
 export async function listPanes(run = runnerHerdr) {
     const result = parseResult(await run(["pane", "list"]));

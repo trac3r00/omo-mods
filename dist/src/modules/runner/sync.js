@@ -69,6 +69,3 @@ export function sessionKey(absoluteDir) {
     return `--${absoluteDir.replace(/^\//, "").replace(/\//g, "-")}--`;
 }
 export const quote = shellQuote;
-export function quoteRemotePath(path) {
-    return path === "~" ? '"$HOME"' : path.startsWith("~/") ? `"$HOME"/${quote(path.slice(2))}` : quote(path);
-}

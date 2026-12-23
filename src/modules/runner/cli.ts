@@ -6,7 +6,8 @@ import { collectJob } from "./jobs.ts";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.ts";
 import { describeRunnerPolicy, runnerPolicy } from "./policy.ts";
 import { type Exec, defaultExec, probeAll, rankRunners, type RunnerStatus, ssh } from "./remote.ts";
-import { pullRepo, pushRepo, quote, quoteRemotePath } from "./sync.ts";
+import { quoteRemotePath } from "../../shared/shell.ts";
+import { pullRepo, pushRepo, quote } from "./sync.ts";
 import { switcherPane, type SwitchRow } from "./switch.ts";
 
 export const RUNNER_HELP = `omo-mods runner - heavy OmO work on remote runners (config: ${configPath(extensionDataDir(resolveAgentDir()))})
@@ -58,7 +59,7 @@ export function statusLines(statuses: readonly RunnerStatus[], now = Date.now())
 			continue;
 		}
 		const live = s.sessions.filter((x) => x.live);
-		lines.push(`${s.runner.name}: up, load ${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"} cores, ${s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "memory ?"}, ${s.omoVersion ?? "omo ?"}, ${live.length} live session${live.length === 1 ? "" : "s"}`);
+		lines.push(`${s.runner.name}: up, load ${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"} cores, ${s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "memory ?"}, ${s.omoVersion ?? "omo not found"}, ${live.length} live session${live.length === 1 ? "" : "s"}`);
 		for (const session of s.sessions.slice(0, 6)) {
 			const repo = session.cwd.split("/").pop() ?? session.cwd;
 			const age = Math.max(0, Math.round((now - session.lastAt) / 60000));
