@@ -99,6 +99,15 @@ export const botExec = (command, args, options) => new Promise((resolve, reject)
             resolve({ code: error ? Number(error.code) : 0, stdout, stderr });
     });
 });
+/** Asks whether an app is running: by its bundle on macOS, by its program's name elsewhere. */
+export function appProbe(platform, app, bundle) {
+    const program = app.split(/[\\/]/).at(-1) ?? "";
+    if (platform === "win32")
+        return ["tasklist.exe", ["/FI", `IMAGENAME eq ${program.replace(/\.exe$/i, "")}.exe`, "/FO", "CSV", "/NH"]];
+    if (platform === "darwin")
+        return ["/usr/bin/pgrep", ["-f", bundle]];
+    return ["pgrep", ["-ix", "--", program.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")]];
+}
 function object(text) {
     let parsed;
     try {
@@ -116,6 +125,7 @@ export class BotAdapters {
     exec;
     fetcher;
     sessions = new Map();
+    systems = new Map();
     messages = new Map();
     constructor(deps = {}) {
         this.exec = deps.exec ?? botExec;
@@ -131,6 +141,21 @@ export class BotAdapters {
             throw new BotError(`Bot command failed (exit ${result.code})`);
         return result.stdout;
     }
+    /** Windows has no uname; every other system names itself with it. */
+    async systemOf(bot, signal) {
+        const machine = bot.machine ?? "";
+        const known = this.systems.get(machine);
+        if (known)
+            return known;
+        const { code, stdout, stderr } = await this.run({ ...bot, cwd: undefined }, "uname", ["-s"], signal, 8_000);
+        const name = stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:Darwin|Linux|(?:MINGW\d*|MSYS|CYGWIN|Windows)_NT\S*)$/.test(line));
+        const missing = code !== 0 && /cannot start uname: program not found|'uname' is not recognized/i.test(stderr);
+        if (!missing && !name)
+            throw new BotError(`${machine} did not answer`);
+        const system = name === "Darwin" ? "darwin" : name === "Linux" ? "linux" : "win32";
+        this.systems.set(machine, system);
+        return system;
+    }
     async status(bot, signal) {
         try {
             switch (bot.adapter) {
@@ -140,9 +165,9 @@ export class BotAdapters {
                     // first letter so the pattern never matches this pgrep's own command line.
                     const name = (bot.app ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
                     const pattern = name ? `/[${name[0]}]${name.slice(1)}\\.app/Contents/MacOS/` : "";
-                    const result = await this.run(bot, "/usr/bin/pgrep", ["-f", pattern], signal, 8_000);
+                    const result = await this.run(bot, ...appProbe(bot.machine ? await this.systemOf(bot, signal) : process.platform, bot.app ?? "", pattern), signal, 8_000);
                     const where = bot.machine ? ` on ${bot.machine}` : "";
-                    return result.code === 0 ? { state: "unknown", detail: `app running${where} · its chats live in the app (no API)` } : { state: "unavailable", detail: `app not running${where}` };
+                    return result.code === 0 && !/^INFO:|^$/.test(result.stdout.trim()) ? { state: "unknown", detail: `app running${where} · its chats live in the app (no API)` } : { state: "unavailable", detail: `app not running${where}` };
                 }
                 case "terminal": {
                     const raw = object(await this.checked(bot, "hc", ["get", bot.terminal ?? "", "--json"], signal, 8_000));

@@ -27,7 +27,7 @@ test("key verification uses the saved SSH destination without a password or shar
 	const config = execFileSync("ssh", ["-G", "-F", "/dev/null", ...verificationArgs(args)], { encoding: "utf8" });
 	for (const field of ["hostname desktop", "user Administrator", "port 2222", "batchmode yes",
 		"preferredauthentications publickey", "passwordauthentication no", "kbdinteractiveauthentication no"]) {
-		expect(config.split("\n")).toContain(field);
+		expect(config.split(/\r?\n/)).toContain(field);
 	}
 	expect(config).not.toMatch(/^controlpath (?!none$)/m);
 	expect(connectionArgs("desk")).toEqual(["desk"]);

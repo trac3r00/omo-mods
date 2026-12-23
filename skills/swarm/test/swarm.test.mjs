@@ -105,7 +105,7 @@ test("the final check covers what no unit check sees", (t) => {
 
 test("a brief carries the decisions, ownership and check a cold worker needs", (t) => {
   const p = project(t, plan([unit("a", { read: ["README.md"] })]));
-  const text = p.swarm("brief", "a").out.join("\n");
-  for (const part of ["TASK: make a", `Project root, not necessarily your current folder: ${realpathSync(p.root)}`, "- the word is ok", "Write only: src/a.txt", "Read first: README.md", "1. write ok to src/a.txt", "Check, run from the project root: grep -qx ok src/a.txt", "Do not commit"]) assert.ok(text.includes(part), part);
+  const text = p.swarm("brief", "a").out.join("\n").replaceAll("\\", "/");
+  for (const part of ["TASK: make a", `Project root, not necessarily your current folder: ${realpathSync(p.root).replaceAll("\\", "/")}`, "- the word is ok", "Write only: src/a.txt", "Read first: README.md", "1. write ok to src/a.txt", "Check, run from the project root: grep -qx ok src/a.txt", "Do not commit"]) assert.ok(text.includes(part), part);
   assert.equal(p.swarm("brief", "zzz").code, 2);
 });

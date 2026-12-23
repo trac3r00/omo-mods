@@ -157,7 +157,7 @@ function apiAccountLines(api, label, now, theme) {
         ];
         if (budget)
             lines.push(theme.fg("dim", `      Console: ${budget}`));
-        lines.push(theme.fg("dim", api.provider === "opengateway" ? "      Balance requires the one-time monitor login · spend is from OmO records" : "      Provider balance not available · spend is from OmO records"));
+        lines.push(theme.fg("dim", "      Provider balance not available · spend is from OmO records"));
         if (api.error)
             lines.push(theme.fg("error", `      ${api.error}`));
         return lines;

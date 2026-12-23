@@ -51,7 +51,7 @@ export function cacheHitRate(aggregate: TokenAggregate): number | undefined {
 function listJsonl(dir: string, out: string[] = []): string[] {
 	let entries: import("node:fs").Dirent[];
 	try {
-		entries = readdirSync(dir, { withFileTypes: true });
+		entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
 	} catch {
 		return out;
 	}

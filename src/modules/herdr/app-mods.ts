@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, relative, sep, win32 } from "node:path";
-import { extensionPackageRoot } from "../../shared/paths.ts";
+import { commandOnPath, extensionPackageRoot } from "../../shared/paths.ts";
 
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
 const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs", "omo-machines"];
@@ -53,10 +53,11 @@ export function installAppMods(dataDir: string, options: { source?: string; targ
 	const path = windows ? win32 : posix;
 	const data = { dataDir: windows ? dataDir.replaceAll("\\", "/") : dataDir };
 	const devCli = join(dirname(source), "bin", "omo-mods.ts");
+	const ownBun = path.join(env.BUN_INSTALL || path.join(userHome(env, platform), ".bun"), "bin", windows ? "bun.exe" : "bun");
 	const cli = {
 		...data,
 		cliPath: existsSync(devCli) ? path.normalize(devCli) : path.join(dirname(source), "dist", "bin", "omo-mods.js"),
-		bunPath: path.join(env.BUN_INSTALL || path.join(userHome(env, platform), ".bun"), "bin", windows ? "bun.exe" : "bun"),
+		bunPath: existsSync(ownBun) ? ownBun : commandOnPath("bun", env, platform) ?? ownBun,
 	};
 	for (const mod of READS_DATA) {
 		const paths = mod === "omo-quota" || mod === "omo-runners" || mod === "omo-machines" ? cli : data;

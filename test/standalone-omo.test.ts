@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { linkHostDeps } from "../scripts/host-deps.mjs";
 import { cachedStandaloneRoot, chooseCandidate, installStandaloneEngine, linkedEngineNote, parseOmoVersion } from "../scripts/standalone-engine.ts";
 import { engineVersions } from "../src/modules/guard/seams.ts";
 import { standaloneInstall } from "../src/shared/paths.ts";
 import { useTempDir } from "./tmp.ts";
+import { linkFile, posixTest, windows } from "./platform.ts";
 
+const OMO = windows ? "omo.exe" : "omo";
 const temp = useTempDir("standalone-omo-");
 const release = { version: "5.1.184", engine: "2026.12.22-7", files: "/fixture" };
 const put = (path: string, text: string): string => {
@@ -17,21 +19,20 @@ const put = (path: string, text: string): string => {
 
 test("the standalone build counts only when it is the omo that PATH starts", () => {
 	const home = temp();
-	const binPath = put(join(home, "bin/omo"), "binary");
+	const binPath = put(join(home, `bin/${OMO}`), "binary");
 	chmodSync(binPath, 0o755);
 	const receipt = (value: object): string => put(join(home, ".omo/install.json"), JSON.stringify(value));
 	const env = { HOME: home, OMO_HOME: join(home, ".omo"), PATH: join(home, "bin") };
 	expect(standaloneInstall(env)).toBeUndefined();
 	receipt({ method: "standalone", version: "5.1.184", binPath });
 	expect(standaloneInstall(env)).toEqual({ command: binPath, version: "5.1.184" });
-	put(join(home, "notes/omo"), "not executable");
-	mkdirSync(join(home, "folder/omo"), { recursive: true });
-	expect(standaloneInstall({ ...env, PATH: `${join(home, "notes")}:${join(home, "folder")}:${env.PATH}` })?.command).toBe(binPath);
-	chmodSync(put(join(home, "npm/omo"), "package shim"), 0o755);
-	expect(standaloneInstall({ ...env, PATH: `${join(home, "npm")}:${env.PATH}` })).toBeUndefined();
+	put(join(home, `notes/${OMO}`), "not executable");
+	mkdirSync(join(home, `folder/${OMO}`), { recursive: true });
+	expect(standaloneInstall({ ...env, PATH: [join(home, "folder"), ...(windows ? [] : [join(home, "notes")]), env.PATH].join(delimiter) })?.command).toBe(binPath);
+	chmodSync(put(join(home, `npm/${OMO}`), "package shim"), 0o755);
+	expect(standaloneInstall({ ...env, PATH: [join(home, "npm"), env.PATH].join(delimiter) })).toBeUndefined();
 	mkdirSync(join(home, "linked"));
-	symlinkSync(binPath, join(home, "linked/omo"));
-	expect(standaloneInstall({ ...env, PATH: join(home, "linked") })?.version).toBe("5.1.184");
+	if (linkFile(binPath, join(home, `linked/${OMO}`))) expect(standaloneInstall({ ...env, PATH: join(home, "linked") })?.version).toBe("5.1.184");
 	receipt({ method: "npm", version: "5.1.184", binPath });
 	expect(standaloneInstall(env)).toBeUndefined();
 	put(join(home, ".omo/install.json"), "{");
@@ -58,7 +59,7 @@ test("a compat run checks the standalone build when npm has nothing as new", () 
 	expect(() => chooseCandidate("latest", {})).toThrow("no dist-tags");
 });
 
-test("the engine is laid out as an omo-ai package, so version checks name the right release", () => {
+posixTest("the engine is laid out as an omo-ai package, so version checks name the right release", () => {
 	const home = temp();
 	put(join(home, "runtime/plugin/skills/x/SKILL.md"), "skill");
 	const npm = put(join(home, "bin/npm"), `#!/bin/sh

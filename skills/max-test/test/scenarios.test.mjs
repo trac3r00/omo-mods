@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { scenarios } from "../scripts/scenarios.mjs";
@@ -48,9 +51,15 @@ test("six factors with three values need far fewer cases than all 729", () => {
   assert.ok(rows.length <= 40, `${rows.length} cases`);
 });
 
-test("a report the factors cannot express is refused with the field to fix", () => {
+test("a report the factors cannot express is refused with the field to fix", (t) => {
   const script = fileURLToPath(new URL("../scripts/scenarios.mjs", import.meta.url));
-  const run = (spec) => spawnSync(process.execPath, [script, "/dev/stdin"], { input: JSON.stringify(spec), encoding: "utf8" });
+  const folder = mkdtempSync(join(tmpdir(), "scenarios-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const report = join(folder, "report.json");
+  const run = (spec) => {
+    writeFileSync(report, JSON.stringify(spec));
+    return spawnSync(process.execPath, [script, report], { encoding: "utf8" });
+  };
   const base = { reported: { a: "1", b: "1" }, factors: { a: ["1", "2"], b: ["1", "2"] } };
   assert.equal(run(base).status, 0);
   for (const [spec, message] of [[{ ...base, reported: { a: "3", b: "1" } }, /reported\.a must be/], [{ ...base, never: [{ a: "1" }] }, /did happen/], [{ ...base, never: [{ z: "1" }] }, /never\[0\]\.z/], [{ ...base, factors: { a: ["1", "1"], b: ["1", "2"] } }, /factor a needs/]]) {

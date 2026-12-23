@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { activate, manage } from "../scripts/formal-update.ts";
 import { engineHome, engineName, engines, installation, type Engine } from "../src/modules/intelligence/formal-tools.ts";
 import { useTempDir } from "./tmp.ts";
+import { posixTest } from "./platform.ts";
 
 const temp = useTempDir("formal-update-");
 
@@ -33,7 +34,7 @@ test("engine names work in either direction but never install arbitrary npm inpu
 	}
 });
 
-test("switch only the selected engine, preserve old runs and reject false-green candidates", async () => {
+posixTest("switch only the selected engine, preserve old runs and reject false-green candidates", async () => {
 	const base = temp();
 	const active = (id: Engine) => installation(id, base).active;
 	await activate("react-tla", base, "1.0.0", prepare("react-tla", "1.0.0"));
@@ -54,7 +55,7 @@ test("switch only the selected engine, preserve old runs and reject false-green 
 	expect(active("react-tla")).toBe(react);
 });
 
-test("a slower update cannot undo a newer activation", async () => {
+posixTest("a slower update cannot undo a newer activation", async () => {
 	const base = temp();
 	await expect(activate("tla-ts", base, "1.0.0", async dir => {
 		await activate("tla-ts", base, "2.0.0", prepare("tla-ts", "2.0.0"));

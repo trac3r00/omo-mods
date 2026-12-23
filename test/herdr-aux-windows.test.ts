@@ -53,6 +53,7 @@ function host() {
 		writeTextFile: async (...args: unknown[]) => { writes.push(args); },
 		exec: async (cmd: string, args: string[], options?: { on?: string }) => {
 			commands.push({ cmd, args, on: options?.on });
+			if (cmd === "uname") return { code: 0, stdout: "Darwin\n" };
 			if (options?.on) return { code: 0, stdout: "" };
 			if (cmd === bun && args[0] === "-e") {
 				let stdout = "";
@@ -71,7 +72,7 @@ function host() {
 				return { code: 0, stdout: "" };
 			}
 			if (cmd === "tasklist.exe") return { code: 0, stdout: '"My Bot.exe","45","Console","1","1 K"\r\n' };
-			if ([bun, "notepad.exe"].includes(cmd)) return { code: 0, stdout: "{}" };
+			if (cmd === bun) return { code: 0, stdout: "{}" };
 			throw new Error(`${cmd} not available on Windows`);
 		},
 	};
@@ -195,10 +196,12 @@ test("local app bots use Windows process tools and editor; a remote Mac retains 
 	view.button = (id: string, _icon: unknown, click: () => Promise<void>) => buttons.set(id, click);
 	view.list({}, h.cx);
 	await buttons.get("bots-edit")?.();
-	expect(h.commands.map(c => c.cmd)).toEqual(["tasklist.exe", "powershell.exe", "/usr/bin/pgrep", "open", "notepad.exe"]);
+	expect(h.commands.map(c => c.cmd)).toEqual(["tasklist.exe", "powershell.exe", "uname", "/usr/bin/pgrep", "open", "powershell.exe"]);
 	expect(h.commands[0]?.args).toContain("IMAGENAME eq My Bot.exe");
 	expect(h.commands[1]?.args.at(-1)).toContain(encodeURIComponent(bot.app).replaceAll("'", "%27"));
-	expect(h.commands.at(-1)?.args).toEqual([BOTS_FILE()]);
+	const editor = h.commands.at(-1)?.args.at(-1) ?? "";
+	expect(editor).toContain("notepad.exe");
+	expect(decodeURIComponent(/UnescapeDataString\('([^']+)'\)/.exec(editor)?.[1] ?? "")).toBe(BOTS_FILE());
 });
 
 const mapping = { paneId: "t7", workspaceId: "s1", handoffId: "job-7", runner: "omo-runner-01", openedAt: now };

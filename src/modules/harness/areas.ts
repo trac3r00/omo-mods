@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isRecord } from "../../shared/data.ts";
 import type { RunCheck } from "../../shared/harness.ts";
+import { slashPath } from "../../shared/paths.ts";
 
 const EDITS = new Set(["edit", "write", "apply_patch"]);
 const MAX_SEEN = 200_000;
@@ -30,7 +31,7 @@ export class AreaMaps {
 	}
 
 	look(toolName: string, input: unknown): void {
-		if (!EDITS.has(toolName)) this.seen = `${this.seen}\n${strings(input).join("\n")}`.slice(-MAX_SEEN);
+		if (!EDITS.has(toolName)) this.seen = `${this.seen}\n${slashPath(strings(input).join("\n"))}`.slice(-MAX_SEEN);
 	}
 
 	async unseen(root: string, paths: readonly string[]): Promise<string | undefined> {

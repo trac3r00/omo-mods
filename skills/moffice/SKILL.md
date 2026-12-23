@@ -1,19 +1,23 @@
 ---
 name: moffice
-description: "Drive Word, Excel, and PowerPoint via AppleScript: read, edit, create, export PDF. Use for Office files on this Mac. Not for Notes (mac-apps)."
-when_to_use: "Use for explicit Microsoft Office document tasks on macOS. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
-version: 1.1.3
+description: "Drive Word, Excel, and PowerPoint on macOS or Windows: read, edit, create, export PDF. Use for Office files. Not for Notes (mac-apps)."
+when_to_use: "Use for explicit Microsoft Office document tasks on macOS or Windows. Writes, replacements, exports, and new documents require a user request; do not alter other open documents."
+version: 1.2.0
 license: MIT
 metadata:
-  version: "1.1.3"
+  version: "1.2.0"
   agentskills:
-    tags: [macos, microsoft, office, word, excel, powerpoint, applescript, documents]
+    tags: [macos, windows, microsoft, office, word, excel, powerpoint, applescript, com, documents]
 ---
 
 # Microsoft Office
 
 Run `python3 scripts/moffice.py` from this skill's directory (or with its absolute path). Append `--json`
 anywhere on the command line to get JSON on success.
+
+It drives the installed Office: AppleScript on macOS, COM on Windows. On Windows use `python` for
+`python3`. Windows PowerShell 5.1 strips double quotes from arguments, so write them as `\"` in
+`--values` and `--slides`: `--values '[[\"a\",1]]'`. Linux has no Office, so every command exits 2 there.
 
 Resolve the exact file and, for Excel, sheet and range. Ask if two files fit.
 Write, create or export only when requested. Keep copies of important files.
@@ -49,6 +53,8 @@ python3 scripts/moffice.py powerpoint export-pdf FILE.pptx OUT.pdf
   `create --title` puts the title as a visible Heading 1 first line and sets the document's Title
   property. `append` adds a new paragraph at the end, so existing formatting is kept.
 - PowerPoint `read` returns the text of every text-bearing shape on each slide, in shape order.
+- On Windows, Excel dates read as ISO text (`2026-12-23T00:00:00`) and cell errors as text (`#N/A`), and
+  Word `--find`/`--with` are literal: `^p` means those two characters.
 
 ## Exit codes
 
@@ -60,27 +66,32 @@ python3 scripts/moffice.py powerpoint export-pdf FILE.pptx OUT.pdf
 
 ## Stop conditions
 
-- **Same-name document open**: each file operation refuses a document whose name is already open in its
-  app, even when the files sit in different folders. Ask the user to close it; don't touch other open
+- **Same-name document open** (macOS): each file operation refuses a document whose name is already open in
+  its app, even when the files sit in different folders. Ask the user to close it; don't touch other open
   documents.
+- **Document open** (Windows): a file another program holds open is refused. PowerPoint commands are also
+  refused while PowerPoint runs, because Windows allows only one. Ask the user to close it.
 - **Existing target**: the source must exist except for `excel new`, `excel write`, and `word`/`powerpoint
   create`. New documents never overwrite existing files.
-- **Automation denied (`-1743`)**: reported as denied. The user resolves it under System Settings > Privacy
+- **Automation denied (`-1743`, macOS)**: reported as denied. The user resolves it under System Settings > Privacy
   & Security > Automation > your terminal app > Microsoft Office app.
 - **Did not respond (`-1712` or a hang past 30 seconds)**: an app the helper launched is asked to quit. If
   it can't quit because a dialog is open, the error says so. This skill never clicks a dialog; the person
-  resolves it. See [Office AppleScript notes](references/applescript.md).
+  resolves it. On Windows the helper's own hidden app is stopped. See
+  [Office AppleScript notes](references/applescript.md) or [Office on Windows notes](references/windows.md).
 - **UI the helper doesn't cover** (clicks, typing, window control): use the `opencua` skill (OpenCUA,
   formerly apple-cua; CLI `opencua`). Never write an ad-hoc input script or use OmO's native computer-use.
 
 ## How files stay safe
 
-- macOS only. The helper uses `/usr/bin/osascript`, Python's standard library and the Office AppleScript
-  dictionaries; no Office file-format packages or Accessibility keystrokes.
+- The helper uses Python's standard library plus `/usr/bin/osascript` on macOS or Windows PowerShell 5.1 on
+  Windows; no Office file-format packages, pip packages or Accessibility keystrokes.
 - Office never touches your folders directly. Each command copies the file into a private folder inside
-  Office's shared container (`~/Library/Group Containers/UBF8T346G9.Office/omo-moffice/`), works on the
-  copy, and only after success replaces or creates the real file with one rename. That container needs no
-  sandbox **Grant File Access** prompt, so the prompt doesn't appear for files anywhere on disk. The
+  Office's shared container (`~/Library/Group Containers/UBF8T346G9.Office/omo-moffice/`; `omo-moffice` in
+  the temporary folder on Windows), works on the copy, and only after success replaces or creates the real
+  file with one rename. On macOS that container needs no sandbox **Grant File Access** prompt, so the
+  prompt doesn't appear for files anywhere on disk. The
   private folder is always removed, also after a failure, and a failed edit leaves the original as it was.
 - The helper closes only the document it opened, without prompting. An app already running is never quit;
-  one the helper launched is quit. macOS can still ask once for Automation permission.
+  one the helper launched is quit. macOS can still ask once for Automation permission. On Windows the helper
+  always works in its own hidden app with macros disabled.

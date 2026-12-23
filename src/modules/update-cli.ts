@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { extensionPackageRoot } from "../shared/paths.ts";
+import { posixShell } from "../shared/shell.ts";
 
 const INSTALL_URL = "https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh";
 const INSTALL_API = "repos/trac3r00/omo-mods/contents/install.sh?ref=main";
@@ -36,7 +37,7 @@ export async function updateCommand(argv: readonly string[]): Promise<number> {
 	}
 	try {
 		return await new Promise<number>((done, fail) => {
-			const child = spawn("sh", ["-c", INSTALL_SCRIPT, "omo-mods update", ...argv], {
+			const child = spawn(posixShell("sh"), ["-c", INSTALL_SCRIPT, "omo-mods update", ...argv], {
 				stdio: "inherit",
 				env: { ...process.env, OMO_MODS_DIR: process.env.OMO_MODS_DIR ?? extensionPackageRoot() },
 			});

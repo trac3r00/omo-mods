@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
-import { configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, remoteOmo, userHome, writeRunnerConfig } from "./config.js";
+import { assertDispatchable, configPath, DEFAULT_CONFIG, findRunner, readRunnerConfig, remoteOmo, userHome, writeRunnerConfig } from "./config.js";
 import { writeStatusCache } from "./handoffs.js";
 import { collectJob } from "./jobs.js";
 import { jumpToSession, resumeOnRunner, runOnRunner, spacesPath } from "./launch.js";
 import { describeRunnerPolicy, runnerPolicy } from "./policy.js";
-import { defaultExec, probeAll, rankRunners, ssh } from "./remote.js";
+import { defaultExec, probeAll, probeRunner, rankRunners, ssh } from "./remote.js";
 import { quoteRemotePath } from "../../shared/shell.js";
 import { pullRepo, pushRepo, quote } from "./sync.js";
 import { switcherPane } from "./switch.js";
@@ -21,7 +21,7 @@ export const RUNNER_HELP = `omo-mods runner - heavy OmO work on remote runners (
   runner pull <repo> [--to NAME]               Legacy shared checkout only: bring back .omo/ and stage changes
   runner switch                                Pane: every runner and session; Enter jumps to its space or opens one
   runner setup provider pve|ssh                Write the provider into config-omo-runner.json
-  runner setup add NAME [host=H] [ip=IP] [user=U] [vmid=N] [cores=N] [memGb=N]
+  runner setup add NAME [host=H] [ip=IP] [user=U] [vmid=N] [cores=N] [memGb=N] [computeVia=ALIAS]
   runner setup remove NAME | setup show | setup check
                                                Register, drop, print or verify runners (check = ssh, omo, bun, gh on each)`;
 function flag(argv, name) {
@@ -49,7 +49,8 @@ export function statusLines(statuses, now = Date.now()) {
             continue;
         }
         const live = s.sessions.filter((x) => x.live);
-        lines.push(`${s.runner.name}: up, load ${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"} cores, ${s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "memory ?"}, ${s.omoVersion ?? "omo not found"}, ${live.length} live session${live.length === 1 ? "" : "s"}`);
+        const work = s.runner.computeVia ? `compute only via ${s.runner.computeVia}` : `${s.omoVersion ?? "omo not found"}, ${live.length} live session${live.length === 1 ? "" : "s"}`;
+        lines.push(`${s.runner.name}: up, load ${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"} cores, ${s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "memory ?"}, ${work}`);
         for (const session of s.sessions.slice(0, 6)) {
             const repo = session.cwd.split("/").pop() ?? session.cwd;
             const age = Math.max(0, Math.round((now - session.lastAt) / 60000));
@@ -59,14 +60,18 @@ export function statusLines(statuses, now = Date.now()) {
     return lines;
 }
 async function choose(config, to, exec) {
-    if (to)
-        return findRunner(config, to);
-    if (config.runners.length === 0)
+    if (to) {
+        const named = findRunner(config, to);
+        assertDispatchable(named);
+        return named;
+    }
+    const runners = config.runners.filter((r) => !r.computeVia);
+    if (runners.length === 0)
         throw new Error("no runners configured; run `omo-mods runner setup add NAME ...` or read skills/orchestrations/references/runners.md");
-    const ranked = rankRunners(await probeAll(config.runners, exec));
+    const ranked = rankRunners(await probeAll(runners, exec));
     const best = ranked[0];
     if (!best || !best.up)
-        throw new Error(`no runner reachable (${config.runners.map((r) => r.name).join(", ")})`);
+        throw new Error(`no runner reachable (${runners.map((r) => r.name).join(", ")})`);
     return best.runner;
 }
 export async function runnerCommand(argv, deps = {}) {
@@ -83,7 +88,7 @@ export async function runnerCommand(argv, deps = {}) {
                 return 0;
             }
             case "status": {
-                const statuses = await probeAll(config.runners, exec);
+                const statuses = await probeAll(config.runners, exec, Date.now, path);
                 if (statuses.length > 0)
                     writeStatusCache(dataDir, statuses);
                 if (argv.includes("--json"))
@@ -156,7 +161,7 @@ export async function runnerCommand(argv, deps = {}) {
                     return 1;
                 }
                 const pane = switcherPane({
-                    refresh: () => probeAll(config.runners, exec),
+                    refresh: () => probeAll(config.runners, exec, Date.now, path),
                     jump: async (row) => {
                         if (!row.session)
                             return "nothing selected";
@@ -196,7 +201,7 @@ async function setup(argv, config, path, exec, out) {
     if (action === "add") {
         const [name, ...pairs] = rest;
         if (!name) {
-            out("usage: omo-mods runner setup add NAME [host=H] [ip=IP] [user=U] [vmid=N] [cores=N] [memGb=N] [omo=PATH] [srcDir=PATH]");
+            out("usage: omo-mods runner setup add NAME [host=H] [ip=IP] [user=U] [vmid=N] [cores=N] [memGb=N] [omo=PATH] [srcDir=PATH] [computeVia=ALIAS]");
             return 2;
         }
         const entry = { name };
@@ -206,7 +211,7 @@ async function setup(argv, config, path, exec, out) {
                 continue;
             if (key === "vmid" || key === "cores" || key === "memGb")
                 entry[key] = Number(value);
-            else if (key === "host" || key === "ip" || key === "user" || key === "omo" || key === "srcDir")
+            else if (key === "host" || key === "ip" || key === "user" || key === "omo" || key === "srcDir" || key === "computeVia")
                 entry[key] = value;
         }
         const runners = config.runners.filter((r) => r.name !== name).concat(entry);
@@ -232,6 +237,13 @@ async function setup(argv, config, path, exec, out) {
         const { runnerCheck } = await runnerPolicy();
         let failures = 0;
         for (const runner of config.runners) {
+            if (runner.computeVia) {
+                const status = await probeRunner(runner, exec, Date.now, undefined, path);
+                if (!status.up)
+                    failures++;
+                out(`${runner.name}: ${status.up ? `${status.hostname} | compute only via ${runner.computeVia}` : status.error}`);
+                continue;
+            }
             const result = await ssh(runner, `hostname; export PATH=$HOME/.bun/bin:$PATH; omo=${quoteRemotePath(remoteOmo(runner))}
 "$omo" --version 2>/dev/null || echo "omo missing"
 bun --version 2>/dev/null || echo "bun missing"

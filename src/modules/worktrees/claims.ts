@@ -2,6 +2,7 @@ import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { inHerdrCore } from "../../shared/herdr-core.ts";
+import { slashPath } from "../../shared/paths.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { defaultGit, type GitRunner, type HerdrCall } from "./core.ts";
 
@@ -94,14 +95,14 @@ export class ClaimBoard {
 	}
 
 	overlaps(owner: Owner, file: string, checkout: Checkout, now: number): Overlap[] {
-		const path = relative(checkout.root, file);
+		const path = slashPath(relative(checkout.root, file));
 		return this.others(owner).flatMap(({ files, ...other }) => files
 			.filter((item) => item.repository === checkout.repository && item.path === path && now - item.at < (item.pending ? PENDING_MS : CLAIM_MS))
 			.map((item) => ({ owner: other, path, branch: item.branch, sameCheckout: item.root === checkout.root, at: item.at })));
 	}
 
 	private update(owner: Owner, file: string, checkout: Checkout, next: (mine: ClaimedFile | undefined, path: string) => ClaimedFile | undefined): void {
-		const path = relative(checkout.root, file);
+		const path = slashPath(relative(checkout.root, file));
 		const files = readJson<Partial<Claims>>(this.path(owner), {}).files ?? [];
 		const own = (item: ClaimedFile): boolean => item.root === checkout.root && item.path === path;
 		const claimed = next(files.find(own), path);

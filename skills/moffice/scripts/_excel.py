@@ -8,7 +8,8 @@ import math
 import re
 from pathlib import Path
 
-from ._office import OfficeError, decode, destination, existing, guard, run, text
+from ._host import run
+from ._office import OfficeError, decode, destination, existing, guard, text
 
 
 def _values(raw: str) -> list[list[str | int | float | bool | None]]:
@@ -91,7 +92,13 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             set ownedDoc to missing value
             set answerText to "written"
 """
-        run("Excel", body, str(file), args.sheet)
+        run(
+            "Excel", body, str(file), args.sheet,
+            com={
+                "action": "write", "file": str(file), "create": not file.exists(),
+                "sheet": args.sheet, "row": row, "column": column, "values": values,
+            },
+        )
         return {"status": "written", "file": str(file), "sheet": args.sheet, "range": args.range}
     if action == "new":
         # `save workbook as` renames the open workbook, so the pre-save reference no longer resolves.
@@ -102,7 +109,7 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             set ownedDoc to missing value
             set answerText to "created"
 """
-        run("Excel", body, str(file))
+        run("Excel", body, str(file), com={"action": "new", "file": str(file)})
         return {"status": "created", "file": str(file)}
     body = _open(file)
     if action == "sheets":
@@ -113,7 +120,8 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             set AppleScript's text item delimiters to linefeed
             set answerText to sheetNames as text
 """
-        output = run("Excel", body + "            close ownedDoc saving no\n            set ownedDoc to missing value\n", str(file))
+        body += "            close ownedDoc saving no\n            set ownedDoc to missing value\n"
+        output = run("Excel", body, str(file), com={"action": "sheets", "file": str(file)})
         sheets = [decode(item) for item in output]
         return {"sheets": sheets, "count": len(sheets)}
     if action == "read":
@@ -156,7 +164,8 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             close ownedDoc saving no
             set ownedDoc to missing value
 """
-        sheet_line, *lines = run("Excel", body, str(file))
+        area = args.range.upper() if args.range else None
+        sheet_line, *lines = run("Excel", body, str(file), com={"action": "read", "file": str(file), "sheet": args.sheet, "range": area})
         rows = []
         for line in lines:
             row_values = []
@@ -177,5 +186,5 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             set ownedDoc to missing value
             set answerText to "exported"
 """
-    run("Excel", body, str(file), str(out))
+    run("Excel", body, str(file), str(out), com={"action": "export-pdf", "file": str(file), "out": str(out)})
     return {"status": "exported", "file": str(out)}

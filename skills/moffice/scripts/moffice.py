@@ -4,16 +4,14 @@
 # dependencies = []
 # ///
 # How to run: python3 skills/moffice/scripts/moffice.py apps --json
-"""Drive installed Microsoft Office apps using their AppleScript dictionaries."""
+"""Drive installed Microsoft Office apps on macOS or Windows."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import plistlib
 import sys
 from pathlib import Path
-from typing import TypedDict
 
 if not __package__:
     sys.dont_write_bytecode = True
@@ -21,27 +19,10 @@ if not __package__:
     __package__ = Path(__file__).resolve().parent.name
 
 from ._excel import excel
+from ._host import host, utf8_output
 from ._office import OfficeError, staged
 from ._powerpoint import powerpoint
 from ._word import word
-
-
-class AppInfo(TypedDict):
-    installed: bool
-    version: str | None
-
-
-def apps() -> dict[str, AppInfo]:
-    result: dict[str, AppInfo] = {}
-    for name in ("Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Teams", "OneDrive"):
-        bundle = Path(f"/Applications/Microsoft {name}.app/Contents/Info.plist")
-        version: str | None = None
-        if bundle.is_file():
-            with bundle.open("rb") as stream:
-                plist = plistlib.load(stream)
-            version = plist.get("CFBundleShortVersionString")
-        result[name] = {"installed": bundle.is_file(), "version": version}
-    return result
 
 
 def parser() -> argparse.ArgumentParser:
@@ -97,16 +78,17 @@ def main(argv: list[str] | None = None) -> int:
     json_output = "--json" in arguments
     arguments = [arg for arg in arguments if arg != "--json"]
     options = parser().parse_args(arguments)
-    if sys.platform != "darwin" or not Path("/usr/bin/osascript").exists():
-        print("error: macOS and /usr/bin/osascript are required", file=sys.stderr)
+    machine = host()
+    if machine is None:
+        print("error: Microsoft Office runs only on macOS and Windows; this system has neither", file=sys.stderr)
         return 2
-    if options.app != "apps" and not apps()[options.app.capitalize() if options.app != "powerpoint" else "PowerPoint"]["installed"]:
+    if options.app != "apps" and not machine.apps()[options.app.capitalize() if options.app != "powerpoint" else "PowerPoint"]["installed"]:
         print(f"error: Microsoft {options.app} is not installed", file=sys.stderr)
         return 2
     try:
-        with staged(options) as mapping:
+        with staged(options, machine) as mapping:
             if options.app == "apps":
-                result = {"apps": apps()}
+                result = {"apps": machine.apps()}
             elif options.app == "excel":
                 result = excel(options)
             elif options.app == "word":
@@ -118,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
     except OfficeError as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False))
         return 1
+    except machine.FILE_ERRORS as error:
+        print(json.dumps({"error": f"cannot read or replace the file: {error}"}, ensure_ascii=False))
+        return 1
     if json_output:
         print(json.dumps(result, ensure_ascii=False))
     else:
@@ -127,4 +112,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    utf8_output()
     raise SystemExit(main())

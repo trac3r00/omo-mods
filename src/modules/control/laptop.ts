@@ -20,6 +20,27 @@ export function parsePmset(output: string): PowerState | undefined {
 	return { onBattery: source === "Battery Power", ...(percent === undefined ? {} : { percent: Number(percent) }) };
 }
 
+/** `/sys/class/power_supply` as one record per supply; a mouse or headset battery is not the computer's. */
+export function parsePowerSupplies(supplies: readonly Readonly<Record<string, string>>[]): PowerState | undefined {
+	const batteries = supplies.filter((supply) => supply.type === "Battery" && supply.scope !== "Device");
+	if (!batteries.length) return undefined;
+	const pluggedIn = supplies.some((supply) => supply.type !== "Battery" && supply.online === "1");
+	const levels = batteries.map((battery) => Number(battery.capacity)).filter(Number.isFinite);
+	return {
+		onBattery: !pluggedIn && batteries.some((battery) => battery.status === "Discharging"),
+		...(levels.length ? { percent: Math.round(levels.reduce((sum, level) => sum + level, 0) / levels.length) } : {}),
+	};
+}
+
+/** `PowerLineStatus BatteryChargeStatus BatteryLifePercent` from Windows; 128 means no battery and 255 an unknown one. */
+export function parseWindowsPower(output: string): PowerState | undefined {
+	const [line, charge, life] = output.trim().split(/\s+/);
+	const status = Number(charge);
+	if (!line || !Number.isInteger(status) || status === 255 || (status & 128) !== 0) return undefined;
+	const level = Number(life?.replace(",", "."));
+	return { onBattery: line === "Offline", ...(level >= 0 && level <= 1 ? { percent: Math.round(level * 100) } : {}) };
+}
+
 export class LaptopWatch {
 	private lastTick: number;
 	private wokeAt: number | undefined;

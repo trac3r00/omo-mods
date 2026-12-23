@@ -1,23 +1,16 @@
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { commandOnPath } from "../../shared/paths.js";
 export const PROVIDER_ID = "omo";
 export function asideAccountDir(account = 0) {
     return join(process.env.ASIDE_HOME ?? join(homedir(), ".aside"), "u", String(account));
 }
 export function asideBin() {
-    const candidates = [process.env.ASIDE_BIN, join(homedir(), ".local", "bin", "aside")].filter((c) => !!c);
-    const found = candidates.find((c) => existsSync(c));
-    if (found)
-        return found;
-    try {
-        return execFileSync("which", ["aside"], { encoding: "utf8" }).trim() || undefined;
-    }
-    catch {
-        return undefined;
-    }
+    const candidates = [process.env.ASIDE_BIN, join(homedir(), ".local", "bin", process.platform === "win32" ? "aside.exe" : "aside")].filter((c) => !!c);
+    return candidates.find((c) => existsSync(c)) ?? commandOnPath("aside");
 }
 /**
  * Aside sees the session's real model id under the "omo" provider: Aside keys its capability
@@ -52,11 +45,14 @@ export class AsideRepl {
     constructor(bin) {
         this.child = spawn(bin, ["mcp"], { stdio: ["pipe", "pipe", "ignore"] });
         this.child.stdout?.setEncoding("utf8").on("data", (chunk) => this.read(chunk));
-        this.child.on("exit", (code) => {
+        const end = (reason) => {
             for (const call of this.pending.values())
-                call.reject(new Error(`aside mcp exited (${code})`));
+                call.reject(new Error(reason));
             this.pending.clear();
-        });
+        };
+        this.child.on("exit", (code) => end(`aside mcp exited (${code})`));
+        this.child.on("error", (error) => end(`aside mcp did not start: ${error.message}`));
+        this.child.stdin?.on("error", (error) => end(`aside mcp closed its input: ${error.message}`));
     }
     static async open(bin = asideBin()) {
         if (!bin)
@@ -164,6 +160,11 @@ export async function asideMcpServer(repl, name) {
     const printed = await repl.run(`console.log(JSON.stringify(aside.settings.get('mcp')?.servers?.[${JSON.stringify(name)}] ?? null))`, "Checking Aside's MCP servers");
     return JSON.parse(printed.trim().split("\n").at(-1) ?? "null");
 }
+const START_ASIDE = "Get-StartApps -Name Aside | Select-Object -First 1 | ForEach-Object { Start-Process \"shell:AppsFolder\\$($_.AppID)\" }";
+/** Aside runs on macOS and Windows. */
 export function bringAsideForward() {
-    execFile("open", ["-a", "Aside"], () => undefined);
+    if (process.platform === "win32")
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", START_ASIDE], { windowsHide: true }, () => undefined);
+    else if (process.platform === "darwin")
+        execFile("open", ["-a", "Aside"], () => undefined);
 }

@@ -10,13 +10,15 @@ import { rosterRunners } from "../src/modules/dashboard/roster.ts";
 import { applyRunnerRequest, canPullRunner, parseRunnerRequest } from "../src/modules/dashboard/runner-requests.ts";
 import { handlePanelRequest, PanelRequests } from "../src/modules/dashboard/requests.ts";
 import { readJson } from "../src/shared/data.ts";
+import { posixShell } from "../src/shared/shell.ts";
 import { parseProbe, PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
 import { openSpace, trackedRemoteCommand } from "../src/modules/runner/launch.ts";
 import * as fs from "node:fs";
+import { posixTest, typedCommand } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-test("OmO on a runner finds the handoff its launcher shell recorded, up its process tree", async () => {
+posixTest("OmO on a runner finds the handoff its launcher shell recorded, up its process tree", async () => {
 	const home = mkdtempSync(join(tmpdir(), "runner-home-"));
 	roots.push(home);
 	const dir = join(home, ".omo", "agent", "runner-handoffs");
@@ -99,7 +101,7 @@ test("runner open focuses its recorded live view and message submits exactly onc
 		if (args[0] === "pane" && args[1] === "list") return JSON.stringify({ result: { panes: [{ pane_id: "terminal" }] } });
 		if (args[0] === "workspace" && args[1] === "focus") { focused = args[2] ?? ""; return "{}"; }
 		if (args[0] === "pane" && args[1] === "wait-output") return "{}";
-		if (args[0] === "pane" && args[1] === "run") { submitted.push(args[3] ?? ""); return "{}"; }
+		if (args[0] === "pane" && args[1] === "run") { submitted.push(typedCommand(args[3] ?? "")); return "{}"; }
 		throw new Error(`Unexpected Herdr action: ${args.join(" ")}`);
 	};
 	const deps = { dataDir: f.dataDir, cwd: "/local/repo", run };
@@ -116,7 +118,7 @@ test("runner resume opens an unattached idle session with the existing runner at
 	const run = async (args: string[]) => {
 		if (args[1] === "list") return JSON.stringify({ result: { panes: [] } });
 		if (args[0] === "workspace" && args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: "new", workspace_id: "new-space" } } });
-		if (args[0] === "pane" && args[1] === "run") { attached = args[3] ?? ""; return "{}"; }
+		if (args[0] === "pane" && args[1] === "run") { attached = typedCommand(args[3] ?? ""); return "{}"; }
 		throw new Error(`Unexpected Herdr action: ${args.join(" ")}`);
 	};
 	await applyRunnerRequest(parseRunnerRequest({ id: "r:s", op: "resume" }), { dataDir: f.dataDir, cwd: "/local/repo", run });
@@ -225,7 +227,7 @@ test("log refresh updates the cache and retry starts the same remote session rat
 	const run = async (args: string[]) => {
 		if (args[1] === "list") return JSON.stringify({ result: { panes: [{ pane_id: "terminal" }] } });
 		if (args[0] === "workspace" && args[1] === "create") { creates++; return JSON.stringify({ result: { root_pane: { pane_id: "retry", workspace_id: "retry-space" } } }); }
-		if (args[0] === "pane" && args[1] === "run") { launched = args[3] ?? ""; return "{}"; }
+		if (args[0] === "pane" && args[1] === "run") { launched = typedCommand(args[3] ?? ""); return "{}"; }
 		throw new Error(`Unexpected Herdr action ${args.join(" ")}`);
 	};
 	const exec = async () => ({ code: 0, stdout: JSON.stringify({ sessions: [{ ...f.session, live: false, logTail: "failure detail" }] }), stderr: "" });
@@ -242,7 +244,7 @@ test("log refresh updates the cache and retry starts the same remote session rat
 
 test.each([0, 7])("runner launch wrapper atomically records the real process exit %i", async (code) => {
 	const f = fixture();
-	const child = Bun.spawn(["sh", "-c", trackedRemoteCommand(`exit ${code}`, "fixture", "/repo", "s")], {
+	const child = Bun.spawn([posixShell("sh"), "-c", trackedRemoteCommand(`exit ${code}`, "fixture", "/repo", "s")], {
 		env: { ...process.env, HOME: f.dataDir }, stdout: "ignore", stderr: "pipe",
 	});
 	try {
@@ -255,7 +257,7 @@ test.each([0, 7])("runner launch wrapper atomically records the real process exi
 	}
 });
 
-test("runner launch scopes umask 077 so new handoff and RPC directories stay private from a permissive shell", async () => {
+posixTest("runner launch scopes umask 077 so new handoff and RPC directories stay private from a permissive shell", async () => {
 	const home = mkdtempSync(join(tmpdir(), "runner-mask-"));
 	roots.push(home);
 	const agent = join(home, ".omo", "agent");
@@ -279,7 +281,7 @@ test("untracked runner spaces scope umask 077 to the remote shell command", asyn
 	let launched = "";
 	const run = async (args: string[]) => {
 		if (args[0] === "workspace" && args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: "new", workspace_id: "space" } } });
-		if (args[0] === "pane" && args[1] === "run") { launched = args[3] ?? ""; return "{}"; }
+		if (args[0] === "pane" && args[1] === "run") { launched = typedCommand(args[3] ?? ""); return "{}"; }
 		throw new Error(`Unexpected Herdr action ${args.join(" ")}`);
 	};
 	await openSpace({ runner: { name: "r" }, cwd: "/repo", label: "r: repo", remote: "cd /repo && exec omo --session s", run });

@@ -7,6 +7,9 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+const windows = process.platform === "win32";
+const SSH = windows ? join(process.env.SystemRoot || "C:\\Windows", "System32", "OpenSSH", "ssh.exe") : "/usr/bin/ssh";
+
 class AliasError extends Error {}
 
 /** @param {unknown} value */
@@ -43,7 +46,7 @@ function checkConfig(bytes, alias) {
 
 /** @param {string} path @param {string} alias @param {Destination} target */
 function verify(path, alias, target) {
-  const result = spawnSync("/usr/bin/ssh", [
+  const result = spawnSync(SSH, [
     "-G", "-F", path, "-o", "CanonicalizeHostname=no", "--", alias,
   ], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] });
   if (result.status !== 0) throw new AliasError("Cannot validate proposed SSH config");
@@ -56,10 +59,13 @@ function verify(path, alias, target) {
   }
 }
 
-/** @param {string} path @param {boolean} directory */
+/**
+ * Windows has no owner id or mode bits here; the profile folder's access list keeps other users out.
+ * @param {string} path @param {boolean} directory
+ */
 function ordinary(path, directory) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat && (stat.uid !== process.getuid?.() || (stat.mode & 0o022)
+  if (stat && ((!windows && (stat.uid !== process.getuid?.() || (stat.mode & 0o022)))
       || (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1))) {
     throw new AliasError("Unsafe SSH path or permissions");
   }
@@ -86,10 +92,11 @@ export function saveAlias(configPath, alias, destination) {
   if (!ordinary(dir, true)) mkdirSync(dir, { mode: 0o700 });
 
   const proposal = join(dir, ".omo-alias.lock");
-  const lock = openSync(proposal, "wx", 0o600);
+  /** @type {number | null} */
+  let lock = openSync(proposal, "wx", 0o600);
   try {
     const before = ordinary(configPath, false);
-    const fd = before ? openSync(configPath, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW) : null;
+    const fd = before ? openSync(configPath, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0)) : null;
     try {
       const original = fd === null ? Buffer.alloc(0) : readFileSync(fd);
       checkConfig(original, alias);
@@ -97,6 +104,9 @@ export function saveAlias(configPath, alias, destination) {
       const addition = `${separator}Host ${alias}\n  HostName ${host}\n  User ${user}\n  Port ${port}\n`;
       writeFileSync(lock, original);
       writeFileSync(lock, addition);
+      // Windows ssh.exe cannot read a file that is still open for writing. slop-ok: vendor behavior
+      closeSync(lock);
+      lock = null;
       verify(proposal, alias, { host, user, port });
       if (fd === null) {
         writeFileSync(configPath, addition, { flag: "wx", mode: 0o600 });
@@ -114,7 +124,7 @@ export function saveAlias(configPath, alias, destination) {
       if (fd !== null) closeSync(fd);
     }
   } finally {
-    closeSync(lock);
+    if (lock !== null) closeSync(lock);
     unlinkSync(proposal);
   }
 }

@@ -20,7 +20,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { patchTargets } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
-import { extensionPackageRoot } from "../../shared/paths.js";
+import { extensionPackageRoot, slashPath } from "../../shared/paths.js";
 const EDIT_TOOLS = new Set(["edit", "write"]);
 const MAX_BYTES = 1_000_000;
 const CUSTOM_TYPE = "omo-mods.slop";
@@ -81,7 +81,7 @@ export class SlopGate {
             return { findings: [], problem: `${join(relative(cwd, root) || ".", this.core.CONFIG_FILE)} cannot be used: ${error.message}` };
         }
         const added = this.core.addedLines(baseline, now);
-        const path = relative(root, file);
+        const path = slashPath(relative(root, file));
         return {
             findings: this.core.findings(path, added, project).filter((f) => !f.accepted),
             advisories: phase === "edit" ? this.core.advisories(path, added, project) : [],

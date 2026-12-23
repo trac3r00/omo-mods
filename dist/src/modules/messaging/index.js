@@ -4,7 +4,8 @@ import { apiCommand } from "./api-command.js";
 import { Desktop } from "./ax/client.js";
 import { DiscordClient } from "./discord/client.js";
 import { credentialScope, Drafts } from "./drafts.js";
-import { Keychain, parseToken } from "./keychain.js";
+import { openInBrowser } from "../../shared/open.js";
+import { parseToken, tokenStore } from "./keychain.js";
 import { parseOptions } from "./options.js";
 import { runProcess } from "./process.js";
 import { SlackClient } from "./slack/client.js";
@@ -26,9 +27,11 @@ async function stdin() {
 function runtime() {
     const dataDir = extensionDataDir(resolveAgentDir());
     return {
-        dataDir, keychain: new Keychain(), desktop: new Desktop(dataDir), input: stdin,
+        dataDir, keychain: tokenStore(dataDir), desktop: new Desktop(dataDir), input: stdin,
         output: (value) => process.stdout.write(`${value}\n`),
         openURL: async (url) => {
+            if (process.platform !== "darwin")
+                return openInBrowser(url);
             const result = await runProcess({ command: "/usr/bin/open", args: [url] });
             if (result.code !== 0)
                 throw new MessagingError("open", "Slack desktop could not open that deep link.");
@@ -63,7 +66,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
         const command = options.command;
         switch (command.kind) {
             case "help":
-                emit({ usage: `omo-mods ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored only in macOS Keychain.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
+                emit({ usage: `omo-mods ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored in macOS Keychain, encrypted for your account on Windows, or in the desktop keyring (else a private file) on Linux.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
                 return 0;
             case "login": {
                 secret = parseToken(service, await io.input());
@@ -74,8 +77,8 @@ export async function messagingCommand(service, argv, io = runtime()) {
                     case "slack": break;
                     default: return unreachable(service);
                 }
-                await io.keychain.set(service, secret);
-                emit({ status: "logged_in", path: "api", note: "Stored in macOS Keychain. API access remains limited to token scopes and channel permissions." }, options.json);
+                const kept = await io.keychain.set(service, secret);
+                emit({ status: "logged_in", path: "api", note: `Stored in ${kept}. API access remains limited to token scopes and channel permissions.` }, options.json);
                 return 0;
             }
             case "logout":
@@ -84,7 +87,7 @@ export async function messagingCommand(service, argv, io = runtime()) {
                 return 0;
             case "status":
                 secret = await io.keychain.get(service);
-                emit(secret === undefined ? io.desktop.status(service) : { path: "api", configured: true, note: "Token is in Keychain; status does not contact the API or validate scopes." }, options.json);
+                emit(secret === undefined ? io.desktop.status(service) : { path: "api", configured: true, note: "A token is stored; status does not contact the API or validate scopes." }, options.json);
                 return 0;
             case "open":
                 if (!command.chat) {

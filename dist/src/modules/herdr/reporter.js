@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isRecord } from "../../shared/data.js";
 export const REPORTER_SOURCE = "omo-mods";
 export const REPORTER_AGENT = "pi";
@@ -101,7 +101,7 @@ export function countRunningChildren(taskDirs, sessionId) {
     }
     if (childRecords.size > listed.size)
         for (const path of childRecords.keys())
-            if (!listed.has(path) && taskDirs.some((dir) => path.startsWith(`${dir}/`)))
+            if (!listed.has(path) && taskDirs.includes(dirname(path)))
                 childRecords.delete(path);
     return count;
 }

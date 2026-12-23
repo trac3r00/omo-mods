@@ -68,16 +68,18 @@ async function missingFrom(path: string, needles: readonly string[]): Promise<Se
 	return missing;
 }
 
+const omoBinary = (omo: Pick<StandaloneOmo, "root">): string => join(omo.root, process.platform === "win32" ? "omo.exe" : "omo");
+
 /** The contract items a compiled OmO can be checked for, by the names left in its binary. */
 export async function probeStandalone(omo: Pick<StandaloneOmo, "root">): Promise<ContractResult[]> {
-	const missing = await missingFrom(join(omo.root, "omo"), CHECKS.map(({ needle }) => needle));
+	const missing = await missingFrom(omoBinary(omo), CHECKS.map(({ needle }) => needle));
 	return CHECKS.map(({ item, needle }) => ({ ...item, ok: !missing.has(needle), detail: missing.has(needle) ? `${needle} is not in the omo binary` : "present" }));
 }
 
 /** probeStandalone, read once per installed binary and kept in `dataDir`. */
 export async function standaloneContract(omo: StandaloneOmo, dataDir: string): Promise<ContractResult[]> {
 	const path = join(dataDir, "guard-standalone.json");
-	const { size, mtimeMs } = await stat(join(omo.root, "omo"));
+	const { size, mtimeMs } = await stat(omoBinary(omo));
 	const stamp = JSON.stringify([omo.version, size, mtimeMs, CHECKS.map(({ needle }) => needle)]);
 	const saved = readJson<unknown>(path, undefined);
 	if (isRecord(saved) && saved.stamp === stamp && Array.isArray(saved.missing)) {
@@ -97,9 +99,11 @@ export async function standaloneVersions(omo: StandaloneOmo, failing: boolean): 
 /** The engine build inside a standalone OmO, which only the binary itself says; undefined when it cannot run or names none. */
 export async function standaloneEngineVersion(omo: Pick<StandaloneOmo, "command">): Promise<string | undefined> {
 	const { BUN_BE_BUN: _asBun, ...env } = process.env;
-	const answer = await run(omo.command, ["--version"], { timeout: 15_000, env }).then(({ stdout }) => stdout, (error: unknown) => {
+	try {
+		const { stdout } = await run(omo.command, ["--version"], { timeout: 15_000, env });
+		return /\bsenpi (\d[\w.-]*)/.exec(stdout)?.[1];
+	} catch (error) {
 		health.recordError("standalone OmO version", error);
-		return "";
-	});
-	return /\bsenpi (\d[\w.-]*)/.exec(answer)?.[1];
+		return undefined;
+	}
 }

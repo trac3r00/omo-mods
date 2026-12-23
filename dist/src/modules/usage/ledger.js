@@ -28,7 +28,7 @@ export function cacheHitRate(aggregate) {
 function listJsonl(dir, out = []) {
     let entries;
     try {
-        entries = readdirSync(dir, { withFileTypes: true });
+        entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
     }
     catch {
         return out;

@@ -29,7 +29,6 @@ const PROVIDERS = {
   "opencode-go": "OpenCode Go",
   cursor: "Cursor",
   cpa: "CLIProxyAPI",
-  opengateway: "OpenGateway",
   openrouter: "OpenRouter",
   xai: "xAI",
 };
@@ -170,7 +169,7 @@ export default class OmoQuota extends View {
         if (this.identityPath?.id === sessionId && this.identityPath.on === on) return readIdentity(this.identityPath.path);
         if (on || typeof window !== "function" || window()?.platform !== "windows") {
           try {
-            const result = await exec("sh", ["-c", 'hash=$(printf %s "$1" | shasum -a 256); hash=${hash%% *}; cat "$2/usage/session-$hash.json"', "sh", sessionId, root], { on });
+            const result = await exec("sh", ["-c", 'hash=$(printf %s "$1" | { shasum -a 256 2>/dev/null || printf %s "$1" | sha256sum; }); hash=${hash%% *}; cat "$2/usage/session-$hash.json"', "sh", sessionId, root], { on });
             return result.code === 0 ? parseJsonSafe(result.stdout) : null;
           } catch (error) {
             if (!on || !/cannot start sh\b|spawn sh ENOENT/i.test(String(error))) throw error;

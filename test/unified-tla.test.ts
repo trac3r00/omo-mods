@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { loadPlan, MANIFEST, selectedModels } from "../src/modules/intelligence/formal.ts";
 import { verify } from "../src/modules/intelligence/unified-tla.ts";
 import { useTempDir } from "./tmp.ts";
+import { posixTest } from "./platform.ts";
 
 const temp = useTempDir("unified-tla-");
-test("trace conformance never impersonates a bounded proof or accepts contradictory exits", async () => {
+posixTest("trace conformance never impersonates a bounded proof or accepts contradictory exits", async () => {
 	const { root, plan } = fixture({ "events.agent.json": ["job.ts"] });
 	writeFileSync(join(root, "events.agent.json"), "[]");
 	const binary = join(root, "probe");
@@ -82,7 +83,7 @@ test("stale input or lost trust suppresses partial success and stops later engin
 	expect(calls).toBe(1);
 });
 
-test("CLI passes a violation to one opt-in replay and a green replay never erases it", async () => {
+posixTest("CLI passes a violation to one opt-in replay and a green replay never erases it", async () => {
 	const replay = "order.test.ts";
 	const { root } = fixture({
 		"a.tla.ts": { sources: ["src.ts"], replay },

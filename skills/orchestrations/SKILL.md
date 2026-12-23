@@ -1,7 +1,7 @@
 ---
 name: orchestrations
 description: "Plan jobs for child OmO sessions and runners. Use for $orchestrations <task> or runner dispatch, collection, setup. Not for supervising while away (watcher)."
-version: 1.1.1
+version: 1.1.2
 license: MIT
 ---
 
@@ -114,6 +114,18 @@ A job stays here when it needs anything local: an app or browser on this
 machine, files outside the repository, private context, or skills and MCPs
 (runners have none). One job per runner per wave; pass used runners to
 `--exclude` and run `place` again for the next job.
+
+### Heavy commands (no AI)
+
+Builds, full test suites and local CI go to available compute first:
+
+```bash
+node <skill-dir>/scripts/compute.mjs run [--input <relative-file> ...] -- <command> [args...]
+```
+
+This runs one command, not a job: `place` and `launch` never use `computeVia`
+runners. See [compute runners](references/runners.md#compute-runners) for what
+is eligible and when to fall back.
 
 ### On this computer
 

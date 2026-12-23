@@ -26,6 +26,7 @@ Test seams (same code path, no mocks):
 | --- | --- |
 | `WATCHER_SESSIONS_ROOT` | `<agent dir>/sessions` |
 | `WATCHER_PS_FIXTURE` | `ps` rows (`pid ppid etimes command`) |
+| `WATCHER_CIM_FIXTURE` | Windows `Win32_Process` JSON, chosen by program name as on Windows |
 | `WATCHER_CWD_FIXTURE` | `{pid: cwd}` from `lsof` or `/proc` |
 | `WATCHER_HERDR_JSON` | `herdr agent list` output |
 | `WATCHER_RUNNERS_JSON` | `omo-mods runner status --json` output |
@@ -72,6 +73,10 @@ Working directory resolution:
 
 - macOS: `lsof -a -p <pids> -d cwd -Fn`, reading `p<n>` then `n<path>`.
 - Linux: `readlink /proc/<pid>/cwd`.
+- Windows: processes come from one `Win32_Process` query and count only when the
+  program is `omo.exe`, or `node.exe`/`bun.exe` running an OmO script. The working
+  directory is read from the process itself, so it needs 64-bit Python and a
+  process of the same user. Run the scanner with `python`.
 
 A live process with no readable transcript becomes `unknown` with a synthetic
 `pid-<n>` id. Do not kill it to make the list clean.

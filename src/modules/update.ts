@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { posixShell } from "../shared/shell.ts";
 
 export interface UpdateDeps {
 	root: string;
@@ -43,7 +44,7 @@ const run = promisify(execFile);
 export async function gitUpdateCheckout(root: string, execute: (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; stderr: string }> = run): Promise<{ code: number; output: string }> {
 	let output = "";
 	try {
-		const result = await execute("bash", ["-c",
+		const result = await execute(posixShell("bash"), ["-c",
 			'headers=(); if command -v gh >/dev/null 2>&1 && token=$(gh auth token 2>/dev/null); then headers=(-H "Authorization: Bearer $token"); fi; installer=$(curl -fsSL --connect-timeout 15 --max-time 120 "${headers[@]}" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh) && bash -c "$installer" -- --dir "$1"',
 			"omo-mods-update", root,
 		], { timeout: 300_000 });

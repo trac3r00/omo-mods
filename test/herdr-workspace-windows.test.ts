@@ -113,23 +113,29 @@ test("terminal clicks follow the live Files switch without reopening a disabled 
 	expect(actions).toEqual(["omo.files.open", "layout.select", "layout.show"]);
 });
 
-test.each([false, true])("web links open locally with Windows Explorer regardless of Files (%s)", async panel_files => {
+test.each([false, true])("web links open with the Windows default browser regardless of Files (%s)", async panel_files => {
 	const calls: unknown[] = [];
 	const { handleLink } = await load("files/link", {
 		window: windows, layoutOptions: () => ({ panel_files }), exec: async (...args: unknown[]) => { calls.push(args); return ok(); },
 	});
 	const url = "https://example.test/?a=1&b=2";
 	expect(await handleLink({ link: { kind: "url", url }, source: { machine: "remote" } })).toBe("handled");
-	expect(calls).toEqual([["explorer.exe", [url], { on: null }]]);
+	const [command, args] = calls[0] as [string, string[]];
+	expect([calls.length, command]).toEqual([1, "powershell.exe"]);
+	expect(args.at(-1)).toContain("Start-Process");
+	expect(decodeURIComponent(/UnescapeDataString\('([^']+)'\)/.exec(args.at(-1) ?? "")?.[1] ?? "")).toBe(url);
 });
 
-test("Explorer receives a native UNC path as one argument, never a slash-prefixed option", async () => {
+test("Windows opens a UNC path literally, and never through explorer.exe whose exit code is always 1", async () => {
 	const calls: unknown[] = [];
 	const { openFile } = await load("files/media", {
 		window: windows, exec: async (...args: unknown[]) => { calls.push(args); return ok(); },
 	});
 	await openFile("//server/share/A B/a.txt", null);
-	expect(calls).toEqual([["explorer.exe", ["\\\\server\\share\\A B\\a.txt"]]]);
+	const [command, args] = calls[0] as [string, string[]];
+	expect([calls.length, command]).toEqual([1, "powershell.exe"]);
+	expect(args.at(-1)).toContain("Invoke-Item -LiteralPath");
+	expect(decodeURIComponent(/UnescapeDataString\('([^']+)'\)/.exec(args.at(-1) ?? "")?.[1] ?? "")).toBe("//server/share/A B/a.txt");
 });
 
 for (const machine of [null, "pc"]) {

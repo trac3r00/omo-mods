@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { coreRunner, inHerdrCore } from "../../shared/herdr-core.js";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { posixShell } from "../../shared/shell.js";
 const run = promisify(execFile);
 export const defaultGit = async (cwd, args) => (await run("git", args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
 export const defaultHerdr = async (args) => (inHerdrCore() ? coreRunner()(args) : (await run(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 30_000 })).stdout);
@@ -130,7 +131,7 @@ export class Worktrees {
         const p = quote(agent.path);
         const base = quote(agent.baseRef);
         const script = `cd ${p} && { git --no-pager log --oneline ${base}..HEAD; echo; git status --short; echo; git diff --stat ${base}; echo; git diff --color=always ${base}; } | less -R; exec "$SHELL" -l`;
-        return ["sh", "-c", script];
+        return [posixShell("sh"), "-c", script];
     }
     async merge(agent) {
         const [mainDirty, agentDirty] = await Promise.all([this.git(agent.repoRoot, ["status", "--porcelain"]), this.git(agent.path, ["status", "--porcelain"])]);

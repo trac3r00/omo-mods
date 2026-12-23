@@ -15,7 +15,7 @@ test("proxy commands require explicit Go selection and reject other providers", 
 	const stateDir = mkdtempSync(join(tmpdir(), "proxy-selection-"));
 	try {
 		expect(await proxyCommand(["status"], { stateDir })).toBe(2);
-		expect(await proxyCommand(["status", "--provider", "opengateway"], { stateDir })).toBe(2);
+		expect(await proxyCommand(["status", "--provider", "openrouter"], { stateDir })).toBe(2);
 		expect(await proxyCommand(["--provider=opencode-go", "status"], { stateDir })).toBe(0);
 	} finally {
 		rmSync(stateDir, { recursive: true, force: true });

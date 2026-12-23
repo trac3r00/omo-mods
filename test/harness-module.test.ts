@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as child from "node:child_process";
 import * as fs from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -10,8 +10,10 @@ import type { Hub } from "../src/hub/hub.ts";
 import { AreaMaps } from "../src/modules/harness/areas.ts";
 import harnessModule, { publishedRefs, publishFolder } from "../src/modules/harness/index.ts";
 import { type CheckResult, harnessCommand, harnessScript, loadHarnessCore, type RunCheck, runCheck } from "../src/shared/harness.ts";
+import { posixTest } from "./platform.ts";
 
 type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
+setDefaultTimeout(30_000);
 const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -192,7 +194,7 @@ test("a repair in the working tree does not clear a branch whose commits still b
 	expect((await push("gh pr create --fill"))?.reason).toContain("src/db.ts:1 no-orm");
 });
 
-test("the publish check runs where no node is installed", async () => {
+posixTest("the publish check runs where no node is installed", async () => {
 	const s = await session({ ".harness.json": CONFIG });
 	s.put("src/db.ts", "prisma.user();\n");
 	s.git("add", "-A");
@@ -250,7 +252,7 @@ test("a direction file that cannot be read holds the push that would publish it"
 	expect(await s.emit("tool_call", publish)).toMatchObject({ block: true });
 });
 
-test("staged rules that Git cannot read are a failed check, not an absent file", async () => {
+posixTest("staged rules that Git cannot read are a failed check, not an absent file", async () => {
 	const s = await session({}, { ".harness.json": CONFIG, "src/db.ts": "prisma.user();\n" }, runCheck);
 	s.git("add", "-A");
 	const shim = join(s.root, ".git", "shim");
@@ -284,15 +286,15 @@ test("the branches a command publishes are read from the command", () => {
 		["git push", ["--committed"]], ["git push -u origin", ["--committed"]], ["git push origin feature", ["--ref", "feature"]],
 		["git push --force-with-lease origin +fix:main other", ["--ref", "fix", "--ref", "other"]], ["git switch feature && git push", ["--ref", "feature"]],
 		["git switch feature && git push -u origin HEAD", ["--ref", "feature"]], ["git checkout feature && git push origin HEAD:feature", ["--ref", "feature"]], ["git push -u origin HEAD", ["--ref", "HEAD"]],
-		["git switch -c fresh && git push -u origin fresh", ["--committed"]], ["git checkout -b fresh && git push -u origin HEAD", ["--ref", "HEAD"]], ["git push --all origin", ["--heads"]], ["gh pr create --head feature --fill", ["--ref", "feature"]], ["gh pr create --fill", ["--committed"]],
+		["git switch -c fresh && git push -u origin fresh", ["--committed"]], ["git checkout -b fresh && git push -u origin HEAD", ["--ref", "HEAD"]], ["git push --all origin", ["--heads"]], ["gh pr create --head feature --fill", ["--ref", "feature"]], ["gh pr create --fill", ["--committed"]], ["gh.exe pr create --head feature", ["--ref", "feature"]], ['git.exe -C "C:\\My Project" push origin feature', ["--ref", "feature"]],
 		['git push origin "$(git branch --show-current)"', ["--committed"]], ["git push origin feature 2>&1 | tail -3", ["--ref", "feature"]], ["git push origin --delete old", []], ["git push origin :old", []],
 	] as const) expect([command, publishedRefs(command)]).toEqual([command, [...args]]);
 });
 
 test("the folder a command publishes from is found through flags and cd, and other Git commands publish nothing", () => {
 	const here = realpathSync(import.meta.dir), up = join(here, "..");
-	for (const command of ["git push", "git --git-dir=.git --work-tree=. push -u origin work", "bun test && gh pr create --fill", "git -c user.name=x push"]) expect(publishFolder(command, here)).toBe(here);
-	for (const command of ["git -C .. push", "cd .. && git push", `cd "${up}" && git push`]) expect(publishFolder(command, here)).toBe(up);
+	for (const command of ["git push", "git --git-dir=.git --work-tree=. push -u origin work", "bun test && gh pr create --fill", "git -c user.name=x push", "git.exe push origin main", "gh.exe pr create --fill"]) expect(publishFolder(command, here)).toBe(here);
+	for (const command of ["git -C .. push", "cd .. && git push", `cd "${up}" && git push`, `git -C "${up}" push origin main`, `git.exe -C '${up}' push`, `git -C "${join(here, "..", "no such dir", "..")}" push`]) expect(publishFolder(command, here)).toBe(up);
 	for (const command of ["git status", "git stash push", "git commit -m 'push later'", "echo git-push", "npm run push"]) expect(publishFolder(command, here)).toBeUndefined();
 });
 

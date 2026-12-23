@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { coreRunner, inHerdrCore } from "../../shared/herdr-core.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
+import { posixShell } from "../../shared/shell.ts";
 
 const run = promisify(execFile);
 
@@ -179,7 +180,7 @@ export class Worktrees {
 		const p = quote(agent.path);
 		const base = quote(agent.baseRef);
 		const script = `cd ${p} && { git --no-pager log --oneline ${base}..HEAD; echo; git status --short; echo; git diff --stat ${base}; echo; git diff --color=always ${base}; } | less -R; exec "$SHELL" -l`;
-		return ["sh", "-c", script];
+		return [posixShell("sh"), "-c", script];
 	}
 
 	async merge(agent: WorktreeAgent): Promise<string> {

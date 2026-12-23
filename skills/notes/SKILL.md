@@ -2,7 +2,7 @@
 name: notes
 description: "Look up cited answers in a Notion workspace or Obsidian vault. Use only for a requested lookup with proven access. Not for note-taking or web pages (browser)."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Notes lookup

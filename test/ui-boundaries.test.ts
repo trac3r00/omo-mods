@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { useTempDir } from "./tmp.ts";
 import { importSetup } from "../src/modules/console/bundle.ts";
@@ -12,6 +12,7 @@ import { configPath, normalize, readRunnerConfig, sshTarget, writeRunnerConfig }
 import { readSpaces, recordSpace, remoteCommand, spaceForSession } from "../src/modules/runner/launch.ts";
 import { parseProbe, rankRunners, type RunnerStatus } from "../src/modules/runner/remote.ts";
 import { consoleBudgetFor, parseAnthropicConsoleBilling, parseAnthropicConsoleKeySuffixes, readConsoleCache, refreshConsoleCache } from "../src/modules/usage/providers/console.ts";
+import { expectMode } from "./platform.ts";
 
 const box = useTempDir("ui-boundaries-", { real: true });
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7XcAAAAASUVORK5CYII=";
@@ -122,11 +123,11 @@ test("image saves preserve earlier runs, reserve private files, and refuse symli
 	expect(first[0]).not.toBe(second[0]);
 	for (const path of [...first, ...second]) {
 		expect(readFileSync(path)).toEqual(Buffer.from(PNG, "base64"));
-		expect(statSync(path).mode & 0o777).toBe(0o600);
+		expectMode(path, 0o600);
 	}
 	const escape = box();
 	const outside = box();
-	symlinkSync(outside, join(escape, ".omo"));
+	symlinkSync(outside, join(escape, ".omo"), "junction");
 	await expect(saveImages(escape, "escape", files, new AbortController().signal)).rejects.toThrow();
 	expect(readdirSync(outside)).toEqual([]);
 });
@@ -195,7 +196,7 @@ test("directory setup import previews without writes and preserves existing cred
 	expect(existsSync(home)).toBe(false);
 	expect((await importSetup(bundle, options)).applied).toBe(true);
 	expect(JSON.parse(readFileSync(join(agentDir, "auth.json"), "utf8"))).toEqual({ existing: { key: "keep" }, new: { key: "new-key" } });
-	expect(statSync(join(agentDir, "auth.json")).mode & 0o777).toBe(0o600);
+	expectMode(join(agentDir, "auth.json"), 0o600);
 });
 
 const BILLING = "Example Org\nBilling\nCredit balance\n$0.00\n$200.00 promotional credit available\nSpend limits\n$0.00 spent\n0% used\nMonthly spend limit\n$200";
@@ -217,7 +218,7 @@ test("runner config rejects invalid or duplicate names and persists private norm
 	const config = normalize({ provider: "ssh", runners: [{ name: "r1", ip: "10.0.0.5", user: "u" }], heavy: { minMinutes: 5 } });
 	writeRunnerConfig(path, config);
 	expect(readRunnerConfig(path)).toEqual(config);
-	expect(statSync(path).mode & 0o777).toBe(0o600);
+	expectMode(path, 0o600);
 	expect(sshTarget(config.runners[0] ?? { name: "missing" })).toBe("u@10.0.0.5");
 	expect(configPath(root, { OMO_RUNNER_CONFIG: "/custom.json" })).toBe("/custom.json");
 	for (const input of [{ provider: "aws" }, { runners: [{ name: "bad name" }] }, { runners: [{ name: "r1" }, { name: "r1" }] }]) expect(() => normalize(input)).toThrow();

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
+const python = process.platform === "win32" ? "python" : "python3";
 const script = fileURLToPath(new URL("../scripts/appshot.py", import.meta.url));
 const cases = process.argv.includes("--receipt")
   ? JSON.parse(readFileSync(new URL("../../../.qa/skill-improvements-20260927/appshot/cases.json", import.meta.url), "utf8")).cases
@@ -22,13 +24,38 @@ const cases = process.argv.includes("--receipt")
   ];
 const baseline = fileURLToPath(new URL("../../../.qa/skill-improvements-20260927/baseline.json", import.meta.url));
 const harness = String.raw`
-import json, os, pathlib, runpy, subprocess, sys
+import json, os, pathlib, runpy, shutil, subprocess, sys
 case = os.environ["APPSHOT_CASE"]
 calls = []
 sameDir = []
 real_exists = pathlib.Path.exists
-pathlib.Path.exists = lambda self: True if str(self) == "/usr/sbin/screencapture" else real_exists(self)
+pathlib.Path.exists = lambda self: self.as_posix() == "/usr/sbin/screencapture" or real_exists(self)
+real_which = shutil.which
+platform = os.environ.get("APPSHOT_PLATFORM", "darwin")
+available = json.loads(os.environ.get("APPSHOT_TOOLS", "[]")) + (["powershell.exe"] if platform == "win32" else [])
+shutil.which = lambda command, *rest, **options: "/usr/bin/osascript" if command == "osascript" else (command if command in available else None)
+for name in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK"):
+    os.environ.pop(name, None)
+os.environ.update(json.loads(os.environ.get("APPSHOT_SESSION", "{}")))
+sys.platform = platform
+data = []
+desktop = [{"id": 11, "app": "notepad", "title": "Draft"}, {"id": 12, "app": "Code", "title": "notepad"}, {"id": 13, "app": "Code", "title": 'x"; Remove-Item C:/ #'}]
+tree = {"nodes": [{"app_id": "foot", "name": "shell", "visible": True, "rect": {"x": 1, "y": 2, "width": 30, "height": 40}, "nodes": []}]}
 def fake_run(argv, **kwargs):
+    env = kwargs.get("env") or {}
+    data.append({name: env[name] for name in ("APPSHOT_WINDOW", "APPSHOT_REGION") if env.get(name)})
+    if argv[0] == "powershell.exe":
+        calls.append(argv)
+        if "ConvertTo-Json" in argv[-1]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(desktop), "")
+        pathlib.Path(env["APPSHOT_OUTPUT"]).write_bytes(b"fixture")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    if argv[0] == "wmctrl":
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "0x01  0 xterm.XTerm host my shell\n0x02 -1 panel.Panel host bar\n", "")
+    if argv[0] == "swaymsg":
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(tree), "")
     calls.append(["<OUT>" if x == os.environ["APPSHOT_OUT"] else ("<TMP>" if "appshot-capture-" in x else x) for x in argv])
     for x in argv:
         if "appshot-capture-" in x:
@@ -69,7 +96,7 @@ except SystemExit as error:
     status = error.code
 else:
     status = 0
-print("__RECEIPT__" + json.dumps({"exit": status, "calls": calls, "sameDir": sameDir}), file=sys.stderr)
+print("__RECEIPT__" + json.dumps({"exit": status, "calls": calls, "sameDir": sameDir, "data": [item for item in data if item]}), file=sys.stderr)
 `;
 
 function runCase(entry, arm = "B") {
@@ -79,7 +106,7 @@ function runCase(entry, arm = "B") {
     const args = entry.argv.map((arg) => arg === "fixture.png" ? out : arg === "DIR" ? root : arg);
     if (entry.id === "stale_output") writeFileSync(out, "old capture");
     if (entry.id === "stale_output" && entry.argv.includes("-")) writeFileSync(join(root, "-"), "old capture");
-    const run = spawnSync("python3", ["-B", "-c", harness], {
+    const run = spawnSync(python, ["-B", "-c", harness], {
       cwd: root,
       encoding: "utf8",
       timeout: 5000,
@@ -91,6 +118,9 @@ function runCase(entry, arm = "B") {
         APPSHOT_ARM: arm,
         APPSHOT_BASELINE: baseline,
         APPSHOT_SCRIPT: script,
+        APPSHOT_PLATFORM: entry.platform ?? "darwin",
+        APPSHOT_TOOLS: JSON.stringify(entry.tools ?? []),
+        APPSHOT_SESSION: JSON.stringify(entry.session ?? {}),
       },
     });
     assert.equal(run.error, undefined, String(run.error));
@@ -107,6 +137,7 @@ function runCase(entry, arm = "B") {
       stderr: run.stderr.slice(0, marker).trim(),
       calls: receipt.calls,
       sameDir: receipt.sameDir,
+      data: receipt.data,
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -241,15 +272,22 @@ if (process.argv.includes("--receipt")) {
     assert.deepEqual(JSON.parse(result.stdout), { windows: [{ app: "!! Demo :: x", info: "1 window(s)" }] });
   });
 
-  test("a symlinked --out stages beside the link itself, not beside its target", () => {
+  test("a symlinked --out stages beside the link itself, not beside its target", (t) => {
     const base = mkdtempSync(join(tmpdir(), "appshot-link-"));
     const other = mkdtempSync(join(tmpdir(), "appshot-target-"));
     try {
       writeFileSync(join(other, "target.png"), "old");
       const link = join(base, "link.png");
-      symlinkSync(join(other, "target.png"), link);
-      const probe = spawnSync("python3", ["-B", "-c", String.raw`
-import json, os, pathlib, runpy, subprocess, sys, tempfile
+      try {
+        symlinkSync(join(other, "target.png"), link);
+      } catch (error) {
+        if (error.code !== "EPERM") throw error;
+        t.skip("this account may not create symlinks");
+        return;
+      }
+      const probe = spawnSync(python, ["-B", "-c", String.raw`
+import json, os, pathlib, runpy, shutil, subprocess, sys, tempfile
+sys.platform = "darwin"
 seen = []
 real_td = tempfile.TemporaryDirectory
 def spy(*args, **kwargs):
@@ -257,7 +295,9 @@ def spy(*args, **kwargs):
     return real_td(*args, **kwargs)
 tempfile.TemporaryDirectory = spy
 real_exists = pathlib.Path.exists
-pathlib.Path.exists = lambda self: True if str(self) == "/usr/sbin/screencapture" else real_exists(self)
+pathlib.Path.exists = lambda self: self.as_posix() == "/usr/sbin/screencapture" or real_exists(self)
+real_which = shutil.which
+shutil.which = lambda command, *rest, **options: "/usr/bin/osascript" if command == "osascript" else real_which(command, *rest, **options)
 def fake_run(argv, **kwargs):
     pathlib.Path(argv[-1]).write_bytes(b"fresh")
     return subprocess.CompletedProcess(argv, 0, "", "")
@@ -280,7 +320,7 @@ print(json.dumps({"code": code, "dirs": seen}))
 
   test("the real enumeration script turns a per-process failure into an E record (native, no app)", { skip: process.platform !== "darwin" }, () => {
     // Capture the exact AppleScript the helper sends, then run its per-process try block with a forced failure.
-    const probe = spawnSync("python3", ["-B", "-c", String.raw`
+    const probe = spawnSync(python, ["-B", "-c", String.raw`
 import json, os, runpy, subprocess, sys
 real = subprocess.run
 captured = []
@@ -290,6 +330,7 @@ def capture(argv, **kwargs):
 subprocess.run = capture
 sys.argv = ["appshot.py", "--list", "--json"]
 import pathlib
+sys.platform = "darwin"
 real_exists = pathlib.Path.exists
 pathlib.Path.exists = lambda self: True if str(self) == "/usr/sbin/screencapture" else real_exists(self)
 try:
@@ -334,4 +375,138 @@ print(json.dumps({"code": result.returncode, "out": result.stdout.strip(), "err"
     assert.doesNotMatch(result.stderr, /app not found/);
     assert.equal(result.calls.some(([cmd]) => cmd === "/usr/sbin/screencapture"), false);
   });
+}
+
+const win = (id, argv) => ({ id, argv, platform: "win32" });
+const x11 = (id, argv, tools) => ({ id, argv, platform: "linux", tools, session: { DISPLAY: ":0" } });
+const shot = ["--out", "fixture.png"];
+
+test("Windows windows are listed per application", () => {
+  const result = runCase(win("win_list", ["--list", "--json"]));
+  assert.equal(result.exit, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { windows: [{ app: "notepad", info: "1 window(s)" }, { app: "Code", info: "2 window(s)" }] });
+});
+
+test("a Windows window is picked by app name before title, and the name never enters script text", () => {
+  const byApp = runCase(win("win_app", ["--app", "Notepad", ...shot]));
+  assert.equal(byApp.exit, 0, byApp.stderr);
+  assert.deepEqual(byApp.data, [{ APPSHOT_WINDOW: "11" }]);
+  assert.equal(byApp.published, "fixture");
+  const hostile = 'x"; Remove-Item C:/ #';
+  const byTitle = runCase(win("win_title", ["--app", hostile, ...shot]));
+  assert.equal(byTitle.exit, 0, byTitle.stderr);
+  assert.deepEqual(byTitle.data, [{ APPSHOT_WINDOW: "13" }]);
+  assert.equal(byTitle.calls.some((argv) => argv.some((part) => part.includes("Remove-Item"))), false);
+});
+
+test("an unknown window fails without capturing", () => {
+  const missing = runCase(win("win_missing", ["--app", "Nothing", ...shot]));
+  assert.equal(missing.exit, 1);
+  assert.equal(missing.published, null);
+  assert.equal(missing.calls.length, 1);
+});
+
+test("a Windows region travels to PowerShell as data, negative origins included", () => {
+  const result = runCase(win("win_region", ["--region=-1920,5,640,480", ...shot]));
+  assert.equal(result.exit, 0, result.stderr);
+  assert.deepEqual(result.data, [{ APPSHOT_REGION: "-1920,5,640,480" }]);
+  assert.equal(result.published, "fixture");
+  assert.equal(result.calls.some((argv) => argv.some((part) => part.includes("-1920"))), false);
+});
+
+test("Linux regions use grim on Wayland and an ImageMagick crop on X11", () => {
+  const wayland = runCase({ id: "grim_region", argv: ["--region", "1,2,30,40", ...shot], platform: "linux", tools: ["grim"], session: { WAYLAND_DISPLAY: "w" } });
+  assert.equal(wayland.exit, 0, wayland.stderr);
+  assert.deepEqual(wayland.calls, [["grim", "-g", "1,2 30x40", "<TMP>"]]);
+  const x = runCase(x11("x11_region", ["--region", "1,2,30,40", ...shot], ["scrot", "import"]));
+  assert.equal(x.exit, 0, x.stderr);
+  assert.deepEqual(x.calls, [["import", "-window", "root", "-crop", "30x40+1+2", "<TMP>"]]);
+  const bare = runCase(x11("x11_region_bare", ["--region", "1,2,30,40", ...shot], ["scrot"]));
+  assert.equal(bare.exit, 2);
+  assert.match(bare.stderr, /install ImageMagick/);
+  assert.equal(bare.calls.length, 0);
+});
+
+test("a missing or unusable rectangle is a usage error off macOS", () => {
+  for (const region of [["--region"], ["--region", "1,2,0,40"], ["--region", "1,2,30"], ["--region", "a,b,c,d"]]) {
+    const result = runCase(win("win_bad_region", [...region, ...shot]));
+    assert.equal(result.exit, 2, region.join(" "));
+    assert.equal(result.calls.length, 0, region.join(" "));
+  }
+});
+
+test("the Windows screen capture publishes what PowerShell wrote", () => {
+  const result = runCase(win("win_screen", ["--screen", ...shot]));
+  assert.equal(result.exit, 0, result.stderr);
+  assert.equal(result.published, "fixture");
+});
+
+test("Linux without a tool names what to install", () => {
+  for (const argv of [["--screen", ...shot], ["--list"], ["--app", "xterm", ...shot]]) {
+    const result = runCase(x11("linux_bare", argv, []));
+    assert.equal(result.exit, 2, result.stderr);
+    assert.match(result.stderr, /install/);
+    assert.match(result.stderr, /grim/);
+    assert.equal(result.calls.length, 0);
+  }
+});
+
+test("Linux X11 captures the screen and a named window through ImageMagick", () => {
+  const screen = runCase(x11("x11_screen", ["--screen", ...shot], ["import"]));
+  assert.equal(screen.exit, 0, screen.stderr);
+  assert.deepEqual(screen.calls, [["import", "-window", "root", "<TMP>"]]);
+  const named = runCase(x11("x11_window", ["--app", "XTerm", ...shot], ["wmctrl", "import"]));
+  assert.equal(named.exit, 0, named.stderr);
+  assert.deepEqual(named.calls.at(-1), ["import", "-window", "0x01", "<TMP>"]);
+  assert.equal(named.published, "fixture");
+});
+
+test("sway captures a named window by its geometry", () => {
+  const result = runCase({ id: "sway", argv: ["--app", "foot", ...shot], platform: "linux", tools: ["swaymsg", "grim"], session: { SWAYSOCK: "s", WAYLAND_DISPLAY: "w" } });
+  assert.equal(result.exit, 0, result.stderr);
+  assert.deepEqual(result.calls.at(-1), ["grim", "-g", "1,2 30x40", "<TMP>"]);
+});
+
+if (process.platform === "win32") {
+  const run = (...args) => spawnSync(python, [script, ...args], { encoding: "utf8", timeout: 60_000 });
+  const capture = (t, args) => {
+    const root = mkdtempSync(join(tmpdir(), "appshot-live-"));
+    try {
+      const out = join(root, "shot.png");
+      const result = run(...args, "--out", out);
+      if (/desktop is locked or its remote session is disconnected/.test(result.stderr)) {
+        t.skip("no readable desktop on this machine right now");
+        return;
+      }
+      assert.equal(result.status, 0, result.stderr);
+      const png = readFileSync(out);
+      assert.equal(png.subarray(1, 4).toString(), "PNG");
+      assert.ok(png.readUInt32BE(16) >= 300 && png.readUInt32BE(20) >= 200);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  const signedIn = Number(spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Diagnostics.Process]::GetCurrentProcess().SessionId"], { encoding: "utf8" }).stdout) !== 0;
+
+  test("Windows lists and captures its own window for real", { skip: !signedIn && "an SSH or service session has no desktop" }, async (t) => {
+    const title = `omo-appshot-test-${process.pid}`;
+    const form = `Add-Type -AssemblyName System.Windows.Forms;$f=New-Object Windows.Forms.Form;$f.Text='${title}';$f.Width=400;$f.Height=300;$f.Add_Shown({[Console]::Out.WriteLine('ready')});[Windows.Forms.Application]::Run($f)`;
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", form], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      await once(child.stdout, "data");
+      const listed = run("--list", "--json");
+      assert.equal(listed.status, 0, listed.stderr);
+      assert.ok(JSON.parse(listed.stdout).windows.some((window) => window.app === "powershell"));
+      capture(t, ["--app", title]);
+    } finally {
+      const exited = once(child, "exit");
+      child.kill();
+      await exited;
+    }
+  });
+
+  test("Windows captures the primary screen for real", (t) => capture(t, ["--screen"]));
+
+  test("Windows captures a rectangle for real", (t) => capture(t, ["--region", "10,20,320,240"]));
 }

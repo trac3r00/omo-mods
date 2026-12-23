@@ -132,7 +132,7 @@ export class HandoffWatch {
         this.dataDir = dataDir;
         this.dashboard = dashboard;
         this.paneList = paneList;
-        this.probe = probe ?? ((names) => probeAll(readRunnerConfig(configPath(dataDir)).runners.filter((runner) => names.includes(runner.name))));
+        this.probe = probe ?? ((names) => probeAll(readRunnerConfig(configPath(dataDir)).runners.filter((runner) => names.includes(runner.name)), undefined, undefined, configPath(dataDir)));
     }
     rows(now) {
         const spaces = readSpaces(spacesPath(this.dataDir)).filter((space) => now - space.openedAt <= HANDOFF_WINDOW_MS);

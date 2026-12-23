@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { checkModel, loadModels, MANIFEST, selectedModels } from "../src/modules/intelligence/formal.ts";
 import { registerFormal } from "../src/modules/intelligence/formal-hook.ts";
 import { useTempDir } from "./tmp.ts";
+import { linkFile, posixTest } from "./platform.ts";
 
 const temp = useTempDir("formal-");
 const model = "formal/router.tla.ts";
@@ -28,8 +29,7 @@ test("select exact inputs once and fan out a manifest edit", async () => {
 	expect(() => loadModels(root)).toThrow();
 	const outside = join(temp(), "outside.tla.ts");
 	writeFileSync(outside, "export const unsafe = () => false;");
-	symlinkSync(outside, join(root, "link.tla.ts"));
-	await expect(checkModel("link.tla.ts", { root })).rejects.toThrow("project-local");
+	if (linkFile(outside, join(root, "link.tla.ts"))) await expect(checkModel("link.tla.ts", { root })).rejects.toThrow("project-local");
 });
 
 type Handler = (event: Record<string, boolean>, ctx: unknown) => unknown;
@@ -47,8 +47,7 @@ test("React models track paired configs and reject escaping config links", async
 	});
 	const outside = join(temp(), "Gate.cfg");
 	writeFileSync(outside, "SPECIFICATION Spec");
-	symlinkSync(outside, join(root, "formal/Gate.cfg"));
-	await expect(checkModel(gate, { root })).rejects.toThrow("project-local");
+	if (linkFile(outside, join(root, "formal/Gate.cfg"))) await expect(checkModel(gate, { root })).rejects.toThrow("project-local");
 });
 
 function session(check?: typeof checkModel) {
@@ -158,7 +157,7 @@ test("shared edits overlap two checks and report in manifest order", async () =>
 	}
 });
 
-test("partial searches are inconclusive even with exit zero and a completed queue", async () => {
+posixTest("partial searches are inconclusive even with exit zero and a completed queue", async () => {
 	const { root } = project();
 	const binary = join(root, "partial");
 	writeFileSync(binary, `#!/bin/sh

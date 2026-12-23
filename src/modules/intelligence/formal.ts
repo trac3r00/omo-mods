@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { isRecord } from "../../shared/data.ts";
+import { slashPath } from "../../shared/paths.ts";
 import { installation } from "./formal-tools.ts";
 import { checkPython, pythonExpectation, type PythonExpectation, type Execution } from "./formal-python.ts";
 
@@ -190,7 +191,7 @@ export async function checkModel(model: string, options: CheckOptions): Promise<
 	const adapter = adapterFor(model);
 	const file = resolve(root, model);
 	const companions = adapter.companions(model);
-	const local = (path: string) => projectPath(relative(realpathSync(root), realpathSync(path)));
+	const local = (path: string) => projectPath(slashPath(relative(realpathSync(root), realpathSync(path))));
 	for (const input of companions) {
 		if (!existsSync(resolve(root, input))) return { status: "inconclusive", detail: `missing ${adapter.name} configuration: ${input}` };
 	}

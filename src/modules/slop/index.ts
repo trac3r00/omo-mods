@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { patchTargets } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
-import { extensionPackageRoot } from "../../shared/paths.ts";
+import { extensionPackageRoot, slashPath } from "../../shared/paths.ts";
 
 export interface Line { number: number; text: string }
 export interface Finding { path: string; number: number; kind: string; text: string; fix: string; accepted?: string }
@@ -79,7 +79,7 @@ export class SlopGate {
 			return { findings: [], problem: `${join(relative(cwd, root) || ".", this.core.CONFIG_FILE)} cannot be used: ${(error as Error).message}` };
 		}
 		const added = this.core.addedLines(baseline, now);
-		const path = relative(root, file);
+		const path = slashPath(relative(root, file));
 		return {
 			findings: this.core.findings(path, added, project).filter((f) => !f.accepted),
 			advisories: phase === "edit" ? this.core.advisories(path, added, project) : [],

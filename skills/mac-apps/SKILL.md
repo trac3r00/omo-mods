@@ -1,10 +1,10 @@
 ---
 name: mac-apps
-description: "Script Mac apps (Notes, Mail, Finder, Home, Spotify, calls), capture screenshots, check Mac health. Use for those. Not for Office (moffice)."
-when_to_use: "Use when the user explicitly asks to inspect or change one of these Mac apps, to capture a macOS screenshot, or to check Mac health. Reads are safe; changes act on real apps, files and devices, so run them only on an explicit request."
+description: "Script Mac apps (Notes, Mail, Finder, Home, Spotify, calls), capture screenshots, check computer health. Use for those. Not for Office (moffice)."
+when_to_use: "Use when the user explicitly asks to inspect or change one of these Mac apps, to capture a screenshot, or to check machine health. Reads are safe; changes act on real apps, files and devices, so run them only on an explicit request."
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   agentskills:
     tags: [macos, apple, applescript, accessibility, finder, home, spotify, facetime, iphone, screenshot, sysops]
 ---
@@ -17,6 +17,7 @@ requested targets. Read back the accessory state, note in its folder, playing
 track or saved PNG rather than relying on the helper's exit code.
 
 Run `python3` from this skill's directory. Place `--json` before the subcommand.
+Only `appshot.py` and `sys_health.py` also run on Windows (use `python`) and Linux.
 
 ## Pick the app
 
@@ -31,7 +32,7 @@ Run `python3` from this skill's directory. Place `--json` before the subcommand.
 | Phone and FaceTime: preview/open call URLs, call state, hang up, mute, recents | [phone-facetime.md](references/phone-facetime.md) | `scripts/phone_facetime.py` |
 | iPhone Mirroring: state, screenshots, View menu, app launch; taps go through OpenCUA | [iphone-mirroring.md](references/iphone-mirroring.md) | `scripts/iphone_mirroring.py` |
 | Screenshot of a window, screen or region as a PNG (visual evidence, desktop state) | [screenshots.md](references/screenshots.md) | `scripts/appshot.py` |
-| Point-in-time Mac health: disk, memory, load, top CPU, zombies; preflight before heavy jobs | [health.md](references/health.md) | `scripts/sys_health.py` |
+| Point-in-time machine health: disk, memory, load, top CPU, zombies; preflight before heavy jobs | [health.md](references/health.md) | `scripts/sys_health.py` |
 
 Read only the reference for the app the request names and follow it as the whole procedure. A request
 spanning two apps reads both.

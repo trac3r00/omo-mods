@@ -5,9 +5,7 @@ import { headroomPercent } from "./policy.js";
 import { ANTHROPIC_PROVIDER, CODEX_PROVIDER } from "./pool.js";
 import { StatusCache } from "./providers/status.js";
 import { CURSOR_PROVIDER } from "./providers/cursor.js";
-import { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
 import { readOmoVersionInfo } from "../../shared/version.js";
-export { OPENGATEWAY_BILLING_URL } from "./providers/opengateway.js";
 const TITLES = {
     [CODEX_PROVIDER]: "ChatGPT / Codex",
     [ANTHROPIC_PROVIDER]: "Claude",
@@ -153,22 +151,6 @@ export function buildDashboard(input) {
         seenApi.add(provider);
     };
     addLocalApiRow("anthropic", "Anthropic API");
-    // OpenGateway keeps its actionable login row when no reading exists; local spend is still real.
-    if (!seenApi.has("opengateway") && models.some((model) => model.available && model.provider === "opengateway")) {
-        api.push({
-            provider: "opengateway",
-            account: "default",
-            label: "OpenGateway",
-            source: "api",
-            windows: [],
-            subLimits: [],
-            models: [],
-            tier: "unknown",
-            fetchedAt: now,
-            localSpend: localSpend("opengateway"),
-            error: `Monitor login: /usage opengateway login · ${OPENGATEWAY_BILLING_URL}`,
-        });
-    }
     return {
         generatedAt: now,
         updatedAt: snapshot.updatedAt,

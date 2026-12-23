@@ -6,7 +6,6 @@ import { API_CREDIT_READERS } from "./providers/api-credits.ts";
 import { refreshConsoleCache } from "./providers/console.ts";
 import { fetchWhamUsage, parseWhamUsage } from "./providers/codex.ts";
 import { CPA_PROVIDER, cpaHub, readCpaUsage } from "./providers/cpa.ts";
-import { OpenGatewayBalanceError } from "./providers/opengateway.ts";
 import { routeProviders } from "./routing.ts";
 import type { UsageStore } from "./store.ts";
 import type { AccountUsage, OwnedBlock, ResetGrant, Snapshot, SteeringReport } from "./types.ts";
@@ -122,6 +121,8 @@ export class UsageEngine {
 			}
 			accounts.push(...(await this.readApiCredits(pool)));
 			for (const reader of API_CREDIT_READERS) replace.add(reader.provider);
+			const savedApiProviders = this.store.snapshot().accounts.filter((account) => account.source === "api").map((account) => account.provider);
+			for (const provider of savedApiProviders) replace.add(provider);
 			const hub = await this.readCpa();
 			if (hub) {
 				accounts.push(...hub);
@@ -232,14 +233,10 @@ export class UsageEngine {
 
 	private async readApiCredits(pool: PoolAdapter): Promise<AccountUsage[]> {
 		const out: AccountUsage[] = [];
-		const keepPrevious = (provider: string, error: unknown, label?: string): void => {
+		const keepPrevious = (provider: string, error: unknown): void => {
 			for (const account of this.store.snapshot().accounts) {
 				if (account.provider === provider) {
-					out.push({
-						...account,
-						...(provider === "opengateway" && label ? { label } : {}),
-						refreshError: errorText(error),
-					});
+					out.push({ ...account, refreshError: errorText(error) });
 				}
 			}
 		};
@@ -250,7 +247,7 @@ export class UsageEngine {
 					if (reader.auth === "oauth") {
 						const token = await pool.oauthToken(reader.provider);
 						if (!token) {
-							if (this.store.snapshot().accounts.some((account) => account.provider === reader.provider)) keepPrevious(reader.provider, new Error(`${reader.label} token unavailable`), reader.label);
+							if (this.store.snapshot().accounts.some((account) => account.provider === reader.provider)) keepPrevious(reader.provider, new Error(`${reader.label} token unavailable`));
 							return;
 						}
 						accounts = [{ account: "default", label: reader.label, key: async () => token }];
@@ -268,7 +265,7 @@ export class UsageEngine {
 					if (accounts.length === 0) return;
 				} catch (error) {
 					// Key lookup failed (not missing): keep what was shown rather than dropping the provider.
-					keepPrevious(reader.provider, error, reader.label);
+					keepPrevious(reader.provider, error);
 					return;
 				}
 				await Promise.all(accounts.map(async ({ account, label, key: resolveKey }) => {
@@ -285,12 +282,7 @@ export class UsageEngine {
 					} catch (error) {
 						if (lastGood) {
 							const identity = { provider: base.provider, account: base.account, label: base.label, source: base.source };
-							if (error instanceof OpenGatewayBalanceError && error.reason === "login-required") {
-								const { credits: _credits, plan: _plan, refreshError: _refreshError, ...rest } = lastGood;
-								out.push({ ...rest, ...identity, tier: "unknown", error: errorText(error) });
-							} else {
-								out.push({ ...lastGood, ...identity, refreshError: errorText(error) });
-							}
+							out.push({ ...lastGood, ...identity, refreshError: errorText(error) });
 							return;
 						}
 						out.push({ ...base, windows: [], subLimits: [], models: [], tier: "unknown", fetchedAt: this.now(), error: errorText(error) });

@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../shared/paths.ts";
 import { quoteRemotePath, shellQuote } from "../../shared/shell.ts";
 import { readJson, writeJsonAtomic } from "../../shared/data.ts";
-import { type RunnerEntry, remoteHome, remoteOmo, sshTarget } from "./config.ts";
+import { configPath, type RunnerEntry, remoteHome, remoteOmo, sshTarget } from "./config.ts";
 
 export interface Exec {
-	(argv: string[], options?: { input?: string; timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }>;
+	(argv: string[], options?: { input?: string; timeoutMs?: number; env?: Readonly<Record<string, string>> }): Promise<{ code: number; stdout: string; stderr: string }>;
 }
 
 // Callback execFile, not promisify: Bun's promisified execFile has no `.child` to feed stdin through.
@@ -16,7 +16,7 @@ export const defaultExec: Exec = (argv, options = {}) => {
 	const [file, ...args] = argv;
 	if (!file) return Promise.resolve({ code: 1, stdout: "", stderr: "empty command" });
 	return new Promise((resolve) => {
-		const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+		const child = execFile(file, args, { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...options.env } }, (error, stdout, stderr) => {
 			if (!error) return resolve({ code: 0, stdout, stderr });
 			const code = (error as { code?: unknown }).code;
 			resolve({ code: typeof code === "number" ? code : 1, stdout, stderr: stderr || error.message });
@@ -220,8 +220,8 @@ const inFlight = new WeakMap<Exec, Map<string, Promise<RunnerStatus>>>();
 export const PROBE_INTERVAL_MS = 30_000;
 
 /** All panes and CLI status readers share one runner lease and result, independent of owner/tab. */
-export function probeRunner(runner: RunnerEntry, exec: Exec = defaultExec, now = Date.now, cacheDir = exec === defaultExec ? join(extensionDataDir(resolveAgentDir()), "runner", "probes") : undefined): Promise<RunnerStatus> {
-	const key = JSON.stringify([sshTarget(runner), remoteHome(runner), remoteOmo(runner)]);
+export function probeRunner(runner: RunnerEntry, exec: Exec = defaultExec, now = Date.now, cacheDir = exec === defaultExec ? join(extensionDataDir(resolveAgentDir()), "runner", "probes") : undefined, configFile = configPath(extensionDataDir(resolveAgentDir()))): Promise<RunnerStatus> {
+	const key = JSON.stringify([sshTarget(runner), remoteHome(runner), remoteOmo(runner), ...(runner.computeVia ? [runner.computeVia, configFile] : [])]);
 	let pending = inFlight.get(exec);
 	if (!pending) {
 		pending = new Map();
@@ -230,13 +230,14 @@ export function probeRunner(runner: RunnerEntry, exec: Exec = defaultExec, now =
 	const id = `${cacheDir ?? ""}:${key}`;
 	const previous = pending.get(id);
 	if (previous) return previous.then((status) => ({ ...status, runner }));
-	const work = cachedProbe(runner, exec, now, cacheDir, key).finally(() => pending.delete(id));
+	const probe = () => runner.computeVia ? runComputeProbe(runner, exec, now, configFile) : runProbe(runner, exec, now);
+	const work = cachedProbe(runner, probe, now, cacheDir, key).finally(() => pending.delete(id));
 	pending.set(id, work);
 	return work;
 }
 
-async function cachedProbe(runner: RunnerEntry, exec: Exec, now: () => number, cacheDir: string | undefined, key: string): Promise<RunnerStatus> {
-	if (!cacheDir) return runProbe(runner, exec, now);
+async function cachedProbe(runner: RunnerEntry, probe: () => Promise<RunnerStatus>, now: () => number, cacheDir: string | undefined, key: string): Promise<RunnerStatus> {
+	if (!cacheDir) return probe();
 	mkdirSync(cacheDir, { recursive: true });
 	const file = join(cacheDir, `${createHash("sha256").update(key).digest("hex")}.json`);
 	const lock = `${file}.lock`;
@@ -255,7 +256,7 @@ async function cachedProbe(runner: RunnerEntry, exec: Exec, now: () => number, c
 	try {
 		const latest = readJson<RunnerStatus | undefined>(file, undefined);
 		if (latest && now() - latest.checkedAt < PROBE_INTERVAL_MS) return { ...latest, runner };
-		const status = await runProbe(runner, exec, now);
+		const status = await probe();
 		writeJsonAtomic(file, status);
 		return status;
 	} finally {
@@ -274,6 +275,21 @@ async function runProbe(runner: RunnerEntry, exec: Exec, now: () => number): Pro
 		return { runner, up: true, ...parseProbe(result.stdout), checkedAt: now() };
 	} catch (error) {
 		return { runner, up: true, error: `probe output unreadable: ${firstLine(String(error))}`, sessions: [], checkedAt: now() };
+	}
+}
+
+/** A compute-only host is reachable only through compute.mjs; anything short of full capacity facts counts as down. */
+async function runComputeProbe(runner: RunnerEntry, exec: Exec, now: () => number, configFile: string): Promise<RunnerStatus> {
+	const script = join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs");
+	const result = await exec(["node", script, "probe"], { timeoutMs: 55_000, env: { OMO_RUNNER_CONFIG: configFile } });
+	const down = (error: string): RunnerStatus => ({ runner, up: false, error, sessions: [], checkedAt: now() });
+	if (result.code !== 0) return down(firstLine(result.stderr) || (result.code === 75 ? "compute host unavailable" : `compute probe exit ${result.code}`));
+	try {
+		const { hostname, cores, load1, availMb, totalMb } = parseProbe(result.stdout);
+		if (!hostname || cores === undefined || load1 === undefined || availMb === undefined || totalMb === undefined) return down("compute probe output is incomplete");
+		return { runner, up: true, hostname, cores, load1, availMb, totalMb, sessions: [], checkedAt: now() };
+	} catch (error) {
+		return down(`compute probe output unreadable: ${firstLine(String(error))}`);
 	}
 }
 
@@ -316,8 +332,8 @@ export function parseProbe(stdout: string): Omit<RunnerStatus, "runner" | "up" |
 	};
 }
 
-export async function probeAll(runners: readonly RunnerEntry[], exec: Exec = defaultExec, now = Date.now): Promise<RunnerStatus[]> {
-	return Promise.all(runners.map((runner) => probeRunner(runner, exec, now)));
+export async function probeAll(runners: readonly RunnerEntry[], exec: Exec = defaultExec, now = Date.now, configFile?: string): Promise<RunnerStatus[]> {
+	return Promise.all(runners.map((runner) => probeRunner(runner, exec, now, undefined, configFile)));
 }
 
 /** Least busy first: fewest live sessions, then load per core, then free memory. Down runners sort last. */

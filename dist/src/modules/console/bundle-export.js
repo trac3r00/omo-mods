@@ -22,6 +22,7 @@ A snapshot of one machine's OmO setup, made by \`omo-mods export-setup\`.
 ## Apply
 
 On a machine with OmO installed, run \`./apply.sh\` (add \`--dry-run\` first to preview).
+On Windows run \`omo-mods import-setup .\` in this folder instead; it takes the same options.
 Existing files are backed up to ~/.omo/backups/ before they change, existing skills and
 provider entries are never overwritten, and redacted values must be filled in afterwards.
 `;

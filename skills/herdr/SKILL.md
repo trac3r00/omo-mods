@@ -1,7 +1,7 @@
 ---
 name: herdr
 description: "Drive Herdr, hc, Herdr.app, Doriterm panes and agents; list live agent processes. Use when reading or driving them. Not for transcripts (coding-agent-sessions)."
-version: 1.4.0
+version: 1.5.0
 license: MIT
 metadata:
   agentskills:

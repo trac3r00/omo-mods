@@ -1,0 +1,3 @@
+/** Files that never leave this computer, by name and by content. */
+export const SECRET_PATH = /(^|\/)((\.env[^/]*|\.git|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.?secrets?)(\/|$)|(\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)[^/]*|(auth|credentials?|secrets?|tokens?)(\.(json|ya?ml|toml|txt|ini|conf))?|[^/]*\.(pem|key|p12|pfx|jks|keystore|kdbx))$)/i;
+export const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\b(AKIA|ASIA)[A-Z0-9]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[A-Za-z0-9_-]{35}/;

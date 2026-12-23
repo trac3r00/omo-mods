@@ -28,9 +28,8 @@ export async function exportSkills(skills, names) {
                 filter: (src) => !src.split(sep).some((part) => part === ".git" || part === "node_modules"),
             });
         }
-        const out = join(tmp, "out.tar.gz");
-        await run("tar", ["-czf", out, "-C", tmp, "skills"], { maxBuffer: MAX_BUFFER });
-        return { filename: `omo-mods-skills-${stamp(new Date())}.tar.gz`, data: readFileSync(out), names: picked.map((s) => s.name) };
+        await run("tar", ["-czf", "out.tar.gz", "skills"], { cwd: tmp, maxBuffer: MAX_BUFFER });
+        return { filename: `omo-mods-skills-${stamp(new Date())}.tar.gz`, data: readFileSync(join(tmp, "out.tar.gz")), names: picked.map((s) => s.name) };
     }
     finally {
         rmSync(tmp, { recursive: true, force: true });
@@ -40,19 +39,18 @@ export async function extractSkillArchive(data) {
     const tmp = mkdtempSync(join(tmpdir(), "omo-mods-import-"));
     const cleanup = () => rmSync(tmp, { recursive: true, force: true });
     try {
-        const archive = join(tmp, "archive.tar.gz");
-        writeFileSync(archive, data);
-        const listing = await run("tar", ["tzf", archive], { maxBuffer: MAX_BUFFER });
-        for (const entry of listing.stdout.split("\n").filter(Boolean)) {
+        writeFileSync(join(tmp, "archive.tar.gz"), data);
+        const listing = await run("tar", ["tzf", "archive.tar.gz"], { cwd: tmp, maxBuffer: MAX_BUFFER });
+        for (const entry of listing.stdout.split(/\r?\n/).filter(Boolean)) {
             if (entry.startsWith("/") || /^[A-Za-z]:/.test(entry) || entry.split(/[\\/]/).includes(".."))
                 throw new Error(`refusing unsafe archive entry "${entry}"`);
         }
-        const verbose = await run("tar", ["tvzf", archive], { maxBuffer: MAX_BUFFER });
+        const verbose = await run("tar", ["tvzf", "archive.tar.gz"], { cwd: tmp, maxBuffer: MAX_BUFFER });
         if (verbose.stdout.split("\n").some((line) => line.startsWith("l") || line.startsWith("h")))
             throw new Error("refusing archive containing links");
         const dir = join(tmp, "extracted");
         mkdirSync(dir);
-        await run("tar", ["xzf", archive, "-C", dir], { maxBuffer: MAX_BUFFER });
+        await run("tar", ["xzf", "archive.tar.gz", "-C", "extracted"], { cwd: tmp, maxBuffer: MAX_BUFFER });
         return { dir, cleanup };
     }
     catch (error) {

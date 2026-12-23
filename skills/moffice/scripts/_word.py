@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ._office import OfficeError, decode, destination, existing, guard, run, text
+from ._host import run
+from ._office import OfficeError, decode, destination, existing, guard, text
 
 
 def _open(file: Path) -> str:
@@ -38,7 +39,10 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
             set ownedDoc to missing value
             set answerText to "created"
 """
-        run("Word", body, str(file), args.text, args.title or "", file.name)
+        run(
+            "Word", body, str(file), args.text, args.title or "", file.name,
+            com={"action": "create", "file": str(file), "text": args.text, "title": args.title},
+        )
         return {"status": "created", "file": str(file)}
     body = _open(file)
     if action == "read":
@@ -46,13 +50,14 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
             close ownedDoc saving no
             set ownedDoc to missing value
 """
-        content, count = run("Word", body, str(file))[0].split("\t")
+        content, count = run("Word", body, str(file), com={"action": "read", "file": str(file)})[0].split("\t")
         return {"text": decode(content).replace("\r", "\n").rstrip("\n"), "paragraph_count": int(count)}
     if action == "append":
         body += """            -- Insert at the end: rewriting the whole text would reset every paragraph's formatting.
             insert text (return & (item 2 of argv)) at end of text object of ownedDoc
 """
         arguments = (str(file), args.text)
+        request = {"text": args.text}
         status = "appended"
     elif action == "replace":
         if not args.find:
@@ -61,6 +66,7 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
         body += f"""            execute find (find object of text object of ownedDoc) find text (item 2 of argv) replace with (item 3 of argv) replace {replacement} match case true
 """
         arguments = (str(file), args.find, args.replacement)
+        request = {"find": args.find, "replacement": args.replacement, "all": args.all}
         status = "replaced"
     else:
         out = destination(args.out, ".pdf")
@@ -69,12 +75,12 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
             set ownedDoc to missing value
             set answerText to "exported"
 """
-        run("Word", body, str(file), str(out))
+        run("Word", body, str(file), str(out), com={"action": "export-pdf", "file": str(file), "out": str(out)})
         return {"status": "exported", "file": str(out)}
     body += f"""            save ownedDoc
             close ownedDoc saving no
             set ownedDoc to missing value
             set answerText to "{status}"
 """
-    run("Word", body, *arguments)
+    run("Word", body, *arguments, com={"action": action, "file": str(file), **request})
     return {"status": status, "file": str(file)}

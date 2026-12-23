@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Read-only, metadata-only eligibility check. Node >=24; no network or packages.
-import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { lstat, open, opendir, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -15,20 +15,36 @@ function report(status, extra = {}) {
   return { status, checkedAt: new Date().toISOString(), notes: [], ...extra };
 }
 
+const WINDOWS = process.platform === "win32";
+
+/** Where Obsidian's own installers and the Linux package formats put its program. */
+export function obsidianPrograms(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === "darwin") return ["/Applications/Obsidian.app", join(home, "Applications/Obsidian.app")];
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA || join(home, "AppData", "Local");
+    return [join(local, "Programs", "Obsidian", "Obsidian.exe"), join(local, "Obsidian", "Obsidian.exe"),
+      ...(env.ProgramFiles ? [join(env.ProgramFiles, "Obsidian", "Obsidian.exe")] : [])];
+  }
+  return ["/opt/Obsidian/obsidian", "/usr/bin/obsidian", "/snap/bin/obsidian",
+    "/var/lib/flatpak/exports/bin/md.obsidian.Obsidian", join(home, ".local/share/flatpak/exports/bin/md.obsidian.Obsidian")];
+}
+
 async function installed(appPath) {
-  const candidates = appPath ? [appPath] : process.platform === "darwin"
-    ? ["/Applications/Obsidian.app", join(homedir(), "Applications/Obsidian.app")]
-    : [];
-  for (const candidate of candidates) {
+  for (const candidate of appPath ? [appPath] : obsidianPrograms()) {
     try {
-      if (!(await lstat(candidate)).isDirectory()) continue;
-      const binary = await lstat(join(candidate, "Contents", "MacOS", "Obsidian"));
-      if (binary.isFile() && (binary.mode & 0o111)) return true;
+      const bundle = (await stat(candidate)).isDirectory();
+      const binary = await stat(bundle ? join(candidate, "Contents", "MacOS", "Obsidian") : candidate);
+      if (binary.isFile() && (WINDOWS || (binary.mode & 0o111))) return true;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
   }
   return false;
+}
+
+export async function sameRealPath(path) {
+  const real = await realpath(path);
+  return WINDOWS ? real.toLowerCase() === path.toLowerCase() : real === path;
 }
 
 export async function inventory({ app, vault } = {}) {
@@ -39,8 +55,8 @@ export async function inventory({ app, vault } = {}) {
   const root = resolve(vault);
   try {
     const info = await lstat(root);
-    if (info.isSymbolicLink() || await realpath(root) !== root) return report("path_unsafe");
-    if (!info.isDirectory() || !(info.mode & 0o444) || !(info.mode & 0o111)) return report("vault_inaccessible");
+    if (info.isSymbolicLink() || !(await sameRealPath(root))) return report("path_unsafe");
+    if (!info.isDirectory() || !(info.mode & 0o444) || (!WINDOWS && !(info.mode & 0o111))) return report("vault_inaccessible");
   } catch (error) {
     if (["ENOENT", "EACCES", "EPERM", "ENOTDIR"].includes(error.code)) return report("vault_inaccessible");
     throw error;
@@ -60,7 +76,7 @@ export async function inventory({ app, vault } = {}) {
     try {
       // A queued directory might have been replaced since its parent was visited.
       const current = await lstat(path);
-      if (!current.isDirectory() || await realpath(path) !== path
+      if (!current.isDirectory() || !(await sameRealPath(path))
         || (path !== root && !path.startsWith(`${root}${sep}`))) {
         inaccessible = true;
         continue;

@@ -3,7 +3,7 @@
 `$session-continuity apps <thread-id-or-prefix>` continues the existing desktop conversation
 in a new terminal surface. It reuses the exact Senpi v3 JSONL, not a summary,
 fork or imported copy. Resolve script paths relative to the session-continuity skill directory.
-Requires Node.js, `omo`, and either Herdr or macOS Terminal. No packages or network
+Requires Node.js, `omo`, and either Herdr or a terminal app (macOS Terminal, PowerShell, or a Linux terminal in a desktop session). No packages or network
 access are needed; the live-state query talks to local OmO endpoints.
 
 ## Resolve, open, verify
@@ -32,7 +32,8 @@ access are needed; the live-state query talks to local OmO endpoints.
    ```
 
    It resolves again, then creates a focused Herdr tab in `HERDR_WORKSPACE_ID`
-   when `HERDR_ENV=1`, or a new macOS Terminal window otherwise. It parses Herdr's
+   when `HERDR_ENV=1`, or a new terminal window otherwise. The `command` is written for this system's shell:
+   PowerShell on Windows, `sh` elsewhere. It parses Herdr's
    `.result.root_pane.pane_id` and runs the command in that pane. Do not run
    adoption in the agent's own terminal; that would replace its process.
    Always show the returned exact `command` as the manual alternative.
@@ -57,6 +58,7 @@ access are needed; the live-state query talks to local OmO endpoints.
 | Result | Action |
 |---|---|
 | `ambiguous_prefix` | Show candidate IDs and ask for a longer prefix. |
+| `no_terminal_app` | No Linux desktop session or terminal app. Show the exact `command` for the user to run. |
 | `unknown_id` | Ask for the desktop thread ID; do not substitute a similar chat. |
 | `missing_cwd` | Show the recorded cwd and offer native `omo --rebind` to a user-chosen directory. Do not silently change cwd or edit the header. |
 | `attached` / `requiresForce` | Ask before retrying `open <id> --force`; it disconnects an attached desktop/client. |

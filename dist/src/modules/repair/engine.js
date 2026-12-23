@@ -5,6 +5,9 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { processTable, windowsArgument } from "../../shared/process-table.js";
+import { commandOnPath } from "../../shared/paths.js";
+import { npmCommand } from "../../shared/shell.js";
 const run = promisify(execFile);
 const ENGINE = "@code-yeongyu/senpi";
 const AI = "@earendil-works/pi-ai";
@@ -59,8 +62,12 @@ function* omoEntries() {
         if (dir)
             yield join(dir, "omo");
     yield join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules", "omo-ai", "bin", "omo.js");
+    const command = process.platform === "win32" ? commandOnPath("omo") : undefined;
+    if (command)
+        yield join(dirname(command), "node_modules", "omo-ai", "bin", "omo.js");
     try {
-        const root = execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim();
+        const [npm, ...args] = npmCommand(["root", "-g"]);
+        const root = execFileSync(npm, args, { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
         yield join(root, "omo-ai", "bin", "omo.js");
     }
     catch {
@@ -138,7 +145,7 @@ function runtimePath(root, path) {
         current = join(current, parts[i]);
         try {
             const stat = lstatSync(current);
-            if (stat.isSymbolicLink() || (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)) {
+            if (stat.isSymbolicLink() || (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile())) {
                 throw new Error(`Unsupported runtime layout: ${path}`);
             }
         }
@@ -329,7 +336,10 @@ export function repairStatus(options) {
 export function accountRoutingRepairState(status) {
     return status.scope === "account-routing" ? status.state : "unsupported";
 }
+/** Makes a rename durable. Windows cannot flush a directory; NTFS journals the rename itself. */
 function syncDirectory(path) {
+    if (process.platform === "win32")
+        return;
     const fd = openSync(path, "r");
     try {
         fsyncSync(fd);
@@ -397,21 +407,57 @@ function lock(state, recover) {
     return () => { durableWrite(join(dir, `${next}.released`), "released\n"); syncDirectory(dir); };
 }
 export async function detectLiveConsumers(root) {
-    const { stdout } = await run("ps", ["-axo", "pid=,args="], { maxBuffer: 8 * 1024 * 1024 });
+    return liveConsumers(root, await processTable());
+}
+const OMO_PROGRAM = /(?:^|\/)(?:omo|senpi)(?:\.exe)?$/i;
+const RUNTIME = /(?:^|\/)(?:node|bun|deno|sh|bash)(?:\.\w+)?$/i;
+/**
+ * The path at the start of `words`. A Windows row keeps every argument whole; ps splits a folder at its space, so there the
+ * path runs on until it names a script or OmO, or the next word starts an option or another path.
+ */
+function leadingPath(words, whole) {
+    if (whole)
+        return words[0] ?? "";
+    const end = words.findIndex((word, index) => /(?:^|\/)(?:omo|senpi)(?:\.js)?$|\.[cm]?[jt]s$/.test(word) || /^(?:-|\/)/.test(words[index + 1] ?? "-"));
+    return words.slice(0, end + 1).join(" ");
+}
+function runtimeScript(words, whole) {
+    const at = words.findIndex((word, index) => index > 0 && !word.startsWith("-"));
+    return at < 0 ? "" : leadingPath(words.slice(at), whole);
+}
+/** Whether a command line runs OmO itself: as its program, or as the script of a JavaScript runtime. An argument named omo is not enough. */
+export function startsOmo(command, program) {
+    const words = command.trim().split(/\s+/);
+    const executable = program ?? words[0] ?? "";
+    const whole = program !== undefined;
+    if (OMO_PROGRAM.test(executable))
+        return true;
+    if (!RUNTIME.test(executable))
+        return !whole && executable.startsWith("/") && OMO_PROGRAM.test(leadingPath(words, whole));
+    const script = runtimeScript(words, whole);
+    return OMO_PROGRAM.test(script) || /\/(?:omo-ai|senpi)\/(?:.*\/)?(?:omo|senpi)\.js$/.test(script);
+}
+/** Proof enough to stop a process: its program, or the script its runtime was started with, is a file of OmO's. */
+export function isOmoFile(command) {
+    const words = command.trim().split(/\s+/);
+    const executable = words[0] ?? "";
+    const script = RUNTIME.test(executable) ? runtimeScript(words, true) : "";
+    return OMO_PROGRAM.test(executable) || /\/bin\/(?:omo|senpi)$/.test(script) || /\/node_modules\/(?:omo-ai|@code-yeongyu\/senpi)\/|\/\.omo\/binary-runtime\/|\/runtime\/[\w.-]+-[0-9a-f]{12}\//.test(script);
+}
+export function liveConsumers(root, rows) {
+    const engine = rows.some(({ program }) => program !== undefined) ? windowsArgument(root) : root;
     // Since senpi 2026.9.29-3 a launch may run from `<agentDir>/runtime/<build>-<install>`, a copy of this engine's bundle
     // whose other files link back here; <install> is the hash of the engine's real path.
     const snapshot = new RegExp(`/runtime/[A-Za-z0-9._-]+-${digest(root).slice(0, 12)}/`);
     const found = [];
-    for (const line of stdout.split("\n")) {
-        const match = /^\s*(\d+)\s+(.*)$/.exec(line);
-        if (!match || Number(match[1]) === process.pid)
+    for (const { pid, command, program } of rows) {
+        if (pid === process.pid || (program !== undefined && !/^(?:omo|senpi|node|bun|deno)\.exe$/i.test(program)))
             continue;
-        const command = match[2];
-        const executable = command.trim().split(/\s+/, 1)[0] ?? "";
-        const engineRuntime = /(?:^|\/)(?:node|bun|deno)(?:\.\w+)?$/.test(executable) && (command.includes(root) || snapshot.test(command));
-        if (engineRuntime || /(?:^|[\s/])(?:omo|senpi)(?:\s|$|\.js)/.test(command)
+        const executable = program ?? command.trim().split(/\s+/, 1)[0] ?? "";
+        const engineRuntime = /(?:^|\/)(?:node|bun|deno)(?:\.\w+)?$/.test(executable) && (command.includes(engine) || snapshot.test(command));
+        if (engineRuntime || startsOmo(command, program)
             || /omo-ai\/.*(?:host|memory|worker|cli)/.test(command))
-            found.push(`${match[1]} ${command}`);
+            found.push(`${pid} ${command}`);
     }
     return found;
 }

@@ -1,19 +1,20 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { activityPaneSpec } from "../src/modules/activity/pane.ts";
 import { agentPaneCommand } from "../src/modules/dashboard/config.ts";
 import daybreakModule from "../src/modules/daybreak/index.ts";
 import { CONTRACT } from "../src/modules/guard/contract.ts";
 import { guardNotice } from "../src/modules/guard/index.ts";
-import { probeStandalone, standaloneContract, standaloneVersions } from "../src/modules/guard/standalone.ts";
+import { probeStandalone, standaloneContract, standaloneEngineVersion, standaloneVersions } from "../src/modules/guard/standalone.ts";
 import { hotfixCommand } from "../src/modules/repair/hotfix.ts";
 import { PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
 import { switcherPaneSpec } from "../src/modules/runner/index.ts";
 import { collectStatus, renderStatus } from "../src/modules/status.ts";
 import { commandMarker, shellLine } from "../src/shared/herdr.ts";
 import { installedStandaloneOmo, omoAiRoot, omoCommand, scriptCommand } from "../src/shared/paths.ts";
+import { posixTest, windows } from "./platform.ts";
 
 const roots: string[] = [];
 const execPath = process.execPath;
@@ -29,13 +30,14 @@ function box(): string {
 }
 
 const ENGINE = "2026.12.22-7";
+const OMO = windows ? "omo.exe" : "omo";
 const names = CONTRACT.map(({ id, kind }) => (kind === "event" ? `"${id.slice(6)}"` : `.${id.slice(id.indexOf(":") + 1)}(`));
 const COMPLETE = [...names, '"senpi:no-turn-retry:"', ".emitMessageEnd(", ".loadCredentialPool(", "listRotationSlots", ".mutateSlotState(", "deliverAs", ".streamSimple(",
 	".getRawFallbackChains(", ".getBranch(", "effectiveServiceTier", "RpcClient", "SessionManager", "SettingsManager", "buildDynamicSystemPrompt", "matchesKey"].join("\n");
 
 function standalone(root = box(), contents = COMPLETE) {
 	mkdirSync(root, { recursive: true });
-	const command = join(root, "omo");
+	const command = join(root, OMO);
 	writeFileSync(command, `#!/bin/sh\necho "omo 5.1.184 (engine: senpi ${ENGINE}; scheme nodef)"\nexit 0\n${contents}`);
 	chmodSync(command, 0o755);
 	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo", version: "5.1.184" }));
@@ -49,13 +51,14 @@ test("on a standalone OmO every pane runs its script instead of starting another
 	for (const command of [agentPaneCommand("owner"), activityPaneSpec("owner", "/agent").command, switcherPaneSpec("owner", "/agent").command]) {
 		expect(command.slice(0, 3)).toEqual(["env", "BUN_BE_BUN=1", omo.command]);
 		expect(commandMarker(command)).toBe(command[3]!);
-		expect(shellLine(command)).toStartWith("env BUN_BE_BUN=1 ");
+		expect(shellLine(command, "linux")).toStartWith("env BUN_BE_BUN=1 ");
+		expect(shellLine(command, "win32")).toStartWith("$env:BUN_BE_BUN='1'; & ");
 	}
 	expect(omoCommand()).toEqual({ command: omo.command, args: [] });
 	expect(omoAiRoot()).toBe(process.env.OMO_AI_ROOT ?? omo.root);
 });
 
-test("an omo started by a pane script is OmO again, not Bun", () => {
+posixTest("an omo started by a pane script is OmO again, not Bun", () => {
 	const home = box();
 	const seen = join(home, "seen");
 	writeFileSync(join(home, "omo"), `#!/bin/sh\necho "[$BUN_BE_BUN]" > '${seen}'\n`);
@@ -79,11 +82,11 @@ test("outside a session, the standalone OmO is the one PATH starts, not one that
 	const files = standalone(join(home, ".omo", "binary-runtime", "5.1.184"));
 	for (const dir of [bin, other]) {
 		mkdirSync(dir);
-		writeFileSync(join(dir, "omo"), dir, { mode: 0o755 });
+		writeFileSync(join(dir, OMO), dir, { mode: 0o755 });
 	}
-	writeFileSync(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", version: "5.1.184", binPath: join(bin, "omo") }));
-	const env = (...path: string[]) => ({ OMO_HOME: join(home, ".omo"), PATH: path.join(":") });
-	expect(installedStandaloneOmo(env(bin, other))).toEqual({ ...files, command: join(bin, "omo") });
+	writeFileSync(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", version: "5.1.184", binPath: join(bin, OMO) }));
+	const env = (...path: string[]) => ({ OMO_HOME: join(home, ".omo"), PATH: path.join(delimiter) });
+	expect(installedStandaloneOmo(env(bin, other))).toEqual({ ...files, command: join(bin, OMO) });
 	expect(installedStandaloneOmo(env(other, bin))).toBeUndefined();
 	expect(installedStandaloneOmo(env())).toBeUndefined();
 });
@@ -111,7 +114,13 @@ test("a name split across two reads of the binary is still found", async () => {
 	expect((await probeStandalone(omo)).filter(({ ok }) => !ok)).toEqual([]);
 });
 
-test("a warning about a tested standalone OmO does not call the build untested", async () => {
+test("a standalone OmO that cannot start has no engine version instead of failing the check", async () => {
+	const command = join(box(), OMO);
+	writeFileSync(command, "not a program");
+	expect(await standaloneEngineVersion({ command })).toBeUndefined();
+});
+
+posixTest("a warning about a tested standalone OmO does not call the build untested", async () => {
 	const failures = [{ feature: "aside" as const, ok: false, detail: "gone" }];
 	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [ENGINE])).toStartWith("omo-mods on OmO 5.1.184: switched off");
 	expect(guardNotice(await standaloneVersions(standalone(), true), failures as never, [])).toContain("not yet tested");
@@ -126,7 +135,7 @@ test("on a standalone OmO, Daybreak wraps the providers the binary serves, not a
 	expect(registered.map(({ id, served }) => [id, served])).toEqual([["openai", true], ["chatgpt-subscription", true]]);
 });
 
-test("outside a session, the version shown is the standalone OmO that PATH starts", () => {
+posixTest("outside a session, the version shown is the standalone OmO that PATH starts", () => {
 	const home = box();
 	const omo = standalone(join(home, ".omo", "binary-runtime", "5.1.184"));
 	writeFileSync(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", version: "5.1.184", binPath: omo.command }));
@@ -135,7 +144,7 @@ test("outside a session, the version shown is the standalone OmO that PATH start
 	expect(child.stdout.toString().trim()).toBe("5.1.184");
 });
 
-test("status describes the standalone OmO and never asks for an engine package", async () => {
+posixTest("status describes the standalone OmO and never asks for an engine package", async () => {
 	const root = box();
 	writeFileSync(join(root, "package.json"), JSON.stringify({ version: "1.5.0", omoMods: { testedWith: [] } }));
 	const report = await collectStatus({ root, agentDir: root, standalone: () => standalone(), engineRoot: () => { throw new Error("asked for an engine package"); } });

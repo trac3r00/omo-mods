@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { extensionPackageRoot } from "../../shared/paths.ts";
 import { findSkillDirs, NAME_PATTERN, parseFrontmatter } from "./skill-discovery.ts";
@@ -26,7 +26,7 @@ export interface ImportOptions {
 async function fetchSource(source: string, cwd: string): Promise<{ dir: string; subpath?: string; cleanup: () => void }> {
 	const trimmed = source.trim();
 	const local = trimmed.startsWith("~") ? join(homedir(), trimmed.slice(1)) : trimmed;
-	if (local.startsWith("/") || local.startsWith(".")) {
+	if (isAbsolute(local) || local.startsWith(".")) {
 		const full = resolve(cwd, local);
 		if (!existsSync(full)) throw new Error(`no such path: ${full}`);
 		return { dir: full, cleanup: () => undefined };

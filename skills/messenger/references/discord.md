@@ -1,8 +1,8 @@
 # Discord Messenger
 
-Use `omo-mods discord`. Primary: the official Discord API with a **bot token only**, never a user token or self-bot. Create a bot in the Developer Portal, enable Message Content intent (approval may be required), and invite it to the server with View Channel, Read Message History and Send Messages permissions. Supply its token to `omo-mods discord login` on stdin. Login checks that the account is a bot. Tokens live only in macOS Keychain; never put them in arguments, files, transcripts or logs. Interactive zsh: `read -rs 'TOKEN?Bot token: '; printf '%s' "$TOKEN" | omo-mods discord login; unset TOKEN`.
+Use `omo-mods discord`. Primary: the official Discord API with a **bot token only**, never a user token or self-bot. Create a bot in the Developer Portal, enable Message Content intent (approval may be required), and invite it to the server with View Channel, Read Message History and Send Messages permissions. Supply its token to `omo-mods discord login` on stdin. Login checks that the account is a bot. Tokens live only in the macOS Keychain, a file encrypted for the account on Windows, or the Linux keyring (else a private file); never put them in arguments, files, transcripts or logs. Interactive zsh: `read -rs 'TOKEN?Bot token: '; printf '%s' "$TOKEN" | omo-mods discord login; unset TOKEN`.
 
-`status` shows the path; `logout` removes the local token, not the provider credential. Without a token, use the signed-in Discord desktop app in `/Applications` through macOS Accessibility. Install/open it and grant your terminal Accessibility permission; Xcode Command Line Tools compile the bundled helper. Missing apps and unsupported AX layouts are reported plainly.
+`status` shows the path; `logout` removes the local token, not the provider credential. Without a token, on macOS only, use the signed-in Discord desktop app in `/Applications` through macOS Accessibility. Install/open it and grant your terminal Accessibility permission; Xcode Command Line Tools compile the bundled helper. Missing apps and unsupported AX layouts are reported plainly.
 
 ## What the user wants -> what to run
 

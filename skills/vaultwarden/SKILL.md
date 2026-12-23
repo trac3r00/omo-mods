@@ -2,7 +2,7 @@
 name: vaultwarden
 description: "Unlock a Vaultwarden or Bitwarden vault with the bw CLI and use saved logins to sign in. Use when a login needs a stored credential. Not for browsing (browser)."
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Vaultwarden
@@ -44,9 +44,9 @@ the intended site's account page or with the target tool's account status.
 | `found` / `synced` / `copied` (0) | Command succeeded | Continue. |
 | `needs_user` (3) | No stored secrets, and the vault must be unlocked or logged in | Ask the user to run the exact `command` field (it is `vw setup`) in their own terminal, wait for them to say it's done, then `vw ensure` again. Don't retry before that. |
 | `login_failed` / `unlock_failed` (1) | Stored API key or master password was rejected (changed, rotated, or sessions deauthorized) | Tell the user; they run `vw setup` again. Never retry in a loop. |
-| `keychain_error` (1) | Keychain locked (e.g. over SSH) or an item not written by `setup` | Report `detail`; the user unlocks the Mac session or re-runs `setup`. |
+| `keychain_error` (1) | Stored secrets cannot be read: Keychain locked (e.g. over SSH), another Windows account, or an item not written by `setup` | Report `detail`; the user unlocks the session or re-runs `setup`. |
 | `busy` (1) | Another process held the vault lock for 60 s | Run the command once more; if it repeats, report it. |
-| `bw_missing` (1) | CLI not installed | Ask before installing: `brew install bitwarden-cli`. |
+| `bw_missing` (1) | CLI not installed | Ask before installing: `brew install bitwarden-cli` (macOS), `winget install Bitwarden.CLI` (Windows) or `npm i -g @bitwarden/cli`. |
 | `not_found` / `ambiguous` (1) | No login, or several (`candidates` lists them) | Pick the candidate whose URI and username fit the task and pass its `id`; ask the user only when two still fit. |
 | `uri_mismatch` (1) | Saved URIs don't cover the target host | Stop; see rule 4. |
 | `no_field` / `hidden` / `invalid_input` (1) | Field absent, secret requested without `--reveal`/`--copy`, bad arguments | Fix the call. |
@@ -63,15 +63,15 @@ the intended site's account page or with the target tool's account status.
 | `vw get <name\|id> [--url <url>]` | agent | One login with password and TOTP shown as `<hidden>`. An exact name (any case) beats partial matches. |
 | `vw get … --field username\|uri` | agent | Bare value. |
 | `vw get … --field password\|totp --reveal` | agent, piped only | Bare secret, for `\| tool --password-stdin`. |
-| `vw get … --field password\|totp --copy [--clear-after <s>]` | agent | macOS clipboard; cleared after 45 s if it still holds the value. |
+| `vw get … --field password\|totp --copy [--clear-after <s>]` | agent | This computer's clipboard (Linux needs `wl-clipboard` or `xclip`; WSL uses the Windows one); cleared after 45 s if it still holds the value. |
 | `vw sync` | agent | Pull changes made in other apps (run when the user just added or changed an item). |
 | `vw lock` | agent, when asked | Lock and delete the session file. With stored secrets the next `ensure` unlocks again. |
 | `vw configure <url>` | agent | Point a logged-out CLI at the user's server. |
-| `vw setup` | user | One-time: asks for the API key (`client_id`, `client_secret` from web vault > Account settings > Security > Keys > View API key) and master password, proves them with a fresh API-key login and unlock, then stores them in the login Keychain. Stores nothing if either fails. Logs the CLI out first. |
+| `vw setup` | user | One-time: asks for the API key (`client_id`, `client_secret` from web vault > Account settings > Security > Keys > View API key) and master password, proves them with a fresh API-key login and unlock, then stores them. Stores nothing if either fails. Logs the CLI out first. |
 | `vw unlock` | user | Unlock by typing the master password when nothing is stored. |
 | `vw forget` | user | Delete the stored secrets and lock. |
 
-`BW_CLIENTID`, `BW_CLIENTSECRET` and `BW_PASSWORD` in the environment take precedence over the Keychain
+`BW_CLIENTID`, `BW_CLIENTSECRET` and `BW_PASSWORD` in the environment take precedence over the stored secrets
 (for hosts without one).
 
 ## Sign in
@@ -115,9 +115,11 @@ the saved password, report it and stop; don't try other items.
 ## Security model (tell the user when setting up)
 
 - The master password and API key sit in the macOS login Keychain as `omo-vaultwarden` items (base64
-  behind a `vw1:` prefix, written over stdin). Any program running as this user can read them while the
-  Mac session is unlocked; that's the cost of never re-typing the password. `vw forget` removes them.
+  behind a `vw1:` prefix, written over stdin). Windows keeps them in files encrypted for this account
+  (DPAPI), Linux in the desktop keyring, or, where none answers, in unencrypted files only this account can
+  read; both sit in `secrets/` beside the session file. Any program running as this user can read them while
+  the session is unlocked; that's the cost of never re-typing the password. `vw forget` removes them.
 - The session key sits in `$XDG_STATE_HOME/omo-vaultwarden/session` (default `~/.local/state/…`, mode
-  0600, ignored if others can read it; `VW_SESSION_FILE` overrides). It unlocks the whole vault until
+  0600, ignored if others can read it; on Windows the profile folder protects it; `VW_SESSION_FILE` overrides). It unlocks the whole vault until
   `lock`.
 - The CLI's login is separate from the desktop app and browser extension.

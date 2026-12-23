@@ -121,7 +121,7 @@ test("source and tracked dist hooks behave identically on every corpus row and r
 			if (!Bun.deepEquals(source[field], dist[field], true)) differences.push(`${row.id}: ${field}`);
 	}
 	expect(differences).toEqual([]);
-});
+}, 60_000);
 
 test("source and tracked dist route browser requests identically with an injected inventory", async () => {
 	const skills = ["aside-browser", "ego-browser", "browser", "max-build"];

@@ -16,6 +16,8 @@ belongs to the computer displaying the Herdr window.
 Older Herdr versions without the switch behave as Files on. No embedded browser
 or persistent forwarding service is installed. This handler runs on the viewing
 computer. It needs Bun and `hc`; the mod installer supplies the helper files.
+File names in OmO's output become `omo-open:` links once `omo-mods herdr link-handler install`
+has registered the handler for your user (macOS, Windows, and Linux with `xdg-utils`).
 
 **Remote files.** Only recognized source files such as `.ts`, `.py` and `.go`
 are routed explicitly to VS Code. Web links go to the browser even when their

@@ -164,7 +164,7 @@ function apiAccountLines(api: ApiAccount, label: string, now: number, theme: The
 			theme.fg("dim", `      Shared cap: daily ${spend.dailyCap === undefined ? "none" : formatMoney(spend.dailyCap)} · 30d ${spend.monthlyCap === undefined ? "none" : formatMoney(spend.monthlyCap)}${capPct}`),
 		];
 		if (budget) lines.push(theme.fg("dim", `      Console: ${budget}`));
-		lines.push(theme.fg("dim", api.provider === "opengateway" ? "      Balance requires the one-time monitor login · spend is from OmO records" : "      Provider balance not available · spend is from OmO records"));
+		lines.push(theme.fg("dim", "      Provider balance not available · spend is from OmO records"));
 		if (api.error) lines.push(theme.fg("error", `      ${api.error}`));
 		return lines;
 	}

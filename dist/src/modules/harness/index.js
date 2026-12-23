@@ -4,14 +4,17 @@ import { join, relative, resolve } from "node:path";
 import { errorText, isRecord } from "../../shared/data.js";
 import { harnessCommand, loadHarnessCore, patchTargets, runCheck } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
-import { extensionPackageRoot } from "../../shared/paths.js";
+import { extensionPackageRoot, slashPath } from "../../shared/paths.js";
+import { typedPath } from "../../shared/shell.js";
 import { loadCore as loadSlopCore, projectRoot } from "../slop/index.js";
 import { AreaMaps } from "./areas.js";
 import { TestDebt } from "./tests.js";
 const CUSTOM_TYPE = "omo-mods.harness";
-const PUBLISH = /(?:^|[;&|(\s])(?:gh\s+pr\s+create|git((?:\s+-\S+(?:\s+(?!push\b)[^-\s]\S*)?)*)\s+push)\b/;
-const COMMITS = /(?:^|[;&|(\s])git\b[^;&|]*\scommit\b/;
-const STAGES = /(?:^|[;&|(\s])git\b[^;&|]*\s(?:add|commit\s[^;&|]*(?:--all|-[a-z]*a[a-z]*))\b/;
+const VALUE = String.raw `(?:"[^"]*"|'[^']*'|[^\s"'])+`;
+const program = (name) => String.raw `(?:^|[;&|(\s\\/"'])${name}(?:\.exe)?["']?`;
+const PUBLISH = new RegExp(String.raw `(?:${program("gh")}\s+pr\s+create|${program("git")}((?:\s+-${VALUE}(?:\s+(?!push\b)(?!-)${VALUE})?)*)\s+push)\b`);
+const COMMITS = new RegExp(String.raw `${program("git")}\s[^;&|]*\bcommit\b`);
+const STAGES = new RegExp(String.raw `${program("git")}\s(?:[^;&|]*\s)?(?:add|commit\s[^;&|]*(?:--all|-[a-z]*a[a-z]*))\b`);
 const CHANGES_FILES = new Set(["edit", "write", "apply_patch", "bash", "powershell", "eval", "task"]);
 const CHECK_TIMEOUT_MS = 30_000;
 /** Arguments that point the direction check at what a push or PR command would publish; empty when it only deletes. */
@@ -21,10 +24,10 @@ export function publishedRefs(command) {
         return [];
     const words = (/^[^;&|\n]*/.exec(command.slice(match.index + match[0].length).replace(/\d*>&?\S*/g, " "))?.[0] ?? "").trim().split(/\s+/).filter(Boolean).map((word) => word.replace(/^(["'])(.*)\1$/, "$2"));
     const named = (refs) => refs.some((ref) => /[$`("']/.test(ref)) ? ["--committed"] : refs.flatMap((ref) => ["--ref", ref]);
-    const moved = [...command.slice(0, match.index).matchAll(/\bgit\s+(?:switch|checkout)\s+([^-\s;&|]\S*)/g)].at(-1)?.[1];
-    const created = [...command.slice(0, match.index).matchAll(/\bgit\s+(?:switch\s+-[cC]|checkout\s+-[bB])\s+([^\s;&|]+)/g)].at(-1)?.[1];
+    const moved = [...command.slice(0, match.index).matchAll(/\bgit(?:\.exe)?["']?\s+(?:switch|checkout)\s+([^-\s;&|]\S*)/g)].at(-1)?.[1];
+    const created = [...command.slice(0, match.index).matchAll(/\bgit(?:\.exe)?["']?\s+(?:switch\s+-[cC]|checkout\s+-[bB])\s+([^\s;&|]+)/g)].at(-1)?.[1];
     const current = moved ? named([moved]) : ["--committed"];
-    if (/gh\s+pr/.test(match[0])) {
+    if (/gh(?:\.exe)?["']?\s+pr/.test(match[0])) {
         const at = words.findIndex((word) => word === "--head" || word === "-H");
         const head = at >= 0 ? words[at + 1] : words.find((word) => word.startsWith("--head="))?.slice(7);
         return head ? named([head.replace(/^[^:]*:/, "")]) : current;
@@ -44,11 +47,10 @@ export function publishFolder(command, cwd) {
     const match = PUBLISH.exec(command);
     if (!match)
         return undefined;
-    const plain = (path) => path.replace(/^(["'])(.*)\1$/, "$2");
-    const moved = [...command.slice(0, match.index).matchAll(/(?:^|[;&|(]\s*)cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)].at(-1)?.[1];
-    const base = moved ? resolve(cwd, plain(moved)) : cwd;
-    const flag = /\s-C\s+(\S+)/.exec(match[1] ?? "")?.[1];
-    const folder = flag ? resolve(base, plain(flag)) : base;
+    const moved = [...command.slice(0, match.index).matchAll(/(?:^|[;&|(]\s*)(?:cd|Set-Location(?:\s+-(?:Literal)?Path)?)\s+("[^"]+"|'[^']+'|[^\s;&|]+)/gi)].at(-1)?.[1];
+    const base = moved ? resolve(cwd, typedPath(moved)) : cwd;
+    const flag = /\s-C\s+("[^"]+"|'[^']+'|\S+)/.exec(match[1] ?? "")?.[1];
+    const folder = flag ? resolve(base, typedPath(flag)) : base;
     return existsSync(folder) ? folder : cwd;
 }
 const readText = (path) => existsSync(path) ? readFileSync(path, "utf8") : "";
@@ -212,7 +214,7 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
             touched = true;
         areas.look(event.toolName, event.input);
         try {
-            if (event.toolName === "bash") {
+            if (event.toolName === "bash" || event.toolName === "powershell") {
                 const command = String(event.input.command ?? "");
                 const folder = publishFolder(command, ctx.cwd);
                 if (!folder)
@@ -244,7 +246,7 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
                 const found = await project(edit.path, ctx.cwd);
                 if (!found)
                     continue;
-                const at = relative(found.root, edit.path);
+                const at = slashPath(relative(found.root, edit.path));
                 if (found.lib.isCode(at) && !found.lib.isTest(at))
                     targets.set(found.root, [...(targets.get(found.root) ?? []), at]);
                 const lines = (await loadSlopCore()).addedLines(edit.before, edit.after);
@@ -280,7 +282,7 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
             const notes = [];
             const lib = await core();
             const edits = plannedEdits(event.toolName, event.input, ctx.cwd);
-            if (!guided && edits.some(({ path }) => lib.isTest(relative(projectRoot(path, lib.CONFIG_FILE, ctx.cwd), path)))) {
+            if (!guided && edits.some(({ path }) => lib.isTest(slashPath(relative(projectRoot(path, lib.CONFIG_FILE, ctx.cwd), path))))) {
                 guided = true;
                 notes.push(`omo-mods harness: first test edit in this session. For a reported bug, follow ${dogfoodPage()}: replay the report itself, then vary what could have mattered.${active && ctx.isProjectTrusted?.() ? " The tests this change reaches run by themselves when the turn ends." : ""}`);
             }
@@ -290,11 +292,11 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
                 const root = projectRoot(path, lib.CONFIG_FILE, ctx.cwd);
                 const removed = /\.[cm]?[jt]sx?$/.test(path) ? lib.removedExports(was, now) : [];
                 if (removed.length)
-                    notes.push(`omo-mods harness: ${relative(root, path)} no longer exports ${removed.join(", ")}. Check every user with lsp_find_references (or \`sg run -p '${removed[0]}'\`) before moving on.`);
+                    notes.push(`omo-mods harness: ${slashPath(relative(root, path))} no longer exports ${removed.join(", ")}. Check every user with lsp_find_references (or \`sg run -p '${removed[0]}'\`) before moving on.`);
                 const found = await project(path, ctx.cwd);
                 if (!found)
                     continue;
-                const warned = found.lib.directionFindings(relative(root, path), (await loadSlopCore()).addedLines(was, now), found.harness, "edit").filter((f) => f.level === "warn" && !known.has(key(f)));
+                const warned = found.lib.directionFindings(slashPath(relative(root, path)), (await loadSlopCore()).addedLines(was, now), found.harness, "edit").filter((f) => f.level === "warn" && !known.has(key(f)));
                 for (const f of warned) {
                     known.add(key(f));
                     notes.push(`omo-mods direction (advisory) ${lib.describeDirection(f)}`);

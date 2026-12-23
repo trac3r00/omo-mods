@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "./data.js";
 import { coreRunner, inHerdrCore, inLegacyHerdr } from "./herdr-core.js";
 import { socketSend } from "./herdr-socket.js";
+import { powershellQuote } from "./shell.js";
 export { herdrHost, inHerdrCore, inLegacyHerdr } from "./herdr-core.js";
 const execFileAsync = promisify(execFile);
 /** Inside Herdr.app the same command lines go to herdr-core and herdr-app instead of the `herdr` CLI. */
@@ -84,7 +85,13 @@ export function commandMarker(command) {
     const program = command[0] === "env" ? command.findIndex((part, index) => index > 0 && !/^\w+=/.test(part)) : 0;
     return command[program + 1] ?? command[program] ?? "";
 }
-export function shellLine(argv) {
+/** The command as a new pane's shell reads it. Herdr starts PowerShell on Windows, which has no `env NAME=value` prefix. */
+export function shellLine(argv, platform = process.platform) {
+    if (platform === "win32") {
+        const program = argv[0] === "env" ? argv.findIndex((part, index) => index > 0 && !/^\w+=/.test(part)) : 0;
+        const settings = argv.slice(1, Math.max(program, 1)).map((part) => `$env:${part.slice(0, part.indexOf("="))}=${powershellQuote(part.slice(part.indexOf("=") + 1))}; `);
+        return `${settings.join("")}& ${argv.slice(program).map(powershellQuote).join(" ")}`;
+    }
     return argv.map((part) => (/^[\w./:=@%+-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`)).join(" ");
 }
 /**
@@ -99,7 +106,9 @@ function inDirectory(command) {
     catch {
         cwd = undefined;
     }
-    return cwd ? `cd ${shellLine([cwd])} && ${shellLine(command)}` : shellLine(command);
+    if (!cwd)
+        return shellLine(command);
+    return process.platform === "win32" ? `Set-Location -LiteralPath ${powershellQuote(cwd)} -ErrorAction Stop; ${shellLine(command)}` : `cd ${shellLine([cwd])} && ${shellLine(command)}`;
 }
 function abortableWait(signal) {
     return (ms) => new Promise((resolve) => {

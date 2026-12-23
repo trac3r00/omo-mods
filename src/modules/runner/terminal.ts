@@ -3,6 +3,7 @@ import { isRecord } from "../../shared/data.ts";
 import { appWindowReady, type CoreExec, coreRunner, defaultCoreExec, hcBin, inHerdrCore, osc7501, SPACE_NAME_LABEL } from "../../shared/herdr-core.ts";
 import { health } from "../../shared/health.ts";
 import { defaultRunner, type HerdrRunner } from "../../shared/herdr.ts";
+import { posixCommandLine, posixShell } from "../../shared/shell.ts";
 import { quote } from "./sync.ts";
 
 export interface TerminalSpec {
@@ -46,7 +47,7 @@ export async function openTerminal(spec: TerminalSpec, run?: HerdrRunner, headle
 	if (exec) {
 		const labels = Object.entries({ ...spec.labels, [SPACE_NAME_LABEL]: spec.label }).flatMap(([key, value]) => ["--label", `${key}=${value}`]);
 		try {
-			const created: unknown = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", "sh", "-c", spec.command]));
+			const created: unknown = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", posixShell("sh"), "-c", spec.command]));
 			if (!isRecord(created) || typeof created.address !== "string") throw new Error("no terminal address in its reply");
 			return { paneId: created.address, workspaceId: "", core: true };
 		} catch (cause) {
@@ -63,6 +64,6 @@ export async function openTerminal(spec: TerminalSpec, run?: HerdrRunner, headle
 	const core = !run && hasCore();
 	if (core) await defaultCoreExec("hc", ["label", root.pane_id, ...Object.entries(spec.labels).map(([key, value]) => `${key}=${value}`)]).catch((error: unknown) => health.recordError("runner terminal labels", error));
 	if (spec.script) writeFileSync(spec.script, `${spec.command}\n`, { mode: 0o600 });
-	await herdr(["pane", "run", root.pane_id, spec.script ? `sh ${quote(spec.script)}` : spec.command]);
+	await herdr(["pane", "run", root.pane_id, posixCommandLine(spec.script ? `sh ${quote(spec.script)}` : spec.command)]);
 	return { paneId: root.pane_id, workspaceId: root.workspace_id, core };
 }

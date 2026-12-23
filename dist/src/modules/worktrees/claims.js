@@ -2,6 +2,7 @@ import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { inHerdrCore } from "../../shared/herdr-core.js";
+import { slashPath } from "../../shared/paths.js";
 import { processAlive } from "../herdr/runtime.js";
 import { defaultGit } from "./core.js";
 /** Longer than most tasks, short enough that a session left open overnight stops warning about yesterday. */
@@ -78,13 +79,13 @@ export class ClaimBoard {
         return this.others(owner).filter(({ home }) => home && home.root === owner.home?.root).map(({ files: _files, ...other }) => other);
     }
     overlaps(owner, file, checkout, now) {
-        const path = relative(checkout.root, file);
+        const path = slashPath(relative(checkout.root, file));
         return this.others(owner).flatMap(({ files, ...other }) => files
             .filter((item) => item.repository === checkout.repository && item.path === path && now - item.at < (item.pending ? PENDING_MS : CLAIM_MS))
             .map((item) => ({ owner: other, path, branch: item.branch, sameCheckout: item.root === checkout.root, at: item.at })));
     }
     update(owner, file, checkout, next) {
-        const path = relative(checkout.root, file);
+        const path = slashPath(relative(checkout.root, file));
         const files = readJson(this.path(owner), {}).files ?? [];
         const own = (item) => item.root === checkout.root && item.path === path;
         const claimed = next(files.find(own), path);

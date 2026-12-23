@@ -67,7 +67,7 @@ test("a test that lists a folder runs every time, because its imports do not sho
 });
 
 test("a test that hangs is stopped with everything it started, and counts as unfinished", (t) => {
-  const r = project(t, { ...shop, "test/price.test.js": suite("price", 'const child = spawn("sleep", ["600"]); appendFileSync(process.env.RAN, child.pid + "\\n"); await new Promise(() => child.on("exit", () => {}));', 'import { spawn } from "node:child_process";\nimport "../src/price.js";') });
+  const r = project(t, { ...shop, "test/price.test.js": suite("price", 'const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]); appendFileSync(process.env.RAN, child.pid + "\\n"); await new Promise(() => child.on("exit", () => {}));', 'import { spawn } from "node:child_process";\nimport "../src/price.js";') });
   r.put("src/price.js", source(2));
   const run = r.harness("test", "--timeout", "3");
   assert.equal(run.code, 1);

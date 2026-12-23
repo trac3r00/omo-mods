@@ -7,6 +7,9 @@ import { parseArgs } from "node:util";
 
 class UsageError extends Error {}
 
+/** Git for Windows brings sh but leaves it off Path; `sh` or `bash` found there can be WSL, a separate Linux system. */
+const SHELL = process.platform === "win32" ? join(spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout?.trim() || "", "../../../bin/sh.exe") : "sh";
+
 const USAGE = `usage: swarm.mjs start PLAN | brief PLAN UNIT | verify PLAN [--unit ID]...   (bare checkout: --git-dir D --work-tree W)
 start   checks the plan, prints its waves and records the tree before any worker runs
 brief   prints the full prompt for one unit
@@ -130,7 +133,7 @@ function snapshot(flags, root) {
 }
 
 function runCheck(command, cwd) {
-  const r = spawnSync("sh", ["-c", command], { cwd, encoding: "utf8", timeout: LIMITS.seconds * 1000, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(SHELL, ["-c", command], { cwd, encoding: "utf8", timeout: LIMITS.seconds * 1000, maxBuffer: 64 * 1024 * 1024 });
   const tail = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-3).join(" | ").slice(0, 400);
   return { ok: r.status === 0, detail: r.error?.code === "ETIMEDOUT" ? `no result in ${LIMITS.seconds} s` : tail };
 }

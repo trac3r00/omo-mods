@@ -13,8 +13,38 @@ npm run link-host
 npm run ci
 ```
 
+On Windows run these in Git Bash; the engine is linked with directory junctions, so Developer Mode is not needed. Tests whose
+stand-in programs are shell scripts, and tests of code that only runs on a POSIX host, are marked `posixTest`
+(`test/platform.ts`) and skipped there. `npm run compat`, `preflight` and the release scripts need macOS or Linux.
+Check in files with LF endings: `.gitattributes` keeps them that way whatever `core.autocrlf` says.
+
+## Every change works on macOS, Windows and Linux
+
+`npm run ci` runs both test suites on all three systems: here, and on the other two over SSH with the exact files in your
+checkout, committed or not. It fails when a system fails and also when it could not be checked. Name the machines once per clone:
+
+```sh
+git config omo-mods.windows <ssh destination>
+git config omo-mods.linux <ssh destination>    # optional: without it, the runner that has `computeVia` in the runner config
+git config omo-mods.macos <ssh destination>    # when you work on Windows or Linux
+```
+
+Each machine needs Bun 1.4+, Node.js 24+ and Git, and SSH that signs in without a prompt. Nothing is installed there and
+the folder is deleted afterwards. A pass is reused until a file other than Markdown or `docs/` changes.
+`bun scripts/platforms.ts` runs only this part; `--force` repeats a pass and a name such as `windows` limits it to one system.
+The full output of a failed run is in `.git/omo-mods-platforms/`. Nothing is sent while a new file looks like a credential.
+
+The pre-push hook (`npm run ci:hook`) checks the commits you push, not what your folder happens to hold: when the two differ
+it checks the commit in a temporary worktree.
+
+- A feature that starts a macOS program needs its Windows and Linux counterpart in the same change.
+  `test/platform-owners.test.ts` fails without them; an exception needs an external reason in its list.
+- The `one-platform` rule in `.slop.json` refuses `if (platform !== "darwin") return` while you edit.
+- Use the shared owners before writing a new branch: `src/shared/open.ts` (browser), `desktop-notify.ts`, `shell.ts` (quoting,
+  Git Bash, npm), `process-table.ts`, `paths.ts`, and `skills/vaultwarden/scripts/secret-store.mjs` (tokens and passwords).
+
 There is no hosted CI: `npm run ci` is the merge gate, and `npm run ci:hook` runs it before every
-push. The hook selects only affected models. Run `bun scripts/formal.ts` for all models or
+push. Run `bun scripts/formal.ts` for all models or
 `bun scripts/formal.ts --changed src/modules/usage/subscription-fallback.ts` for a specific change.
 
 To try your checkout inside OmO: `omo install ./` from the repository (and `npm link` for the

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const skillDir = fileURLToPath(new URL("..", import.meta.url));
+const python = process.platform === "win32" ? "python" : "python3";
 
 // Drives the real CLI; only the AppleScript boundary (`run`) and the app inventory are replaced.
 // The fake `run` performs the file effect Office would have, on whatever path it is handed.
@@ -15,15 +16,19 @@ import json, os, pathlib, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["SKILL_DIR"])
 import scripts._office as office
+import scripts._macos as macos
 import scripts._word as word_mod
 import scripts._excel as excel_mod
 import scripts._powerpoint as ppt_mod
 import scripts.moffice as cli
-office.STAGE_ROOT = pathlib.Path(os.environ["STAGE_ROOT"])
-cli.apps = lambda: {name: {"installed": True, "version": "test"} for name in ("Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Teams", "OneDrive")}
+macos.STAGE_ROOT = pathlib.Path(os.environ["STAGE_ROOT"])
+sys.platform = "darwin"
+real_exists = pathlib.Path.exists
+pathlib.Path.exists = lambda self: self.as_posix() == "/usr/bin/osascript" or real_exists(self)
+macos.apps = lambda: {name: {"installed": True, "version": "test"} for name in ("Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Teams", "OneDrive")}
 mode = os.environ["FAKE_MODE"]
 calls = []
-def fake_run(app, body, *args):
+def fake_run(app, body, *args, com):
     calls.append({"app": app, "args": list(args)})
     if mode == "fail":
         raise office.OfficeError("Office refused the operation")
@@ -52,10 +57,10 @@ function runCli({ argv, mode, prepare }) {
   try {
     prepare?.(docs);
     const resolved = argv.map((arg) => arg.replaceAll("<DOCS>", docs));
-    const run = spawnSync("python3", ["-B", "-c", probe], {
+    const run = spawnSync(python, ["-B", "-c", probe], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, SKILL_DIR: skillDir, STAGE_ROOT: stage, FAKE_MODE: mode, ARGV: JSON.stringify([...resolved, "--json"]) },
+      env: { ...process.env, PYTHONUTF8: "1", SKILL_DIR: skillDir, STAGE_ROOT: stage, FAKE_MODE: mode, ARGV: JSON.stringify([...resolved, "--json"]) },
     });
     const marker = run.stdout.lastIndexOf("__RECEIPT__");
     assert.notEqual(marker, -1, run.stderr);
@@ -135,7 +140,7 @@ const timeoutProbe = String.raw`
 import json, os, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["SKILL_DIR"])
-import scripts._office as office
+import scripts._macos as macos
 calls = []
 running = {"value": False}
 def fake_run(argv, **kwargs):
@@ -147,18 +152,18 @@ def fake_run(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
     running["value"] = False
     return subprocess.CompletedProcess(argv, 0, "", "")
-office.subprocess.run = fake_run
+macos.subprocess.run = fake_run
 try:
-    office.run("Word", "set answerText to \"x\"")
+    macos.run("Word", "set answerText to \"x\"", com={})
     message = None
-except office.OfficeError as error:
+except macos.OfficeError as error:
     message = str(error)
 quits = [c for c in calls if c[0] == "/usr/bin/osascript" and "--" not in c]
 print(json.dumps({"message": message, "quitAttempts": len(quits), "quitScript": quits[0][2] if quits else None}))
 `;
 
 test("a hung Office call is reported as a hang and the helper-launched app is quit", () => {
-  const run = spawnSync("python3", ["-B", "-c", timeoutProbe], { encoding: "utf8", timeout: 10_000, env: { ...process.env, SKILL_DIR: skillDir } });
+  const run = spawnSync(python, ["-B", "-c", timeoutProbe], { encoding: "utf8", timeout: 10_000, env: { ...process.env, PYTHONUTF8: "1", SKILL_DIR: skillDir } });
   const result = JSON.parse(run.stdout.trim().split("\n").at(-1));
   assert.match(result.message, /did not respond/);
   assert.doesNotMatch(result.message, /pending or denied/);

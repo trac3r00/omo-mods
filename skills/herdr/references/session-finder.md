@@ -1,8 +1,9 @@
 # Live agent processes (session finder)
 
 This is the OmO-compatible live-session tool. It scans the process table
-without assuming GNU-only flags, recognizes OmO/Senpi launchers and hosts,
-and reports a stable JSON shape suitable for scripts.
+on macOS, Linux (`ps`) and Windows (one `Win32_Process` query; run it with
+`python`), recognizes OmO/Senpi launchers and hosts, and reports a stable JSON
+shape suitable for scripts.
 
 ```bash
 python3 scripts/session_finder.py
@@ -20,7 +21,10 @@ the watch under `tool.monitor` with a `filter` for the line you care about.
 
 `--kill` performs a fresh provider match before sending `SIGTERM`; it refuses
 unknown PIDs and never sends `SIGKILL`. Kill only with the user's explicit say
-for that PID. A watch is read-only. For delegated supervision of many sessions,
+for that PID. On Windows there is no `SIGTERM`: the same checked PID is terminated
+immediately. There, an agent is recognized by its program name (`claude.exe`,
+`omo.exe`, or the script `node.exe`/`bun.exe` runs), never by a word in its
+arguments; `--match` still searches the whole command line. A watch is read-only. For delegated supervision of many sessions,
 use `watcher`. Historical
 transcripts are intentionally outside this reference's scope.
 

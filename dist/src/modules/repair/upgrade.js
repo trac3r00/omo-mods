@@ -5,10 +5,13 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.js";
 import { standaloneInstall } from "../../shared/paths.js";
-import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from "./engine.js";
-/** Background services restart on OmO's next launch; anything else is a window the user may still be using. */
+import { processTable } from "../../shared/process-table.js";
+import { npmCommand } from "../../shared/shell.js";
+import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair, isOmoFile } from "./engine.js";
+/** A `pid command` line of an OmO service, which restarts on OmO's next launch; anything else is a window the user may still be using. */
 export function isBackgroundService(processLine) {
-    return /--internal-rpc-host-supervisor|--mode rpc\b|lsp-daemon\/dist\/cli\.js daemon|memory-run-supervisor|app-server/.test(processLine);
+    const command = processLine.trim().replace(/^\d+\s+/, "");
+    return isOmoFile(command) && /--internal-rpc-host-supervisor|--mode rpc\b|lsp-daemon\/dist\/cli\.js daemon|memory-run-supervisor|(?:omo|senpi)(?:\.exe|\.js)?\s+app-server(?:\s|$)/i.test(command);
 }
 /** `launchctl list` rows are PID, last exit status (negative after a signal, `-` before any exit) and label. */
 function launchdLabel(pid, listing) {
@@ -29,18 +32,52 @@ export function parseLaunchAgent(pid, listing, printed, home) {
         return undefined;
     return { label, plistPath };
 }
-async function processParents() {
-    const { stdout } = await run("ps", ["-axo", "pid=,ppid="]);
-    const parents = new Map();
-    for (const line of stdout.split("\n")) {
-        const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
-        if (match)
-            parents.set(Number(match[1]), Number(match[2]));
+const jobName = (job) => `${"unit" in job ? "systemd unit" : "launchd job"} ${job.label}`;
+/** The unit in `/proc/<pid>/cgroup`; only a user's own unit can be stopped without root. */
+export function parseCgroup(text) {
+    const path = /^0::(.+)$/m.exec(text)?.[1] ?? "";
+    const units = path.split("/").filter((part) => part.endsWith(".service"));
+    const unit = units.at(-1);
+    if (!unit || /^user@\d+\.service$/.test(unit))
+        return undefined;
+    return { unit, own: units.length > 1 && /^user@\d+\.service$/.test(units[0] ?? "") };
+}
+/** An editor's or terminal's unit also holds the OmO started inside it; only a unit whose main program is OmO may be stopped. */
+export function isOmoProgram(argv) {
+    const [program = "", script = ""] = argv;
+    return /(?:^|\/)(?:omo|senpi)$/.test(program) || (/(?:^|\/)(?:node|bun|deno)$/.test(program) && /(?:^|\/)(?:omo|senpi)$|\/omo-ai\//.test(script));
+}
+function runsOnlyOmo(unit) {
+    try {
+        const main = Number(execFileSync("systemctl", ["--user", "show", "--property=MainPID", "--value", unit], { encoding: "utf8", timeout: 5_000 }).trim());
+        return main > 1 && isOmoProgram(readFileSync(`/proc/${main}/cmdline`, "utf8").split("\0"));
     }
-    return parents;
+    catch {
+        return false;
+    }
+}
+function systemdSupervisor(pid) {
+    const unitOf = (id) => {
+        try {
+            return parseCgroup(readFileSync(`/proc/${id}/cgroup`, "utf8"));
+        }
+        catch {
+            return undefined;
+        }
+    };
+    const found = unitOf(pid);
+    if (!found)
+        return { parent: "unknown" };
+    const parent = `systemd unit ${found.unit}`;
+    return found.own && unitOf("self")?.unit !== found.unit && runsOnlyOmo(found.unit) ? { parent, job: { label: found.unit, unit: found.unit } } : { parent };
+}
+async function processParents() {
+    return new Map((await processTable()).map(({ pid, ppid }) => [pid, ppid]));
 }
 /** Walk to launchd's direct child rather than mistaking an RPC host's immediate parent for its job. */
 export async function findServiceSupervisor(pid) {
+    if (process.platform === "linux")
+        return systemdSupervisor(pid);
     if (process.platform !== "darwin")
         return { parent: "unknown" };
     const parents = await processParents();
@@ -64,11 +101,17 @@ export async function findServiceSupervisor(pid) {
     const job = parseLaunchAgent(ancestor, listing, printed, homedir());
     return job ? { parent, job } : { parent };
 }
-export function pauseLaunchAgent(job) {
-    execFileSync("launchctl", ["bootout", `gui/${process.getuid?.() ?? 0}/${job.label}`]);
+export function pauseService(job) {
+    if ("unit" in job)
+        execFileSync("systemctl", ["--user", "stop", job.unit]);
+    else
+        execFileSync("launchctl", ["bootout", `gui/${process.getuid?.() ?? 0}/${job.label}`]);
 }
-export function restoreLaunchAgent(job) {
-    execFileSync("launchctl", ["bootstrap", `gui/${process.getuid?.() ?? 0}`, job.plistPath]);
+export function restoreService(job) {
+    if ("unit" in job)
+        execFileSync("systemctl", ["--user", "start", job.unit]);
+    else
+        execFileSync("launchctl", ["bootstrap", `gui/${process.getuid?.() ?? 0}`, job.plistPath]);
 }
 /** Explicitly signal service PIDs after the supervisor has been paused and OmO's stop commands run. */
 export function stopServicesByPid(running) {
@@ -213,12 +256,12 @@ export async function upgradeOmo(argv, deps) {
         for (const job of paused.splice(0).reverse()) {
             try {
                 deps.restoreJob(job);
-                deps.write(`Restored launchd job ${job.label}.\n`);
+                deps.write(`Restored ${jobName(job)}.\n`);
             }
             catch {
                 failed = true;
-                const path = `'${job.plistPath.replaceAll("'", "'\\''")}'`;
-                deps.write(`Could not restore launchd job ${job.label}; run: launchctl bootstrap gui/${process.getuid?.() ?? 0} ${path}\n`);
+                const command = "unit" in job ? `systemctl --user start ${job.unit}` : `launchctl bootstrap gui/${process.getuid?.() ?? 0} '${job.plistPath.replaceAll("'", "'\\''")}'`;
+                deps.write(`Could not restore ${jobName(job)}; run: ${command}\n`);
             }
         }
         return failed;
@@ -234,7 +277,7 @@ export async function upgradeOmo(argv, deps) {
             if (job && !paused.some((entry) => entry.label === job.label)) {
                 deps.pauseJob(job);
                 paused.push(job);
-                deps.write(`Paused launchd job ${job.label} (it restarts its OmO host as soon as the host stops); it starts again after the upgrade.\n`);
+                deps.write(`Paused ${jobName(job)} (it restarts its OmO host as soon as the host stops); it starts again after the upgrade.\n`);
             }
         }
     };
@@ -365,14 +408,17 @@ export async function upgradeOmo(argv, deps) {
     return 0;
 }
 const run = promisify(execFile);
-/** bun's global layout: <BUN_INSTALL>/install/global/node_modules/omo-ai; npm's on Unix: <prefix>/lib/node_modules/omo-ai. */
-export function classifyInstall(omo, version) {
+/** bun's global layout: <BUN_INSTALL>/install/global/node_modules/omo-ai; npm's: <prefix>/lib/node_modules/omo-ai, on Windows <prefix>/node_modules/omo-ai beside its omo.cmd. */
+export function classifyInstall(omo, version, platform = process.platform) {
     const modules = dirname(omo);
     if (basename(modules) === "node_modules" && basename(dirname(modules)) === "global" && basename(dirname(dirname(modules))) === "install") {
         return { version, prefix: resolve(modules, "..", "..", ".."), manager: "bun" };
     }
     if (basename(modules) === "node_modules" && basename(dirname(modules)) === "lib") {
         return { version, prefix: resolve(omo, "..", "..", ".."), manager: "npm" };
+    }
+    if (platform === "win32" && basename(modules) === "node_modules" && existsSync(join(dirname(modules), "omo.cmd"))) {
+        return { version, prefix: dirname(modules), manager: "npm" };
     }
     throw new Error(`omo-ai at ${omo} is neither a global bun nor a global npm install; update it yourself (bun add -g omo-ai@latest), then run omo-mods repair apply`);
 }
@@ -385,14 +431,16 @@ function installedOmo() {
 /** The command that moves `target` to `version` with the package manager that owns it. */
 export function installCommand(target, version) {
     if (target.manager === "bun") {
-        const bundled = join(target.prefix, "bin", "bun");
+        const bundled = join(target.prefix, "bin", process.platform === "win32" ? "bun.exe" : "bun");
         return { command: existsSync(bundled) ? bundled : "bun", args: ["add", "--global", `omo-ai@${version}`], env: { ...process.env, BUN_INSTALL: target.prefix } };
     }
-    return { command: "npm", args: ["install", "--global", "--prefix", target.prefix, "--no-audit", "--no-fund", `omo-ai@${version}`], env: process.env };
+    const [command, ...args] = npmCommand(["install", "--global", "--prefix", target.prefix, "--no-audit", "--no-fund", `omo-ai@${version}`]);
+    return { command, args, env: process.env };
 }
 async function publishedVersion(spec) {
     try {
-        const version = (await run("npm", ["view", `omo-ai@${spec}`, "version"], { timeout: 60_000 })).stdout.trim();
+        const [npm, ...args] = npmCommand(["view", `omo-ai@${spec}`, "version"]);
+        const version = /^[\w.+-]+$/.test(spec) && (await run(npm, args, { timeout: 60_000 })).stdout.trim();
         if (version)
             return version;
     }
@@ -419,8 +467,8 @@ export async function upgradeCommand(argv, overrides = {}) {
             apply: () => repair("apply", { engineRoot: locateRepairEngine(), recipes: RECIPES }),
             wait: (ms) => new Promise((done) => setTimeout(done, ms)),
             supervisor: findServiceSupervisor,
-            pauseJob: pauseLaunchAgent,
-            restoreJob: restoreLaunchAgent,
+            pauseJob: pauseService,
+            restoreJob: restoreService,
             stopServices: async (running) => {
                 // OmO's own stop commands first - from the install being repaired, not whichever omo is on PATH;
                 // a service without one (the LSP daemon) gets SIGTERM.

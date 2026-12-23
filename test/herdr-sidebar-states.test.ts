@@ -78,6 +78,8 @@ function createSidebarHost() {
 	const deadlines: Array<() => void> = [];
 	const spawned: Promise<unknown>[] = [];
 	const execHosts: string[] = [];
+	const hostnameArgs: string[][] = [];
+	let platform = "macos";
 
 	const cx = {
 		spawn(fn: (context: unknown) => unknown) {
@@ -161,7 +163,7 @@ function createSidebarHost() {
 		image: makeElement,
 		theme: () => THEME,
 		props: () => propsData,
-		window: () => ({ platform: "macos", visible: true, active: true }),
+		window: () => ({ platform, visible: true, active: true }),
 		home: () => "/home/test",
 		appHome: () => "/home/test/.config/herdr-app",
 		layout: () => ({ children: [{ id: "sidebar", size: { px: sidebarWidth } }] }),
@@ -202,7 +204,8 @@ function createSidebarHost() {
 			}
 			return { code: 1, stdout: "", stderr: "unsupported" };
 		},
-		exec: async (_cmd: string, _args: string[], opts?: { on?: string }) => {
+		exec: async (cmd: string, args: string[], opts?: { on?: string }) => {
+			if (cmd === "hostname") hostnameArgs.push(args);
 			if (opts?.on) execHosts.push(opts.on);
 			return { code: 1, stdout: "", stderr: "not a git repository" };
 		},
@@ -281,6 +284,8 @@ function createSidebarHost() {
 		allText,
 		timers,
 		execHosts,
+		hostnameArgs,
+		setPlatform: (value: string) => { platform = value; },
 		async waitIdle() {
 			while (spawned.length) await Promise.all(spawned.splice(0));
 			for (const expire of deadlines.splice(0)) expire();
@@ -836,4 +841,11 @@ test("kept sub-agents deduplicate cleanly, attention strip jumps to blocked chil
 	h.nodes.get("sort-host")?.onKeyDown?.({ key: "enter" }, h.cx);
 	expect(h.shared.get("agents.sort")).toBe("host");
 	expect(h.overlays.at(-1)).toEqual({ closed: "ov-sort" });
+});
+
+test.each([["windows", []], ["linux", ["-s"]], ["macos", ["-s"]]])("the agent list asks %s for its host name in a form that system accepts", (platform, args) => {
+	const h = createSidebarHost();
+	h.setPlatform(platform);
+	h.loadAgents();
+	expect(h.hostnameArgs).toEqual([args]);
 });

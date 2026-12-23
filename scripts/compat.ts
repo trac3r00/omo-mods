@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modules/guard/seams.ts";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "../src/modules/repair/catalog.ts";
 import { omoPackageRoot, repair, repairStatus, type RepairStatus } from "../src/modules/repair/engine.ts";
+import { npmCommand } from "../src/shared/shell.ts";
 import { linkHostDeps } from "./host-deps.mjs";
 import { compareVersions, omoDistTags } from "./omo-versions.mjs";
 import { chooseCandidate, installStandaloneEngine, standaloneRelease, type StandaloneRelease } from "./standalone-engine.ts";
@@ -53,12 +54,17 @@ function sh(command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv 
 	return { ok: result.status === 0, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
+function npm(args: string[], cwd: string, env: NodeJS.ProcessEnv): { ok: boolean; out: string } {
+	const [command, ...rest] = npmCommand(args);
+	return sh(command, rest, cwd, env);
+}
+
 function installCandidate(version: string, standalone?: StandaloneRelease): { sandbox: string; engineDir: string } {
 	const sandbox = mkdtempSync(join(tmpdir(), "omo-compat-"));
 	// `npm run` re-exports ~/.npmrc's allow-scripts as npm_config_allow_scripts; npm 11 treats that env var as a CLI flag and rejects it in a --prefix install.
 	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "npm_config_allow_scripts"));
 	if (standalone) return { sandbox, engineDir: installStandaloneEngine(standalone, join(sandbox, "node_modules", "omo-ai"), env) };
-	const install = sh("npm", ["i", "--prefix", sandbox, `omo-ai@${version}`, "--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund"], sandbox, env);
+	const install = npm(["i", "--prefix", sandbox, `omo-ai@${version}`, "--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund"], sandbox, env);
 	if (!install.ok) throw new Error(`npm install failed:\n${install.out.slice(-1500)}`);
 	const engineDir = [join(sandbox, "node_modules", "omo-ai", "node_modules", "@code-yeongyu", "senpi"), join(sandbox, "node_modules", "@code-yeongyu", "senpi")].find(existsSync);
 	if (!engineDir) throw new Error("the candidate has no @code-yeongyu/senpi engine");
@@ -89,11 +95,11 @@ function runChecks(engineDir: string, fullCheck: boolean): { checks: Check[]; me
 
 	const env = { ...process.env, OMO_AI_ROOT: omoPackageRoot(engineDir) };
 	if (fullCheck) {
-		const checked = sh("npm", ["run", "check:linked"], root, env);
+		const checked = npm(["run", "check:linked"], root, env);
 		process.stdout.write(checked.out);
 		checks.push({ name: "check", ok: checked.ok, detail: checked.ok ? "typecheck, build, Bun tests and skill tests passed" : "check:linked failed (see output above)" });
 	} else {
-		const tsc = sh(join(root, "node_modules", ".bin", "tsc"), ["--noEmit", "-p", "tsconfig.json"]);
+		const tsc = npm(["run", "--silent", "typecheck"], root, env);
 		checks.push({ name: "typecheck", ok: tsc.ok, detail: tsc.ok ? "clean" : tsc.out.trim().split("\n").slice(0, 8).join("\n") });
 		const tests = sh(process.execPath, ["test"], root, env);
 		checks.push({ name: "tests", ok: tests.ok, detail: tests.ok ? testTotals(tests.out) ?? tests.out : tests.out });
@@ -139,7 +145,7 @@ async function main(target: string, json: boolean, fullCheck: boolean): Promise<
 				recipeState = status.state;
 			}
 			rmSync(hostLink, { force: true });
-			symlinkSync(engineDir, hostLink);
+			symlinkSync(engineDir, hostLink, "junction");
 		}
 		const versions = engineVersions(engineDir);
 		if (!sandbox) recipeState = repairStatus({ engineRoot: engineDir, recipes: RECIPES }).state;
@@ -165,7 +171,7 @@ async function main(target: string, json: boolean, fullCheck: boolean): Promise<
 		if (sandbox) {
 			rmSync(hostLink, { force: true });
 			if (original) {
-				symlinkSync(original, hostLink);
+				symlinkSync(original, hostLink, "junction");
 				linkHostDeps(realpathSync(hostLink), join(root, ".host"));
 			}
 			rmSync(sandbox, { recursive: true, force: true });

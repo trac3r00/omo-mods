@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BotAdapters, BotError, parseBots, type BotExec } from "../src/modules/bots/adapters.ts";
+import { appProbe, BotAdapters, BotError, parseBots, type BotExec } from "../src/modules/bots/adapters.ts";
 
 const result = (value: unknown) => ({ code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value), stderr: "" });
 
@@ -87,8 +87,9 @@ test("OpenClaw reads payloads and reports failed jobs without treating them as s
 
 test("terminal sends only to idle targets and reads the resulting reply; app bots reject sends", async () => {
 	let idle = true;
+	const [probe, probeArgs] = appProbe(process.platform, "Bot", "/[B]ot\\.app/Contents/MacOS/");
 	const adapters = new BotAdapters({ exec: async (command, args) => {
-		if (command === "/usr/bin/pgrep" && args[1] === "/[B]ot\\.app/Contents/MacOS/") return result("123");
+		if (command === probe && JSON.stringify(args) === JSON.stringify(probeArgs)) return result("123");
 		expect(command).toBe("hc");
 		if (args[0] === "get") return result({ result: { status: idle ? "idle" : "working" } });
 		if (args[0] === "send") {
@@ -137,4 +138,28 @@ test("malformed and failed command responses cannot become successful bot replie
 	const failed = new BotAdapters({ exec: async () => ({ code: 2, stdout: "", stderr: "secret task" }) });
 	await expect(failed.send(bot, "secret task")).rejects.toThrow("Bot command failed (exit 2)");
 	expect((await failed.status(bot)).state).toBe("unavailable");
+});
+
+test("a remote app is looked up the way its own system names programs", async () => {
+	const asked: string[][] = [];
+	const machines: Record<string, { code: number; stdout: string; stderr: string }> = { mac: { code: 0, stdout: "Darwin\n", stderr: "" }, box: { code: 0, stdout: "Linux\n", stderr: "" }, pc: { code: 1, stdout: "", stderr: "cannot start uname: program not found" }, gone: { code: 255, stdout: "", stderr: "connection refused" } };
+	const adapters = new BotAdapters({ exec: async (_command, args) => {
+		const [machine = "", program = ""] = [args[2], args[4]];
+		if (program === "uname") return machines[machine]!;
+		asked.push([machine, program]);
+		return result("123");
+	} });
+	const status = async (machine: string) => (await adapters.status({ id: machine, label: machine, adapter: "app", app: "Hermes", machine })).state;
+	for (const machine of ["mac", "box", "pc", "box"]) expect(await status(machine)).toBe("unknown");
+	expect(asked).toEqual([["mac", "/usr/bin/pgrep"], ["box", "pgrep"], ["pc", "tasklist.exe"], ["box", "pgrep"]]);
+	expect(await status("gone")).toBe("unavailable");
+	machines.away = { code: 1, stdout: "", stderr: "cannot start uname: ENOENT: working directory /gone" };
+	expect(await status("away")).toBe("unavailable");
+	machines.away = { code: 0, stdout: "", stderr: "" };
+	expect(await status("away")).toBe("unavailable");
+	machines.away = { code: 0, stdout: "Welcome to the box\n", stderr: "" };
+	expect(await status("away")).toBe("unavailable");
+	machines.away = { code: 0, stdout: "WindowsUpdate\nLinux\n", stderr: "" };
+	await status("away");
+	expect(asked.at(-1)).toEqual(["away", "pgrep"]);
 });

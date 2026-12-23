@@ -5,6 +5,7 @@ import { loadPlan, MANIFEST } from "../src/modules/intelligence/formal.ts";
 import { engineName } from "../src/modules/intelligence/formal-tools.ts";
 import { verify } from "../src/modules/intelligence/unified-tla.ts";
 import { useTempDir } from "./tmp.ts";
+import { posixTest } from "./platform.ts";
 
 const temp = useTempDir("formal-python-");
 const model = "counter.tla.py";
@@ -91,20 +92,20 @@ esac
 	return { text: out + err, exit };
 }
 
-test("only a complete TLC verdict confirmed by action coverage is bounded", async () => {
+posixTest("only a complete TLC verdict confirmed by action coverage is bounded", async () => {
 	const result = await run({ tlc: pass.replace("4 states generated", "1,005 states generated") });
 	expect(result.exit).toBe(0);
 	expect(result.text).toContain("tla-py counter.tla.py [bounded] contract=within_limit 1,005 states generated");
 });
 
-test("exit 12 preserves the matching invariant trace for replay", async () => {
+posixTest("exit 12 preserves the matching invariant trace for replay", async () => {
 	const result = await run({ tlc: violation, code: 12 });
 	expect(result.exit).toBe(1);
 	expect(result.text).toContain("[violation]");
 	expect(result.text).toContain("State 3: <advance()>\n  count = 2");
 });
 
-test("async traces keep task identity across an await", async () => {
+posixTest("async traces keep task identity across an await", async () => {
 	const asyncFrame = outline.replace("advance\n", "advance  \\* async: every await is a step\n");
 	const safe = pass.replace(outline, asyncFrame);
 	expect((await run({ tlc: safe, direct: safe })).exit).toBe(0);
@@ -117,7 +118,7 @@ test("async traces keep task identity across an await", async () => {
 	}
 });
 
-test("loss of project trust after TLC prevents re-importing the model for coverage", async () => {
+posixTest("loss of project trust after TLC prevents re-importing the model for coverage", async () => {
 	const root = project(contract);
 	const binary = join(root, "probe");
 	writeFileSync(binary, `#!/bin/sh

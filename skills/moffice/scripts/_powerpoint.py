@@ -6,7 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
-from ._office import OfficeError, decode, destination, existing, guard, run, text
+from ._host import run
+from ._office import OfficeError, decode, destination, existing, guard, text
 
 
 def _slides(raw: str) -> list[tuple[str, str]]:
@@ -25,6 +26,10 @@ def _slides(raw: str) -> list[tuple[str, str]]:
             raise OfficeError("slide title and body must be strings")
         slides.append((title, body))
     return slides
+
+
+def _request(slides: list[tuple[str, str]]) -> list[dict[str, str]]:
+    return [{"title": title, "body": body} for title, body in slides]
 
 
 def _open(file: Path) -> str:
@@ -67,7 +72,7 @@ def powerpoint(args: argparse.Namespace) -> dict[str, str | int | list[dict[str,
         arguments = [str(file)]
         for title, content in slides:
             arguments.extend((title, content))
-        run("PowerPoint", body, *arguments)
+        run("PowerPoint", body, *arguments, com={"action": "create", "file": str(file), "slides": _request(slides)})
         return {"status": "created", "file": str(file), "count": len(slides)}
     body = _open(file)
     if action == "add-slide":
@@ -77,7 +82,10 @@ def powerpoint(args: argparse.Namespace) -> dict[str, str | int | list[dict[str,
             set ownedDoc to missing value
             set answerText to "added"
 """
-        run("PowerPoint", body, str(file), args.title, args.body)
+        run(
+            "PowerPoint", body, str(file), args.title, args.body,
+            com={"action": "add-slide", "file": str(file), "slides": _request([(args.title, args.body)])},
+        )
         return {"status": "added", "file": str(file)}
     if action == "read":
         body += """            set slideLines to {}
@@ -104,7 +112,7 @@ def powerpoint(args: argparse.Namespace) -> dict[str, str | int | list[dict[str,
             close ownedDoc saving no
             set ownedDoc to missing value
 """
-        lines = run("PowerPoint", body, str(file))
+        lines = run("PowerPoint", body, str(file), com={"action": "read", "file": str(file)})
         slides = [
             {"texts": [] if line == "-" else [decode(part) for part in line.split("\t") if part]}
             for line in lines
@@ -116,5 +124,5 @@ def powerpoint(args: argparse.Namespace) -> dict[str, str | int | list[dict[str,
             set ownedDoc to missing value
             set answerText to "exported"
 """
-    run("PowerPoint", body, str(file), str(out))
+    run("PowerPoint", body, str(file), str(out), com={"action": "export-pdf", "file": str(file), "out": str(out)})
     return {"status": "exported", "file": str(out)}

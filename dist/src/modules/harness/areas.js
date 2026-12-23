@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isRecord } from "../../shared/data.js";
+import { slashPath } from "../../shared/paths.js";
 const EDITS = new Set(["edit", "write", "apply_patch"]);
 const MAX_SEEN = 200_000;
 const strings = (value) => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : isRecord(value) ? Object.values(value).flatMap(strings) : [];
@@ -24,7 +25,7 @@ export class AreaMaps {
     }
     look(toolName, input) {
         if (!EDITS.has(toolName))
-            this.seen = `${this.seen}\n${strings(input).join("\n")}`.slice(-MAX_SEEN);
+            this.seen = `${this.seen}\n${slashPath(strings(input).join("\n"))}`.slice(-MAX_SEEN);
     }
     async unseen(root, paths) {
         const fresh = paths.filter((path) => {

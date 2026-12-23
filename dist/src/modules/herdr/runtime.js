@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { desktopNotify } from "../../shared/desktop-notify.js";
 import { classifySample, clientSockets, freezeSummary, keepsWindowOpen, parseNetstat, recoverClient, stuckHelpers } from "./freeze.js";
 const run = promisify(execFile);
 export function herdrDir(dataDir) {
@@ -78,11 +79,6 @@ export async function reattach(terminal, tty) {
         return false;
     const { stdout } = await run("osascript", ["-e", script], { timeout: 10_000 });
     return stdout.trim() === "ok";
-}
-export async function desktopNotify(title, body) {
-    if (process.platform !== "darwin")
-        return;
-    await run("osascript", ["-e", `display notification ${appleScriptString(body)} with title ${appleScriptString(title)}`], { timeout: 5_000 }).catch(() => undefined);
 }
 export function saveEvidence(dataDir, event, action, now = Date.now()) {
     const dir = join(herdrDir(dataDir), "freezes");

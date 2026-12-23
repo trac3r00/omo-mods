@@ -131,7 +131,7 @@ const SESSION_LIMIT = 1_000;
 function listSessions(root: string): string[] {
 	let entries: import("node:fs").Dirent[];
 	try {
-		entries = readdirSync(root, { withFileTypes: true });
+		entries = readdirSync(root, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
 	} catch {
 		return [];
 	}

@@ -410,7 +410,7 @@ export default class Agents extends View {
 
     if (!checking()) {
       cx.spawn(async (cx) => {
-        const r = await exec("hostname", ["-s"]).catch(() => null);
+        const r = await exec("hostname", window()?.platform === "windows" ? [] : ["-s"]).catch((error) => ({ code: 1, stdout: String(error) }));
         this.host = r?.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
         cx.notify();
       });

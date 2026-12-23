@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INSTALL_SCRIPT } from "../src/modules/update-cli.ts";
+import { posixPath, testShell } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -24,9 +25,9 @@ async function run(scenario: { gh?: "authed" | "signed-out" | "fails"; curl?: "o
 			: `[ "$1" = auth ] && exit 0\n${scenario.gh === "fails" ? "exit 1" : `cat <<'EOF'\n${INSTALLER}\nEOF`}`);
 	}
 	bin("curl", scenario.curl === "ok" ? `cat <<'EOF'\n${INSTALLER}\nEOF` : 'echo "curl: (56) The requested URL returned error: 404" >&2; exit 56');
-	const env: Record<string, string> = { PATH: `${root}:/usr/bin:/bin`, HOME: root };
+	const env: Record<string, string> = { PATH: posixPath(root), HOME: root };
 	if (scenario.token) env.GITHUB_TOKEN = scenario.token;
-	const proc = Bun.spawn(["sh", "-c", INSTALL_SCRIPT, "omo-mods update", "--ref", "main"], { env, stdout: "pipe", stderr: "pipe" });
+	const proc = Bun.spawn([testShell, "-c", INSTALL_SCRIPT, "omo-mods update", "--ref", "main"], { env, stdout: "pipe", stderr: "pipe" });
 	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 	let calls: string[] = [];
 	try { calls = readFileSync(log, "utf8").trim().split("\n"); } catch { calls = []; }

@@ -1,13 +1,16 @@
 import { spawn } from "node:child_process";
+import { commandOnPath } from "./paths.js";
+/** The command that opens a URL in the user's browser; WSL without a Linux opener uses the Windows one. */
+export function browserCommand(url, platform = process.platform, env = process.env) {
+    if (platform === "darwin")
+        return ["open", url];
+    const windows = platform === "win32" || (env.WSL_DISTRO_NAME !== undefined && !commandOnPath("xdg-open", env, platform));
+    return windows ? ["rundll32.exe", "url.dll,FileProtocolHandler", url] : ["xdg-open", url];
+}
+/** The URL is also shown to the user, so a computer without an opener only skips this step. */
 export function openInBrowser(url) {
     if (process.env.OMO_MODS_NO_OPEN === "1")
         return;
-    const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-    const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
-    try {
-        spawn(command, args, { stdio: "ignore", detached: true }).unref();
-    }
-    catch {
-        // The URL is also shown to the user, so a missing opener is not fatal.
-    }
+    const [command, ...args] = browserCommand(url);
+    spawn(command, args, { stdio: "ignore", detached: true }).once("error", () => undefined).unref();
 }

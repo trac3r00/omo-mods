@@ -9,7 +9,12 @@
 // warmup, and reads repo metrics from package.json and `git ls-files`.
 // No network. Exit codes: 0 ok, 1 compare gate failed, 2 usage, 3 runtime error.
 
-import { basename } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
+
+/** Git for Windows brings sh but leaves it off Path; `sh` or `bash` found there can be WSL, a separate Linux system. */
+const SHELL = process.platform === "win32" ? join(spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout?.trim() || "", "../../../bin/sh.exe") : "sh";
 
 export type Run = { ms: number; code: number | null };
 export type Tests = { pass: number; fail: number; ran: number; files: number };
@@ -140,8 +145,8 @@ async function repoMetrics(cwd: string): Promise<Repo> {
   if (files.code !== 0) throw new Error(`git ls-files failed in ${cwd}`);
   const tracked = files.text.split("\n").filter(Boolean);
   let nodeModulesKB: number | null = null;
-  if ((await sh(["test", "-d", "node_modules"], cwd)).code === 0) {
-    const du = await sh(["du", "-sk", "node_modules"], cwd);
+  if (existsSync(join(cwd, "node_modules"))) {
+    const du = await sh([SHELL, "-c", "du -sk node_modules"], cwd);
     if (du.code === 0) nodeModulesKB = Number(du.text.split(/\s/)[0]);
   }
   return {
@@ -161,7 +166,7 @@ async function snap(o: { out: string; cwd: string; runs: number; warmup: number;
     let lastText = "";
     for (let i = 0; i < o.warmup + o.runs; i++) {
       const t0 = performance.now();
-      const r = await sh(["sh", "-c", cmd], o.cwd, o.timeoutS * 1000);
+      const r = await sh([SHELL, "-c", cmd], o.cwd, o.timeoutS * 1000);
       const ms = performance.now() - t0;
       lastText = r.text;
       if (i >= o.warmup) runs.push({ ms: Math.round(ms), code: r.code });

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { commandOnPath } from "../../shared/paths.js";
 import { asideBin } from "../aside/aside-app.js";
 export const BROWSER_SKILLS = { aside: "aside-browser", ego: "ego-browser", omowright: "browser" };
 const NAME = { aside: "Aside", ego: "ego-browser", omowright: "the omowright browser skill", webview: "Bun.WebView" };
@@ -80,16 +80,7 @@ export function browserBrief(decision) {
     const only = decision.kind === "signin" ? " Use only the user's own browser for signed-in pages." : decision.kind === "isolated" ? " Use only a task-owned profile." : "";
     return `Browser: use ${NAME[decision.choice]}${skill}: ${decision.reason}.${only} Ignore other browser skills' "prefer me" defaults.`;
 }
-const onPath = (bin) => {
-    try {
-        execFileSync("which", [bin], { stdio: "ignore" });
-        return true;
-    }
-    catch {
-        return false;
-    }
-};
 /** Live availability of the host's browsers; the policy itself stays pure so it can be run against any inventory. */
 export function probeBrowsers() {
-    return { aside: asideBin() !== undefined, ego: onPath("ego-browser"), webview: typeof globalThis.Bun?.WebView === "function" };
+    return { aside: asideBin() !== undefined, ego: commandOnPath("ego-browser") !== undefined, webview: typeof globalThis.Bun?.WebView === "function" };
 }

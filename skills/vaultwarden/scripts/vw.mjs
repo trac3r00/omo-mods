@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Vaultwarden / Bitwarden vault access for agents, over the official bw CLI.
 // Secrets never go on a command line, never print unless asked (--reveal), and the session key lives in a 0600 file.
-// After a one-time "setup" (API key + master password in the macOS Keychain) every call repairs a locked or
-// logged-out CLI by itself, so the vault never stays expired.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { secretStore } from "./secret-store.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SELF = fileURLToPath(import.meta.url);
@@ -19,6 +18,7 @@ const SECRETS = [
   ["master_password", "BW_PASSWORD", "Master password"],
 ];
 const NEEDS_UNLOCK = /vault is locked|not logged in|unauthenticated|session key/i;
+const WINDOWS = process.platform === "win32";
 const LOCK_WAIT_MS = 60_000;
 const EMPTY_LOCK_STALE_MS = 5_000; // a holder writes its pid right after creating the lock; an older empty lock is from a crash
 
@@ -30,7 +30,7 @@ export function sessionFile() {
 
 function readSession() {
   const file = sessionFile();
-  if (existsSync(file) && (statSync(file).mode & 0o077) === 0) {
+  if (existsSync(file) && (WINDOWS || (statSync(file).mode & 0o077) === 0)) {
     const key = readFileSync(file, "utf8").trim();
     if (key) return key;
   }
@@ -40,7 +40,13 @@ function readSession() {
 function saveSession(key) {
   const file = sessionFile();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, key + "\n", { mode: 0o600 });
+  const temp = file + "." + process.pid;
+  try {
+    writeFileSync(temp, key + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 
 function run(bin, args, { env = process.env, interactive = false, input } = {}) {
@@ -57,17 +63,30 @@ function run(bin, args, { env = process.env, interactive = false, input } = {}) 
   });
 }
 
+/** npm installs bw on Windows as a batch file, which cannot be started without a shell; its script can. */
+function bwCommand() {
+  const chosen = process.env.VW_BW_BIN;
+  if (chosen) return /\.[cm]?js$/.test(chosen) ? [process.execPath, chosen] : [chosen];
+  if (WINDOWS) for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    const script = join(dir, "node_modules", "@bitwarden", "cli", "build", "bw.js");
+    if (dir && existsSync(join(dir, "bw.exe"))) return [join(dir, "bw.exe")];
+    if (dir && existsSync(join(dir, "bw.cmd")) && existsSync(script)) return [process.execPath, script];
+  }
+  return ["bw"];
+}
+
 function bw(args, { interactive = false, extraEnv = {} } = {}) {
   const env = { ...process.env, ...extraEnv };
   delete env.BW_SESSION;
   const session = readSession();
   if (session) env.BW_SESSION = session;
   if (!interactive) env.BW_NOINTERACTION = "true";
-  return run(process.env.VW_BW_BIN || "bw", args, { env, interactive });
+  const [bin, ...first] = bwCommand();
+  return run(bin, [...first, ...args], { env, interactive });
 }
 
 const fail = (status, detail, extra = {}) => ({ ok: false, status, detail, ...extra });
-const missing = () => fail("bw_missing", "Bitwarden CLI not found. Install: brew install bitwarden-cli (or npm i -g @bitwarden/cli).");
+const missing = () => fail("bw_missing", "Bitwarden CLI not found. Install: brew install bitwarden-cli, winget install Bitwarden.CLI, or npm i -g @bitwarden/cli.");
 const why = (r) => r.stderr || r.stdout.trim() || "exit " + r.code;
 const needsSetup = (reason) => fail("needs_user", reason + " The user runs this once in their own terminal, then the agent retries.", { command: "node " + JSON.stringify(SELF) + " setup" });
 
@@ -77,10 +96,13 @@ function hostOf(value) {
 const serverHost = (url) => hostOf(url || "https://vault.bitwarden.com");
 
 // ---- Keychain ----
+const secrets = () => process.platform === "darwin" || process.env.VW_SECURITY_BIN ? undefined : secretStore({ service: SERVICE, dir: join(dirname(sessionFile()), "secrets") });
 const security = (args, input) => run(process.env.VW_SECURITY_BIN || "security", args, { input });
 const account = (host, name) => host + "/" + name;
 
-async function keychainRead(host, name) {
+async function storedSecret(host, name) {
+  const store = secrets();
+  if (store) return store.get(account(host, name)).then((value) => ({ value }), (error) => ({ error: fail("keychain_error", error.message) }));
   const r = await security(["find-generic-password", "-s", SERVICE, "-a", account(host, name), "-w"]);
   if (r.code === 44 || r.code === 127) return { value: undefined };
   if (r.code !== 0) return { error: fail("keychain_error", why(r)) };
@@ -91,14 +113,23 @@ async function keychainRead(host, name) {
 
 async function credential(host, name) {
   const env = process.env[SECRETS.find(([n]) => n === name)[1]];
-  return env ? { value: env } : keychainRead(host, name);
+  return env ? { value: env } : storedSecret(host, name);
 }
 
-async function keychainStore(host, values) {
+async function storeSecrets(host, values) {
+  const store = secrets();
+  if (store) {
+    try {
+      for (const [name] of SECRETS) await store.set(account(host, name), values[name]);
+    } catch (error) {
+      return fail("keychain_error", error.message);
+    }
+    return { ok: true };
+  }
   const lines = SECRETS.map(([name]) => "add-generic-password -U -s " + SERVICE + " -a " + account(host, name) + " -l " + SERVICE + "-" + name + " -w " + FORMAT + Buffer.from(values[name], "utf8").toString("base64")).join("\n") + "\n";
   const r = await security(["-i"], lines); // stdin, not argv: other processes cannot read the values from ps
   for (const [name] of SECRETS) {
-    const back = await keychainRead(host, name);
+    const back = await storedSecret(host, name);
     if (back.error || back.value !== values[name]) return fail("keychain_error", "Could not store " + name + " in the Keychain: " + (back.error?.detail ?? why(r)));
   }
   return { ok: true };
@@ -158,7 +189,7 @@ export async function status() {
   const s = await bwStatus();
   if (!s.ok) return s;
   const host = serverHost(s.serverUrl);
-  const stored = await Promise.all(SECRETS.map(async ([name, env]) => process.env[env] ? true : (await security(["find-generic-password", "-s", SERVICE, "-a", account(host, name)])).code === 0));
+  const stored = await Promise.all(SECRETS.map(async ([name, env]) => process.env[env] ? true : secrets() ? await secrets().has(account(host, name)) : (await security(["find-generic-password", "-s", SERVICE, "-a", account(host, name)])).code === 0));
   const missingNames = SECRETS.filter((_, i) => !stored[i]).map(([name]) => name);
   return { ...s, selfHeal: missingNames.length === 0, missing: missingNames };
 }
@@ -234,8 +265,10 @@ function promptHidden(label) {
   });
 }
 
-// User-only, in their own terminal: ask for the API key and master password, prove them by a fresh API-key login
-// and unlock, then store them in the login Keychain. Nothing is stored unless both work.
+/**
+ * User-only, in their own terminal: ask for the API key and master password, prove them by a fresh API-key login and unlock,
+ * then store them where this system keeps secrets. Nothing is stored unless both work.
+ */
 export async function setup() {
   if (!process.stdin.isTTY) return fail("needs_user", "setup reads hidden input; run it in your own terminal.", { command: "node " + JSON.stringify(SELF) + " setup" });
   const st = await bwStatus();
@@ -250,7 +283,7 @@ export async function setup() {
     rmSync(sessionFile(), { force: true });
     const proved = await loginAndUnlock({ status: "unauthenticated" }, host, async (name) => ({ value: values[name] }));
     if (!proved.ok) return { ...proved, detail: proved.detail + " Nothing stored." };
-    const stored = await keychainStore(host, values);
+    const stored = await storeSecrets(host, values);
     return stored.ok ? { ok: true, status: "unlocked", stored: SECRETS.map(([name]) => name), selfHeal: true } : stored;
   });
 }
@@ -282,7 +315,7 @@ export async function forget() {
   const st = await bwStatus();
   if (!st.ok) return st;
   const host = serverHost(st.serverUrl);
-  for (const [name] of SECRETS) await security(["delete-generic-password", "-s", SERVICE, "-a", account(host, name)]);
+  for (const [name] of SECRETS) await (secrets()?.remove(account(host, name)) ?? security(["delete-generic-password", "-s", SERVICE, "-a", account(host, name)]));
   const locked = await lock();
   return locked.ok ? { ok: true, status: "forgotten", selfHeal: false } : locked;
 }
@@ -359,19 +392,39 @@ export async function getLogin(ref, { url, anyUri = false } = {}) {
   return { ok: true, status: "found", ...summary(item), password: item.login?.password ?? null, totp };
 }
 
+const POWERSHELL = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"];
+const CLIPBOARDS = [
+  { copy: ["pbcopy"], paste: ["pbpaste"] },
+  { copy: [...POWERSHELL, "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); $v = [Console]::In.ReadToEnd(); if ($v) { Set-Clipboard -Value $v } else { Set-Clipboard -Value $null }"], paste: [...POWERSHELL, "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::Out.Write((Get-Clipboard -Raw))"] },
+  { copy: ["wl-copy"], paste: ["wl-paste", "--no-newline"] },
+  { copy: ["xclip", "-selection", "clipboard"], paste: ["xclip", "-selection", "clipboard", "-o"] },
+  { copy: ["xsel", "--clipboard", "--input"], paste: ["xsel", "--clipboard", "--output"] },
+];
+
+export function clipboard(platform = process.platform, env = process.env) {
+  const [mac, windows, ...linux] = CLIPBOARDS;
+  if (platform === "darwin") return mac;
+  if (platform === "win32") return windows;
+  const installed = ({ copy }) => (env.PATH ?? "").split(delimiter).some((dir) => dir && existsSync(join(dir, copy[0])));
+  return linux.find((tool) => installed(tool) && (tool.copy[0] === "wl-copy" ? env.WAYLAND_DISPLAY : env.DISPLAY)) ?? [windows].find((tool) => env.WSL_DISTRO_NAME && installed(tool));
+}
+
 function copyWithClear(value, seconds) {
-  if (process.platform !== "darwin") return fail("copy_unsupported", "--copy uses pbcopy (macOS).");
+  const tool = clipboard();
+  if (!tool) return fail("copy_unsupported", "No clipboard here: install wl-clipboard (Wayland) or xclip (X11), and run it inside the desktop session.");
   return new Promise((resolve) => {
-    const pb = spawn("pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] });
-    pb.on("close", (code) => {
-      if (code !== 0) return resolve(fail("copy_failed", "pbcopy exited " + code));
+    const [bin, ...args] = tool.copy;
+    const copy = spawn(bin, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    copy.on("error", (error) => resolve(fail("copy_failed", error.message)));
+    copy.on("close", (code) => {
+      if (code !== 0) return resolve(fail("copy_failed", bin + " exited " + code));
       // A detached clearer holds the value on stdin (not argv) and empties the clipboard only if it still holds it.
-      const clearer = spawn(process.execPath, ["-e", "let v='';process.stdin.on('data',d=>v+=d).on('end',()=>setTimeout(()=>{const{execFileSync:x}=require('child_process');if(x('pbpaste').toString()===v)x('pbcopy',{input:''})}," + seconds * 1000 + "))"], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+      const clearer = spawn(process.execPath, ["-e", "let v='';process.stdin.on('data',d=>v+=d).on('end',()=>setTimeout(()=>{const{execFileSync:x}=require('child_process'),[c,p]=JSON.parse(process.argv[1]);if(x(p[0],p.slice(1),{windowsHide:true}).toString()===v)x(c[0],c.slice(1),{input:'',windowsHide:true})}," + seconds * 1000 + "))", JSON.stringify([tool.copy, tool.paste])], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
       clearer.stdin.end(value);
       clearer.unref();
       resolve({ ok: true, status: "copied", clearsInSeconds: seconds });
     });
-    pb.stdin.end(value);
+    copy.stdin.end(value);
   });
 }
 

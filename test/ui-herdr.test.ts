@@ -50,7 +50,7 @@ test("pane policies quote shell input and translate socket mutations distinctly 
 	expect(chooseDirection({ width: 160, height: 40 })).toBe("right");
 	expect(chooseDirection({ width: 60, height: 40 })).toBe("down");
 	expect(splitRatio("down", "strip", { width: 100, height: 100 })).toBe(0.12);
-	expect(shellLine(["echo", "a'b", "two words"])).toBe("echo 'a'\\''b' 'two words'");
+	expect(shellLine(["echo", "a'b", "two words"], "linux")).toBe("echo 'a'\\''b' 'two words'");
 	expect(socketCall(["pane", "run", "p1", "echo ok"])).toEqual({ method: "pane.send_input", params: { pane_id: "p1", text: "echo ok", keys: ["enter"] }, mutates: true });
 	expect(socketCall(["pane", "get", "p1"])).toMatchObject({ method: "pane.get", mutates: false });
 	expect(socketCall(["pane", "split", "--pane", "p1", "--direction", "right", "--ratio", "bad", "--no-focus"])).toBeUndefined();
@@ -96,8 +96,8 @@ test("worktree creation rolls back only its own resources if the app refuses the
 	});
 	await expect(run(["worktree", "create", "--cwd", "/repo", "--branch", "omo/a", "--base", "abc", "--label", "a"])).rejects.toThrow();
 	expect(git).toEqual([
-		["worktree", "add", "-b", "omo/a", "/repo-worktrees/a", "abc"],
-		["worktree", "remove", "--force", "/repo-worktrees/a"], ["branch", "-D", "omo/a"],
+		["worktree", "add", "-b", "omo/a", join("/repo-worktrees/a"), "abc"],
+		["worktree", "remove", "--force", join("/repo-worktrees/a")], ["branch", "-D", "omo/a"],
 	]);
 });
 

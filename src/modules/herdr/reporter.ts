@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { HerdrSend } from "../../shared/herdr-socket.ts";
 import { isRecord } from "../../shared/data.ts";
 
@@ -114,7 +114,7 @@ export function countRunningChildren(taskDirs: readonly string[], sessionId: str
 			if (activeOwners(path).includes(sessionId)) count++;
 		}
 	}
-	if (childRecords.size > listed.size) for (const path of childRecords.keys()) if (!listed.has(path) && taskDirs.some((dir) => path.startsWith(`${dir}/`))) childRecords.delete(path);
+	if (childRecords.size > listed.size) for (const path of childRecords.keys()) if (!listed.has(path) && taskDirs.includes(dirname(path))) childRecords.delete(path);
 	return count;
 }
 

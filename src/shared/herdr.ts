@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "./data.ts";
 import { coreRunner, inHerdrCore, inLegacyHerdr } from "./herdr-core.ts";
 import { socketSend } from "./herdr-socket.ts";
+import { powershellQuote } from "./shell.ts";
 
 export { herdrHost, inHerdrCore, inLegacyHerdr } from "./herdr-core.ts";
 
@@ -113,7 +114,13 @@ export function commandMarker(command: readonly string[]): string {
 	return command[program + 1] ?? command[program] ?? "";
 }
 
-export function shellLine(argv: readonly string[]): string {
+/** The command as a new pane's shell reads it. Herdr starts PowerShell on Windows, which has no `env NAME=value` prefix. */
+export function shellLine(argv: readonly string[], platform: NodeJS.Platform = process.platform): string {
+	if (platform === "win32") {
+		const program = argv[0] === "env" ? argv.findIndex((part, index) => index > 0 && !/^\w+=/.test(part)) : 0;
+		const settings = argv.slice(1, Math.max(program, 1)).map((part) => `$env:${part.slice(0, part.indexOf("="))}=${powershellQuote(part.slice(part.indexOf("=") + 1))}; `);
+		return `${settings.join("")}& ${argv.slice(program).map(powershellQuote).join(" ")}`;
+	}
 	return argv.map((part) => (/^[\w./:=@%+-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`)).join(" ");
 }
 
@@ -128,7 +135,8 @@ function inDirectory(command: readonly string[]): string {
 	} catch {
 		cwd = undefined;
 	}
-	return cwd ? `cd ${shellLine([cwd])} && ${shellLine(command)}` : shellLine(command);
+	if (!cwd) return shellLine(command);
+	return process.platform === "win32" ? `Set-Location -LiteralPath ${powershellQuote(cwd)} -ErrorAction Stop; ${shellLine(command)}` : `cd ${shellLine([cwd])} && ${shellLine(command)}`;
 }
 
 export interface HerdrOptions {

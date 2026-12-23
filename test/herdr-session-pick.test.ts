@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
 import { writeStatusCache } from "../src/modules/runner/handoffs.ts";
 import { recordSpace, spacesPath } from "../src/modules/runner/launch.ts";
@@ -135,7 +135,7 @@ test("the shipped probe only switches the single matching live TUI and closes it
 		const sdk = { RpcClient, listHostEndpoints: async () => duplicate ? [endpoint, { ...endpoint, socket: "second" }] : [endpoint] };
 		const output: string[] = [];
 		await runInNewContext(`(async () => {${script.replaceAll("await import(", "await load(")}\n})()`, {
-			require: (name: string) => name === "node:os" ? { homedir: () => "/home/user" } : name === "node:path" ? { join } : { realpathSync: (s: string) => s },
+			require: (name: string) => name === "node:os" ? { homedir: () => "/home/user" } : name === "node:path" ? { join: posix.join } : { realpathSync: (s: string) => s },
 			load: async () => sdk, process: { argv: ["bun", JSON.stringify({ id: "s9", file, socket, action })] },
 			console: { log: (s: string) => output.push(s) }, setTimeout, clearTimeout,
 		});

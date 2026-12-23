@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 export function resolveOmoHome(env = process.env) {
     return env.OMO_HOME?.trim() ? resolve(env.OMO_HOME) : join(homedir(), ".omo");
@@ -14,6 +14,8 @@ export function isSessionHost(argv = process.argv) {
     const mode = argv.indexOf("--mode");
     return argv.includes("--multi-session") || (mode !== -1 && argv[mode + 1] === "rpc");
 }
+/** A path as rules, globs and messages write it, with forward slashes on every platform. */
+export const slashPath = (path) => path.split(sep).join("/");
 /** This package's name. */
 export const PACKAGE_NAME = "omo-mods";
 export function extensionDataDir(agentDir) {
@@ -77,9 +79,16 @@ export function omoAiRootFrom(entry) {
     }
     return undefined;
 }
-/** Where global installs keep omo-ai; bun puts only a shell shim on PATH, so walking up from `omo` finds nothing. */
+/**
+ * Where global installs keep omo-ai; bun puts only a shell shim on PATH, so walking up from `omo` finds nothing.
+ * On Windows npm's shim is a batch file beside its global node_modules.
+ */
 export function globalOmoAiCandidates() {
     const candidates = [join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"), "install", "global", "node_modules", "omo-ai")];
+    if (process.platform === "win32") {
+        const command = commandOnPath("omo");
+        return command ? [...candidates, join(dirname(command), "node_modules", "omo-ai")] : candidates;
+    }
     try {
         candidates.push(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 5_000 }).trim(), "omo-ai"));
     }
@@ -209,25 +218,27 @@ export function standaloneInstall(env = process.env, platform = process.platform
     }
 }
 /** The standalone OmO this process runs on, else the one `omo` starts, with its files under binary-runtime/<version>. */
-export function installedStandaloneOmo(env = process.env) {
+export function installedStandaloneOmo(env = process.env, platform = process.platform) {
     const running = runningStandaloneOmo();
     if (running)
         return running;
-    const command = commandOnPath("omo", env);
+    const command = commandOnPath("omo", env, platform);
     const beside = command ? standaloneAt(command) : undefined;
     if (beside)
         return beside;
-    const install = standaloneInstall(env);
-    const files = install && standaloneAt(join(resolveOmoHome(env), "binary-runtime", install.version, "omo"));
+    const install = standaloneInstall(env, platform);
+    const files = install && standaloneAt(join(resolveOmoHome(env), "binary-runtime", install.version, platform === "win32" ? "omo.exe" : "omo"));
     return files && { ...files, command: install.command };
 }
 /**
- * The command line that runs a script on the runtime OmO runs on. A standalone binary is OmO itself and reads a
+ * A command line that runs a script on the runtime OmO runs on. A standalone binary is OmO itself and reads a
  * script path as a prompt, unless BUN_BE_BUN=1 makes it act as plain Bun.
  */
+export function onOmoRuntime(argv) {
+    return [...(runningStandaloneOmo() ? ["env", "BUN_BE_BUN=1"] : []), ...argv];
+}
 export function scriptCommand(script, ...args) {
-    const asBun = runningStandaloneOmo() && process.platform !== "win32" ? ["env", "BUN_BE_BUN=1"] : [];
-    return [...asBun, process.execPath, script, ...args];
+    return onOmoRuntime([process.execPath, script, ...args]);
 }
 /**
  * The OmO version this process is running: a standalone binary's own version, else the display version its
@@ -255,14 +266,7 @@ export function omoAiRoot() {
 export function omoPackageInstall() {
     if (process.env.OMO_AI_ROOT)
         return process.env.OMO_AI_ROOT;
-    const entries = [process.argv[1]];
-    try {
-        entries.push(execFileSync("sh", ["-c", "command -v omo"], { encoding: "utf8" }).trim());
-    }
-    catch {
-        // omo not on PATH; argv may still identify the host.
-    }
-    for (const entry of entries) {
+    for (const entry of [process.argv[1], commandOnPath("omo")]) {
         if (!entry || !existsSync(entry))
             continue;
         const root = omoAiRootFrom(entry);

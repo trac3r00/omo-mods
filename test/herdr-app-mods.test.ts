@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { herdrAppHome, installAppMods } from "../src/modules/herdr/app-mods.ts";
+import { commandOnPath } from "../src/shared/paths.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -66,6 +67,7 @@ test("installs only panel assets and gives Windows panels slash-addressable data
 
 test("installs the shipped files and data paths, then writes nothing while they match", () => {
 	const { source, target } = fixture();
+	const ownBun = join(process.env.BUN_INSTALL || join(homedir(), ".bun"), "bin", process.platform === "win32" ? "bun.exe" : "bun");
 	expect(installAppMods("/data/omo-mods", { source, target }).sort()).toEqual([
 		join("layouts", "omo-main.json"),
 		join("mods", "omo-agent-view", "paths.json"),
@@ -86,7 +88,7 @@ test("installs the shipped files and data paths, then writes nothing while they 
 	expect(JSON.parse(readFileSync(join(target, "mods", "omo-quota", "paths.json"), "utf8"))).toEqual({
 		dataDir: "/data/omo-mods",
 		cliPath: join(dirname(source), "dist", "bin", "omo-mods.js"),
-		bunPath: join(process.env.BUN_INSTALL || join(homedir(), ".bun"), "bin", process.platform === "win32" ? "bun.exe" : "bun"),
+		bunPath: existsSync(ownBun) ? ownBun : commandOnPath("bun"),
 	});
 	expect(readdirSync(join(target, "mods", "omo-quota")).filter((name) => name.startsWith("."))).toEqual([]);
 	expect(installAppMods("/data/omo-mods", { source, target })).toEqual([]);
@@ -160,4 +162,15 @@ test("leaves a machine without Herdr.app alone", () => {
 	rmSync(target, { recursive: true });
 	expect(installAppMods("/data/omo-mods", { source, target })).toEqual([]);
 	expect(existsSync(target)).toBe(false);
+});
+
+test("panels start the Bun this computer has when it is not in Bun's default folder", () => {
+	const { source, target } = fixture();
+	const bin = join(source, "..", "bin");
+	const program = join(bin, process.platform === "win32" ? "bun.exe" : "bun");
+	mkdirSync(bin, { recursive: true });
+	writeFileSync(program, "", { mode: 0o755 });
+	const env = { ...process.env, HOME: join(source, "nobody"), USERPROFILE: join(source, "nobody"), BUN_INSTALL: "", PATH: bin, Path: bin };
+	installAppMods("/data/omo-mods", { source, target, env });
+	expect(JSON.parse(readFileSync(join(target, "mods", "omo-quota", "paths.json"), "utf8")).bunPath).toBe(program);
 });

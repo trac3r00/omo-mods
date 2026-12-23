@@ -1,16 +1,17 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { readClaudeCliToken } from "../src/modules/usage/claude-cli-token.ts";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 
 const NOW = 1_800_000_000_000;
 const DIR_ID = "0123456789abcdef0123456789abcdef";
-const ACCOUNT_DIR = `/fixture/agent/anthropic-subscription-claude/${DIR_ID}`;
+const ACCOUNT_DIR = join("/fixture/agent/anthropic-subscription-claude", DIR_ID);
 const credential = (expiresAt = NOW + 60_001) => JSON.stringify({
 	claudeAiOauth: { accessToken: "fixture-access", refreshToken: "never-return-refresh", expiresAt, scopes: ["user:profile"] },
 });
 
 test("Claude CLI reads the account-specific keychain service without consulting a fallback credential", async () => {
-	const token = await readClaudeCliToken(ACCOUNT_DIR, {
+	const token = await readClaudeCliToken(`/fixture/agent/anthropic-subscription-claude/${DIR_ID}`, {
 		platform: "darwin", now: () => NOW,
 		keychain: async (service) => service === "Claude Code-credentials-a4ef7529" ? credential() : undefined,
 		file: async () => { throw new Error("keychain account must not read another credential"); },
@@ -25,7 +26,7 @@ test.each(["linux", "darwin"])("Claude CLI reads its credentials file when the %
 			if (platform !== "darwin") throw new Error("non-macOS must not use the keychain");
 			return undefined;
 		},
-		file: async (path) => path === `${ACCOUNT_DIR}/.credentials.json` ? credential() : undefined,
+		file: async (path) => path === join(ACCOUNT_DIR, ".credentials.json") ? credential() : undefined,
 	});
 	expect(token).toBe("fixture-access");
 });

@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { extensionPackageRoot } from "../../shared/paths.ts";
 import { browserBrief, type BrowserDecision } from "./browser.ts";
 import type { Turn } from "./context.ts";
 import { dictionaryBrief, existingBrief, type ExistingPart, type Restatement } from "./dictionary.ts";
@@ -53,6 +55,9 @@ export const DIRECTIVES: Record<TxTier, string> = {
 };
 
 interface Rule { readonly pattern: RegExp; readonly skill: string; readonly mode?: string }
+
+const computeDirective = (): string =>
+	`Run eligible heavy commands and local CI on available compute first: node "${join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs")}" run [--input relative-file ...] -- command args. It starts in an empty folder and returns output and the exit code, never files; no files travel by default, so review each one you pass. Keep lightweight, private, host-specific, interactive or stateful work here. Only exit 75 (unavailable, nothing ran) falls back to running it normally; never retry other failures. No installs or cloud CI.`;
 
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES: readonly Rule[] = [
@@ -245,8 +250,9 @@ export function composeMessage(request: string, route: TxRoute, explicit: readon
 	const directive = plan ? PLAN_DIRECTIVE : DIRECTIVES[route.tier];
 	const draft = routingBrief(plan ? { ...route, intent: "", delegation: [] } : route, policy?.review);
 	const dictionary = !plan && route.dictionary ? dictionaryBrief(route.dictionary) : "";
+	const compute = route.tier === "heavy" && (policy?.flow === "deliver" || policy?.flow === "resume") ? computeDirective() : "";
 	const existing = existingBrief(route.existing ?? []);
-	const brief = [policy && instructions(policy, route), dictionary, existing, draft].filter(Boolean).join("\n\n");
+	const brief = [policy && instructions(policy, route), compute, dictionary, existing, draft].filter(Boolean).join("\n\n");
 	const flow = policy ? ` flow="${policy.flow}"` : "";
 	return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${directive}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

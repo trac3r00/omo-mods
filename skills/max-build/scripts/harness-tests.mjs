@@ -96,8 +96,8 @@ export function findTool(runner, root) {
 }
 
 function stop(child) {
-  if (process.platform === "win32") return child.kill();
   if (!child.pid) return undefined;
+  if (process.platform === "win32") return spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true }).status === 0;
   try {
     return process.kill(-child.pid, "SIGKILL");
   } catch (error) {

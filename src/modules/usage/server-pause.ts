@@ -22,7 +22,7 @@ export interface IncidentWatch {
  * page reports it resolved.
  *
  * Every other server error keeps the engine's own retry and fallback chains: no incident, a page that
- * does not answer in time, no status page (opengateway), pre-header connection failures and timeouts.
+ * does not answer in time, no status page, pre-header connection failures and timeouts.
  */
 export function registerServerErrorPause(pi: ExtensionAPI, rt: UsageRuntime): IncidentWatch {
 	let pending: { page: StatusPage; since: number; ctx: ExtensionContext } | undefined;

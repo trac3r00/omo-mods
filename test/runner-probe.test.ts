@@ -9,6 +9,7 @@ import { parseProbe, PROBE_SCRIPT, probeAll, probeRunner, type Exec } from "../s
 import { leaveWhenOwnerGone } from "../src/modules/dashboard/teardown.ts";
 import { Herdr } from "../src/shared/herdr.ts";
 import { writeOwner } from "../src/modules/dashboard/config.ts";
+import { posixTest } from "./platform.ts";
 
 const dirs: string[] = [];
 function temporary(): string {
@@ -46,7 +47,7 @@ test("a crashed probe reports its error, not bun's source frame", async () => {
 	expect(status?.error).toBe("ENOENT: no such file or directory, open '/proc/loadavg'");
 });
 
-test("the probe script reports host facts on the platform it runs on", async () => {
+posixTest("the probe script reports host facts on the platform it runs on", async () => {
 	// An empty home keeps the scan off this machine's own transcripts.
 	const child = spawn(process.execPath, ["-e", PROBE_SCRIPT], { env: { ...process.env, HOME: temporary() }, stdio: ["ignore", "pipe", "pipe"] });
 	let out = "";
@@ -62,7 +63,7 @@ test("the probe script reports host facts on the platform it runs on", async () 
 	expect(facts.sessions).toEqual([]);
 }, 30_000);
 
-test("a runner's version is asked from the omo it launches", async () => {
+posixTest("a runner's version is asked from the omo it launches", async () => {
 	const home = temporary();
 	const omo = join(home, "my tools", "omo");
 	for (const [path, version] of [[omo, "omo 5.1.184"], [join(home, ".bun/bin/omo"), "omo 5.1.164"], [join(home, ".local/bin/omo"), "omo 5.1.184"]] as const) {

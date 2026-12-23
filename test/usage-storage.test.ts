@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analytics, dayKey, emptyPerf, hourKey, summarizePerf, usageBlocks } from "../src/modules/usage/analytics.ts";
@@ -12,6 +12,7 @@ import { StatusCache } from "../src/modules/usage/providers/status.ts";
 import type { AccountUsage } from "../src/modules/usage/types.ts";
 import { PoolAdapter } from "../src/modules/usage/pool.ts";
 import { publicSnapshot } from "../src/modules/usage/insights.ts";
+import { expectMode } from "./platform.ts";
 
 const NOW = new Date(2026, 9, 25, 10).getTime();
 let dir = "";
@@ -114,7 +115,7 @@ test("logout replaces only covered providers and persists machine-readable histo
 	appendFileSync(store.path("events.jsonl"), "not-json\n");
 	expect(reloaded.events(3).map((event) => event.at)).toEqual([3, 4]);
 	expect(reloaded.events(0)).toEqual([]);
-	expect(statSync(store.path("history.jsonl")).mode & 0o777).toBe(0o600);
+	expectMode(store.path("history.jsonl"), 0o600);
 });
 
 test("Ledger and Analytics resume partial lines, deduplicate forks and reload durable totals", () => {
@@ -212,7 +213,7 @@ test("Cursor legacy Auto scopes are filtered and stale gateway balances remain n
 	const store = new UsageStore(dir);
 	store.mergeAccounts([
 		account("cursor", "default", { source: "subscription", subLimits: [{ id: "auto", label: "auto", kind: "other", usedPercent: 20 }, { id: "api", label: "api", kind: "other", usedPercent: 30 }] }),
-		account("opengateway", "default", { credits: { kind: "api-balance", enabled: true, usable: true, balance: 29.02 }, refreshError: "offline" }),
+		account("openrouter", "default", { credits: { kind: "api-balance", enabled: true, usable: true, balance: 29.02 }, refreshError: "offline" }),
 	], NOW);
 	const state = buildDashboard({ store, ledgerDays: {}, steeringAvailable: true, now: NOW });
 	expect(state.providers[0]?.accounts[0]?.subLimits.map((window) => window.id)).toEqual(["api"]);

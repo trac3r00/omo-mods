@@ -18,7 +18,7 @@ export interface NotifyConfig {
 	pushover?: PushoverTarget;
 	/** Alert kinds sent to the phone. */
 	push: AlertKind[];
-	/** Shell command per alert kind; it gets OMO_ALERT_* variables. */
+	/** Command per alert kind, run by `sh` (`cmd.exe` on Windows); it gets OMO_ALERT_* variables. */
 	hooks: Partial<Record<AlertKind, string>>;
 	/** A finished turn is only worth a "done" push when it ran at least this long. */
 	doneAfterSeconds: number;
@@ -53,7 +53,6 @@ const TAGS: Partial<Record<AlertKind, string>> = {
 	incident: "warning",
 	cap: "moneybag",
 	backlog: "calendar",
-	window: "chart_with_upwards_trend",
 	switch: "arrows_counterclockwise",
 	test: "bell",
 };
@@ -83,7 +82,8 @@ export async function sendPushover(target: PushoverTarget, alert: Alert, fetchIm
 
 export function runHook(command: string, alert: Alert, timeoutMs = 15_000): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const child = spawn("sh", ["-c", command], {
+		const child = spawn(command, {
+			shell: true,
 			stdio: "ignore",
 			env: {
 				...process.env,

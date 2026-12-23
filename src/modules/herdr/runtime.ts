@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
+import { desktopNotify } from "../../shared/desktop-notify.ts";
 import { type ClientProbe, classifySample, clientSockets, type FreezeEvent, freezeSummary, keepsWindowOpen, parseNetstat, recoverClient, stuckHelpers } from "./freeze.ts";
 
 const run = promisify(execFile);
@@ -90,11 +91,6 @@ export async function reattach(terminal: string | undefined, tty: string): Promi
 	if (!script) return false;
 	const { stdout } = await run("osascript", ["-e", script], { timeout: 10_000 });
 	return stdout.trim() === "ok";
-}
-
-export async function desktopNotify(title: string, body: string): Promise<void> {
-	if (process.platform !== "darwin") return;
-	await run("osascript", ["-e", `display notification ${appleScriptString(body)} with title ${appleScriptString(title)}`], { timeout: 5_000 }).catch(() => undefined);
 }
 
 export function saveEvidence(dataDir: string, event: FreezeEvent, action: string, now = Date.now()): string {

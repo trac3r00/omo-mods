@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { basename, extension } from "./paths.js";
 
 // Base64 grows 4/3: 5 MiB of media is under 6.7 MiB of reply, inside an 8 MiB remote stdout budget.
@@ -55,9 +55,26 @@ try{while($n -lt $b.Length){$r=$f.Read($b,$n,$b.Length-$n);if($r -le 0){break};$
 if($n -gt ${limit}){throw 'The file is too large to copy.'}
 [Console]::Out.Write((ConvertTo-Json -Compress @{data=[Convert]::ToBase64String($b,0,$n)}))`;
 
+/**
+ * Starts a Windows program or opens a file or web address without waiting for it. explorer.exe cannot be used: it
+ * exits 1 even when it succeeds. slop-ok: vendor behavior
+ * @param {string} target @param {string[]} [args] @returns {[string, string[]]}
+ */
+export function windowsOpen(target, args = []) {
+  const value = (/** @type {string} */ text) => `([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text, "utf8").toString("base64")}')))`;
+  const list = args.map((arg) => `"${arg.replaceAll('"', '\\"')}"`).join(" ");
+  const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Start-Process -FilePath ${value(target)}${list ? ` -ArgumentList ${value(list)}` : ""}`;
+  return ["powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]];
+}
+
 /** Local VS Code CLI and whether the Remote - SSH extension is installed. */
-export function detectEditor() {
-  const code = Bun.which("code");
+export function detectEditor(which = (/** @type {string} */ name) => Bun.which(name), platform = process.platform) {
+  let code = which("code");
+  // Bun cannot start a .cmd file (EINVAL); VS Code's program sits one folder above its launcher. slop-ok: vendor behavior
+  if (platform === "win32" && code?.toLowerCase().endsWith(".cmd")) {
+    const program = join(dirname(dirname(code)), "Code.exe");
+    code = existsSync(program) ? program : null;
+  }
   const dir = join(homedir(), ".vscode", "extensions");
   let remoteSsh = false;
   try { remoteSsh = existsSync(dir) && readdirSync(dir).some((/** @type {string} */ name) => /^ms-vscode-remote\.remote-ssh-\d/.test(name)); } catch {}
@@ -108,7 +125,9 @@ export async function prepareFile({ path, line, column, targets, runRemote, edit
     if (typeof remote !== "string" || BAD_CHARS.test(remote) || !remote.startsWith("/") || (path.startsWith("~/") ? !remote.endsWith(expected) : remote !== path)) {
       throw new Error("The remote reported a different file path.");
     }
-    return { command: editor.code, args: ["--remote", `ssh-remote+${targets[0]}`, "--goto", goto(remote, line, column)], copy: false, close: async () => {} };
+    const open = ["--remote", `ssh-remote+${targets[0]}`, "--goto", goto(remote, line, column)];
+    const [command, args] = platform === "win32" ? windowsOpen(editor.code, open) : [editor.code, open];
+    return { command, args, copy: false, close: async () => {} };
   }
 
   const argv = windows
@@ -135,9 +154,9 @@ export async function prepareFile({ path, line, column, targets, runRemote, edit
     await chmod(snapshot, 0o400);
   } catch (error) { await close(); throw error; }
   /** @type {[string, string[]]} */
-  const [command, args] = editor?.code && source ? [editor.code, line ? ["--goto", goto(snapshot, line, column)] : [snapshot]]
-    : platform === "darwin" ? ["/usr/bin/open", media ? [snapshot] : ["-t", snapshot]]
-    : platform === "win32" ? [media ? "explorer.exe" : "notepad.exe", [snapshot]]
-    : ["xdg-open", [snapshot]];
+  const code = editor?.code && source ? [editor.code, line ? ["--goto", goto(snapshot, line, column)] : [snapshot]] : null;
+  const [command, args] = platform === "win32"
+    ? code ? windowsOpen(code[0], code[1]) : media ? windowsOpen(snapshot) : windowsOpen("notepad.exe", [snapshot])
+    : code ?? (platform === "darwin" ? ["/usr/bin/open", media ? [snapshot] : ["-t", snapshot]] : ["xdg-open", [snapshot]]);
   return { command, args, close, copy: true, snapshot };
 }

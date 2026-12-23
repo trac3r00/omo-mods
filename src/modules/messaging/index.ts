@@ -5,7 +5,8 @@ import { Desktop } from "./ax/client.ts";
 import { DiscordClient } from "./discord/client.ts";
 import { credentialScope, Drafts } from "./drafts.ts";
 import type { Fetch } from "./http.ts";
-import { Keychain, parseToken } from "./keychain.ts";
+import { openInBrowser } from "../../shared/open.ts";
+import { parseToken, tokenStore, type TokenStore } from "./keychain.ts";
 import { parseOptions } from "./options.ts";
 import { runProcess } from "./process.ts";
 import { SlackClient } from "./slack/client.ts";
@@ -13,7 +14,7 @@ import { MessagingError, type MessagingApi, type Service, unreachable } from "./
 
 export type MessagingRuntime = {
 	readonly dataDir: string;
-	readonly keychain: Pick<Keychain, "get" | "set" | "remove">;
+	readonly keychain: TokenStore;
 	readonly desktop: Pick<Desktop, "status" | "execute">;
 	readonly input: () => Promise<string>;
 	readonly output: (value: string) => void;
@@ -34,9 +35,10 @@ async function stdin(): Promise<string> {
 function runtime(): MessagingRuntime {
 	const dataDir = extensionDataDir(resolveAgentDir());
 	return {
-		dataDir, keychain: new Keychain(), desktop: new Desktop(dataDir), input: stdin,
+		dataDir, keychain: tokenStore(dataDir), desktop: new Desktop(dataDir), input: stdin,
 		output: (value) => process.stdout.write(`${value}\n`),
 		openURL: async (url) => {
+			if (process.platform !== "darwin") return openInBrowser(url);
 			const result = await runProcess({ command: "/usr/bin/open", args: [url] });
 			if (result.code !== 0) throw new MessagingError("open", "Slack desktop could not open that deep link.");
 		},
@@ -68,7 +70,7 @@ export async function messagingCommand(service: Service, argv: readonly string[]
 		const command = options.command;
 		switch (command.kind) {
 			case "help":
-				emit({ usage: `omo-mods ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored only in macOS Keychain.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
+				emit({ usage: `omo-mods ${service} chats|unread|open [CHAT]|read CHAT [-n N]|draft CHAT "text"|send CHAT "text" --yes|clear CHAT|status-set TEXT [--emoji :name:] [--expires 30m|1h|today|never] --yes|status-clear --yes|dnd status|dnd on MINUTES --yes|dnd off --yes|login|logout|status [--json]`, login: "Supply a token on stdin; it is stored in macOS Keychain, encrypted for your account on Windows, or in the desktop keyring (else a private file) on Linux.", safety: "Draft, show exact chat ID and text, obtain explicit approval, then send. Status and DND changes also require --yes. Never send test messages." }, options.json);
 				return 0;
 			case "login": {
 				secret = parseToken(service, await io.input());
@@ -77,8 +79,8 @@ export async function messagingCommand(service: Service, argv: readonly string[]
 					case "slack": break;
 					default: return unreachable(service);
 				}
-				await io.keychain.set(service, secret);
-				emit({ status: "logged_in", path: "api", note: "Stored in macOS Keychain. API access remains limited to token scopes and channel permissions." }, options.json);
+				const kept = await io.keychain.set(service, secret);
+				emit({ status: "logged_in", path: "api", note: `Stored in ${kept}. API access remains limited to token scopes and channel permissions.` }, options.json);
 				return 0;
 			}
 			case "logout":
@@ -87,7 +89,7 @@ export async function messagingCommand(service: Service, argv: readonly string[]
 				return 0;
 			case "status":
 				secret = await io.keychain.get(service);
-				emit(secret === undefined ? io.desktop.status(service) : { path: "api", configured: true, note: "Token is in Keychain; status does not contact the API or validate scopes." }, options.json);
+				emit(secret === undefined ? io.desktop.status(service) : { path: "api", configured: true, note: "A token is stored; status does not contact the API or validate scopes." }, options.json);
 				return 0;
 			case "open":
 				if (!command.chat) {

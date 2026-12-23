@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { emitAlert } from "../../shared/alerts.js";
@@ -11,7 +12,7 @@ import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../share
 import { DEFAULT_STALL, parseStallArgs, StallWatch } from "./stall.js";
 import { writeWatchdogState } from "./watch-state.js";
 import { formatRemaining, formatWallClock, parseDuration } from "./duration.js";
-import { isConnectionFailure, LaptopWatch, parsePmset, waitForNetwork } from "./laptop.js";
+import { isConnectionFailure, LaptopWatch, parsePmset, parsePowerSupplies, parseWindowsPower, waitForNetwork } from "./laptop.js";
 import { PauseGate, replayContent, RESUME_NUDGE } from "./pause-gate.js";
 import { isDue, readTimer, requireTimerOwner, timerPath, writeTimer } from "./timer.js";
 import { addAutomation, automationIntent, cancelAutomation, finishAutomation, publishAutomations } from "../dashboard/automations.js";
@@ -19,9 +20,25 @@ const STATUS_KEY = "omo-mods.control";
 const TICK_MS = 5_000;
 const POWER_EVERY_TICKS = 12;
 const execFileAsync = promisify(execFile);
+const POWER_SUPPLY = "/sys/class/power_supply";
+const WINDOWS_POWER = "Add-Type -AssemblyName System.Windows.Forms; $p = [Windows.Forms.SystemInformation]::PowerStatus; '{0} {1} {2}' -f $p.PowerLineStatus, [int]$p.BatteryChargeStatus, $p.BatteryLifePercent";
+let noBattery = false;
 async function readPower() {
-    if (process.platform !== "darwin")
-        return undefined;
+    if (process.platform === "linux") {
+        const supplies = existsSync(POWER_SUPPLY) ? readdirSync(POWER_SUPPLY) : [];
+        return parsePowerSupplies(supplies.map((name) => Object.fromEntries(["type", "scope", "status", "capacity", "online"].flatMap((key) => {
+            const path = join(POWER_SUPPLY, name, key);
+            return existsSync(path) ? [[key, readFileSync(path, "utf8").trim()]] : [];
+        }))));
+    }
+    if (process.platform === "win32") {
+        if (noBattery)
+            return undefined;
+        const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_POWER], { timeout: 10_000, windowsHide: true });
+        const power = parseWindowsPower(stdout);
+        noBattery = power === undefined;
+        return power;
+    }
     return parsePmset((await execFileAsync("pmset", ["-g", "batt"], { timeout: 4_000 })).stdout);
 }
 const runtime = {
