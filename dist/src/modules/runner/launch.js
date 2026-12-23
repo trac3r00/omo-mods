@@ -7,7 +7,7 @@ import { remoteOmo, sshTarget } from "./config.js";
 import { defaultExec, expandSessionPath } from "./remote.js";
 import { prepareJob } from "./jobs.js";
 import { quote, quoteRemotePath } from "./sync.js";
-import { busyCommand, openTerminal, parseResult, runnerHerdr } from "./terminal.js";
+import { busyCommand, headlessCore, openTerminal, parseResult, runnerHerdr } from "./terminal.js";
 export async function listPanes(run = runnerHerdr) {
     const result = parseResult(await run(["pane", "list"]));
     return Array.isArray(result.panes) ? result.panes : [];
@@ -110,6 +110,8 @@ export async function jumpToSession(options) {
     const disposable = options.session.cwd.includes("/.omo-jobs/");
     const existing = options.restart ? undefined : recorded ? { pane_id: recorded.paneId, workspace_id: recorded.workspaceId } : disposable ? undefined : paneForSession(panes, options.runner, options.session);
     if (existing) {
+        if (!options.run && (await (options.headless ?? headlessCore)()))
+            throw new Error(`No Herdr window is open; run: hc attach ${existing.pane_id}`);
         await run(existing.workspace_id ? ["workspace", "focus", existing.workspace_id] : ["agent", "focus", existing.pane_id]);
         return { action: "focused", paneId: existing.pane_id };
     }
@@ -121,10 +123,11 @@ export async function jumpToSession(options) {
         label: `${options.runner.name}: ${basename(options.session.cwd)} ${options.session.id.slice(0, 8)}`,
         remote: remoteCommand(options.runner, options.session.cwd, { session: options.session.id }),
         run: options.run,
+        headless: options.headless,
         focus: true,
         remoteDir: options.session.cwd,
         sessionId: options.session.id,
         ...(options.spaces ? { spaces: options.spaces } : {}),
     });
-    return { action: "opened", paneId: launched.paneId };
+    return { action: "opened", paneId: launched.paneId, ...(launched.core && !launched.workspaceId ? { attach: `hc attach ${launched.paneId}` } : {}) };
 }

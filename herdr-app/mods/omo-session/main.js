@@ -394,7 +394,7 @@ export default class OmoSession extends View {
     const spaces = this.readFile("runner/spaces.json", on, cx);
     const space = Array.isArray(spaces) && [...spaces].reverse().find(s => s?.paneId === id || (on && s?.paneId === `${on}/${id}`));
     if (!space || !/^[\w-]+$/.test(space.handoffId ?? "") || typeof space.runner !== "string") return null;
-    if (workspace && space.workspaceId !== workspace && (!on || `${on}/${space.workspaceId}` !== workspace)) return null;
+    if (workspace && space.workspaceId !== "" && space.workspaceId !== workspace && (!on || `${on}/${space.workspaceId}` !== workspace)) return null;
     if (space.jobId) {
       // --no-extensions jobs have no HUD or action inbox. Use the launcher's
       // compact probe and let its collected receipt supersede the last probe.

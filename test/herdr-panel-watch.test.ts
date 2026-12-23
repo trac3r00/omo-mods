@@ -1,3 +1,4 @@
+import { busyCommand } from "../src/modules/runner/terminal.ts";
 import { expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 import { panelSource } from "./herdr-panel-source.ts";
@@ -555,6 +556,19 @@ test.each([{ tab: "other" }, { sessionFile: "bad.jsonl" }, { sessionFile: "/tmp/
 	await flush();
 	for (let i = 0; i < 3; i++) { view.render(h.cx); await flush(); }
 	expect(h.clicks.has("resume-session")).toBe(false);
+});
+
+test.each(["sp", ""])("a busy runner job keeps its card while its terminal reports work (workspace %j)", async workspaceId => {
+	const h = host({ shell: true });
+	const now = Date.UTC(2026, 11, 9);
+	h.files.set(`${ROOT}/runner/spaces.json`, JSON.stringify([{ paneId: "t1", workspaceId, runner: "worker", jobId: "j7", handoffId: "j7", remoteDir: "/work/repo", openedAt: now - 60_000 }]));
+	h.pane.app = /app=([^:]+)/.exec(busyCommand("worker"))![1]!;
+	h.pane.status = "working";
+	const view = PANELS[0]!.start(h) as any;
+	await flush();
+	view.pick(h.cx);
+	await flush();
+	expect(view.pick(h.cx)?.job).toMatchObject({ jobId: "j7", runner: "worker" });
 });
 
 test("a collected runner yields to the next local OmO and its restored shell on the same terminal", async () => {

@@ -7,24 +7,30 @@ import { quote } from "./sync.js";
 const hasCore = () => inHerdrCore() || existsSync(hcBin());
 /** Herdr.app and Doriterm both show herdr-core terminals, so runner work uses the legacy multiplexer only without `hc`. */
 export const runnerHerdr = (args) => (hasCore() ? coreRunner() : defaultRunner)(args);
-const headlessCore = async () => (hasCore() && !(await appWindowReady()) ? defaultCoreExec : undefined);
+export const headlessCore = async () => (hasCore() && !(await appWindowReady()) ? defaultCoreExec : undefined);
 export function parseResult(text) {
     const json = JSON.parse(text);
     return isRecord(json) && isRecord(json.result) ? json.result : {};
 }
-/** Shell text that marks its terminal busy. Escapes stay printable because Herdr types the command into a shell. */
+/** Shell text that marks its terminal busy. The app is not `omo`: panels would take the terminal for a local OmO session. Escapes stay printable because Herdr types the command into a shell. */
 export function busyCommand(msg) {
-    const record = osc7501({ state: "working", app: "omo", msg });
+    const record = osc7501({ state: "working", app: "omo-runner", msg });
     return `printf %b ${quote(record.replaceAll("\\", "\\\\").replaceAll("\u001b", "\\0033").replaceAll("\u0007", "\\0007"))}`;
 }
 export async function openTerminal(spec, run, headless = headlessCore) {
     const exec = run ? undefined : await headless();
     if (exec) {
         const labels = Object.entries({ ...spec.labels, [SPACE_NAME_LABEL]: spec.label }).flatMap(([key, value]) => ["--label", `${key}=${value}`]);
-        const created = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", "sh", "-c", spec.command]));
-        if (!isRecord(created) || typeof created.address !== "string")
-            throw new Error("hc did not report the runner terminal");
-        return { paneId: created.address, workspaceId: "", core: true };
+        try {
+            const created = JSON.parse(await exec("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", spec.cwd, ...labels, "--", "sh", "-c", spec.command]));
+            if (!isRecord(created) || typeof created.address !== "string")
+                throw new Error("no terminal address in its reply");
+            return { paneId: created.address, workspaceId: "", core: true };
+        }
+        catch (cause) {
+            const find = spec.labels.job ? `job=${spec.labels.job}` : `runner=${spec.labels.runner}`;
+            throw new Error(`hc did not confirm the runner terminal, which may be running. Check \`hc ls --all --label ${find}\` before retrying: ${cause instanceof Error ? cause.message.split("\n")[0] : cause}`, { cause });
+        }
     }
     const herdr = run ?? runnerHerdr;
     const created = parseResult(await herdr(["workspace", "create", "--cwd", spec.cwd, "--label", spec.label, spec.focus ? "--focus" : "--no-focus"]));

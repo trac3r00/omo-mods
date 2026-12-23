@@ -163,7 +163,7 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 					jump: async (row: SwitchRow) => {
 						if (!row.session) return "nothing selected";
 						const result = await jumpToSession({ runner: row.runner, session: row.session, localCwd: userHome(), spaces: spacesPath(dataDir) });
-						return result.action === "focused" ? `focused pane ${result.paneId}` : `opened pane ${result.paneId} with omo --session ${row.session.id.slice(0, 8)}`;
+						return result.action === "focused" ? `focused pane ${result.paneId}` : `opened pane ${result.paneId} with omo --session ${row.session.id.slice(0, 8)}${result.attach ? `; show it with: ${result.attach}` : ""}`;
 					},
 				});
 				if (!deps.watch) throw new Error("switch needs a terminal pane (run inside Herdr: omo-mods runner switch)");

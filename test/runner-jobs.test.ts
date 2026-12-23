@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyRunnerRequest, canPullRunner } from "../src/modules/dashboard/runner-requests.ts";
 import { handoffRows, writeStatusCache } from "../src/modules/runner/handoffs.ts";
-import { listPanes, readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
+import { jumpToSession, listPanes, readSpaces, resumeOnRunner, runOnRunner, spacesPath } from "../src/modules/runner/launch.ts";
 import { defaultExec, parseProbe, PROBE_SCRIPT, type Exec } from "../src/modules/runner/remote.ts";
 import { collectJob } from "../src/modules/runner/jobs.ts";
 import { openTerminal } from "../src/modules/runner/terminal.ts";
@@ -241,7 +241,7 @@ test("without a Herdr window a job runs in one busy hc terminal and still collec
 	expect(call.slice(0, at)).toEqual(expect.arrayContaining(["--no-parent", "app=omo-runner", "runner=fixture", "repo=source repo", `job=${job.jobId}`]));
 	const ran = await f.exec([...call.slice(at + 1)]);
 	expect(ran.code, ran.stderr + ran.stdout).toBe(0);
-	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo:msg=fixture - source repo (${job.jobId.slice(0, 8)})\u0007`);
+	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo-runner:msg=fixture - source repo (${job.jobId.slice(0, 8)})\u0007`);
 	expect(existsSync(job.remoteDir)).toBe(false);
 	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
 	expect(readSpaces(spacesPath(f.dataDir)).at(-1)).toMatchObject({ paneId: "t9", jobId: job.jobId });
@@ -250,7 +250,7 @@ test("without a Herdr window a job runs in one busy hc terminal and still collec
 test("an hc launch without a terminal address fails instead of recording a runner space", async () => {
 	const f = fixture();
 	const headless = async () => async () => JSON.stringify({ error: { kind: "refused" } });
-	await expect(runOnRunner({ repo: f.repo, runner: f.runner, exec: f.exec, headless, spaces: spacesPath(f.dataDir), prompt: "work" })).rejects.toThrow("did not report");
+	await expect(runOnRunner({ repo: f.repo, runner: f.runner, exec: f.exec, headless, spaces: spacesPath(f.dataDir), prompt: "work" })).rejects.toThrow(/hc ls --all --label job=[0-9a-f-]{36}/);
 	expect(readSpaces(spacesPath(f.dataDir))).toEqual([]);
 });
 
@@ -282,6 +282,19 @@ test("runner panes come from hc when it is installed and from legacy Herdr when 
 		expect((await listPanes()).map(pane => pane.pane_id)).toEqual(["t1"]);
 		process.env.HC_BIN_PATH = join(root, "missing");
 		expect((await listPanes()).map(pane => pane.pane_id)).toEqual(["w1:p1"]);
+	});
+});
+
+test("with hc but no Herdr window, a runner session opens headless and asking to show it names the attach command", async () => {
+	const f = fixture();
+	await withPrograms({
+		HC_BIN_PATH: `case "$1" in run) echo '{"address":"t3","state":"live"}';; ls) echo '{"terminals":[{"address":"t3","state":"live"}]}';; esac`,
+		HERDR_APP_BIN_PATH: `echo '{"error":"no Herdr window"}'`,
+	}, async () => {
+		const session = { id: "s1", title: "", cwd: "/home/w/repo", file: "/s1.jsonl", live: true, last: "", lastAt: 1 };
+		const options = { runner: f.runner, session, localCwd: f.repo, spaces: spacesPath(f.dataDir) };
+		expect(await jumpToSession({ ...options, restart: true })).toEqual({ action: "opened", paneId: "t3", attach: "hc attach t3" });
+		await expect(jumpToSession(options)).rejects.toThrow("hc attach t3");
 	});
 });
 

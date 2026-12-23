@@ -8,7 +8,7 @@ import { type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession } from "./remote.ts";
 import { prepareJob, type RunnerJob } from "./jobs.ts";
 import { quote, quoteRemotePath } from "./sync.ts";
-import { busyCommand, type HeadlessCore, openTerminal, type OpenedTerminal, parseResult, runnerHerdr } from "./terminal.ts";
+import { busyCommand, headlessCore, type HeadlessCore, openTerminal, type OpenedTerminal, parseResult, runnerHerdr } from "./terminal.ts";
 
 export interface Launched extends OpenedTerminal {
 	label: string;
@@ -142,13 +142,14 @@ export function paneForSession(panes: readonly HerdrPane[], runner: RunnerEntry,
 	});
 }
 
-export async function jumpToSession(options: { runner: RunnerEntry; session: RemoteSession; localCwd: string; run?: HerdrRunner; spaces?: string; restart?: boolean }): Promise<{ action: "focused" | "opened"; paneId: string }> {
+export async function jumpToSession(options: { runner: RunnerEntry; session: RemoteSession; localCwd: string; run?: HerdrRunner; headless?: HeadlessCore; spaces?: string; restart?: boolean }): Promise<{ action: "focused" | "opened"; paneId: string; attach?: string }> {
 	const run = options.run ?? runnerHerdr;
 	const panes = await listPanes(run);
 	const recorded = options.spaces ? spaceForSession(readSpaces(options.spaces), panes, options.runner, options.session) : undefined;
 	const disposable = options.session.cwd.includes("/.omo-jobs/");
 	const existing = options.restart ? undefined : recorded ? { pane_id: recorded.paneId, workspace_id: recorded.workspaceId } : disposable ? undefined : paneForSession(panes, options.runner, options.session);
 	if (existing) {
+		if (!options.run && (await (options.headless ?? headlessCore)())) throw new Error(`No Herdr window is open; run: hc attach ${existing.pane_id}`);
 		await run(existing.workspace_id ? ["workspace", "focus", existing.workspace_id] : ["agent", "focus", existing.pane_id]);
 		return { action: "focused", paneId: existing.pane_id };
 	}
@@ -159,11 +160,12 @@ export async function jumpToSession(options: { runner: RunnerEntry; session: Rem
 		label: `${options.runner.name}: ${basename(options.session.cwd)} ${options.session.id.slice(0, 8)}`,
 		remote: remoteCommand(options.runner, options.session.cwd, { session: options.session.id }),
 		run: options.run,
+		headless: options.headless,
 		focus: true,
 		remoteDir: options.session.cwd,
 		sessionId: options.session.id,
 		...(options.spaces ? { spaces: options.spaces } : {}),
 	});
-	return { action: "opened", paneId: launched.paneId };
+	return { action: "opened", paneId: launched.paneId, ...(launched.core && !launched.workspaceId ? { attach: `hc attach ${launched.paneId}` } : {}) };
 }
 

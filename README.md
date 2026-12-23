@@ -743,7 +743,7 @@ The same features work through a translation layer:
 - Space naming renames the session's Herdr.app space. `/parallel` runs `git worktree add` into `<repo>-worktrees/<slug>` and opens it as a new space.
 - Notifications go through macOS notifications.
 - OmO reports working, blocked (permission, question or auth) and idle as OSC 7501 records under the app name `omo`, so Herdr.app's agent list, badges and `hc wait` see it. The same records reach Doriterm and headless `hc`, which share herdr-core; `/herdr` names the window that shows the session.
-- Runner work uses herdr-core whenever `hc` is installed: a new space while a Herdr.app window is open, else an `hc` terminal on this computer that Doriterm lists. A running job shows as `omo`, `working`; `hc ls --label runner=NAME` lists one runner's terminals. Without `hc`, it opens in terminal herdr.
+- Runner work uses herdr-core whenever `hc` is installed: a new space while a Herdr.app window is open, else an `hc` terminal on this computer that Doriterm lists. A running job shows as `omo-runner`, `working`; `hc ls --label runner=NAME` lists one runner's terminals. Without `hc`, it opens in terminal herdr.
 
 Binaries: `HC_BIN_PATH` (else `hc` or `herdr-core` on PATH, else `~/.local/bin/herdr-core`) and `HERDR_APP_BIN_PATH` (else `herdr-app` on PATH, else `~/.local/bin/herdr-app`). `HERDR_BIN_PATH` still selects the terminal herdr CLI.
 
