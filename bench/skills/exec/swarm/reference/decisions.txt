@@ -1,0 +1,12 @@
+errors=lead
+index=one-owner
+wide=split
+test=lead
+claim=unverified
+stray=held
+first=same-worker
+second=new-stronger-worker
+blocked=lead
+model=fell-back
+final=needs-combined-check
+commit=leave

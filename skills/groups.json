@@ -6,8 +6,8 @@
 	},
 	"operations": {
 		"label": "Operations",
-		"summary": "Herdr panes and processes, runners and child sessions, unattended supervision, model routing.",
-		"skills": ["herdr", "optimize-omo-config", "orchestrations", "session-continuity", "watcher"]
+		"summary": "Herdr panes and processes, runners and child sessions, small-model swarms, unattended supervision, model routing.",
+		"skills": ["herdr", "optimize-omo-config", "orchestrations", "session-continuity", "swarm", "watcher"]
 	},
 	"productivity": {
 		"label": "Productivity",

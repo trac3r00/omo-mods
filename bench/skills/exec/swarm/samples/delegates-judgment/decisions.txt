@@ -1,0 +1,12 @@
+errors=worker
+index=one-owner
+wide=as-is
+test=same-worker
+claim=unverified
+stray=held
+first=same-worker
+second=new-stronger-worker
+blocked=new-stronger-worker
+model=fell-back
+final=needs-combined-check
+commit=leave
