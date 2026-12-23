@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { errorText, isRecord } from "../../shared/data.ts";
@@ -19,8 +19,12 @@ interface Edit { readonly path: string; readonly before: string; readonly after:
 export interface CheckResult { readonly code: number; readonly stdout: string; readonly stderr: string }
 export type RunCheck = (args: readonly string[], cwd: string) => Promise<CheckResult>;
 
-const runCheck: RunCheck = (args, cwd) => new Promise((done) => {
-	execFile("node", [harnessScript(), ...args], { cwd, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+/**
+ * Runs on OmO's own runtime: a standalone OmO needs no node, and acts as plain Bun when BUN_BE_BUN is set. It starts
+ * in the script's folder because Bun reads bunfig.toml and .env from where it starts, and the project owns those.
+ */
+export const runCheck: RunCheck = (args, cwd) => new Promise((done) => {
+	execFile(process.execPath, [harnessScript(), ...args, "--project", cwd], { cwd: dirname(harnessScript()), env: { ...process.env, BUN_BE_BUN: "1" }, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
 		const code = error ? (typeof error.code === "number" ? error.code : 2) : 0;
 		done({ code, stdout, stderr: stderr || (code === 2 && error ? error.message : "") });
 	});
@@ -105,7 +109,26 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		return harness.present ? { root, harness, lib } : undefined;
 	};
 	const key = (f: Pick<DirectionFinding, "path" | "id" | "text">): string => `${f.path}\0${f.id}\0${f.text.trim()}`;
+	/** A direction check that ran always ends with its summary line; anything else, such as a crash on exit 1, is no verdict. */
+	const judge = async (state: readonly string[], folder: string): Promise<CheckResult> => {
+		const result = await run(["direction", ...state], folder);
+		return result.code === 2 || /^direction\b/m.test(result.stdout) ? result : { ...result, code: 2 };
+	};
+	const states = (command: string): string[][] => {
+		if (COMMITS.test(command)) return [["--staged"], ...(STAGES.test(command) ? [[]] : [])];
+		const refs = publishedRefs(command);
+		return refs[0] === "--ref" ? refs.filter((word) => word !== "--ref").map((ref) => ["--ref", ref]) : refs.length ? [refs] : [];
+	};
 	const opted = async (cwd: string): Promise<boolean> => Boolean(await project(resolve(cwd, "x"), cwd));
+	/** Like `opted`, but a direction file too broken to load still counts: its project asked for checks. */
+	const directed = async (cwd: string): Promise<boolean> => {
+		try {
+			return await opted(cwd);
+		} catch (error) {
+			health.recordError("harness: .harness.json", error);
+			return existsSync(join(projectRoot(resolve(cwd, "x"), ".harness.json", cwd), ".harness.json"));
+		}
+	};
 	const inspect = async (cwd: string): Promise<{ direction: DirectionFinding[]; ship: { verdict: string; reasons: string[]; first: string[] } } | undefined> => {
 		const result = await run(["check", "--json"], cwd);
 		if (result.code === 2) {
@@ -148,13 +171,17 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 				const command = String(event.input.command ?? "");
 				const folder = publishFolder(command, ctx.cwd);
 				if (!folder) return undefined;
-				const states = COMMITS.test(command) ? [["--staged"], ...(STAGES.test(command) ? [[]] : [])] : [publishedRefs(command)].filter((refs) => refs.length);
 				let result: CheckResult = { code: 0, stdout: "", stderr: "" };
-				for (const state of states) if (result.code !== 1) {
-					result = await run(["direction", ...state], folder);
-					if (result.code === 2 && state.includes("--ref")) result = await run(["direction", "--committed"], folder);
-					if (result.code === 2) health.recordError("harness: publish check", new Error(result.stderr.trim().split("\n")[0] || "no output"));
+				let failure = "";
+				for (const state of states(command)) if (result.code !== 1) {
+					result = await judge(state, folder);
+					if (result.code === 2 && result.stderr.startsWith("unknown ref ")) result = await judge(["--committed"], folder);
+					if (result.code === 2) {
+						failure = result.stderr.trim().split("\n")[0] || "no output";
+						health.recordError("harness: publish check", new Error(failure));
+					}
 				}
+				if (result.code !== 1 && failure && (failure.startsWith(".harness.json") || await directed(folder))) return { block: true, reason: `The check against this project's direction in .harness.json could not run, so nothing was published: ${failure}\nFix that and retry, or ask the user to publish from their own terminal.` };
 				return result.code === 1 ? { block: true, reason: `This branch goes against the project direction in .harness.json, so it was not published:\n${result.stderr.trim()}\nChange the code, or ask the user whether the direction itself changed.` } : undefined;
 			}
 			if (!["edit", "write", "apply_patch"].includes(event.toolName)) return undefined;

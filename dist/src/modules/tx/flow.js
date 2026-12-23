@@ -1,12 +1,16 @@
 import { continuation, visibleText } from "./context.js";
 import { AFTER, BEFORE, mask } from "./detect.js";
+const SUCCESSOR = { ultrabrain: "deep" };
 export function namedReview(request, categories) {
     const text = mask(request);
     if (!/리뷰|검토|\breview/i.test(text))
         return;
     const name = /(?<![\p{L}\p{N}_-])(ultrabrain|architect)(?![A-Za-z0-9_-])/giu.exec(text)?.[1]?.toLowerCase();
-    if (name)
-        return { name, available: categories.some(category => category.name === name) };
+    if (!name)
+        return;
+    const has = (wanted) => categories.some(category => category.name === wanted);
+    const lane = has(name) ? undefined : SUCCESSOR[name];
+    return lane && has(lane) ? { name, available: true, lane } : { name, available: has(name) };
 }
 export function typedPlanner(request, scan) {
     return /(?<![\p{L}\p{N}_$\/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
@@ -48,9 +52,9 @@ export function instructions(policy, route) {
     if (flow === "resume")
         lines.push("Act on the latest unambiguous proposal now; reuse prior evidence, not another report. No proposal or conflicting limits? Clarify. No new side-effect permissions.");
     if (policy.review) {
-        const { name, available } = policy.review;
+        const { name, available, lane = name } = policy.review;
         lines.push(available
-            ? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${name}), then edit only after it clears.`
+            ? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${lane}), then edit only after it clears.`
             : `The request names a review by ${name}, but that category is not available here. Say so, and do not start edits that depend on it.`);
     }
     else if (flow === "deliver" || flow === "resume")
@@ -58,7 +62,7 @@ export function instructions(policy, route) {
     if (flow === "advise")
         lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
     if (policy.harness && route.tier !== "quick" && (flow === "deliver" || flow === "resume"))
-        lines.push(`Before the final report run \`node "${policy.harness}" check\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
+        lines.push(`Before the final report run \`${policy.harness}\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
     if (flow !== "answer")
         lines.push(decision(question));
     if (tools === "discover" || (tools === "auto" && flow !== "answer" && !route.skills.length && !route.connectors.length))

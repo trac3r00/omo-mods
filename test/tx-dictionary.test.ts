@@ -143,7 +143,7 @@ test("facts, bare continuations and an off switch skip the extra call", async ()
 });
 
 test("work to deliver ends with the harness check; questions do not", async () => {
-	expect((await send("TX 검색 기능 추가해줘", reply({}))).text).toMatch(/run `node "[^"]+harness\.mjs" check`/);
+	expect((await send("TX 검색 기능 추가해줘", reply({}))).text).toMatch(/run `\(cd "[^"]+" && [^`]*harness\.mjs" check --project "\$OLDPWD"\)`/);
 	expect((await send("TX 검색 구조를 분석해줘", reply({}), { flow: "report" })).text).not.toContain("harness.mjs");
 });
 

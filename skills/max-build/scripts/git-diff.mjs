@@ -27,6 +27,12 @@ export function git(config, args, cwd) {
   return r.stdout;
 }
 
+export function hasRef(config, ref, cwd) {
+  const r = spawnSync("git", [...flags(config), "rev-parse", "--verify", "-q", ref], { cwd, env: plainPaths(), encoding: "utf8" });
+  if (r.status !== 0 && r.status !== 1) throw new UsageError(`git rev-parse failed: ${(r.stderr || "").trim().split("\n")[0]}`);
+  return r.status === 0;
+}
+
 export function resolveBase(config, base, cwd) {
   if (tryGit(config, ["rev-parse", "--verify", "-q", base], cwd) !== null) return base;
   if (base !== "HEAD") throw new UsageError(`unknown base ${base}`);

@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.12.0"
+  version: "2.12.1"
   status: "unbenchmarked"
 ---
 

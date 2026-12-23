@@ -240,7 +240,8 @@ test("a named branch is judged by its own commits, whatever is checked out", (t)
   assert.match(r.harness("direction", "--ref", "feature").err[0], /^block src\/db\.js:1 no-orm:/);
   assert.equal(r.harness("direction", "--ref", "main", "--ref", "feature").code, 1);
   assert.equal(r.harness("direction", "--heads").code, 1);
-  assert.equal(r.harness("direction", "--ref", "nope").code, 2);
+  assert.deepEqual([r.harness("direction", "--ref", "nope").code, r.harness("direction", "--ref", "nope").err], [2, ["unknown ref nope"]]);
+  assert.equal(r.harness("direction", "--ref", "feature", "--project", r.root).code, 1);
 });
 
 test("the agent's own records under .omo are neither stale, uncommitted work nor review material", (t) => {

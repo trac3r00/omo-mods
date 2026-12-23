@@ -5,7 +5,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Hub } from "../../hub/hub.ts";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.ts";
 import { loadEngine } from "../../shared/engine.ts";
-import { harnessScript, loadHarnessCore } from "../../shared/harness.ts";
+import { harnessCommand, loadHarnessCore } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser, type BrowserInventory } from "./browser.ts";
@@ -284,7 +284,7 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 			question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
 		};
 		if (policy.flow === "deliver") policy.review = namedReview(request, catalog.categories);
-		if (root) policy.harness = harnessScript();
+		if (root) policy.harness = harnessCommand("check");
 		const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
 		const explicit = explicitSkills(request);
 		const { excluded, ...selected } = routed;
