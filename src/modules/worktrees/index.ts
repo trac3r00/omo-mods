@@ -1,8 +1,13 @@
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
+import { patchTargets } from "../../shared/harness.ts";
+import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr } from "../../shared/herdr.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
-import { WorktreeRegistry, Worktrees, type WorktreeStatus } from "./core.ts";
+import { checkoutOf, ClaimBoard, type Checkout, currentSpace, overlapNote, type Owner, ownerLabel } from "./claims.ts";
+import { defaultHerdr, type HerdrCall, WorktreeRegistry, Worktrees, type WorktreeStatus } from "./core.ts";
 
 const SUBCOMMANDS = ["list", "review", "feedback", "merge", "discard"];
 
@@ -14,7 +19,84 @@ export function statusLine(index: number, s: WorktreeStatus): string {
 	return `${head} · ${s.agentState ?? "unknown"} · ${changes}${dirty}\n   ${s.agent.task}`;
 }
 
-export default function worktreesModule(pi: ExtensionAPI, _hub: Hub): void {
+function editedFiles(toolName: string, input: unknown, cwd: string): string[] {
+	if (toolName === "apply_patch") return [...new Set(patchTargets(input, cwd).map(({ path }) => path))];
+	const path = (input as { path?: unknown } | undefined)?.path;
+	return (toolName === "edit" || toolName === "write") && typeof path === "string" && path ? [resolve(cwd, path)] : [];
+}
+
+/**
+ * Tells a session when another live one, usually in another Herdr space, edits the same project file. In one checkout
+ * the first such edit waits once, because it could overwrite the other's work; on another branch it only adds a note.
+ */
+function watchOverlaps(pi: ExtensionAPI, herdr: HerdrCall): void {
+	const told = new Set<string>();
+	let home: Checkout | undefined;
+	let space: string | undefined;
+	const findSpace = async (): Promise<void> => {
+		try {
+			space = await currentSpace(herdr);
+		} catch (error) {
+			health.recordError("spaces: space name", error);
+		}
+	};
+	const board = (ctx: ExtensionContext): ClaimBoard => new ClaimBoard(extensionDataDir(ctx.agentDir));
+	const owner = (ctx: ExtensionContext): Owner => {
+		const name = ctx.sessionManager.getSessionName();
+		const terminal = process.env.HC_TERMINAL_ID || process.env.HERDR_PANE_ID;
+		return { pid: process.pid, sessionId: ctx.sessionManager.getSessionId(), ui: ctx.hasUI, ...(terminal ? { terminal } : {}), ...(name ? { name } : {}), ...(space ? { space } : {}), ...(home ? { home } : {}) };
+	};
+	pi.on("session_start", async (_event, ctx) => {
+		told.clear();
+		[home] = await Promise.all([checkoutOf(join(ctx.cwd, "x")), findSpace()]);
+		if (!home) return;
+		const others = board(ctx).open(owner(ctx));
+		if (others.length && ctx.hasUI) ctx.ui.notify(`${others.map(ownerLabel).join(", ")} already work${others.length === 1 ? "s" : ""} in this checkout. A task that edits files is safer in its own worktree: /parallel <task>.`, "info");
+	});
+	pi.on("agent_start", () => void findSpace());
+	pi.on("session_shutdown", (_event, ctx) => board(ctx).close(owner(ctx)));
+	const located = async (files: readonly string[]): Promise<{ file: string; checkout: Checkout }[]> => (await Promise.all(files.map(async (file) => {
+		const checkout = await checkoutOf(file);
+		const folder = dirname(file);
+		return checkout ? [{ file: existsSync(folder) ? join(realpathSync(folder), basename(file)) : file, checkout }] : [];
+	}))).flat();
+	const news = (ctx: ExtensionContext, files: readonly { file: string; checkout: Checkout }[], sameCheckout: boolean): string[] => files.flatMap(({ file, checkout }) => {
+		const now = Date.now();
+		return board(ctx).overlaps(owner(ctx), file, checkout, now).flatMap((overlap) => {
+			const key = [overlap.owner.sessionId, overlap.sameCheckout, overlap.path].join("\0");
+			if (overlap.sameCheckout !== sameCheckout || told.has(key)) return [];
+			told.add(key);
+			return [overlapNote(overlap, now)];
+		});
+	});
+	pi.on("tool_call", async (event, ctx) => {
+		try {
+			const files = await located(editedFiles(event.toolName, event.input, ctx.cwd));
+			for (const { file, checkout } of files) board(ctx).announce(owner(ctx), file, checkout, Date.now());
+			const notes = news(ctx, files, true);
+			if (!notes.length) return undefined;
+			for (const { file, checkout } of files) board(ctx).withdraw(owner(ctx), file, checkout);
+			return { block: true, reason: notes.join("\n") };
+		} catch (error) {
+			health.recordError("spaces: overlap check", error);
+			return undefined;
+		}
+	});
+	pi.on("tool_result", async (event, ctx) => {
+		try {
+			const files = await located(editedFiles(event.toolName, event.input, ctx.cwd));
+			for (const { file, checkout } of files) event.isError ? board(ctx).withdraw(owner(ctx), file, checkout) : board(ctx).claim(owner(ctx), file, checkout, Date.now());
+			const notes = event.isError ? [] : news(ctx, files, false);
+			return notes.length ? { content: [...event.content, { type: "text" as const, text: `\n\n${notes.join("\n")}` }] } : undefined;
+		} catch (error) {
+			health.recordError("spaces: overlap check", error);
+			return undefined;
+		}
+	});
+}
+
+export default function worktreesModule(pi: ExtensionAPI, _hub: Hub, herdrCall: HerdrCall = defaultHerdr): void {
+	watchOverlaps(pi, herdrCall);
 	let worktrees: Worktrees | undefined;
 	const herdr = new Herdr();
 
