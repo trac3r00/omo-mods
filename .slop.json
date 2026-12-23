@@ -1,10 +1,5 @@
 {
-	"ignore": [
-		"bench/skills/exec/*/samples/**",
-		"bench/skills/exec/*/*/samples/**",
-		"bench/skills/exec/*/fixture/**",
-		"bench/skills/exec/*/*/fixture/**"
-	],
+	"ignore": ["bench/skills/exec/*/samples/**", "bench/skills/exec/*/*/samples/**", "bench/skills/exec/*/fixture/**", "bench/skills/exec/*/*/fixture/**", "bench/skills/exec/*/reference/**", "bench/skills/exec/*/*/reference/**", "bench/skills/exec/*/variants/**", "bench/skills/exec/*/*/variants/**"],
 	"rules": [
 		{
 			"id": "one-platform",

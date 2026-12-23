@@ -92,7 +92,7 @@ export function directionFindings(path, lines, harness, stage) {
 export const describeDirection = (f) => `${f.path}:${f.number} ${f.id}: ${f.text.trim().slice(0, 100)} -> ${f.why} Instead: ${f.instead}`;
 
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bnew URL\(\s*)["'`](\.{1,2}\/[^"'`?\n]+)[?"'`]/g;
-const ROOT_PATH = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.\w+)["'`]/g;
+const FILE_PATH = /["'`]((?:[^\s"'`/]+\/)*[^\s"'`/]+\.\w+)["'`]/g;
 const NAMED_IMPORT = /\b(?:import|export)\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*["'](\.{1,2}\/[^"'\n]+)["']/g;
 
 const NOT_CODE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?<=(?:^|[=(,:;!&|?{}[])[ \t]*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//gm;
@@ -122,7 +122,9 @@ export function importGraph(files, deleted = []) {
       const target = resolveImport(path, specifier, files) ?? resolveImport(path, specifier, gone);
       if (target && target !== path) targets.add(target);
     }
-    if (isTest(path)) for (const [, literal] of text.matchAll(ROOT_PATH)) if (files.has(literal) && literal !== path) targets.add(literal);
+    if (isTest(path)) for (const [, literal] of text.matchAll(FILE_PATH)) {
+      for (const target of [posix.normalize(literal), posix.join(posix.dirname(path), literal)]) if (files.has(target) && target !== path) targets.add(target);
+    }
     graph.set(path, targets);
   }
   return graph;
@@ -140,7 +142,10 @@ export function nearestTests(graph, changed, depth = 3) {
   const unreached = [];
   for (const path of changed) {
     if (RUNNABLE_TEST.test(path)) run.add(path);
-    if (!SCRIPT.test(path) || isTest(path)) continue;
+    if (!SCRIPT.test(path) || (isTest(path) && RUNNABLE_TEST.test(path))) {
+      if (!SCRIPT.test(path)) for (const file of importers.get(path) ?? []) if (RUNNABLE_TEST.test(file)) run.add(file);
+      continue;
+    }
     let level = [path];
     const seen = new Set(level);
     let found = [];

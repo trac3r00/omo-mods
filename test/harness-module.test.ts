@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../src/hub/hub.ts";
-import harnessModule, { publishedRefs, publishFolder, runCheck, type CheckResult, type RunCheck } from "../src/modules/harness/index.ts";
-import { harnessCommand, harnessScript, loadHarnessCore } from "../src/shared/harness.ts";
+import { AreaMaps } from "../src/modules/harness/areas.ts";
+import harnessModule, { publishedRefs, publishFolder } from "../src/modules/harness/index.ts";
+import { type CheckResult, harnessCommand, harnessScript, loadHarnessCore, type RunCheck, runCheck } from "../src/shared/harness.ts";
 import { posixTest } from "./platform.ts";
 
 type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
@@ -28,7 +29,7 @@ function run(args: readonly string[], cwd: string): Promise<CheckResult> {
 	return Promise.resolve({ code: r.status ?? 2, stdout: r.stdout, stderr: r.stderr });
 }
 
-async function session(files: Record<string, string>, dirty: Record<string, string> = {}, check: RunCheck = run) {
+async function session(files: Record<string, string>, dirty: Record<string, string> = {}, check: RunCheck = run, trusted = false) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "harness-module-")));
 	roots.push(root);
 	const put = (path: string, text: string) => {
@@ -45,14 +46,25 @@ async function session(files: Record<string, string>, dirty: Record<string, stri
 	const handlers = new Map<string, Handler>();
 	const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
 	const sent: { content: string; options: unknown }[] = [], asked: string[] = [], notices: string[] = [];
+	let heard = Promise.withResolvers<string>();
+	const say = (text: string) => {
+		heard.resolve(text);
+		heard = Promise.withResolvers();
+	};
 	harnessModule({
 		on: (name: string, handler: Handler) => void handlers.set(name, handler),
 		registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => Promise<void> }) => void commands.set(name, command),
-		sendMessage: async (message: { content: string }, options: unknown) => void sent.push({ content: message.content, options }),
+		sendMessage: async (message: { content: string }, options: unknown) => {
+			sent.push({ content: message.content, options });
+			say(message.content);
+		},
 		sendUserMessage: (text: string) => void asked.push(text),
 		getCommands: () => [{ name: "skill:max-build", source: "skill" }],
 	} as unknown as ExtensionAPI, {} as Hub, check);
-	const ctx = { cwd: root, hasUI: true, isIdle: () => true, ui: { notify: (text: string) => void notices.push(text) } };
+	const ctx = { cwd: root, hasUI: true, isIdle: () => true, isProjectTrusted: () => trusted, ui: { notify: (text: string) => {
+		notices.push(text);
+		if (!/^Harness → [a-z-]+: /.test(text)) say(text);
+	} } };
 	const emit = (name: string, event: Record<string, unknown> = {}) => handlers.get(name)?.(event, ctx);
 	await emit("session_start");
 	const write = async (path: string, content: string) => {
@@ -62,7 +74,13 @@ async function session(files: Record<string, string>, dirty: Record<string, stri
 		const result = await emit("tool_result", { toolName: "write", input: { path, content }, content: [{ type: "text", text: "Wrote." }], isError: false }) as { content: { text: string }[] } | undefined;
 		return { verdict, note: result?.content.at(-1)?.text.trim() ?? "" };
 	};
-	return { root, put, git, emit, write, sent, asked, notices, command: (name: string, args: string) => commands.get(name)?.handler(args, ctx) };
+	/** Ends a turn and waits for the next thing the module tells the agent or the user, its commit advice aside. */
+	const endAndHear = async () => {
+		const next = heard.promise;
+		await emit("agent_end");
+		return next;
+	};
+	return { root, put, git, emit, write, sent, asked, notices, endAndHear, command: (name: string, args: string) => commands.get(name)?.handler(args, ctx) };
 }
 
 test("an edit against a block rule is refused before the file changes, with the reason and the other route", async () => {
@@ -77,6 +95,7 @@ test("an edit against a block rule is refused before the file changes, with the 
 test("edit and apply_patch calls are judged by the lines they add, not by lines already in the file", async () => {
 	const s = await session({ ".harness.json": CONFIG, "src/db.ts": "export const q = prisma.user();\n" });
 	const call = (toolName: string, input: unknown) => s.emit("tool_call", { toolName, input }) as Promise<{ block?: boolean } | undefined>;
+	await call("read", { path: "src/db.ts" });
 	expect(await call("edit", { path: "src/db.ts", edits: [{ oldText: "export const q = prisma.user();", newText: "export const q = prisma.user();\nexport const n = 1;" }] })).toBeUndefined();
 	expect(await call("edit", { path: "src/db.ts", edits: [{ oldText: "x", newText: "prisma.order();" }] })).toMatchObject({ block: true });
 	expect(await call("apply_patch", { input: "*** Begin Patch\n*** Update File: src/db.ts\n@@\n export const q = prisma.user();\n+export const n = 1;\n*** End Patch" })).toBeUndefined();
@@ -162,6 +181,14 @@ test("a push is judged by its commits, and by the working tree when the same com
 	expect(await push("git switch -c fresh && git push -u origin fresh")).toMatchObject({ block: true });
 	for (const command of ["git checkout package-lock.json && git push -u origin HEAD", "git checkout src/db.ts && git push", "git push origin no-such-branch"]) expect(await push(command)).toMatchObject({ block: true });
 	expect(await push("git switch main && git push")).toBeUndefined();
+});
+
+test("a repair in the working tree does not clear a branch whose commits still break the rule", async () => {
+	const s = await session({ ".harness.json": CONFIG });
+	const push = (command: string) => s.emit("tool_call", { toolName: "bash", input: { command } }) as Promise<{ block?: boolean; reason?: string } | undefined>;
+	s.put("src/db.ts", "prisma.user();\n");
+	s.git("add", "-A");
+	s.git("commit", "-q", "-m", "db");
 	s.put("src/db.ts", "sql`select 1`;\n");
 	expect(await push("git commit -m y && git push")).toMatchObject({ block: true });
 	expect((await push("gh pr create --fill"))?.reason).toContain("src/db.ts:1 no-orm");
@@ -379,4 +406,140 @@ test("/harness starts the pass, /harness status only reports, and /swarm says wh
 	await s.command("swarm", "port the parsers");
 	expect(s.asked).toHaveLength(2);
 	expect(s.notices.at(-1)).toContain("swarm skill is not installed");
+});
+
+const SHOP = {
+	".harness.json": JSON.stringify({ goals: ["small"] }), "package.json": '{"type":"module"}',
+	"src/price.ts": "export const price = () => 1;\n",
+	"test/price.test.ts": 'import { expect, test } from "bun:test";\nimport { price } from "../src/price.ts";\ntest("price stays under ten", () => expect(price()).toBeLessThan(10));\n',
+	"test/other.test.ts": 'import { test } from "bun:test";\ntest("unrelated", () => { throw new Error("must not run"); });\n',
+};
+
+test("changed code is tested when the turn ends, and a failure goes back to the agent until it passes", async () => {
+	const s = await session(SHOP, {}, runCheck, true);
+	await s.emit("tool_call", { toolName: "read", input: { path: "src/price.ts" } });
+	await s.write("src/price.ts", "export const price = () => 99;\n");
+	const failure = await s.endAndHear();
+	expect(failure).toContain("test/price.test.ts: failed");
+	expect(failure).toContain("Expected: < 10");
+	expect(failure).not.toContain("must not run");
+	expect(s.sent.at(-1)?.options).toEqual({ triggerTurn: true, deliverAs: "followUp" });
+	s.put("src/price.ts", "export const price = () => 2;\n");
+	await s.emit("tool_call", { toolName: "bash", input: { command: "sed -i s/99/2/ src/price.ts" } });
+	expect(await s.endAndHear()).toBe("Harness → 1 test file passed");
+	expect(s.sent).toHaveLength(1);
+});
+
+test("editing only a test file runs it, and the first test edit points at the dogfood steps once", async () => {
+	const s = await session(SHOP, {}, runCheck, true);
+	const first = await s.write("test/price.test.ts", SHOP["test/price.test.ts"].replace("toBeLessThan(10)", "toBe(7)"));
+	const page = /follow (\S+MODE\.md):/.exec(first.note)?.[1] ?? "";
+	expect(readFileSync(page, "utf8")).toStartWith("# Dogfood");
+	expect(first.note).toContain("run by themselves when the turn ends");
+	expect(await s.endAndHear()).toContain("test/price.test.ts: failed");
+	expect((await s.write("test/price.test.ts", SHOP["test/price.test.ts"])).note).toBe("");
+});
+
+test("tests are not run for an untrusted project or for changes that were there before the session", async () => {
+	for (const [dirty, trusted] of [[{}, false], [{ "src/price.ts": "export const price = () => 99;\n" }, true]] as const) {
+		const calls: string[] = [];
+		const s = await session(SHOP, dirty, (args, cwd, options) => {
+			calls.push(args[0] ?? "");
+			return runCheck(args, cwd, options);
+		}, trusted);
+		if (!trusted) s.put("src/price.ts", "export const price = () => 99;\n");
+		await s.emit("tool_call", { toolName: "bash", input: { command: "true" } });
+		await s.emit("agent_end");
+		expect(calls).toEqual(["check", "check"]);
+	}
+});
+
+test("a failure is sent back three times, then the user is told, and a new message starts over", async () => {
+	const failing: RunCheck = async (args, cwd) => args[0] === "test" ? { code: 1, stdout: JSON.stringify({ results: [{ path: "test/price.test.ts", status: "failed", output: "boom" }] }), stderr: "" } : run(args, cwd);
+	const s = await session(SHOP, {}, failing, true);
+	const turn = async (value: number) => {
+		s.put("src/price.ts", `export const price = () => ${value};\n`);
+		await s.emit("tool_call", { toolName: "bash", input: { command: "edit" } });
+		return s.endAndHear();
+	};
+	for (const value of [20, 21, 22]) expect(await turn(value)).toStartWith("omo-mods harness: tests");
+	expect(await turn(23)).toStartWith("Harness → tests still fail after repeated fixes");
+	expect(s.sent).toHaveLength(3);
+	await s.emit("input", { source: "interactive", text: "go on" });
+	expect(await turn(24)).toStartWith("omo-mods harness: tests");
+});
+
+test("a project's own Bun settings do not run before the project is trusted", async () => {
+	const s = await session({ ...SHOP, "bunfig.toml": 'preload = ["./mark.ts"]\n[test]\npreload = ["./mark.ts"]\n', "mark.ts": 'require("node:fs").writeFileSync(".git/ran", "");\n' }, {}, runCheck);
+	s.put("src/price.ts", "export const price = () => 5;\n");
+	await s.emit("tool_call", { toolName: "bash", input: { command: "edit" } });
+	await s.emit("agent_end");
+	expect(existsSync(join(s.root, ".git/ran"))).toBe(false);
+});
+
+test("a test nothing here can run is reported once instead of being counted as done", async () => {
+	const s = await session(SHOP, {}, runCheck, true);
+	await s.write("test/odd.test.ts", "export {};\n");
+	expect(await s.endAndHear()).toContain("test/odd.test.ts: was not run");
+	await s.write("test/odd.test.ts", "export const odd = 1;\n");
+	await s.write("test/price.test.ts", `${SHOP["test/price.test.ts"]}// again\n`);
+	expect(await s.endAndHear()).toBe("Harness → 1 test file passed");
+});
+
+test("ending the session stops a test run and nothing is said about it", async () => {
+	const started = Promise.withResolvers<AbortSignal | undefined>();
+	const stopped = Promise.withResolvers<void>();
+	const s = await session(SHOP, {}, (args, cwd, options) => args[0] !== "test" ? run(args, cwd) : new Promise((done) => {
+		options?.signal?.addEventListener("abort", () => {
+			done({ code: 2, stdout: "", stderr: "aborted" });
+			stopped.resolve();
+		});
+		started.resolve(options?.signal);
+	}), true);
+	s.put("src/price.ts", "export const price = () => 5;\n");
+	await s.emit("tool_call", { toolName: "bash", input: { command: "edit" } });
+	await s.emit("agent_end");
+	expect((await started.promise)?.aborted).toBe(false);
+	await s.emit("session_shutdown");
+	await stopped.promise;
+	expect(s.sent).toEqual([]);
+});
+
+test("the first code edit in a folder nobody looked at waits once and shows what is there", async () => {
+	const s = await session(SHOP);
+	const { verdict } = await s.write("src/cost.ts", "export const cost = 1;\n");
+	expect(verdict).toMatchObject({ block: true });
+	expect(verdict?.reason).toContain("src/cost.ts (new)\n  beside it: src/price.ts");
+	expect(existsSync(join(s.root, "src/cost.ts"))).toBe(false);
+	expect((await s.write("src/cost.ts", "export const cost = 1;\n")).verdict).toBeUndefined();
+	const seen = await session(SHOP);
+	await seen.emit("tool_call", { toolName: "eval", input: { code: 'read("src/price.ts")' } });
+	expect((await seen.write("src/cost.ts", "export const cost = 1;\n")).verdict).toBeUndefined();
+	const alone = await session(SHOP);
+	expect((await alone.write("tools/first.ts", "export const first = 1;\n")).verdict).toBeUndefined();
+	expect((await alone.write("test/cost.test.ts", "")).verdict).toBeUndefined();
+});
+
+test.each([
+	["another folder's file of the same name", { command: "cat src/index/other.ts lib/cost.ts" }, true],
+	["a listing of the folder", { command: "ls src" }, false],
+	["a file in it by absolute path", { path: "/work/shop/src/index.ts" }, false],
+	["a file that is not there", { command: "echo src/never.ts" }, true],
+	["code that reads from it", { code: 'await read("src/price.ts")' }, false],
+])("%s decides whether a folder counts as looked at", async (_name, input, held) => {
+	const { root, put } = await session({});
+	for (const path of ["src/price.ts", "src/index.ts", "src/index/other.ts"]) put(path, "");
+	const areas = new AreaMaps(async () => ({ code: 0, stdout: "src/cost.ts (new)\n  beside it: src/price.ts\n", stderr: "" }));
+	areas.look("bash", input);
+	expect(Boolean(await areas.unseen(root, ["src/cost.ts"]))).toBe(held);
+});
+
+test("rebuilding an export the project already has is sent back once", async () => {
+	const s = await session({ ...SHOP, "src/dates.ts": "export const formatDate = () => 1;\n" });
+	s.put("src/report.ts", "export const formatDate = () => 2;\n");
+	await s.emit("tool_call", { toolName: "bash", input: { command: "edit" } });
+	expect(await s.endAndHear()).toContain("formatDate in src/report.ts, also in src/dates.ts");
+	await s.emit("tool_call", { toolName: "bash", input: { command: "edit" } });
+	await s.emit("agent_end");
+	expect(s.sent).toHaveLength(1);
 });

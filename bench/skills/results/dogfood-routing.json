@@ -1,0 +1,47 @@
+{
+	"date": "2026-12-23",
+	"omo": "omo 5.1.184 (engine: senpi 2026.12.22-7; scheme nodef)",
+	"model": "cpa/claude-opus-5-5",
+	"dropped": null,
+	"groups": "all",
+	"cases": 4,
+	"passed": 4,
+	"failed": 0,
+	"invalid": 0,
+	"tokens": 39390,
+	"seconds": 5,
+	"results": [
+		{
+			"unit": "max-test/dogfood",
+			"kind": "use",
+			"request": "customers say one tap on Order buys the coffee twice on mobile data; fix it and add tests",
+			"answer": "dogfood",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "max-test/dogfood",
+			"kind": "use",
+			"request": "어제 사용자가 새로고침하면 선택이 풀린다고 제기한 문제, 비슷한 상황까지 테스트로 만들어줘",
+			"answer": "dogfood",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "max-test/dogfood",
+			"kind": "avoid",
+			"request": "turn every bug we've ever fixed into a property test",
+			"answer": "bugs",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "max-test/dogfood",
+			"kind": "avoid",
+			"request": "fuzz our CSV parser until an invariant breaks",
+			"answer": "fdd",
+			"valid": true,
+			"pass": true
+		}
+	]
+}

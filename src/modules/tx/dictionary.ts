@@ -4,6 +4,7 @@ import type { Turn } from "./context.ts";
 
 export interface DictionaryTerm { readonly said: string; readonly ko: string; readonly en: string; readonly means: string; readonly path?: string }
 export interface Restatement { readonly ko: string; readonly en: string; readonly terms: readonly DictionaryTerm[]; readonly usual: string }
+export interface ExistingPart { readonly path: string; readonly exports: readonly string[] }
 export type ProjectWords = Pick<Harness, "goals" | "avoid" | "terms">;
 
 const MAX_TERMS = 6;
@@ -132,6 +133,10 @@ export function parseDictionary(raw: string, request: string, project: ProjectWo
 	const stands = ko && en && !overreach(ko, request, known) && !overreach(en, request, known);
 	const result: Restatement = { ko: stands ? ko : "", en: stands ? en : "", terms: [...terms.values()], usual: clean(data.usual, 240) };
 	return result.ko || result.terms.length || result.usual ? result : undefined;
+}
+
+export function existingBrief(parts: readonly ExistingPart[]): string {
+	return parts.length ? ["Possibly already here (word matches, not verified). Read these first; extend, replace or delete what does the job, and build new only where none does:", ...parts.map(({ path, exports }) => `- ${path}${exports.length ? ` (${exports.join(", ")})` : ""}`)].join("\n") : "";
 }
 
 export function dictionaryBrief(d: Restatement): string {

@@ -26,6 +26,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 - Herdr's Quota panel finds Bun outside `~/.bun`, instead of saying "Cannot read subscription pins". `/bot status` asks a remote
   Linux or Windows machine for its app the way that system names it.
 - `vaultwarden` replaces a session file that others could read instead of writing the new key into it.
+- `$max-test dogfood`: replay a problem someone reported, change one circumstance at a time, then cover every allowed pair
+  of values. `scenarios.mjs` works out the cases. TX points requests about something broken at it.
+- `harness.mjs test` runs only the tests a change reaches and skips one that already passed on exactly the same code, also
+  in another worktree. In a trusted project with `.harness.json` it runs by itself when a turn ends, and a failure goes
+  back to the agent up to three times.
+- Sessions in different Herdr spaces are told when they edit the same file. In one checkout the first such edit waits once
+  so it cannot overwrite the other's work; on two branches it goes through with a note.
+- `harness.mjs existing` and `harness.mjs map` show what already does a job and who depends on it. TX adds the first to its
+  brief. The first code edit in a folder nobody looked at waits once and shows the second. An export that repeats another
+  file's is sent back once.
+- `$max-build prompt ask <idea>` turns a rough idea into a request that carries what only you and the project know.
 - TX restates standard and heavy requests in precise Korean and English, explains slang and typos, and names the usual AI
   answer to beat. Your own words stay first and win; a restatement that adds a file, number or action, or loses a limit,
   or adds a ban you did not ask for, is dropped. Turn it off with `"dictionary": "off"` in `tx.json`.

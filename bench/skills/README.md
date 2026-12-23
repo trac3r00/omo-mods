@@ -58,6 +58,12 @@ and `none` for an answer audit. The two descriptions were clarified afterwards.
 bun bench/skills/routing.ts --pin cpa/claude-opus-5-5 --only max-build,max-fast,max-fast/stretch,max-test,max-test/bugs,max-test/ci-test-rebuild,max-test/fdd,max-qa,max-qa/anti-bs,max-qa/checklist,max-qa/dft,max-qa/loe,max-qa/preflight --concurrency 3 --out <new-file>
 ```
 
+### Dogfood routing, 2026-12-23
+
+`results/dogfood-routing.json` holds the four `max-test/dogfood` requests on OmO 5.1.184 with
+`cpa/claude-opus-5-5`: 4/4 (39,390 tokens, 5 seconds). The other `max-test` modes were not rerun after
+the skill gained this mode.
+
 `bun bench/skills/routing.ts --only max-qa --drop max-qa` leaves a skill out of the catalog; its `use` cases
 must then fail. Run it after changing the runner or the grading.
 
