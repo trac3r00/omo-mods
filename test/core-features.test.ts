@@ -58,26 +58,25 @@ test.each([false, true])("failed usage polls preserve history integrity (prior=%
 });
 
 test.each([
-	["chatgpt-subscription", "529 overloaded_error: Overloaded", true],
-	["chatgpt-subscription", "401 Unauthorized", false],
-	["chatgpt-subscription", "429 rate limit exceeded", false],
-	["chatgpt-subscription", "Provider stream start timed out after 90000ms", false],
-	["chatgpt-subscription", "upstream connect error or disconnect/reset before headers", false],
-	["opengateway", "503 Service Unavailable", false],
-] as const)("native message callback suppresses only pausable failures: %s/%s", async (provider, errorMessage, paused) => {
+	["chatgpt-subscription", "529 overloaded_error: Overloaded", "major", true, 1],
+	["chatgpt-subscription", "529 overloaded_error: Overloaded", "none", false, 1],
+	["chatgpt-subscription", "401 Unauthorized", "major", false, 0],
+	["chatgpt-subscription", "429 rate limit exceeded", "major", false, 0],
+	["chatgpt-subscription", "Provider stream start timed out after 90000ms", "major", false, 0],
+	["chatgpt-subscription", "upstream connect error or disconnect/reset before headers", "major", false, 0],
+	["opengateway", "503 Service Unavailable", "major", false, 0],
+] as const)("native message callback suppresses only pausable failures: %s/%s, incident %s", async (provider, errorMessage, indicator, paused, lookups) => {
 	const root = directory();
 	const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
-	const lookedUp = Promise.withResolvers<void>();
 	const originalRefresh = StatusCache.prototype.refresh;
 	let statusRequests = 0;
 	const refresh = spyOn(StatusCache.prototype, "refresh").mockImplementation(function (this: StatusCache, pages, now, maxAge) {
 		return originalRefresh.call(this, pages, now, maxAge, async () => {
 			statusRequests++;
-			return Response.json({ status: { indicator: "none" }, incidents: [] });
-		}).then((result) => { lookedUp.resolve(); return result; }, (error: unknown) => { lookedUp.reject(error); throw error; });
+			return Response.json({ status: { indicator }, incidents: [] });
+		});
 	});
 	const notify = spyOn(Herdr.prototype, "notify").mockResolvedValue(undefined);
-	const deadline = paused ? setTimeout(() => lookedUp.reject(new Error("incident lookup did not finish")), 15_000) : undefined;
 	try {
 		usageModule({
 			on: (name: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) => handlers.set(name, handler),
@@ -88,21 +87,12 @@ test.each([
 		const result = await handler({
 			type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, provider, content: [] },
 		}, { agentDir: root, cwd: root, mode: "print", hasUI: false, ui: { notify: () => undefined, setStatus: () => undefined } });
-		if (paused) {
-			await lookedUp.promise;
-			expect(result).toMatchObject({ message: { errorMessage: expect.stringContaining(TURN_RETRY_SUPPRESSION_PREFIX) } });
-			expect(statusRequests).toBe(1);
-		} else {
-			expect(result).toBeUndefined();
-			expect(statusRequests).toBe(0);
-		}
+		if (paused) expect(result).toMatchObject({ message: { errorMessage: expect.stringContaining(TURN_RETRY_SUPPRESSION_PREFIX) } });
+		else expect(result).toBeUndefined();
+		expect(statusRequests).toBe(lookups);
 	} finally {
-		try { if (paused) await lookedUp.promise; }
-		finally {
-			if (deadline) clearTimeout(deadline);
-			refresh.mockRestore();
-			notify.mockRestore();
-		}
+		refresh.mockRestore();
+		notify.mockRestore();
 	}
 });
 
