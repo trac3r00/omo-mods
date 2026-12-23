@@ -222,6 +222,41 @@ test.each(["agent", "todo", "stats", "quota", "clock", "session", "roster", "act
 });
 
 type Handler = (event: unknown, context: unknown) => Promise<unknown>;
+
+test("work reported while the previous session still closes starts no timer and is listed once this one starts", async () => {
+	const root = box();
+	const dataDir = join(root, "omo-mods");
+	writeDashboardConfig(dataDir, { subagentPane: false, links: false });
+	const keys = ["HOME", "HERDR_ENV", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HERDR_APP_HOME"];
+	const saved = keys.map((key) => [key, process.env[key]] as const);
+	const handlers = new Map<string, Handler>();
+	const listeners = new Map<string, (data: unknown) => void>();
+	const ctx = { agentDir: root, cwd: root, mode: "tui", hasUI: true, modelRegistry: { getAvailable: () => [] }, isProjectTrusted: () => true,
+		sessionManager: { getSessionId: () => "next", getSessionDir: () => root, getSessionFile: () => undefined, getSessionName: () => "Next", getUsageTotals: () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }) },
+		getContextUsage: () => undefined, ui: { setStatus: () => {}, setFooter: () => {}, setWidget: () => {} } };
+	const timeouts = spyOn(globalThis, "setTimeout");
+	try {
+		for (const key of keys) delete process.env[key];
+		Object.assign(process.env, { HOME: root, HC_TERMINAL_ID: "next", HERDR_APP_HOME: join(root, "no-app-panels") });
+		dashboardModule({ on: (name: string, handler: Handler) => handlers.set(name, handler), registerCommand: () => {}, registerTool: () => {}, registerMarkdownTransformer: () => {},
+			getThinkingLevel: () => "medium", getCommands: () => [], getMcpServers: () => [],
+			events: { emit: () => {}, on: (channel: string, receive: (data: unknown) => void) => { listeners.set(channel, receive); return () => listeners.delete(channel); } },
+		} as never, new Hub(0));
+		timeouts.mockClear();
+		listeners.get("wake_source_state")?.({ source: "terminal-background-sessions", activeCount: 1, items: [{ id: "bash_1", description: "build", startedAtMs: NOW }] });
+		expect(timeouts).not.toHaveBeenCalled();
+		await handlers.get("session_start")?.({}, ctx);
+		expect(readJobs(dataDir, "next")?.jobs).toMatchObject([{ id: "bash_1", description: "build" }]);
+		timeouts.mockClear();
+		listeners.get("wake_source_state")?.({ source: "terminal-background-sessions", activeCount: 0, items: [] });
+		expect(timeouts).toHaveBeenCalledTimes(1);
+	} finally {
+		await handlers.get("session_shutdown")?.({ reason: "reload" }, ctx);
+		timeouts.mockRestore();
+		for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+	}
+});
+
 test.each(["legacy", "core"])("%s publishes HUD todos without panes, footer replacement or widgets", async host => {
 	const root = box();
 	const dataDir = join(root, "omo-mods");
