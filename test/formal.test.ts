@@ -51,7 +51,7 @@ test("React models track paired configs and reject escaping config links", async
 	await expect(checkModel(gate, { root })).rejects.toThrow("project-local");
 });
 
-function session() {
+function session(check?: typeof checkModel) {
 	const { root, put } = project();
 	const handlers = new Map<string, Handler>();
 	const messages: string[] = [];
@@ -65,10 +65,10 @@ function session() {
 		cwd: root, sessionManager: { getSessionId: () => "one" },
 		isProjectTrusted: () => true, refreshProjectTrust: async () => trust,
 	};
-	registerFormal(pi, async (file) => {
+	registerFormal(pi, check ?? (async (file) => {
 		ran.push(file);
 		return { status: "violation", detail: "firstSpent -> enableApi -> decide" };
-	});
+	}));
 	const start = () => handlers.get("agent_start")?.({}, ctx);
 	const end = (event = {}) => handlers.get("agent_end")?.(event, ctx);
 	return { put, messages, ran, start, end, revoke: () => { trust = false; } };
@@ -129,6 +129,33 @@ test("unified-TLA reports a shared edit once without merging two independent pro
 	expect(s.messages[0]).toContain("2 violation");
 	expect(s.messages[0]).toContain("TLA-ts formal/router.tla.ts");
 	expect(s.messages[0]).toContain("react-tla formal/Gate.tla");
+});
+
+test("shared edits overlap two checks and report in manifest order", async () => {
+	const files = [model, "second.tla.ts", "third.tla.ts"] as const;
+	const second = Promise.withResolvers<void>();
+	const completed: string[] = [];
+	let running = 0, peak = 0;
+	const s = session(async file => {
+		peak = Math.max(peak, ++running);
+		if (file === model) await second.promise;
+		completed.push(file);
+		if (file === files[1]) second.resolve();
+		running--;
+		return { status: "bounded", detail: "ok" };
+	});
+	s.put(MANIFEST, JSON.stringify(Object.fromEntries(files.map(file => [file, ["router.ts"]]))));
+	await s.start();
+	s.put("router.ts", "edit");
+	const deadline = setTimeout(() => second.resolve(), 2000);
+	try {
+		await s.end();
+		expect(completed).toEqual([files[1], files[0], files[2]]);
+		expect(peak).toBe(2);
+		expect([...(s.messages[0]?.match(/[\w/]+\.tla\.ts/g) ?? [])]).toEqual([...files]);
+	} finally {
+		clearTimeout(deadline);
+	}
 });
 
 test("partial searches are inconclusive even with exit zero and a completed queue", async () => {
