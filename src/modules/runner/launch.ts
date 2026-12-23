@@ -6,7 +6,7 @@ import type { HerdrRunner } from "../../shared/herdr.ts";
 import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.ts";
 import { type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession } from "./remote.ts";
-import { prepareJob, type RunnerJob } from "./jobs.ts";
+import { jobDirectory, prepareJob, type RunnerJob } from "./jobs.ts";
 import { quoteRemotePath } from "../../shared/shell.ts";
 import { quote } from "./sync.ts";
 import { busyCommand, headlessCore, type HeadlessCore, openTerminal, type OpenedTerminal, parseResult, runnerHerdr } from "./terminal.ts";
@@ -80,7 +80,7 @@ export function spaceForSession(spaces: readonly SpaceRecord[], panes: readonly 
 		.find((s) => alive.has(s.paneId) && s.runner === runner.name && (s.sessionId ? s.sessionId === session.id : expandSessionPath(s.remoteDir, session) === session.cwd));
 }
 
-export async function openSpace(options: { runner: RunnerEntry; cwd: string; label: string; remote: string; run?: HerdrRunner; headless?: HeadlessCore; focus?: boolean; spaces?: string; remoteDir?: string; sessionId?: string; prompt?: string; jobId?: string; collect?: string }): Promise<Launched> {
+export async function openSpace(options: { runner: RunnerEntry; cwd: string; label: string; remote: string; run?: HerdrRunner; headless?: HeadlessCore; focus?: boolean; spaces?: string; remoteDir?: string; sessionId?: string; prompt?: string; jobId?: string; collect?: string; script?: string }): Promise<Launched> {
 	const handoffId = options.jobId ?? (options.spaces ? randomUUID() : undefined);
 	const remote = handoffId ? trackedRemoteCommand(options.remote, handoffId, options.remoteDir ?? "", options.sessionId) : options.remote;
 	// Claim the job before publishing a PID: replaying a pane must not overwrite a live handoff.
@@ -88,7 +88,7 @@ export async function openSpace(options: { runner: RunnerEntry; cwd: string; lab
 	const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(`umask 077; ${guarded}`)}`;
 	const busy = options.jobId ? `${busyCommand(options.label)}; ` : "";
 	const command = options.collect ? `( ${busy}c=0; ${launch} || c=$?; if [ "$c" -eq 255 ]; then echo 'SSH uncertain; job retained' >&2; exit 255; fi; ${options.collect} || exit 1; exit "$c" )` : launch;
-	const opened = await openTerminal({ cwd: options.cwd, label: options.label, command, ...(options.focus ? { focus: true } : {}),
+	const opened = await openTerminal({ cwd: options.cwd, label: options.label, command, ...(options.focus ? { focus: true } : {}), ...(options.script ? { script: options.script } : {}),
 		labels: { app: "omo-runner", runner: options.runner.name, repo: basename(options.remoteDir ?? options.cwd), ...(options.jobId ? { job: options.jobId } : {}) } }, options.run, options.headless);
 	if (options.spaces && options.remoteDir) recordSpace(options.spaces, { runner: options.runner.name, remoteDir: options.remoteDir, remote: options.remote,
 		...(options.jobId ? { jobId: options.jobId } : {}),
@@ -124,7 +124,7 @@ async function launchJob(options: LaunchOptions & ({ prompt: string } | { sessio
 	const bin = fileURLToPath(new URL(`../../../bin/omo-mods.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
 	const collect = scriptCommand(bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir).map(quote).join(" ");
 	const launched = await openSpace({ runner: options.runner, cwd: job.cwd, label: options.name ?? `${job.host}: ${job.name} (${job.jobId.slice(0, 8)})`,
-		remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, headless: options.headless, collect,
+		remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, headless: options.headless, collect, script: join(jobDirectory(dataDir, job.jobId), "launch.sh"),
 		...("prompt" in options ? { prompt: options.prompt } : {}) });
 	return { ...launched, ...job };
 }

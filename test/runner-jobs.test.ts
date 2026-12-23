@@ -325,3 +325,22 @@ test("a standalone omo on the runner gets no plugin switches, which it refuses a
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("a job typed before its terminal's shell is ready still starts whole", async () => {
+	const f = fixture();
+	const job = await f.start();
+	const done = Promise.withResolvers<number | null>();
+	const deadline = setTimeout(() => done.reject(new Error("the typed command never finished")), 15_000);
+	const terminal = Bun.spawn(["bash", "-c", 'read -r line; eval "$line"'], {
+		env: { ...process.env, PATH: `${join(f.home, ".bun/bin")}:${process.env.PATH}`, FAKE_HOME: f.home },
+		terminal: { cols: 80, rows: 24, data() {} }, onExit: (_child, code) => done.resolve(code),
+	});
+	try {
+		terminal.terminal?.write(`${job.command}\n`);
+		expect(await done.promise).toBe(0);
+		expect(existsSync(job.remoteDir)).toBe(false);
+	} finally {
+		clearTimeout(deadline);
+		terminal.kill();
+	}
+});

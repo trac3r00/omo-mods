@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
 import { remoteOmo, sshTarget } from "./config.js";
 import { defaultExec, expandSessionPath } from "./remote.js";
-import { prepareJob } from "./jobs.js";
+import { jobDirectory, prepareJob } from "./jobs.js";
 import { quoteRemotePath } from "../../shared/shell.js";
 import { quote } from "./sync.js";
 import { busyCommand, headlessCore, openTerminal, parseResult, runnerHerdr } from "./terminal.js";
@@ -55,7 +55,7 @@ export async function openSpace(options) {
     const launch = `ssh -t ${quote(sshTarget(options.runner))} ${quote(`umask 077; ${guarded}`)}`;
     const busy = options.jobId ? `${busyCommand(options.label)}; ` : "";
     const command = options.collect ? `( ${busy}c=0; ${launch} || c=$?; if [ "$c" -eq 255 ]; then echo 'SSH uncertain; job retained' >&2; exit 255; fi; ${options.collect} || exit 1; exit "$c" )` : launch;
-    const opened = await openTerminal({ cwd: options.cwd, label: options.label, command, ...(options.focus ? { focus: true } : {}),
+    const opened = await openTerminal({ cwd: options.cwd, label: options.label, command, ...(options.focus ? { focus: true } : {}), ...(options.script ? { script: options.script } : {}),
         labels: { app: "omo-runner", runner: options.runner.name, repo: basename(options.remoteDir ?? options.cwd), ...(options.jobId ? { job: options.jobId } : {}) } }, options.run, options.headless);
     if (options.spaces && options.remoteDir)
         recordSpace(options.spaces, { runner: options.runner.name, remoteDir: options.remoteDir, remote: options.remote,
@@ -88,7 +88,7 @@ async function launchJob(options) {
     const bin = fileURLToPath(new URL(`../../../bin/omo-mods.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
     const collect = scriptCommand(bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir).map(quote).join(" ");
     const launched = await openSpace({ runner: options.runner, cwd: job.cwd, label: options.name ?? `${job.host}: ${job.name} (${job.jobId.slice(0, 8)})`,
-        remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, headless: options.headless, collect,
+        remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, headless: options.headless, collect, script: join(jobDirectory(dataDir, job.jobId), "launch.sh"),
         ...("prompt" in options ? { prompt: options.prompt } : {}) });
     return { ...launched, ...job };
 }
