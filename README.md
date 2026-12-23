@@ -7,7 +7,7 @@
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-1.5.0-2e7d32)](CHANGELOG.md)
-[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.184-6b4fbb)](docs/compatibility.md)
+[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.188-6b4fbb)](docs/compatibility.md)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides

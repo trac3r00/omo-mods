@@ -58,6 +58,7 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Tested with OmO 5.1.188 (senpi 2026.12.23-4).
 - omo-mods supports Windows and Linux as well as macOS. The README lists
   [what to install first and what each platform can do](README.md#install).
 - **Intelligence v17** restores what replacing OmO 5.1.182's Opus 5.6 prompt had lost: the form of the handoff block the
