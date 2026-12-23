@@ -112,6 +112,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- `omo-mods doctor --fleet` reads the engine of the OmO your own shell starts. With an older Bun install left beside a standalone
+  OmO it could report the old one as outdated. For a standalone OmO that is behind it now advises `omo update`.
 - **Windows:** `omo-mods doctor --fleet` reads Windows machines, and a message to a Session Ref reaches a session on one. Both ran
   `sh` there and reported a connected machine as offline.
 - **Windows:** `install.sh` runs in Git Bash and also writes `omo-mods.cmd` for PowerShell and cmd. `omo-mods update` and
