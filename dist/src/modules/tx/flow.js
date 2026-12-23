@@ -18,6 +18,8 @@ export function typedPlanner(request, scan) {
             && !BEFORE.test(request.slice(Math.max(0, start - 40), start))
             && !AFTER.test(request.slice(end, end + 22))));
 }
+const PROBLEM = /버그|오류|에러|고장|깨[지져졌짐]|안\s*(?:돼|되|됨|됩|열|나와|보)|멈[추춰췄]|\b(?:bugs?|broken|crash\w*|regress\w*|fail(?:s|ed|ing|ure)?|does ?n['’]?t work|not working)\b/iu;
+export const reportsProblem = (request) => PROBLEM.test(mask(request));
 const CHANGE_BAN = /(?:수정|구현|작업|진행)\s*(?:하지\s*마|금지|없이)|(?:no (?:edits?|changes?)|report only|read.only|(?:do not|don't) (?:edit|implement|change|fix)|plan only)\b|\bnever implement(?: (?:it|this|that|anything))?[\s.!]*$/i;
 export function resolveFlow(request, flow, scan) {
     if (!flow || continuation(request))
@@ -59,10 +61,12 @@ export function instructions(policy, route) {
     }
     else if (flow === "deliver" || flow === "resume")
         lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
+    if (policy.dogfood && (flow === "deliver" || flow === "resume"))
+        lines.push(`This is about a problem someone had. Follow \`${policy.dogfood}\`: replay what they did and see it fail, vary what could have mattered, then fix.`);
     if (flow === "advise")
         lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
     if (policy.harness && route.tier !== "quick" && (flow === "deliver" || flow === "resume"))
-        lines.push(`Before the final report run \`${policy.harness}\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
+        lines.push(`Before the final report run \`${policy.harness}\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. For each wish in the request, name the file that does it and the check that showed it; a wish without both is unfinished, and a change no wish needs comes out. Its ship line is advice, never approval to commit or open a PR.`);
     if (flow !== "answer")
         lines.push(decision(question));
     if (tools === "discover" || (tools === "auto" && flow !== "answer" && !route.skills.length && !route.connectors.length))

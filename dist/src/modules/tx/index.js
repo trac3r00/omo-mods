@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.js";
 import { loadEngine } from "../../shared/engine.js";
-import { harnessCommand, loadHarnessCore } from "../../shared/harness.js";
+import { harnessCommand, loadHarnessCore, runCheck } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
-import { extensionDataDir } from "../../shared/paths.js";
+import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, isBrowserWork, probeBrowsers, routeBrowser } from "./browser.js";
 import { continuation, goAhead, priorTx, routingSubject, sessionHistory } from "./context.js";
-import { correction, namedReview, resolveFlow, typedPlanner } from "./flow.js";
+import { correction, namedReview, reportsProblem, resolveFlow, typedPlanner } from "./flow.js";
 import { detectTx, explicitSkills } from "./detect.js";
 import { dictionaryPrompt, parseDictionary } from "./dictionary.js";
 import { effort } from "./effort.js";
@@ -193,6 +193,16 @@ async function restate(request, history, root, ask) {
         return undefined;
     }
 }
+/** Code search costs no model call, and the request goes out without it when it fails. */
+async function findExisting(request, dictionary, root) {
+    const words = [request, dictionary?.en ?? "", ...(dictionary?.terms.map(term => `${term.said} ${term.en}`) ?? [])].join(" ").slice(0, 8_000);
+    const result = await runCheck(["existing", "--json", "--", words], root, { timeoutMs: 5_000 });
+    if (result.code !== 0) {
+        health.recordError("tx existing work", new Error(result.stderr.trim().split("\n")[0] || "no output"));
+        return [];
+    }
+    return JSON.parse(result.stdout);
+}
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir, entry) {
     try {
@@ -224,7 +234,7 @@ async function loadScan() {
         return undefined;
     }
 }
-export default function txModule(pi, _hub, classify, scanner = loadScan, rewriter, probe = probeBrowsers) {
+export default function txModule(pi, _hub, classify, scanner = loadScan, rewriter, probe = probeBrowsers, existing = findExisting) {
     let restore;
     let pending;
     pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -286,10 +296,13 @@ export default function txModule(pi, _hub, classify, scanner = loadScan, rewrite
             policy.review = namedReview(request, catalog.categories);
         if (root)
             policy.harness = harnessCommand("check");
+        if (root && routed.tier !== "quick" && reportsProblem(request))
+            policy.dogfood = join(extensionPackageRoot(), "skills/max-test/dogfood/MODE.md");
         const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
         const explicit = explicitSkills(request);
         const { excluded, ...selected } = routed;
-        let choice = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}) };
+        const already = root && routed.tier !== "quick" && policy.flow === "deliver" ? await existing(request, dictionary, root) : [];
+        let choice = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}), ...(already.length ? { existing: already } : {}) };
         if (policy.flow === "plan" && !explicit.length)
             choice = { ...choice, skills: [] };
         if (policy.review)

@@ -5,14 +5,14 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Hub } from "../../hub/hub.ts";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.ts";
 import { loadEngine } from "../../shared/engine.ts";
-import { harnessCommand, loadHarnessCore } from "../../shared/harness.ts";
+import { harnessCommand, loadHarnessCore, runCheck } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
-import { extensionDataDir } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
 import { BROWSER_SKILLS, browserInventory, isBrowserWork, probeBrowsers, routeBrowser, type BrowserInventory } from "./browser.ts";
 import { continuation, goAhead, priorTx, routingSubject, sessionHistory, type HistoryMode, type Turn } from "./context.ts";
-import { correction, namedReview, resolveFlow, typedPlanner, type Policy } from "./flow.ts";
+import { correction, namedReview, reportsProblem, resolveFlow, typedPlanner, type Policy } from "./flow.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
-import { dictionaryPrompt, parseDictionary, type ProjectWords, type Restatement } from "./dictionary.ts";
+import { dictionaryPrompt, type ExistingPart, parseDictionary, type ProjectWords, type Restatement } from "./dictionary.ts";
 import { effort } from "./effort.ts";
 import { withTxHighlight } from "./highlight.ts";
 import { compactTxSkills } from "./skills.ts";
@@ -199,6 +199,17 @@ async function restate(request: string, history: readonly Turn[], root: string |
 	}
 }
 
+/** Code search costs no model call, and the request goes out without it when it fails. */
+async function findExisting(request: string, dictionary: Restatement | undefined, root: string): Promise<readonly ExistingPart[]> {
+	const words = [request, dictionary?.en ?? "", ...(dictionary?.terms.map(term => `${term.said} ${term.en}`) ?? [])].join(" ").slice(0, 8_000);
+	const result = await runCheck(["existing", "--json", "--", words], root, { timeoutMs: 5_000 });
+	if (result.code !== 0) {
+		health.recordError("tx existing work", new Error(result.stderr.trim().split("\n")[0] || "no output"));
+		return [];
+	}
+	return JSON.parse(result.stdout) as ExistingPart[];
+}
+
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir: string, entry: Record<string, unknown>): void {
 	try {
@@ -231,7 +242,7 @@ async function loadScan(): Promise<Scan | undefined> {
 	}
 }
 
-export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify, scanner: () => Promise<Scan | undefined> = loadScan, rewriter?: Classify, probe = probeBrowsers): void {
+export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify, scanner: () => Promise<Scan | undefined> = loadScan, rewriter?: Classify, probe = probeBrowsers, existing = findExisting): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
 	let pending: { session: string; policy: Policy } | undefined;
 	pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -285,10 +296,12 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 		};
 		if (policy.flow === "deliver") policy.review = namedReview(request, catalog.categories);
 		if (root) policy.harness = harnessCommand("check");
+		if (root && routed.tier !== "quick" && reportsProblem(request)) policy.dogfood = join(extensionPackageRoot(), "skills/max-test/dogfood/MODE.md");
 		const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
 		const explicit = explicitSkills(request);
 		const { excluded, ...selected } = routed;
-		let choice: TxRoute = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}) };
+		const already = root && routed.tier !== "quick" && policy.flow === "deliver" ? await existing(request, dictionary, root) : [];
+		let choice: TxRoute = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}), ...(already.length ? { existing: already } : {}) };
 		if (policy.flow === "plan" && !explicit.length) choice = { ...choice, skills: [] };
 		if (policy.review) choice = { ...choice, delegation: choice.delegation.map(step => ({ ...step, parallel: false })) };
 		const route = containRoute(choice, request, explicit, policy, scan);

@@ -132,6 +132,9 @@ export function parseDictionary(raw, request, project = NONE, history = []) {
     const result = { ko: stands ? ko : "", en: stands ? en : "", terms: [...terms.values()], usual: clean(data.usual, 240) };
     return result.ko || result.terms.length || result.usual ? result : undefined;
 }
+export function existingBrief(parts) {
+    return parts.length ? ["Possibly already here (word matches, not verified). Read these first; extend, replace or delete what does the job, and build new only where none does:", ...parts.map(({ path, exports }) => `- ${path}${exports.length ? ` (${exports.join(", ")})` : ""}`)].join("\n") : "";
+}
 export function dictionaryBrief(d) {
     const lines = [];
     if (d.ko)
