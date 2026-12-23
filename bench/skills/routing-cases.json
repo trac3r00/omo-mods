@@ -241,6 +241,16 @@
 			"fuzz the tokenizer"
 		]
 	},
+	"max-test/dogfood": {
+		"use": [
+			"customers say one tap on Order buys the coffee twice on mobile data; fix it and add tests",
+			"어제 사용자가 새로고침하면 선택이 풀린다고 제기한 문제, 비슷한 상황까지 테스트로 만들어줘"
+		],
+		"avoid": [
+			"turn every bug we've ever fixed into a property test",
+			"fuzz our CSV parser until an invariant breaks"
+		]
+	},
 	"max-test/fdd": {
 		"use": [
 			"fuzz our CSV parser until an invariant breaks",

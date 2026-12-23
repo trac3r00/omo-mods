@@ -161,7 +161,7 @@ test("max-build embeds Q's prompt byte for byte from its prompt mode", () => {
 test("every auto skill and bundle mode has routing-bench cases with a recorded result", () => {
 	const cases = JSON.parse(readFileSync(join(ROOT, "bench/skills/routing-cases.json"), "utf8")) as Record<string, { use: string[]; avoid: string[] }>;
 	const recorded = new Set<string>();
-	for (const file of ["routing.json", "max-routing.json"]) {
+	for (const file of ["routing.json", "max-routing.json", "dogfood-routing.json"]) {
 		const record: { results: { unit: string; request: string; kind: string; answer: string; error?: string }[] } =
 			JSON.parse(readFileSync(join(ROOT, "bench/skills/results", file), "utf8"));
 		for (const r of record.results) {
