@@ -12,6 +12,16 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- TX restates standard and heavy requests in precise Korean and English, explains slang and typos, and names the usual AI
+  answer to beat. Your own words stay first and win; a restatement that adds a file, number or action, or loses a limit,
+  or adds a ban you did not ask for, is dropped. Turn it off with `"dictionary": "off"` in `tx.json`.
+- `.harness.json` states a project's direction, vocabulary and PR size. The new `harness` module refuses edits and pushes
+  that break a `block` rule, also when the same change softens that rule, flags exports removed while editing, and tells you when to commit, split or open a PR. It
+  never commits. `/harness` runs the whole pass, `/harness status` only reports and `/harness init` drafts the file.
+- `/swarm <task>`: the session's model plans and judges while small models do the parts. A script rejects vague or
+  overlapping parts and reruns every check itself.
+- `max-build` gains release gates for services with accounts, other people's data or payments, and first-day questions
+  that challenge a change without seeing the author's reasons.
 - Herdr's Manage Machines lists recent SSH destinations under **Quick Connect**, and **Set up SSH** installs a key or
   saves an alias from a local terminal. No passwords are stored.
 - `bun run unified-TLA` checks TLA-ts, React `.tla` and Python `.tla.py` models through one plan and report, shared by
@@ -23,6 +33,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
+- The slop checker reads file names with Korean letters or spaces as written, follows custom Git diff prefixes and no
+  longer stops on an untracked link.
+- `max-build` runs every check it can before reporting; `UNKNOWN` now needs a named blocker.
 - Status messages now reach herdr-core in the encoding it reads. A one-word message used to hide an OmO session's busy or
   blocked state in `hc`, Herdr.app and Doriterm, and other messages never appeared.
 - `omo-mods runner run` and `resume` use herdr-core whenever `hc` is installed, so jobs also start with no Herdr.app window
