@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, unlinkSync, watch } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { hcBin } from "../../shared/herdr-core.js";
-import { hcMachines, runProcess, shortHost } from "../../shared/process.js";
+import { hcMachines, loginShell, runOmoMods, runProcess, shortHost } from "../../shared/process.js";
 import { safeInterval } from "../../shared/timers.js";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { configPath, findRunner, readRunnerConfig, sshTarget } from "../runner/config.js";
@@ -136,8 +135,7 @@ export async function deliverHere(dataDir, sessionId, text, timeoutMs = 15_000) 
     return { status: "delivered", pane, queued, message: `Delivered to session ${sessionId} in pane ${pane}${queued ? " (queued as a follow-up: the session is busy)" : ""}` };
 }
 /** `omo-mods session deliver` arguments; the text goes on stdin and the id is validated, so nothing reaches a shell unquoted. */
-const deliverArgs = (id, timeoutMs, runner) => ["--json", "--timeout", String(Math.ceil(timeoutMs / 1000)), ...(runner ? ["--runner", runner] : []), id];
-const loginShell = (args) => ["sh", "-lc", 'exec omo-mods session deliver "$@"', "sh", ...args];
+const deliverArgs = (id, timeoutMs, runner) => ["session", "deliver", "--json", "--timeout", String(Math.ceil(timeoutMs / 1000)), ...(runner ? ["--runner", runner] : []), id];
 const quote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 export function remoteOutcome(where, r) {
     const last = r.stdout.trim().split("\n").at(-1) ?? "";
@@ -202,7 +200,7 @@ export async function sendToRef(refText, text, deps) {
             : await deliverHere(deps.dataDir, ref.id, text, timeoutMs);
         return { ...outcome, host: label };
     }
-    const r = await run([hcBin(), "exec", "--on", route.machine, "-i", ...loginShell(deliverArgs(ref.id, timeoutMs, route.runner))], text, timeoutMs + 30_000);
+    const r = await runOmoMods(route.machine, deliverArgs(ref.id, timeoutMs, route.runner), text, timeoutMs + 30_000, run);
     return { ...remoteOutcome(route.machine, r), host: label };
 }
 export function registerSessionSendTool(pi, dataDir) {
