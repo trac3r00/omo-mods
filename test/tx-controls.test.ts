@@ -280,6 +280,13 @@ test.each(["$ulw-planner x", "`$ulw-plan` fix it", "review the architecture and 
 	expect(await f.settle()).toBeUndefined();
 });
 
+test("a review by the retired ultrabrain is sent to deep, and held when neither is offered", async () => {
+	const request = "TX ultrabrain 리뷰를 받고 고쳐줘";
+	expect((await fixture({ tier: "standard" }, ["deep", "quick"]).input(request)).text).toContain("task category deep");
+	expect((await fixture({ tier: "standard" }, ["deep", "ultrabrain"]).input(request)).text).toContain("task category ultrabrain");
+	expect((await fixture({ tier: "standard" }, ["quick"]).input(request)).text).toContain("not available here");
+});
+
 test.each(["architect한테 검토받고 고쳐줘", "ARCHITECT review then fix it with ultrabrain"])("named review holds corrections but allows resume: %s", async request => {
 	const f = fixture({ tier: "standard", delegation: [{ part: "inspect", category: "deep", parallel: true }] }, ["deep", "architect"]);
 	await f.input(`TX ${request}`);

@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../src/hub/hub.ts";
-import harnessModule, { publishedRefs, publishFolder, type CheckResult } from "../src/modules/harness/index.ts";
-import { harnessScript, loadHarnessCore } from "../src/shared/harness.ts";
+import harnessModule, { publishedRefs, publishFolder, runCheck, type CheckResult, type RunCheck } from "../src/modules/harness/index.ts";
+import { harnessCommand, harnessScript, loadHarnessCore } from "../src/shared/harness.ts";
 
 type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
 const roots: string[] = [];
@@ -24,7 +24,7 @@ function run(args: readonly string[], cwd: string): Promise<CheckResult> {
 	return Promise.resolve({ code: r.status ?? 2, stdout: r.stdout, stderr: r.stderr });
 }
 
-async function session(files: Record<string, string>, dirty: Record<string, string> = {}) {
+async function session(files: Record<string, string>, dirty: Record<string, string> = {}, check: RunCheck = run) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "harness-module-")));
 	roots.push(root);
 	const put = (path: string, text: string) => {
@@ -47,7 +47,7 @@ async function session(files: Record<string, string>, dirty: Record<string, stri
 		sendMessage: async (message: { content: string }, options: unknown) => void sent.push({ content: message.content, options }),
 		sendUserMessage: (text: string) => void asked.push(text),
 		getCommands: () => [{ name: "skill:max-build", source: "skill" }],
-	} as unknown as ExtensionAPI, {} as Hub, run);
+	} as unknown as ExtensionAPI, {} as Hub, check);
 	const ctx = { cwd: root, hasUI: true, isIdle: () => true, ui: { notify: (text: string) => void notices.push(text) } };
 	const emit = (name: string, event: Record<string, unknown> = {}) => handlers.get(name)?.(event, ctx);
 	await emit("session_start");
@@ -105,6 +105,93 @@ test("a push is judged by its commits, and by the working tree when the same com
 	s.put("src/db.ts", "sql`select 1`;\n");
 	expect(await push("git commit -m y && git push")).toMatchObject({ block: true });
 	expect((await push("gh pr create --fill"))?.reason).toContain("src/db.ts:1 no-orm");
+});
+
+test("the publish check runs where no node is installed", async () => {
+	const s = await session({ ".harness.json": CONFIG });
+	s.put("src/db.ts", "prisma.user();\n");
+	s.git("add", "-A");
+	s.git("commit", "-q", "-m", "db");
+	const tools = join(s.root, ".git", "tools");
+	mkdirSync(tools);
+	symlinkSync(Bun.which("git") ?? "", join(tools, "git"));
+	writeFileSync(join(tools, "node"), "not executable", { mode: 0o644 });
+	const saved = process.env.PATH;
+	process.env.PATH = tools;
+	try {
+		const result = await runCheck(["direction", "--committed"], s.root);
+		expect(result).toMatchObject({ code: 1 });
+		expect(result.stderr).toContain("src/db.ts:1 no-orm");
+		s.put("bunfig.toml", 'preload = ["./quit.ts"]\n');
+		s.put("quit.ts", "process.exit(0);");
+		const typed = () => spawnSync("/bin/sh", ["-c", harnessCommand("direction")], { cwd: s.root, encoding: "utf8" });
+		const violation = [1, expect.stringContaining("src/db.ts:1 no-orm")];
+		expect([typed().status, typed().stderr]).toEqual(violation);
+		rmSync(join(tools, "node"));
+		symlinkSync(process.execPath, join(tools, "node"));
+		expect([typed().status, typed().stderr]).toEqual(violation);
+	} finally {
+		process.env.PATH = saved;
+	}
+});
+
+test("a check that cannot run holds the push of a project with a direction, and no other", async () => {
+	const broken: RunCheck = async () => ({ code: 1, stdout: "", stderr: "spawn failed\nstack" });
+	const push = { toolName: "bash", input: { command: "git push" } };
+	const held = await (await session({ ".harness.json": CONFIG }, {}, broken)).emit("tool_call", push) as { block?: boolean; reason?: string } | undefined;
+	expect(held).toMatchObject({ block: true });
+	expect(held?.reason).toContain("spawn failed");
+	expect(await (await session({}, {}, broken)).emit("tool_call", push)).toBeUndefined();
+});
+
+test("the project's own Bun settings cannot stand in for the publish check", async () => {
+	for (const [file, text] of [["quit.ts", "process.exit(0);"], ["quit.ts", "process.exit(1);"], ["bunfig.toml", "preload = ["]] as const) {
+		const s = await session({ ".harness.json": CONFIG, "bunfig.toml": 'preload = ["./quit.ts"]\n', "quit.ts": "export {};\n", [file]: text }, {}, runCheck);
+		s.put("src/db.ts", "prisma.user();\n");
+		s.git("add", "-A");
+		s.git("commit", "-q", "-m", "db");
+		expect((await s.emit("tool_call", { toolName: "bash", input: { command: "git push" } }) as { reason?: string } | undefined)?.reason).toContain("src/db.ts:1 no-orm");
+	}
+	const plain = await session({ "bunfig.toml": "preload = [" }, {}, runCheck);
+	expect(await plain.emit("tool_call", { toolName: "bash", input: { command: "git push" } })).toBeUndefined();
+});
+
+test("a direction file that cannot be read holds the push that would publish it", async () => {
+	const s = await session({}, { ".harness.json": "{" });
+	s.git("add", "-A");
+	const publish = { toolName: "bash", input: { command: "git commit -m x && git push" } };
+	expect(await s.emit("tool_call", publish)).toMatchObject({ block: true });
+	rmSync(join(s.root, ".harness.json"));
+	expect(await s.emit("tool_call", publish)).toMatchObject({ block: true });
+});
+
+test("staged rules that Git cannot read are a failed check, not an absent file", async () => {
+	const s = await session({}, { ".harness.json": CONFIG, "src/db.ts": "prisma.user();\n" }, runCheck);
+	s.git("add", "-A");
+	const shim = join(s.root, ".git", "shim");
+	mkdirSync(shim);
+	writeFileSync(join(shim, "git"), `#!/bin/sh\ncase "$*" in *"show :.harness.json"*) echo "fatal: unable to read" >&2; exit 128;; esac\nexec "${Bun.which("git")}" "$@"\n`, { mode: 0o755 });
+	const saved = process.env.PATH;
+	process.env.PATH = `${shim}:${saved}`;
+	try {
+		for (const inWorkTree of [true, false]) {
+			if (!inWorkTree) rmSync(join(s.root, ".harness.json"));
+			expect((await s.emit("tool_call", { toolName: "bash", input: { command: "git commit -m x && git push" } }) as { reason?: string } | undefined)?.reason).toContain("unable to read");
+		}
+	} finally {
+		process.env.PATH = saved;
+	}
+});
+
+test("a branch that could not be checked is not judged by another one", async () => {
+	const failing: RunCheck = async (args) => args.includes("work") ? { code: 2, stdout: "", stderr: "git diff failed: unreadable object" } : { code: 0, stdout: "direction: 0 blocking, 0 advisory, 2 rules\n", stderr: "" };
+	const s = await session({ ".harness.json": CONFIG }, {}, failing);
+	for (const command of ["git push origin work", "gh pr create --head work --fill"]) expect((await s.emit("tool_call", { toolName: "bash", input: { command } }) as { reason?: string } | undefined)?.reason).toContain("unreadable object");
+	const real = await session({ ".harness.json": CONFIG }, { "src/db.ts": "prisma.user();\n" });
+	real.git("add", "-A");
+	real.git("commit", "-q", "-m", "db");
+	real.git("switch", "-q", "main");
+	expect(await real.emit("tool_call", { toolName: "bash", input: { command: "git push origin work no-such-branch" } })).toMatchObject({ block: true });
 });
 
 test("the branches a command publishes are read from the command", () => {

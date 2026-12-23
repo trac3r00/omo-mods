@@ -9,15 +9,21 @@ export interface Policy {
 	view: "inside" | "outside" | "both" | "auto";
 	tools: "auto" | "discover" | "minimal";
 	question?: string;
-	review?: { readonly name: string; readonly available: boolean };
+	/** `lane` is the category that does the review when OmO no longer has one called `name`. */
+	review?: { readonly name: string; readonly available: boolean; readonly lane?: string };
 	harness?: string;
 }
+
+const SUCCESSOR: Readonly<Record<string, string>> = { ultrabrain: "deep" };
 
 export function namedReview(request: string, categories: TxCatalog["categories"]): Policy["review"] {
 	const text = mask(request);
 	if (!/리뷰|검토|\breview/i.test(text)) return;
 	const name = /(?<![\p{L}\p{N}_-])(ultrabrain|architect)(?![A-Za-z0-9_-])/giu.exec(text)?.[1]?.toLowerCase();
-	if (name) return { name, available: categories.some(category => category.name === name) };
+	if (!name) return;
+	const has = (wanted?: string): boolean => categories.some(category => category.name === wanted);
+	const lane = has(name) ? undefined : SUCCESSOR[name];
+	return lane && has(lane) ? { name, available: true, lane } : { name, available: has(name) };
 }
 
 export function typedPlanner(request: string, scan?: Scan): boolean {
@@ -55,13 +61,13 @@ export function instructions(policy: Policy, route: TxRoute): string {
 	const lines: string[] = [];
 	if (flow === "resume") lines.push("Act on the latest unambiguous proposal now; reuse prior evidence, not another report. No proposal or conflicting limits? Clarify. No new side-effect permissions.");
 	if (policy.review) {
-		const { name, available } = policy.review;
+		const { name, available, lane = name } = policy.review;
 		lines.push(available
-			? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${name}), then edit only after it clears.`
+			? `If the request makes a review by ${name} a precondition, work in order: compare, get that review (task category ${lane}), then edit only after it clears.`
 			: `The request names a review by ${name}, but that category is not available here. Say so, and do not start edits that depend on it.`);
 	} else if (flow === "deliver" || flow === "resume") lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
 	if (flow === "advise") lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
-	if (policy.harness && route.tier !== "quick" && (flow === "deliver" || flow === "resume")) lines.push(`Before the final report run \`node "${policy.harness}" check\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
+	if (policy.harness && route.tier !== "quick" && (flow === "deliver" || flow === "resume")) lines.push(`Before the final report run \`${policy.harness}\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
 	if (flow !== "answer") lines.push(decision(question));
 	if (tools === "discover" || (tools === "auto" && flow !== "answer" && !route.skills.length && !route.connectors.length))
 		lines.push("Match available tools and skills to the missing evidence; discover deferred capabilities before claiming a gap.");

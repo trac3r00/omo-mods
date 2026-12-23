@@ -13,7 +13,8 @@ import { apiMembers, engineVersions, probeSeams, usedMembers } from "../src/modu
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "../src/modules/repair/catalog.ts";
 import { omoPackageRoot, repair, repairStatus, type RepairStatus } from "../src/modules/repair/engine.ts";
 import { linkHostDeps } from "./host-deps.mjs";
-import { compareVersions, newestVersion, omoDistTags } from "./omo-versions.mjs";
+import { compareVersions, omoDistTags } from "./omo-versions.mjs";
+import { chooseCandidate, installStandaloneEngine, standaloneRelease, type StandaloneRelease } from "./standalone-engine.ts";
 import { writeVersionCatalog } from "./version-catalog.ts";
 
 const root = join(import.meta.dir, "..");
@@ -42,21 +43,21 @@ export function repairRecipeCheck(omo: string, engine: string, recipes: readonly
 	};
 }
 
+export function testTotals(output: string): string | undefined {
+	const totals = /^\s*(\d+) pass$[\s\S]*?^\s*(\d+) fail$/m.exec(output);
+	return totals ? `${totals[1]} pass, ${totals[2]} fail` : undefined;
+}
+
 function sh(command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv = process.env): { ok: boolean; out: string } {
 	const result = spawnSync(command, args, { cwd, encoding: "utf8", env: { ...env, FORCE_COLOR: "0" } });
 	return { ok: result.status === 0, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
-async function newestOmo(): Promise<string> {
-	const version = newestVersion((await omoDistTags()).distTags);
-	if (!version) throw new Error("omo-ai has no dist-tags");
-	return version;
-}
-
-function installCandidate(version: string): { sandbox: string; engineDir: string } {
+function installCandidate(version: string, standalone?: StandaloneRelease): { sandbox: string; engineDir: string } {
 	const sandbox = mkdtempSync(join(tmpdir(), "omo-compat-"));
 	// `npm run` re-exports ~/.npmrc's allow-scripts as npm_config_allow_scripts; npm 11 treats that env var as a CLI flag and rejects it in a --prefix install.
 	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "npm_config_allow_scripts"));
+	if (standalone) return { sandbox, engineDir: installStandaloneEngine(standalone, join(sandbox, "node_modules", "omo-ai"), env) };
 	const install = sh("npm", ["i", "--prefix", sandbox, `omo-ai@${version}`, "--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund"], sandbox, env);
 	if (!install.ok) throw new Error(`npm install failed:\n${install.out.slice(-1500)}`);
 	const engineDir = [join(sandbox, "node_modules", "omo-ai", "node_modules", "@code-yeongyu", "senpi"), join(sandbox, "node_modules", "@code-yeongyu", "senpi")].find(existsSync);
@@ -86,16 +87,16 @@ function runChecks(engineDir: string, fullCheck: boolean): { checks: Check[]; me
 		detail: `${members.length} members · +${added.length} -${removed.length}${broken.length ? ` · we use removed: ${broken.join(", ")}` : ""}`,
 	});
 
+	const env = { ...process.env, OMO_AI_ROOT: omoPackageRoot(engineDir) };
 	if (fullCheck) {
-		const checked = sh("npm", ["run", "check:linked"], root, { ...process.env, OMO_AI_ROOT: omoPackageRoot(engineDir) });
+		const checked = sh("npm", ["run", "check:linked"], root, env);
 		process.stdout.write(checked.out);
 		checks.push({ name: "check", ok: checked.ok, detail: checked.ok ? "typecheck, build, Bun tests and skill tests passed" : "check:linked failed (see output above)" });
 	} else {
 		const tsc = sh(join(root, "node_modules", ".bin", "tsc"), ["--noEmit", "-p", "tsconfig.json"]);
 		checks.push({ name: "typecheck", ok: tsc.ok, detail: tsc.ok ? "clean" : tsc.out.trim().split("\n").slice(0, 8).join("\n") });
-		const tests = sh(process.execPath, ["test"]);
-		const summary = /(\d+) pass[\s\S]*?(\d+) fail/.exec(tests.out);
-		checks.push({ name: "tests", ok: tests.ok, detail: tests.ok && summary ? `${summary[1]} pass, ${summary[2]} fail` : tests.out });
+		const tests = sh(process.execPath, ["test"], root, env);
+		checks.push({ name: "tests", ok: tests.ok, detail: tests.ok ? testTotals(tests.out) ?? tests.out : tests.out });
 	}
 	return { checks, members };
 }
@@ -121,9 +122,9 @@ async function main(target: string, json: boolean, fullCheck: boolean): Promise<
 		if (!original) throw new Error("no .host/senpi link; run npm run link-host first");
 		engineDir = realpathSync(hostLink);
 	} else {
-		const version = target === "latest" ? await newestOmo() : target;
-		if (!json) process.stdout.write(`installing omo-ai@${version} into a sandbox…\n`);
-		({ sandbox, engineDir } = installCandidate(version));
+		const { version, standalone } = chooseCandidate(target, target === "latest" ? (await omoDistTags()).distTags : {}, standaloneRelease());
+		if (!json) process.stdout.write(`installing ${standalone ? `the engine of standalone OmO ${version} (senpi ${standalone.engine})` : `omo-ai@${version}`} into a sandbox…\n`);
+		({ sandbox, engineDir } = installCandidate(version, standalone));
 	}
 	try {
 		let recipeState: RepairStatus["state"] | undefined;

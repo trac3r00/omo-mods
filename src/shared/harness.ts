@@ -1,6 +1,7 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extensionPackageRoot } from "./paths.ts";
+import { commandOnPath } from "./standalone.ts";
 
 export interface HarnessTerm { readonly said: readonly string[]; readonly ko: string; readonly en: string; readonly means: string; readonly path?: string }
 export interface Harness { readonly present: boolean; readonly goals: readonly string[]; readonly avoid: readonly string[]; readonly rules: readonly unknown[]; readonly terms: readonly HarnessTerm[]; readonly maxLines: number }
@@ -17,6 +18,16 @@ export interface HarnessCore {
 }
 
 export const harnessScript = (): string => join(extensionPackageRoot(), "skills/max-build/scripts/harness.mjs");
+
+/**
+ * A shell command that checks the current folder with `node`, or with OmO's own runtime on a computer without it. It
+ * starts beside the script: `node` can be a link to Bun, which would load the project's bunfig.toml.
+ */
+export function harnessCommand(command: string): string {
+	const script = harnessScript();
+	const runtime = commandOnPath("node") ? "node" : `BUN_BE_BUN=1 "${process.execPath}"`;
+	return `(cd "${dirname(script)}" && ${runtime} "${script}" ${command} --project "$OLDPWD")`;
+}
 
 export async function loadHarnessCore(): Promise<HarnessCore> {
 	const load = (file: string) => import(pathToFileURL(join(extensionPackageRoot(), "skills/max-build/scripts", file)).href);

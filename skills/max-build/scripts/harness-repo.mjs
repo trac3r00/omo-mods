@@ -32,14 +32,21 @@ export function repository(values, cwd = process.cwd()) {
 
 /** What Git holds for the file: `HEAD:` is the last commit and `:` is the index. */
 export function savedHarness(repo, at) {
-  const text = tryGit(repo.config, ["show", `${at}${CONFIG_FILE}`], repo.root);
-  return text === null ? EMPTY_HARNESS : parseHarness(JSON.parse(text));
+  const listed = at === ":" ? ["ls-files", "--cached"] : ["ls-tree", "--name-only", at.slice(0, -1)];
+  if (!git(repo.config, [...listed, "--", CONFIG_FILE], repo.root).trim()) return EMPTY_HARNESS;
+  try {
+    return parseHarness(JSON.parse(git(repo.config, ["show", `${at}${CONFIG_FILE}`], repo.root)));
+  } catch (error) {
+    const message = error.message.startsWith(CONFIG_FILE) ? error.message : `${CONFIG_FILE}: ${error.message}`;
+    throw error instanceof UsageError ? new UsageError(message) : new Error(message);
+  }
 }
 
 export function baseHarness(repo) {
   try {
     return savedHarness(repo, `${repo.base}:`);
   } catch (error) {
+    if (error instanceof UsageError) throw error;
     return { ...EMPTY_HARNESS, note: `the base ${CONFIG_FILE} could not be read: ${error.message}` };
   }
 }

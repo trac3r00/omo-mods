@@ -35,7 +35,7 @@ export const REPLIES: Readonly<Record<Exclude<Variant, "R">, Reply>> = {
 	},
 };
 
-export interface Review { readonly name: "ultrabrain" | "architect"; readonly available: boolean }
+export interface Review { readonly name: "ultrabrain" | "architect"; readonly available: boolean; readonly lane?: "deep" }
 
 export interface ControlRow {
 	readonly id: string;
@@ -152,6 +152,10 @@ export const BOUNDARY_ROWS: readonly BoundaryRow[] = [
 	},
 	{
 		id: "X7", q: ROW_1, reply: { tier: "heavy" }, categories: ["deep"],
+		settle: "0/0", head: { H: "$max-test" }, review: { name: "ultrabrain", available: true, lane: "deep" },
+	},
+	{
+		id: "X7b", q: ROW_1, reply: { tier: "heavy" }, categories: ["quick"],
 		settle: "0/0", head: { H: "$max-test" }, review: { name: "ultrabrain", available: false },
 	},
 	{

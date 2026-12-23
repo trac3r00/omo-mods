@@ -25,7 +25,7 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`max-build`](../skills/max-build/SKILL.md) | 2.12.0 | auto | Traces a request to the code or source that controls the result, implements the change and verifies the user’s operation. Modes: `prompt` (Q's work prompt; `preview` only prints it) and `master` (rework an existing project from past prompts), `harness` (check a change against `.harness.json`, tests and first-day questions). | routing + executed |
+| [`max-build`](../skills/max-build/SKILL.md) | 2.12.1 | auto | Traces a request to the code or source that controls the result, implements the change and verifies the user’s operation. Modes: `prompt` (Q's work prompt; `preview` only prints it) and `master` (rework an existing project from past prompts), `harness` (check a change against `.harness.json`, tests and first-day questions). | routing + executed |
 | [`max-qa`](../skills/max-qa/SKILL.md) | 2.2.0 | auto | Inspects by default. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release script), `checklist` (gaps and authorized repairs), `anti-bs` (answer audit). | routing + executed (all 5 modes) |
 | [`max-test`](../skills/max-test/SKILL.md) | 1.3.0 | auto | Runs existing tests without edits or checks new tests against realistic faults. Modes: `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (all 3 modes) |
 | [`max-fast`](../skills/max-fast/SKILL.md) | 1.3.0 | auto | Measures the operation the user cares about. Diagnosis stops at the bottleneck. Mode `stretch` compares speed or size changes against locked behavior. | routing + executed (`stretch`) |

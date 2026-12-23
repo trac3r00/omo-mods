@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.ts";
+import { standaloneInstall, type StandaloneInstall } from "../../shared/standalone.ts";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair, type RepairStatus } from "./engine.ts";
 
 /** Where omo-ai lives and which package manager owns it; `prefix` is npm's --prefix or bun's BUN_INSTALL. */
@@ -17,6 +18,8 @@ export interface UpgradeDeps {
 	reviewedVersions: readonly string[];
 	/** Includes scoped mods, usable only for maintaining the already installed release. */
 	maintainableVersions: readonly string[];
+	/** Set when `omo` is the compiled build, which updates itself and cannot be repaired. */
+	standalone?(): StandaloneInstall | undefined;
 	resolveVersion(spec: string): Promise<string>;
 	current(): OmoInstall;
 	consumers(): Promise<readonly string[]>;
@@ -199,6 +202,11 @@ export async function upgradeOmo(argv: readonly string[], deps: UpgradeDeps): Pr
 	const specs = argv.filter((arg) => !arg.startsWith("--"));
 	const flags = ["--no-wait", "--force", "--when-idle", "--allow-unreviewed"];
 	if (specs.length > 1 || argv.some((arg) => arg.startsWith("--") && !flags.includes(arg)) || [noWait, force, whenIdle].filter(Boolean).length > 1 || (allowUnreviewed && whenIdle)) throw new Error(USAGE);
+	const standalone = deps.standalone?.();
+	if (standalone) {
+		deps.write(`${standalone.command} is the standalone OmO ${standalone.version}: it updates itself and takes no runtime repairs. Run omo update. Nothing was changed.\n`);
+		return 2;
+	}
 	const spec = specs[0] ?? "latest";
 	const target = spec === "reviewed" ? [...deps.reviewedVersions].sort((a, b) => {
 		const [coreA, preA] = a.split("-");
@@ -421,6 +429,7 @@ export async function upgradeCommand(argv: readonly string[], overrides: Partial
 		return await upgradeOmo(argv, {
 			reviewedVersions: ACCOUNT_ROUTING_RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
 			maintainableVersions: RECIPES.flatMap((recipe) => (recipe.omoVersion ? [recipe.omoVersion] : [])),
+			standalone: () => process.env.OMO_MODS_ENGINE_ROOT ? undefined : standaloneInstall(),
 			resolveVersion: publishedVersion,
 			current: installedOmo,
 			consumers: () => detectLiveConsumers(locateRepairEngine()),

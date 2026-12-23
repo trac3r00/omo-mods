@@ -2,7 +2,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { addedLines, git, tryGit, UsageError } from "./git-diff.mjs";
+import { addedLines, git, hasRef, tryGit, UsageError } from "./git-diff.mjs";
 import { commitGroups, deletedImports, describeDirection, directionFindings, importGraph, isCode, isTest, loadHarness, nearestTests, questionPacket, removedExports, shipVerdict, staleReferences, usersOf } from "./harness-core.mjs";
 import { baseHarness, repository, savedHarness, withBaseRules } from "./harness-repo.mjs";
 import { describe, findings, ignored, loadProject, SKIPPED_PATH } from "./slop-core.mjs";
@@ -12,6 +12,7 @@ check      direction, slop, tests to run, stale references and the commit or PR 
 direction  only the .harness.json rules, for a pre-push hook; --committed reads HEAD, --staged the index,
            --ref the named commits and --heads every local branch
 why        prints a question packet for a reviewer who knows nothing about the change
+--project DIR checks the project in DIR instead of the current folder.
 Without --base the change is everything since the trunk branch, committed or not.
 exit 0 nothing blocks, 1 blocking findings (one per stderr line), 2 usage or setup error`;
 const MAX_TEXT = 1_000_000;
@@ -158,6 +159,7 @@ function checkDirection(values) {
   let blocked = 0;
   for (const saved of states) {
     const repo = repository({ ...values, at: saved && saved !== "--cached" ? saved : undefined });
+    if (saved && saved !== "--cached" && !hasRef(repo.config, saved, repo.root)) throw new UsageError(`unknown ref ${saved}`);
     if (saved && saved !== "--cached") git(repo.config, ["rev-parse", "--verify", "-q", `${saved}^{commit}`], repo.root);
     const harness = load(repo, saved);
     const found = direction(repo, harness, saved);
@@ -173,7 +175,8 @@ function checkDirection(values) {
 function main(argv) {
   const [command, ...rest] = argv;
   if (!["check", "direction", "why"].includes(command)) throw new UsageError(USAGE);
-  const { values } = parseArgs({ args: rest, options: { base: { type: "string" }, json: { type: "boolean" }, committed: { type: "boolean" }, staged: { type: "boolean" }, ref: { type: "string", multiple: true }, heads: { type: "boolean" }, "git-dir": { type: "string" }, "work-tree": { type: "string" } } });
+  const { values } = parseArgs({ args: rest, options: { base: { type: "string" }, json: { type: "boolean" }, committed: { type: "boolean" }, staged: { type: "boolean" }, ref: { type: "string", multiple: true }, heads: { type: "boolean" }, "git-dir": { type: "string" }, "work-tree": { type: "string" }, project: { type: "string" } } });
+  if (values.project) process.chdir(values.project);
   if (command === "direction") return checkDirection(values);
   const repo = repository(values);
   const harness = load(repo);

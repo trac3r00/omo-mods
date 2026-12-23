@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { linkHostDeps } from "./host-deps.mjs";
+import { cachedStandaloneRoot, standaloneRelease } from "./standalone-engine.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const hostDir = join(root, ".host");
@@ -22,6 +23,11 @@ function isOmoAi(dir) {
 
 function findOmoRoot() {
 	if (process.env.OMO_AI_ROOT) return process.env.OMO_AI_ROOT;
+	const release = standaloneRelease();
+	if (release) {
+		console.log(`standalone OmO ${release.version}: engine senpi ${release.engine}, kept in .host/standalone`);
+		return cachedStandaloneRoot(release, hostDir);
+	}
 	const candidates = [];
 	const bin = execFileSync("sh", ["-c", "command -v omo || true"], { encoding: "utf8" }).trim();
 	// npm links bin/omo.js at <omo-ai>/bin/omo.js; bun installs a shell shim instead, so also

@@ -207,6 +207,16 @@ test.each([
 	expect(h.calls).toEqual([...calls]);
 });
 
+test("a standalone OmO is left to its own updater, whatever was asked for", async () => {
+	for (const args of [[], ["latest", "--allow-unreviewed"], ["reviewed", "--force"], ["installed", "--when-idle"]]) {
+		let shown = "";
+		const h = upgrade({ standalone: () => ({ command: "/fixture/omo", version: "5.1.184" }), write: (text) => { shown += text; }, resolveVersion: async () => { throw new Error("remote lookup forbidden"); } });
+		expect(await upgradeOmo(args, h.deps)).toBe(2);
+		expect(h.calls).toEqual([]);
+		expect(shown).toContain("omo update");
+	}
+});
+
 test("scoped maintenance is allowed only for the installed version", async () => {
 	const h = upgrade({
 		current: () => ({ version: "5.1.45", prefix: "/fixture", manager: "npm" }),

@@ -7,7 +7,7 @@
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
 [![release](https://img.shields.io/badge/release-1.5.0-2e7d32)](CHANGELOG.md)
-[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.164-6b4fbb)](docs/compatibility.md)
+[![OmO tested](https://img.shields.io/badge/OmO%20tested-5.1.24%20to%205.1.184-6b4fbb)](docs/compatibility.md)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## What it provides
@@ -110,6 +110,8 @@ reviewed version and re-applies the runtime repairs in one maintenance window.
 A plain `omo update`, `bun add -g omo-ai` or `npm i -g omo-ai` rewrites the engine files and removes
 the repairs; the next OmO session notices and re-applies them by itself once you have closed every
 OmO window (see "Runtime repairs" below). `omo-mods repair status` shows the state.
+A standalone OmO (the `get.omo.dev` installer) takes no repairs: update it with `omo update`. `omo-mods upgrade`
+then changes nothing and says so, even when an older npm or Bun install is still present.
 
 ## Uninstall
 
@@ -211,10 +213,9 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | `/skills` | Browse, edit, disable, delete and restore skills; `/skills import <owner/repo \| github url \| https://…/SKILL.md \| path>`, `/skills new <name>`; `/skills groups [all \| only <group,...> \| on <group> \| off <group>]` chooses which bundled skill groups are installed |
 | `/activity` | Explicitly opens a live Herdr pane with your background tasks and sibling agents; `/activity close`, `/activity web` |
 | `/workcheck` | Read-only resume brief: session goal, pending questions, open todos, last direct check, token split and live context. Included with `handoff` in full and lite. No model call or automatic retry. |
-| (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
 | (eval-errors) | Marks failed eval runs as tool errors in the session record. A cell that handles a failed command and completes still succeeds. |
 | (slop) | After each `edit` or `write`, lists the lines the session added that are narrating comments, lint or type suppressions, skipped tests, empty catch handlers, TODO stubs or matches of the project's own `.slop.json` rules, each with its fix. Lines that were already there are left alone. At the end of a run it asks once to fix what is still open. A line that must stay takes `slop-ok: <reason>`. Structural warnings about nested or unbounded retries, silent fallbacks, forwarding layers and duplicate logic never block or trigger a reminder. |
-| `/harness` | One pass over the current change: direction, tests, stale parts, first-day questions, then commit or PR advice. `/harness status` reports without a model call, `/harness init` drafts `.harness.json`. In a project with that file, `block` rules refuse edits by `edit`, `write` and `apply_patch` and stop `git push` or `gh pr create` run through `bash` when the commits being published break one; changes made another way are caught at the end of the turn. Softening a rule in the same branch does not lift it. |
+| `/harness` | One pass over the current change: direction, tests, stale parts, first-day questions, then commit or PR advice. `/harness status` reports without a model call, `/harness init` drafts `.harness.json`. In a project with that file, `block` rules refuse edits by `edit`, `write` and `apply_patch` and stop `git push` or `gh pr create` run through `bash` when the commits being published break one or the check cannot run; changes made another way are caught at the end of the turn. Softening a rule in the same branch does not lift it. |
 | `/swarm <task>` | This model plans and judges, small models do the parts in parallel (`$swarm`) |
 | `/dashboard` | Subagent tabs: `status`, `subagents on\|off`, `subagents max N`, `mouse on\|off`, `close`; Herdr.app's native OmO, Quota and Agents panels replace dashboard panes |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
@@ -378,8 +379,8 @@ Under the fallback rules, a scanned mention still counts unless TX recognizes a 
 **Named reviews.** When TX resolves a request as `deliver`
 and it contains `ultrabrain` or `architect` outside code and a word such as `review`, `리뷰` or `검토`, TX
 advises the agent to get a required review before editing and lists delegated parts in order instead of in
-parallel. If that category isn't available, the brief tells the agent to say so and hold any edits
-that depend on it. A later `ㄱㄱ` still resumes the work. This is advice, not enforcement, and it only checks that
+parallel. OmO 5.1.184 has no `ultrabrain`; there the review goes to `deep`, as OmO itself maps the old name. If
+neither is available, the brief tells the agent to say so and hold any edits that depend on it. A later `ㄱㄱ` still resumes the work. This is advice, not enforcement, and it only checks that
 both words appear: `fix architect.ts after code review` matches too.
 
 **Without the scanner.** If the OmO engine doesn't provide its keyword scanner, TX can't check the router's text.
@@ -644,7 +645,7 @@ select a native provider instead of a previously managed API model.
 
 ### Module profiles: lighter inside OmO
 
-Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, todo, eval-errors, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
+Only enabled modules load. `/mods modules lite` keeps guard, usage, model-blacklist, daybreak, dashboard, herdr, eval-errors, handoff, artifacts and console. `/mods modules full` restores the default set, including `intelligence`. Both profile commands reset individual overrides. `/mods modules on|off <id>` adjusts single modules, and `OMO_MODS_DISABLE=a,b` takes precedence. Changes apply after `/mods reload`.
 
 The selection lives in `modules.json` in the omo-mods data folder. If that file cannot be read or is not a valid selection, omo-mods warns at session start and loads the last selection that loaded or saved cleanly (`modules.last-good.json`), or the `lite` set when there is none. The broken file is left alone; the next `/mods modules` change moves it to `modules.json.broken-<time>` before saving.
 
@@ -843,6 +844,9 @@ npm run check        # check against the newest reviewed full-routing release
 npm run compat       # check against the latest OmO release (or: -- installed, -- 5.0.0)
 ```
 
+`npm run link-host` links the engine of the OmO that `omo` starts. For a standalone OmO it downloads that engine
+once from npm into `.host/`. Local CI says so when it ran on a different engine than `omo` does.
+
 `npm run check` installs its candidate in a temporary folder, temporarily
 relinks `.host`, runs the contract checks, typecheck, build and both test
 suites, then restores the original engine link. Use `npm run check -- installed`
@@ -852,7 +856,7 @@ to test the linked engine instead. Both commands rebuild `dist/`.
 
 **Releasing against a moving OmO.** OmO ships several betas a day, so a release is gated on the newest one. `npm run compat` does the following:
 
-1. Installs the candidate into a throwaway folder; your real OmO is never touched.
+1. Installs the candidate into a throwaway folder; your real OmO is never touched. When your standalone OmO is newer than npm's `omo-ai`, `latest` is that release, tested on the engine it names.
 2. Points the typecheck and tests at the candidate's engine.
 3. Runs the typecheck, Bun tests, seam probes and an extension-API diff against the last passing build.
 4. Restores the link.

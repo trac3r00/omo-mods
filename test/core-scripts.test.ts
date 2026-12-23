@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repairRecipeCheck } from "../scripts/compat.ts";
+import { repairRecipeCheck, testTotals } from "../scripts/compat.ts";
 import { candidateArguments, ciCandidateStatus, recipeReviewed, runPreflight, treeVersions } from "../scripts/preflight.ts";
 import { newestVersion } from "../scripts/omo-versions.mjs";
 import { releaseNotes, releaseProblems } from "../scripts/release-notes.mjs";
@@ -71,6 +71,12 @@ const compat = { sha: "a", subject: "feat(repair): reviewed OmO recipe", files: 
 const feature = { sha: "b", subject: "feat(dashboard): clock", files: ["src/modules/dashboard/clock.ts"] };
 const fix = { sha: "c", subject: "fix(usage): quota", files: ["src/modules/usage/index.ts"] };
 const release = { version: "0.8.0", lastTag: "v0.8.0", lastTagDate: "2026-09-30T17:00:00Z", now: new Date("2026-10-01T00:00:00Z") };
+test("a compat report counts the run's totals, not numbers inside a test name", () => {
+	const run = '(pass) grades "Unverified: 3 pass, 0 fail." [0.1ms]\n\n 1597 pass\n 2 skip\n 0 fail\n 10390 expect() calls\n';
+	expect(testTotals(run)).toBe("1597 pass, 0 fail");
+	expect(testTotals("(pass) 3 pass, 0 fail")).toBeUndefined();
+});
+
 test("release planning batches features but isolates compatibility patches", () => {
 	expect(classifyCommit(compat).kind).toBe("compat");
 	expect(classifyCommit(feature).kind).toBe("feature");

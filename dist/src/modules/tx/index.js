@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.js";
 import { loadEngine } from "../../shared/engine.js";
-import { harnessScript, loadHarnessCore } from "../../shared/harness.js";
+import { harnessCommand, loadHarnessCore } from "../../shared/harness.js";
 import { health } from "../../shared/health.js";
 import { extensionDataDir } from "../../shared/paths.js";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser } from "./browser.js";
@@ -285,7 +285,7 @@ export default function txModule(pi, _hub, classify, scanner = loadScan, rewrite
         if (policy.flow === "deliver")
             policy.review = namedReview(request, catalog.categories);
         if (root)
-            policy.harness = harnessScript();
+            policy.harness = harnessCommand("check");
         const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
         const explicit = explicitSkills(request);
         const { excluded, ...selected } = routed;

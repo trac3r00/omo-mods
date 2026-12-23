@@ -15,7 +15,7 @@ import { writeModulesConfig } from "../src/shared/modules-config.ts";
 import { engineEntryCandidates } from "../src/shared/engine.ts";
 import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
 import { onBeforeAgentStart } from "../src/shared/preview.ts";
-import { checkOmoUpdate, compareReleaseVersions } from "../src/shared/omo-update.ts";
+import { checkOmoUpdate, checkStandaloneUpdate, compareReleaseVersions } from "../src/shared/omo-update.ts";
 import { readOmoVersionInfo, refreshOmoVersionInfo, versionCachePath } from "../src/shared/version.ts";
 
 const roots: string[] = [];
@@ -274,16 +274,16 @@ test("/mods modules list reports what each module is doing now, not only what th
 	roots.push(agentDir);
 	mkdirSync(join(agentDir, "omo-mods"));
 	const configPath = join(agentDir, "omo-mods/modules.json");
-	const startOnly = ["handoff", "todo", "notify", "artifacts", "daybreak", "tx", "guard"];
+	const startOnly = ["handoff", "slop", "notify", "artifacts", "daybreak", "tx", "guard"];
 	const writeConfig = (on: string[]) => writeFileSync(configPath, JSON.stringify({ profile: "full", enabled: [], disabled: MODULES.map(({ id }) => id).filter((id) => !on.includes(id)) }));
 	writeConfig(startOnly);
 	const saved = { agent: process.env.OMO_CODING_AGENT_DIR, disable: process.env.OMO_MODS_DISABLE };
 	process.env.OMO_CODING_AGENT_DIR = agentDir;
 	delete process.env.OMO_MODS_DISABLE;
 	const loaders = MODULE_LOADERS as Record<string, unknown>;
-	const original = Object.fromEntries(["todo", "notify", "artifacts", "daybreak", "tx", "guard"].map((id) => [id, loaders[id]]));
+	const original = Object.fromEntries(["slop", "notify", "artifacts", "daybreak", "tx", "guard"].map((id) => [id, loaders[id]]));
 	const secret = "sk-proj-abcdef1234567890XYZ";
-	loaders.todo = async () => { throw new Error(`cannot import ${secret}`); };
+	loaders.slop = async () => { throw new Error(`cannot import ${secret}`); };
 	loaders.notify = async () => ({ default: () => { throw new Error("token=hunter2hunter2 rejected"); } });
 	loaders.artifacts = async () => ({ default: (pi: { on: (event: string, handler: () => void) => void }) => pi.on("session_start", () => { throw new Error("socket closed\nat Bearer abc.def.ghi"); }) });
 	for (const id of ["daybreak", "tx", "guard"]) loaders[id] = async () => ({ default: () => undefined });
@@ -304,7 +304,7 @@ test("/mods modules list reports what each module is doing now, not only what th
 			return new Map((notices[0]?.text ?? "").split("\n").filter((row) => row.includes(": ")).map((row) => [row.slice(0, row.indexOf(": ")), row.slice(row.indexOf(": ") + 2)]));
 		};
 		let rows = await list();
-		expect(rows.get("todo")).toStartWith("failed at import");
+		expect(rows.get("slop")).toStartWith("failed at import");
 		expect(rows.get("notify")).toStartWith("failed at init");
 		expect(rows.get("artifacts")).toBe("on");
 		expect(rows.get("handoff")).toBe("on");
@@ -320,12 +320,12 @@ test("/mods modules list reports what each module is doing now, not only what th
 		expect(shown).not.toContain("abc.def.ghi");
 		expect(shown).not.toContain("reload to apply");
 
-		writeConfig(["handoff", "media", "todo", "notify", "artifacts", "tx", "guard"]);
+		writeConfig(["handoff", "media", "slop", "notify", "artifacts", "tx", "guard"]);
 		rows = await list();
 		expect(rows.get("daybreak")).toBe("on, off after reload");
 		expect(rows.get("media")).toBe("off, on after reload");
 		expect(rows.get("handoff")).toBe("on");
-		expect(rows.get("todo")).toStartWith("failed at import");
+		expect(rows.get("slop")).toStartWith("failed at import");
 		expect(notices[0]?.text).toContain("reload to apply");
 	} finally {
 		for (const [id, loader] of Object.entries(original)) loaders[id] = loader;
@@ -368,6 +368,14 @@ test("brand parsing handles escaped braces and version cache reuses and expires 
 	await refreshOmoVersionInfo({ cachePath: failed, now: 1_000, check: async () => ({ source: "none" }) });
 	expect(existsSync(failed)).toBe(false);
 	expect(versionCachePath("5.1.45")).not.toBe(versionCachePath("5.1.46"));
+});
+
+test("a standalone OmO learns of releases from its own updater", async () => {
+	const says = (text: string) => async (): Promise<string> => text;
+	expect(await checkStandaloneUpdate("5.1.184", says("omo 5.1.184 is the newest stable release\n"))).toEqual({ source: "standalone" });
+	expect(await checkStandaloneUpdate("5.1.184", says("omo 5.1.190 is available (running 5.1.184). Replace this binary with:\ncurl ...\n"))).toEqual({ source: "standalone", available: "5.1.190" });
+	expect(await checkStandaloneUpdate("5.1.180", says("omo 5.1.184 is the newest stable release\n"))).toEqual({ source: "standalone", available: "5.1.184" });
+	expect(await checkStandaloneUpdate("5.1.184", async () => { throw new Error("offline"); })).toEqual({ source: "none" });
 });
 
 test("host update answers take precedence and prereleases never use registry fallback", async () => {
