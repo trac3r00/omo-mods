@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { readTimer, timerPath, writeTimer, type TimerAction, type TimerState } from "../control/timer.ts";
+import { readTimer, requireTimerOwner, timerPath, writeTimer, type TimerAction, type TimerState } from "../control/timer.ts";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { dashboardDir, writeSnapshot } from "./config.ts";
 
@@ -20,8 +20,7 @@ export interface AutomationScope { dataDir: string; agentDir: string; sessionId:
 const safe = (id: string): string => id.replace(/[^\w.-]/g, "_");
 const ledgerPath = (scope: AutomationScope): string => join(scope.dataDir, "control", "automations", `${safe(scope.sessionId)}.json`);
 
-function ledger(scope: AutomationScope): AutomationItem[] {
-	const raw = readJson<unknown>(ledgerPath(scope), []);
+function ledger(raw: unknown): AutomationItem[] {
 	return Array.isArray(raw) ? raw.filter((item): item is AutomationItem => isRecord(item) && typeof item.id === "string" && ["stop", "pause", "handoff", "timer", "schedule"].includes(String(item.kind)) && typeof item.createdAt === "number" && ["waiting", "fired", "cancelled"].includes(String(item.state))) : [];
 }
 
@@ -80,7 +79,10 @@ function nativeTimerItem(timer: TimerState): AutomationItem {
 }
 
 export function automationItems(scope: AutomationScope): AutomationItem[] {
-	const items = ledger(scope);
+	return reconcileItems(scope, ledger(readJson<unknown>(ledgerPath(scope), [])));
+}
+
+function reconcileItems(scope: AutomationScope, items: AutomationItem[]): AutomationItem[] {
 	const timer = readTimer(timerPath(scope.dataDir));
 	if (timer?.sessionId === scope.sessionId && !timer.automationId) {
 		const item = nativeTimerItem(timer);
@@ -109,8 +111,11 @@ export function automationItems(scope: AutomationScope): AutomationItem[] {
 }
 
 export function publishAutomations(scope: AutomationScope, now = Date.now()): void {
-	const items = automationItems(scope);
-	writeJsonAtomic(ledgerPath(scope), items);
+	const path = ledgerPath(scope);
+	const raw = readJson<unknown>(path, undefined);
+	const previous = JSON.stringify(raw);
+	const items = reconcileItems(scope, ledger(raw));
+	if (previous !== JSON.stringify(items)) writeJsonAtomic(path, items);
 	if (scope.pane) writeSnapshot(join(dashboardDir(scope.dataDir), "automations", `${safe(scope.pane)}.json`), { sessionId: scope.sessionId, updatedAt: now, items });
 }
 
@@ -118,7 +123,7 @@ export function publishAutomations(scope: AutomationScope, now = Date.now()): vo
 function arm(scope: AutomationScope, items: AutomationItem[]): void {
 	const existing = readTimer(timerPath(scope.dataDir));
 	const next = items.filter((item) => item.state === "waiting" && item.kind !== "schedule" && item.dueAt !== undefined).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0))[0];
-	if (next && existing && existing.sessionId !== scope.sessionId && existing.firedAt === undefined) throw new Error("The control timer belongs to another session");
+	if (next) requireTimerOwner(scope.dataDir, scope.sessionId, Date.now());
 	if (!next) { if (existing?.sessionId === scope.sessionId && existing.firedAt === undefined) writeTimer(timerPath(scope.dataDir), undefined); return; }
 	const action = next.kind === "timer" && (next.detail === "stop" || next.detail === "pause" || next.detail === "handoff") ? next.detail : next.kind;
 	if (action !== "stop" && action !== "pause" && action !== "handoff") return;

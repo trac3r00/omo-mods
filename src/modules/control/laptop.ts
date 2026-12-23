@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { TURN_RETRY_SUPPRESSION_PREFIX, classifyFailure } from "../usage/classify.ts";
 
 export interface PowerState {
@@ -74,16 +75,21 @@ export function isConnectionFailure(errorMessage: string): boolean {
 export async function waitForNetwork(
 	timeoutMs: number,
 	probe: () => Promise<unknown> = () => lookup("api.openai.com"),
-	pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.()),
+	pause?: (ms: number) => Promise<void>,
+	signal?: AbortSignal,
 ): Promise<boolean> {
 	const deadline = Date.now() + timeoutMs;
-	for (;;) {
+	while (!signal?.aborted) {
 		try {
 			await probe();
-			return true;
+			return !signal?.aborted;
 		} catch {
-			if (Date.now() >= deadline) return false;
-			await pause(5_000);
+			if (signal?.aborted || Date.now() >= deadline) return false;
+			if (pause) await pause(5_000);
+			else await delay(5_000, undefined, { signal, ref: false }).catch((error: unknown) => {
+				if (!signal?.aborted) throw error;
+			});
 		}
 	}
+	return false;
 }

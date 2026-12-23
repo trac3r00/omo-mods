@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { TURN_RETRY_SUPPRESSION_PREFIX, classifyFailure } from "../usage/classify.js";
 /** A tick arriving this much later than scheduled means the machine was asleep (timers do not run during sleep). */
 export const SLEEP_GAP_MS = 30_000;
@@ -58,17 +59,24 @@ export function isConnectionFailure(errorMessage) {
     const failure = classifyFailure(errorMessage);
     return failure === "server" || failure === "timeout";
 }
-export async function waitForNetwork(timeoutMs, probe = () => lookup("api.openai.com"), pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.())) {
+export async function waitForNetwork(timeoutMs, probe = () => lookup("api.openai.com"), pause, signal) {
     const deadline = Date.now() + timeoutMs;
-    for (;;) {
+    while (!signal?.aborted) {
         try {
             await probe();
-            return true;
+            return !signal?.aborted;
         }
         catch {
-            if (Date.now() >= deadline)
+            if (signal?.aborted || Date.now() >= deadline)
                 return false;
-            await pause(5_000);
+            if (pause)
+                await pause(5_000);
+            else
+                await delay(5_000, undefined, { signal, ref: false }).catch((error) => {
+                    if (!signal?.aborted)
+                        throw error;
+                });
         }
     }
+    return false;
 }
