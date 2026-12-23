@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
 import { errorText, isRecord } from "../../shared/data.ts";
-import { type DirectionFinding, type Harness, type HarnessCore, harnessScript, loadHarnessCore, patchTargets } from "../../shared/harness.ts";
+import { type CheckResult, type DirectionFinding, type Harness, type HarnessCore, harnessCommand, loadHarnessCore, patchTargets, type RunCheck, runCheck } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
+import { extensionPackageRoot } from "../../shared/paths.ts";
 import { loadCore as loadSlopCore, projectRoot } from "../slop/index.ts";
+import { AreaMaps } from "./areas.ts";
+import { type RepeatedExport, TestDebt } from "./tests.ts";
 
 const CUSTOM_TYPE = "omo-mods.harness";
 const PUBLISH = /(?:^|[;&|(\s])(?:gh\s+pr\s+create|git((?:\s+-\S+(?:\s+(?!push\b)[^-\s]\S*)?)*)\s+push)\b/;
@@ -16,19 +19,6 @@ const CHANGES_FILES = new Set(["edit", "write", "apply_patch", "bash", "powershe
 const CHECK_TIMEOUT_MS = 30_000;
 
 interface Edit { readonly path: string; readonly before: string; readonly after: string }
-export interface CheckResult { readonly code: number; readonly stdout: string; readonly stderr: string }
-export type RunCheck = (args: readonly string[], cwd: string) => Promise<CheckResult>;
-
-/**
- * Runs on OmO's own runtime: a standalone OmO needs no node, and acts as plain Bun when BUN_BE_BUN is set. It starts
- * in the script's folder because Bun reads bunfig.toml and .env from where it starts, and the project owns those.
- */
-export const runCheck: RunCheck = (args, cwd) => new Promise((done) => {
-	execFile(process.execPath, [harnessScript(), ...args, "--project", cwd], { cwd: dirname(harnessScript()), env: { ...process.env, BUN_BE_BUN: "1" }, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-		const code = error ? (typeof error.code === "number" ? error.code : 2) : 0;
-		done({ code, stdout, stderr: stderr || (code === 2 && error ? error.message : "") });
-	});
-});
 
 /** Arguments that point the direction check at what a push or PR command would publish; empty when it only deletes. */
 export function publishedRefs(command: string): string[] {
@@ -90,7 +80,19 @@ export function plannedEdits(toolName: string, input: unknown, cwd: string): Edi
 	return edits.filter(isRecord).map((item) => ({ path, before: String(item.oldText ?? ""), after: String(item.newText ?? "") }));
 }
 
+interface Inspection {
+	readonly direction: DirectionFinding[];
+	readonly ship: { verdict: string; reasons: string[]; first: string[] };
+	readonly repeated: RepeatedExport[];
+	readonly state: Record<string, string>;
+}
+
+const dogfoodPage = (): string => join(extensionPackageRoot(), "skills/max-test/dogfood/MODE.md");
+
 export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck = runCheck, core: () => Promise<HarnessCore> = loadHarnessCore): void {
+	const areas = new AreaMaps(run);
+	const debt = new TestDebt(run);
+	let guided = false;
 	const before = new Map<string, string>();
 	const known = new Set<string>();
 	const bases = new Map<string, { base: Harness; refs?: string; turn: number }>();
@@ -121,6 +123,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		return harness.present ? { root, harness, lib } : undefined;
 	};
 	const key = (f: Pick<DirectionFinding, "path" | "id" | "text">): string => `${f.path}\0${f.id}\0${f.text.trim()}`;
+	const repeatedKey = (f: RepeatedExport): string => `repeated\0${f.path}\0${f.name}`;
 	/** A direction check that ran always ends with its summary line; anything else, such as a crash on exit 1, is no verdict. */
 	const judge = async (state: readonly string[], folder: string): Promise<CheckResult> => {
 		const result = await run(["direction", ...state], folder);
@@ -142,7 +145,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 			return existsSync(join(projectRoot(resolve(cwd, "x"), ".harness.json", cwd), ".harness.json"));
 		}
 	};
-	const inspect = async (cwd: string): Promise<{ direction: DirectionFinding[]; ship: { verdict: string; reasons: string[]; first: string[] } } | undefined> => {
+	const inspect = async (cwd: string): Promise<Inspection | undefined> => {
 		const result = await run(["check", "--json"], cwd);
 		if (result.code === 2) {
 			health.recordError("harness check", new Error(result.stderr.trim().split("\n")[0] || "no output"));
@@ -157,7 +160,24 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		const found = await inspect(cwd);
 		if (!found) return;
 		for (const f of found.direction) known.add(key(f));
+		for (const f of found.repeated) known.add(repeatedKey(f));
+		debt.begin(found.state);
 		active = true;
+	};
+	const followUp = (content: string): void => void pi.sendMessage({ customType: CUSTOM_TYPE, content, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+	/** Not awaited by the turn that ends: tests may take minutes and the user can already type. */
+	const runTests = async (ctx: ExtensionContext): Promise<void> => {
+		try {
+			const report = await debt.settle(ctx.cwd);
+			if (!report) return;
+			if (!report.failed) {
+				if (ctx.hasUI) ctx.ui.notify(`Harness → ${report.text}`, "info");
+			} else if (report.giveUp) {
+				if (ctx.hasUI) ctx.ui.notify(`Harness → tests still fail after repeated fixes, so the session was not sent back again:\n${report.text}`, "warning");
+			} else followUp(`omo-mods harness: tests that reach this session's change have not passed:\n\n${report.text}\n\nFix the cause. Do not skip, loosen or delete a test to pass. If one also fails without this change, show that and leave it.${report.unfinished ? ` For one that did not finish, find out whether it hangs or is only slow: ${harnessCommand("test --timeout 600")}` : ""}`);
+		} catch (error) {
+			health.recordError("harness: tests", error);
+		}
 	};
 
 	pi.on("session_start", async (_event, ctx) => {
@@ -168,6 +188,9 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		known.clear();
 		touched = false;
 		lastShip = "";
+		areas.reset();
+		debt.begin({});
+		guided = false;
 		try {
 			if (!(await opted(ctx.cwd))) return;
 			await activate(ctx.cwd);
@@ -177,8 +200,15 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		}
 	});
 
+	pi.on("session_shutdown", () => debt.stop());
+	pi.on("input", (event) => {
+		if (event.source !== "extension" && event.attribution !== "agent") debt.userSpoke();
+		return { action: "continue" };
+	});
+
 	pi.on("tool_call", async (event, ctx) => {
 		if (CHANGES_FILES.has(event.toolName)) touched = true;
+		areas.look(event.toolName, event.input);
 		try {
 			if (event.toolName === "bash") {
 				const command = String(event.input.command ?? "");
@@ -199,14 +229,22 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 			}
 			if (!["edit", "write", "apply_patch"].includes(event.toolName)) return undefined;
 			const blocked: string[] = [];
+			const targets = new Map<string, string[]>();
 			for (const edit of plannedEdits(event.toolName, event.input, ctx.cwd)) {
 				if (!before.has(edit.path)) before.set(edit.path, event.toolName === "write" ? edit.before : readText(edit.path));
 				const found = await project(edit.path, ctx.cwd);
 				if (!found) continue;
+				const at = relative(found.root, edit.path);
+				if (found.lib.isCode(at) && !found.lib.isTest(at)) targets.set(found.root, [...(targets.get(found.root) ?? []), at]);
 				const lines = (await loadSlopCore()).addedLines(edit.before, edit.after);
-				blocked.push(...found.lib.directionFindings(relative(found.root, edit.path), lines, found.harness, "edit").filter((f) => f.level === "block").map((f) => found.lib.describeDirection(f)));
+				blocked.push(...found.lib.directionFindings(at, lines, found.harness, "edit").filter((f) => f.level === "block").map((f) => found.lib.describeDirection(f)));
 			}
-			return blocked.length ? { block: true, reason: `The project direction in .harness.json does not allow this edit:\n${blocked.join("\n")}\nTake the other route, or ask the user whether the direction itself changed. Do not reach the same result another way.` } : undefined;
+			if (blocked.length) return { block: true, reason: `The project direction in .harness.json does not allow this edit:\n${blocked.join("\n")}\nTake the other route, or ask the user whether the direction itself changed. Do not reach the same result another way.` };
+			for (const [root, paths] of targets) {
+				const map = await areas.unseen(root, paths);
+				if (map) return { block: true, reason: `Nothing in this session has looked at this part of the project yet, so the edit waits once. What is there now:\n${map}\nRead what the change touches. Extend, replace or delete what already does this instead of building beside it, and keep the direction of the imports. Then send the edit again.` };
+			}
+			return undefined;
 		} catch (error) {
 			health.recordError("harness: direction check", error);
 			return undefined;
@@ -225,7 +263,12 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		try {
 			const notes: string[] = [];
 			const lib = await core();
-			for (const { path, before: snapshot } of plannedEdits(event.toolName, event.input, ctx.cwd)) {
+			const edits = plannedEdits(event.toolName, event.input, ctx.cwd);
+			if (!guided && edits.some(({ path }) => lib.isTest(relative(projectRoot(path, lib.CONFIG_FILE, ctx.cwd), path)))) {
+				guided = true;
+				notes.push(`omo-mods harness: first test edit in this session. For a reported bug, follow ${dogfoodPage()}: replay the report itself, then vary what could have mattered.${active && ctx.isProjectTrusted?.() ? " The tests this change reaches run by themselves when the turn ends." : ""}`);
+			}
+			for (const { path, before: snapshot } of edits) {
 				const was = before.get(path) ?? "";
 				const now = event.toolName === "write" ? snapshot : readText(path);
 				const root = projectRoot(path, lib.CONFIG_FILE, ctx.cwd);
@@ -257,12 +300,17 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 			const result = await inspect(ctx.cwd);
 			if (!result) return;
 			const lib = await core();
+			debt.changed(result.state);
 			const fresh = result.direction.filter((f) => f.level === "block" && !known.has(key(f)));
 			for (const f of fresh) known.add(key(f));
-			if (fresh.length) {
-				void pi.sendMessage({ customType: CUSTOM_TYPE, content: `omo-mods harness: this session's change goes against the project direction:\n${fresh.map((f) => `- ${lib.describeDirection(f)}`).join("\n")}\nChange it, or ask the user whether the direction changed.`, display: true }, { triggerTurn: true, deliverAs: "followUp" });
-				return;
-			}
+			const repeated = result.repeated.filter((f) => !known.has(repeatedKey(f)));
+			for (const f of repeated) known.add(repeatedKey(f));
+			const problems = [
+				...(fresh.length ? [`omo-mods harness: this session's change goes against the project direction:\n${fresh.map((f) => `- ${lib.describeDirection(f)}`).join("\n")}\nChange it, or ask the user whether the direction changed.`] : []),
+				...(repeated.length ? [`omo-mods harness: this session exports names the project already has:\n${repeated.map((f) => `- ${f.name} in ${f.path}, also in ${f.others.join(", ")}`).join("\n")}\nExtend, replace or delete the existing one. If it means something else, rename the new one; if both must stay, say why.`] : []),
+			];
+			if (problems.length) return followUp(problems.join("\n\n"));
+			if (ctx.isProjectTrusted?.()) void runTests(ctx);
 			const line = [`${result.ship.verdict}: ${result.ship.reasons.join("; ")}`, ...result.ship.first.map((step) => `first ${step}`)].join(" · ");
 			if (line === lastShip || !ctx.hasUI) return;
 			lastShip = line;
