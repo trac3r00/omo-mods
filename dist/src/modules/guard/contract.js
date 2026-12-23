@@ -31,7 +31,7 @@ const seams = [
     { id: "seam:deliver-as", kind: "seam", feature: "control", alsoBreaks: ["chat", "review"], name: "steer and follow-up delivery", file: TYPES, needle: 'deliverAs?: "steer" | "followUp"' },
     { id: "seam:registry-stream-simple", kind: "seam", feature: "aside", name: "model registry streams with request-time auth", file: "core/model-registry.d.ts", needle: "streamSimple(model" },
     { id: "seam:fallback-chains", kind: "seam", feature: "aside", name: "settings expose fallback chains", file: "core/settings-manager.js", needle: "getRawFallbackChains(", alternatives: inWorker("getRawFallbackChains(){") },
-    { id: "seam:session-branch", kind: "seam", feature: "aside", alsoBreaks: ["learning", "todo"], name: "session branch reads", file: SESSION, needle: /^\s*getBranch\([^)]*\): (?:Promise<SessionEntry\[\]>|SessionEntry\[\]);/m },
+    { id: "seam:session-branch", kind: "seam", feature: "aside", alsoBreaks: ["learning"], name: "session branch reads", file: SESSION, needle: /^\s*getBranch\([^)]*\): (?:Promise<SessionEntry\[\]>|SessionEntry\[\]);/m },
 ];
 /** Events omo-mods subscribes to through `pi.on`; the engine's extension types must still declare them. */
 const EVENTS = [
@@ -54,7 +54,7 @@ const EVENTS = [
     ["model_select", "dashboard", ["gemini", "intelligence"]],
     ["resources_discover", "manager"],
     ["session_tree", "dashboard"],
-    ["tool_call", "todo"],
+    ["tool_call", "harness", ["slop"]],
     ["tool_call_ready", "usage"],
     ["tool_result", "core", ["intelligence"]],
     ["tool_execution_start", "control", ["dashboard"]],

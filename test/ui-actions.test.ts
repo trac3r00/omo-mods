@@ -6,8 +6,6 @@ import type { AgentActivity, TaskActivity, TaskState } from "../src/modules/acti
 import { ControlRoom } from "../src/modules/activity/control-room.ts";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, postMessage, takeReceipt, writeReceipt } from "../src/modules/dashboard/agent-inbox.ts";
 import { applyEntry, emptyView, SessionLogFollower } from "../src/modules/dashboard/log.ts";
-import todoModule from "../src/modules/todo/index.ts";
-import { fixTodoInput, latestTodos, resolveReference } from "../src/modules/todo/resolve.ts";
 
 const box = useTempDir("ui-actions-");
 const task = (id: string, state: TaskState): TaskActivity => ({ id, name: id, summary: id, state, updatedAt: 1, depth: 0, sessions: [] });
@@ -96,7 +94,7 @@ test("control room navigation clamps selection and draft input cannot trigger co
 	expect(room.keyInTasks("r", tasks)).toEqual({ kind: "task-resume", task: failed });
 });
 
-test("a failed todo update cannot erase the dashboard or the reference resolver's list", () => {
+test("a failed todo update cannot erase the dashboard's list", () => {
 	const phases = [{ name: "Ship", tasks: [{ content: "Run checks", status: "pending" as const }] }];
 	const entries = [
 		{ type: "custom", customType: "senpi.todo-state", data: { phases } },
@@ -104,10 +102,10 @@ test("a failed todo update cannot erase the dashboard or the reference resolver'
 	];
 	const view = emptyView();
 	for (const entry of entries) applyEntry(view, entry);
-	expect([view.todos, latestTodos(entries)]).toEqual([phases, phases]);
+	expect(view.todos).toEqual(phases);
 	const clear = { type: "message", message: { role: "toolResult", toolName: "todowrite", details: { phases: [] } } };
 	applyEntry(view, clear);
-	expect([view.todos, latestTodos([...entries, clear])]).toEqual([[], []]);
+	expect(view.todos).toEqual([]);
 });
 
 test("the activity feed and events agree on nonzero exits and cancellation", () => {
@@ -129,26 +127,4 @@ test("out-of-order and duplicate results preserve the remaining parallel tool", 
 		applyEntry(view, { type: "message", message: { role: "toolResult", toolCallId: id } });
 		expect(view.tool).toBe(id === "a" ? undefined : "read");
 	}
-});
-
-test("todo resolution repairs unique near matches but refuses ambiguity and exact references", () => {
-	expect(resolveReference("Run full check.", ["Run full check", "Run full check after layout"])).toBe("Run full check");
-	expect(resolveReference("Run full check", ["Run full check after sizing", "Run full check after layout"])).toBeUndefined();
-	expect(resolveReference("Exact task", ["Exact task"])).toBeUndefined();
-	const phases = latestTodos([{ type: "custom", customType: "senpi.todo-state", data: { phases: [{ name: "Old", tasks: [] }] } },
-		{ type: "message", message: { role: "toolResult", toolName: "todo", details: { phases: [{ name: "Verification", tasks: [{ content: "Run full check after layout changes", status: "pending" }] }] } } }]);
-	const input: Record<string, unknown> = { op: "done", task: "run full check after layout changes and sizing", phase: "verification phase" };
-	expect(fixTodoInput(input, phases).map(change => change.field)).toEqual(["task", "phase"]);
-	expect(input).toMatchObject({ task: "Run full check after layout changes", phase: "Verification" });
-});
-
-test("todo near-miss repair reads the engine's async session branch", async () => {
-	let onToolCall: ((event: unknown, ctx: unknown) => Promise<unknown>) | undefined;
-	const pi = { on: (name: string, handler: typeof onToolCall) => { if (name === "tool_call") onToolCall = handler; } };
-	todoModule(pi as never, undefined as never);
-	const branch = [{ type: "custom", customType: "senpi.todo-state", data: { phases: [{ name: "Build", tasks: [{ content: "Fix engine entry discovery", status: "pending" }] }] } }];
-	const ctx = { sessionManager: { getBranch: async () => branch }, ui: { notify: () => undefined } };
-	const input: Record<string, unknown> = { op: "done", task: "fix engine entry discovery." };
-	await onToolCall?.({ toolName: "todo", input }, ctx);
-	expect(input.task).toBe("Fix engine entry discovery");
 });
