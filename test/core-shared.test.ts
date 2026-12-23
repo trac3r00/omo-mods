@@ -13,7 +13,7 @@ import { early, isEarly } from "../src/shared/early-start.ts";
 import { health } from "../src/shared/health.ts";
 import { writeModulesConfig } from "../src/shared/modules-config.ts";
 import { engineEntryCandidates } from "../src/shared/engine.ts";
-import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom } from "../src/shared/paths.ts";
+import { brandFromCommandLine, engineRootsFor, isSessionHost, omoAiRootFrom, omoVersion } from "../src/shared/paths.ts";
 import { onBeforeAgentStart } from "../src/shared/preview.ts";
 import { checkOmoUpdate, checkStandaloneUpdate, compareReleaseVersions } from "../src/shared/omo-update.ts";
 import { readOmoVersionInfo, refreshOmoVersionInfo, versionCachePath } from "../src/shared/version.ts";
@@ -368,6 +368,30 @@ test("brand parsing handles escaped braces and version cache reuses and expires 
 	await refreshOmoVersionInfo({ cachePath: failed, now: 1_000, check: async () => ({ source: "none" }) });
 	expect(existsSync(failed)).toBe(false);
 	expect(versionCachePath("5.1.45")).not.toBe(versionCachePath("5.1.46"));
+});
+
+test("a standalone OmO reports its own version, even when an older install was remembered before /reload", () => {
+	const root = mkdtempSync(join(tmpdir(), "omo-standalone-"));
+	roots.push(root);
+	const binary = join(root, "omo");
+	writeFileSync(binary, "");
+	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo", version: "5.1.184" }));
+	const remembered = Symbol.for("omo-mods.runningOmoVersion");
+	const holder = globalThis as unknown as Record<symbol, string | undefined>;
+	const previous = holder[remembered];
+	const execPath = process.execPath;
+	delete process.env.SENPI_BRAND;
+	try {
+		holder[remembered] = "5.1.164";
+		expect(omoVersion()).toBe("5.1.164");
+		process.execPath = binary;
+		expect(omoVersion()).toBe("5.1.184");
+		writeFileSync(join(root, "package.json"), JSON.stringify({ name: "another-app", version: "9.9.9" }));
+		expect(omoVersion()).toBe("5.1.164");
+	} finally {
+		process.execPath = execPath;
+		holder[remembered] = previous;
+	}
 });
 
 test("a standalone OmO learns of releases from its own updater", async () => {

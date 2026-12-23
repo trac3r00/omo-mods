@@ -1,7 +1,6 @@
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { extensionPackageRoot } from "./paths.ts";
-import { commandOnPath } from "./standalone.ts";
+import { commandOnPath, extensionPackageRoot } from "./paths.ts";
 
 export interface HarnessTerm { readonly said: readonly string[]; readonly ko: string; readonly en: string; readonly means: string; readonly path?: string }
 export interface Harness { readonly present: boolean; readonly goals: readonly string[]; readonly avoid: readonly string[]; readonly rules: readonly unknown[]; readonly terms: readonly HarnessTerm[]; readonly maxLines: number }

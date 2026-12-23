@@ -1,4 +1,6 @@
 import { locateRepairEngine, MAINTENANCE_NOTICE, recipeVersions, repair, repairStatus } from "./engine.js";
+import { runningStandaloneOmo } from "../../shared/paths.js";
+import { STANDALONE_REPAIR } from "../guard/standalone.js";
 /** One loader per reviewed engine build, in catalog.ts order, so startup and the repair CLI import only the builds they need. */
 const RECIPE_LOADERS = {
     "2026.10.10-6": async () => (await import("./recipes/2026.10.10-6.js")).recipe,
@@ -17,6 +19,9 @@ export function loadRecipes(engineRoot, stateRoot) {
 }
 const startupStatuses = new Map();
 async function readStartupStatus(engineRoot) {
+    const standalone = engineRoot ? undefined : runningStandaloneOmo();
+    if (standalone)
+        return { engineRoot: standalone.root, state: "unsupported", changed: 0, detail: STANDALONE_REPAIR };
     try {
         const root = engineRoot ?? locateRepairEngine();
         return repairStatus({ engineRoot: root, recipes: await loadRecipes(root) });

@@ -17,8 +17,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 };
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { extensionPackageRoot } from "./paths.js";
-import { commandOnPath } from "./standalone.js";
+import { commandOnPath, extensionPackageRoot } from "./paths.js";
 export const harnessScript = () => join(extensionPackageRoot(), "skills/max-build/scripts/harness.mjs");
 /**
  * A shell command that checks the current folder with `node`, or with OmO's own runtime on a computer without it. It

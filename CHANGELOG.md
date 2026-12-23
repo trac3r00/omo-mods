@@ -69,6 +69,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They
+  started a second OmO in the pane, as did collecting a finished runner job and Aside's OmO server.
+- `/mods health`, `omo-mods status` and `omo-mods doctor` check the standalone OmO that is running. They skipped
+  the engine checks or described an older Bun or npm install. [What is checked](README.md#troubleshooting).
+- The runner list counts sessions that run on a standalone OmO.
+- Herdr's OmO panel, `/usage` and the dashboard show the version of a standalone OmO. With an older Bun or npm
+  install still present they showed that one, such as 5.1.164 while 5.1.184 was running.
 - Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
   ended early with exit code 0 and its remaining steps undone. Check older jobs that ran long tests or builds.
 - A push that breaks a `block` rule in `.harness.json` is stopped on a computer without `node`, which a standalone OmO does

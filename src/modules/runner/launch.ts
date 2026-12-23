@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HerdrRunner } from "../../shared/herdr.ts";
-import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
+import { extensionDataDir, resolveAgentDir, scriptCommand } from "../../shared/paths.ts";
 import { type RunnerEntry, remoteOmo, sshTarget } from "./config.ts";
 import { type Exec, defaultExec, expandSessionPath, type RemoteSession } from "./remote.ts";
 import { prepareJob, type RunnerJob } from "./jobs.ts";
@@ -121,7 +121,7 @@ async function launchJob(options: LaunchOptions & ({ prompt: string } | { sessio
 	const job = await prepareJob(dataDir, options.repo, options.runner, exec, options, options.log);
 	const script = quote(join(job.remoteDir, "../..", "run.sh"));
 	const bin = fileURLToPath(new URL(`../../../bin/omo-mods.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
-	const collect = [process.execPath, bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir].map(quote).join(" ");
+	const collect = scriptCommand(bin, "runner", "pull", job.cwd, "--to", job.host, "--job", job.jobId, "--data-dir", dataDir).map(quote).join(" ");
 	const launched = await openSpace({ runner: options.runner, cwd: job.cwd, label: options.name ?? `${job.host}: ${job.name} (${job.jobId.slice(0, 8)})`,
 		remote: `bash ${script}`, remoteDir: job.remoteDir, jobId: job.jobId, spaces: options.spaces, run: options.run, headless: options.headless, collect,
 		...("prompt" in options ? { prompt: options.prompt } : {}) });

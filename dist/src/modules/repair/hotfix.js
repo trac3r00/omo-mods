@@ -339,7 +339,7 @@ export async function ensureHotfixes(engineRoot, dataDir, agentDir, options = {}
     writeFileSync(stampPath, JSON.stringify({ stamp: stamp(), statuses: statuses.map(({ id, state, detail }) => ({ id, state, detail, files: [] })) }));
     return statuses;
 }
-export async function hotfixCommand(argv, locate, agentDir) {
+export async function hotfixCommand(argv, locate, agentDir, standalone) {
     const usage = "omo-mods hotfix status [--json] [--engine-root PATH] | hotfix apply|revert [--engine-root PATH]";
     const [action, ...args] = argv;
     const json = action === "status" && (args[0] === "--json" || args.at(-1) === "--json");
@@ -349,6 +349,12 @@ export async function hotfixCommand(argv, locate, agentDir) {
     if (!action || !["status", "apply", "revert"].includes(action) || (flag !== undefined && (flag !== "--engine-root" || !root || root.startsWith("--"))) || extra.length) {
         process.stderr.write(`${usage}\n`);
         return 1;
+    }
+    if (standalone && !root) {
+        process.stdout.write(json
+            ? `${JSON.stringify({ omo: standalone.version, standalone: true, targets: [], hotfixes: [] })}\n`
+            : `OmO ${standalone.version} is one compiled binary, which hotfixes cannot change. For an npm or Bun install, pass --engine-root PATH.\n`);
+        return action === "status" ? 0 : 1;
     }
     try {
         const engineRoot = root ?? locate();

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { linkHostDeps } from "../scripts/host-deps.mjs";
 import { cachedStandaloneRoot, chooseCandidate, installStandaloneEngine, linkedEngineNote, parseOmoVersion } from "../scripts/standalone-engine.ts";
 import { engineVersions } from "../src/modules/guard/seams.ts";
-import { standaloneInstall } from "../src/shared/standalone.ts";
+import { standaloneInstall } from "../src/shared/paths.ts";
 import { useTempDir } from "./tmp.ts";
 
 const temp = useTempDir("standalone-omo-");

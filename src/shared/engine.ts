@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineRootsFor, extensionPackageRoot, omoAiRoot } from "./paths.ts";
+import { engineRootsFor, extensionPackageRoot, omoPackageInstall, runningStandaloneOmo } from "./paths.ts";
 
 export type Engine = typeof import("@code-yeongyu/senpi");
 
@@ -24,16 +24,17 @@ export function engineEntry(engineRoot: string): string {
 	return entry ? join(engineRoot, entry) : legacy;
 }
 
-export function engineEntryCandidates(root: string | undefined = omoAiRoot()): string[] {
+export function engineEntryCandidates(root: string | undefined = omoPackageInstall()): string[] {
 	return [
 		...(root ? engineRootsFor(root).map(engineEntry) : []),
 		engineEntry(join(extensionPackageRoot(), ".host", "senpi")),
 	];
 }
 
-/** The installed OmO engine's public entry, imported at runtime; the extension itself only carries its types. */
+/** The running engine's public entry: a standalone OmO serves it to extensions by name, other installs from their files. */
 export function loadEngine(): Promise<Engine> {
 	loading ??= (async () => {
+		if (runningStandaloneOmo()) return import("@code-yeongyu/senpi");
 		const entry = engineEntryCandidates().find((path) => existsSync(path));
 		if (!entry) throw new Error("could not find the OmO engine (@code-yeongyu/senpi) next to the omo command");
 		return (await import(pathToFileURL(entry).href)) as Engine;

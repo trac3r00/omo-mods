@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { StandaloneOmo } from "../../shared/paths.ts";
 
 const run = promisify(execFile);
 
@@ -365,7 +366,7 @@ export async function ensureHotfixes(engineRoot: string, dataDir: string, agentD
 	return statuses;
 }
 
-export async function hotfixCommand(argv: readonly string[], locate: () => string, agentDir: string | undefined): Promise<number> {
+export async function hotfixCommand(argv: readonly string[], locate: () => string, agentDir: string | undefined, standalone?: StandaloneOmo): Promise<number> {
 	const usage = "omo-mods hotfix status [--json] [--engine-root PATH] | hotfix apply|revert [--engine-root PATH]";
 	const [action, ...args] = argv;
 	const json = action === "status" && (args[0] === "--json" || args.at(-1) === "--json");
@@ -375,7 +376,12 @@ export async function hotfixCommand(argv: readonly string[], locate: () => strin
 		process.stderr.write(`${usage}\n`);
 		return 1;
 	}
-
+	if (standalone && !root) {
+		process.stdout.write(json
+			? `${JSON.stringify({ omo: standalone.version, standalone: true, targets: [], hotfixes: [] })}\n`
+			: `OmO ${standalone.version} is one compiled binary, which hotfixes cannot change. For an npm or Bun install, pass --engine-root PATH.\n`);
+		return action === "status" ? 0 : 1;
+	}
 	try {
 		const engineRoot = root ?? locate();
 		const targets = checkedTargets(engineRoot, agentDir);

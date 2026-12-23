@@ -1,5 +1,7 @@
 import { locateRepairEngine, MAINTENANCE_NOTICE, recipeVersions, repair, repairStatus, type RepairStatus } from "./engine.ts";
 import type { RepairRecipe } from "./types.ts";
+import { runningStandaloneOmo } from "../../shared/paths.ts";
+import { STANDALONE_REPAIR } from "../guard/standalone.ts";
 
 /** One loader per reviewed engine build, in catalog.ts order, so startup and the repair CLI import only the builds they need. */
 const RECIPE_LOADERS: Readonly<Record<string, () => Promise<RepairRecipe>>> = {
@@ -23,6 +25,8 @@ export function loadRecipes(engineRoot: string, stateRoot?: string): Promise<Rep
 const startupStatuses = new Map<string, Promise<RepairStatus>>();
 
 async function readStartupStatus(engineRoot?: string): Promise<RepairStatus> {
+	const standalone = engineRoot ? undefined : runningStandaloneOmo();
+	if (standalone) return { engineRoot: standalone.root, state: "unsupported", changed: 0, detail: STANDALONE_REPAIR };
 	try {
 		const root = engineRoot ?? locateRepairEngine();
 		return repairStatus({ engineRoot: root, recipes: await loadRecipes(root) });

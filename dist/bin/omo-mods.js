@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+delete process.env.BUN_BE_BUN; // slop-ok: Bun's own flag, set by scriptCommand; an `omo` that inherited it would run as Bun
 // Repair, version and status must remain usable even when the normal dashboard/runtime imports are broken.
 if (process.argv[2] === "--version" || process.argv[2] === "-v" || process.argv[2] === "version") {
     const { packageVersion } = await import("../src/modules/status.js");
@@ -23,8 +24,8 @@ else if (process.argv[2] === "repair") {
     process.exitCode = await repairCommand(process.argv.slice(3));
 }
 else if (process.argv[2] === "hotfix") {
-    const [{ hotfixCommand }, { locateRepairEngine }, { resolveAgentDir }] = await Promise.all([import("../src/modules/repair/hotfix.js"), import("../src/modules/repair/engine.js"), import("../src/shared/paths.js")]);
-    process.exitCode = await hotfixCommand(process.argv.slice(3), () => locateRepairEngine(), resolveAgentDir());
+    const [{ hotfixCommand }, { locateRepairEngine }, { installedStandaloneOmo, resolveAgentDir }] = await Promise.all([import("../src/modules/repair/hotfix.js"), import("../src/modules/repair/engine.js"), import("../src/shared/paths.js")]);
+    process.exitCode = await hotfixCommand(process.argv.slice(3), () => locateRepairEngine(), resolveAgentDir(), installedStandaloneOmo());
 }
 else if (process.argv[2] === "upgrade") {
     const { upgradeCommand } = await import("../src/modules/repair/upgrade.js");

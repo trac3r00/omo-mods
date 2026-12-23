@@ -7,7 +7,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { type Feature, type Health, health } from "../../shared/health.ts";
 import { inHerdr } from "../../shared/herdr.ts";
 import { hcBin, inHerdrCore } from "../../shared/herdr-core.ts";
-import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot, runningStandaloneOmo } from "../../shared/paths.ts";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.ts";
 import { PoolAdapter, type RegistryLike } from "../usage/pool.ts";
 import { readJson, writeJsonAtomic } from "../../shared/data.ts";
@@ -17,6 +17,7 @@ import type { RepairStatus } from "../repair/engine.ts";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair, type AutoRepairAction, type AutoRepairRecord } from "../repair/auto.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { affectedFeatures, probeContract, type ContractResult } from "./contract.ts";
+import { STANDALONE_REPAIR, standaloneContract } from "./standalone.ts";
 import { engineVersions, findEngineDir, ordersAccountsNatively, type EngineVersions } from "./seams.ts";
 
 const STATUS_KEY = "omo-mods.guard";
@@ -24,7 +25,7 @@ const STARTUP_NOTICE_MS = 1_500;
 const HOTFIX_DELAY_MS = 3_000;
 const run = promisify(execFile);
 let repairReport = "Runtime repairs: not inspected yet.";
-let repairState = "unknown";
+let repairState: string | undefined = "unknown";
 let hotfixReport = "Engine hotfixes: not inspected yet.";
 
 export interface GuardInput {
@@ -139,7 +140,7 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 	const refreshStatus = (): void => {
 		if (!ctxRef?.hasUI) return;
 		const errors = health.recentErrors().length;
-		const text = [health.statusText(), `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/mods health)` : undefined].filter(Boolean).join(" · ");
+		const text = [health.statusText(), repairState && `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/mods health)` : undefined].filter(Boolean).join(" · ");
 		ctxRef.ui.setStatus(STATUS_KEY, text || undefined);
 	};
 	setBackgroundErrorSink((scope, error) => {
@@ -159,9 +160,11 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
-		const engineDir = (deps.findEngine ?? findEngineDir)(process.argv[1]);
+		const standalone = runningStandaloneOmo();
+		const engineDir = standalone ? undefined : (deps.findEngine ?? findEngineDir)(process.argv[1]);
 		const repair = await startupRepairStatus(engineDir);
-		repairState = repair.state;
+		repairState = standalone ? undefined : repair.state;
+		if (standalone) hotfixReport = `Engine hotfixes: ${STANDALONE_REPAIR}`;
 		repairReport = `Runtime repairs: ${repair.state}. ${repair.detail}`;
 		const auto = engineDir ? autoRepair(repair, engineDir, extensionDataDir(ctx.agentDir)) : undefined;
 		if (auto?.text?.startsWith("Runtime repairs: ")) repairState = `${repair.state}, re-applied when OmO closes`;
@@ -179,17 +182,17 @@ export default function guardModule(pi: ExtensionAPI, _hub: Hub, deps: GuardDeps
 				ctx.ui.notify(noticeText, coverageWarning ? "warning" : level);
 			}, STARTUP_NOTICE_MS);
 		}
-		if (!engineDir) health.recordError("engine contract", "engine not found: dependency checks skipped");
+		if (!engineDir && !standalone) health.recordError("engine contract", "engine not found: dependency checks skipped");
 		try {
 			applyChecks(health, {
-				seams: engineDir ? probe(engineDir) : [],
+				seams: standalone ? await standaloneContract(standalone, extensionDataDir(ctx.agentDir)) : engineDir ? probe(engineDir) : [],
 				poolReady: PoolAdapter.from(ctx.modelRegistry as unknown as RegistryLike) instanceof PoolAdapter,
 				contextReady: typeof ctx.abort === "function" && typeof ctx.isIdle === "function",
 			});
 		} catch (error) {
 			health.recordError("engine contract", error);
 		}
-		const versions = engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
+		const versions = standalone ? { senpi: standalone.version, omo: standalone.version } : engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
 		const notice = guardNotice(versions, health.failures(), testedWith());
 		const statePath = join(extensionDataDir(ctx.agentDir), "guard.json");
 		const state = readJson<{ notified?: string }>(statePath, {});
