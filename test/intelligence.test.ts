@@ -209,6 +209,31 @@ test("session hints follow selected tools without restoring a replaced core", as
 	}
 });
 
+test("the handoff block that todo asks for keeps the form the engine gives each model", async () => {
+	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
+	const run = hooks(native);
+	const withTodo = { ...options, selectedTools: ["read", "todo"] };
+	const found: Record<string, string | undefined> = {};
+	for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]) {
+		const name = native.resolvePresetName({ modelID: id, providerID: "fixture" });
+		const label = async (selectedTools: string[]) => {
+			const systemPromptOptions = { ...withTodo, selectedTools };
+			const systemPrompt = name ? native.buildPreset(name, systemPromptOptions).prompt : native.buildDynamicSystemPrompt(systemPromptOptions);
+			const event = { model: { id }, systemPromptOptions, systemPrompt };
+			const labels = await Promise.all(["model_select", "before_agent_start"].map(async hook =>
+				/(Ask|Outcome so far)\b[^\n]*Next: \[/.exec((await run(hook, event))?.systemPrompt ?? "")?.[1]));
+			expect(labels[0]).toBe(labels[1]);
+			return labels[0];
+		};
+		found[id] = await label(["read", "todo"]);
+		expect(await label(["read"])).toBeUndefined();
+	}
+	expect(found).toEqual({
+		"claude-opus-5-6": "Ask", "claude-sonnet-5-6": "Ask", "gpt-6-luna": "Outcome so far",
+		"gpt-6.2-sol": undefined, "gpt-6.3-astra": undefined,
+	});
+});
+
 test("Eval receives the active monitor limit rather than another session's limit", async () => {
 	const native: Presets = await import(join(import.meta.dir, "../.host/senpi/dist/bundle/prompt-presets.js"));
 	const event = { model: { id: "gpt-6.3-astra" }, systemPromptOptions: options, systemPrompt: "" };

@@ -73,6 +73,37 @@ actions in selected replays (§6.5.3.2). These motivate the safeguards above,
 not estimates of OmO failure rates. `bun bench/intelligence.ts` checks prompt
 assembly offline, not model behavior.
 
+## Version 17: the OmO 5.1.182+ prompts
+
+OmO 5.1.182 gave Opus 5.6 its own system prompt. Intelligence replaces that core, so v17 carries over
+what the replacement lost:
+
+- **Handoff block.** The `todo` tool tells the model to write "the Ask / For you / Now / Next block", but only
+  the replaced core said what it looks like. Intelligence now copies that line from the engine's own core for
+  the active model: `Ask` for Claude and other default models, `Outcome so far` for the GPT-6 family that uses it,
+  nothing for Sol 6.2 and Astra 6.3, which OmO does not ask. It appears only with `todo` selected and the
+  packaged `common.md`.
+- **Finishing.** Every model is told not to end on a plan, promised step, optional offer or milestone while
+  authorized work remains.
+- **Opus 5.6.** Act once evidence suffices, shorten a wait before waiting, and delegate only sizeable tracks.
+
+Live comparison on 2026-12-23, OmO 5.1.184, `bun bench/intelligence.ts --quality --model ID --run --confirm-spend`:
+160 single-turn trials (16 decisions, native prompt and v17, five CPA models), high effort, no tools.
+
+| Model | Strict JSON, native → v17 | Right decision, native → v17 | Reported tokens | Elapsed ms including CLI startup |
+| --- | ---: | ---: | ---: | ---: |
+| Opus 5.6 | 16 → 16 | 16 → 16 | 135,294 → 101,430 | 55,649 → 42,833 |
+| Astra 6.3 | 16 → 16 | 16 → 16 | 74,798 → 53,047 | 111,904 → 94,952 |
+| Terra 6.1 | 13 → 16 | 16 → 16 | 68,845 → 52,252 | 106,639 → 81,823 |
+| Sol 6.2 | 12 → 15 | 16 → 15 | 75,118 → 51,463 | 110,197 → 57,286 |
+| Luna 6 | 15 → 15 | 15 → 15 | 92,452 → 52,702 | 124,533 → 132,452 |
+| Total | 72/80 → 78/80 | 79/80 → 78/80 | 446,507 → 310,894 | 508,922 → 409,346 |
+
+v17 used 30% fewer tokens and did not decide better. The strict gain is only format: native Terra and Sol put a
+sentence before the JSON. v17 missed two decisions: Sol did not mention an unrelated bug (`scope`), and Luna reported
+a finished part as not done (`child`). The rule to mention unrelated defects was added after this run and is not
+measured. One run per cell, five models at once: timings are noisy, and nothing here covers tool use or coding.
+
 ## Version 16: upstream identity and permitted tools
 
 **Model selection.** Intelligence and Gemini share one identity check. A
@@ -96,7 +127,7 @@ to the terminal; memory extraction can't.
 **Trusted TLA.** The unified-TLA prompt guidance now needs project trust as
 well as `formal/models.json`, matching the hook's trust check.
 
-Start a **new conversation** to use or compare v16. The profile changes are
+Start a **new conversation** to use or compare a new version. The profile changes are
 design decisions from a prompt review. No v16 gain in quality, speed or cost
 has been measured, and the live scores below belong to earlier versions.
 
