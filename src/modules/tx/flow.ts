@@ -10,6 +10,7 @@ export interface Policy {
 	tools: "auto" | "discover" | "minimal";
 	question?: string;
 	review?: { readonly name: string; readonly available: boolean };
+	harness?: string;
 }
 
 export function namedReview(request: string, categories: TxCatalog["categories"]): Policy["review"] {
@@ -60,6 +61,7 @@ export function instructions(policy: Policy, route: TxRoute): string {
 			: `The request names a review by ${name}, but that category is not available here. Say so, and do not start edits that depend on it.`);
 	} else if (flow === "deliver" || flow === "resume") lines.push("Progress is not a stopping point. Finish and verify the assigned scope before suggesting extras. Keep working on unblocked parts.");
 	if (flow === "advise") lines.push("Give findings first. If implementation is a real next choice, offer proceed vs stop; do not start it without the user's decision.");
+	if (policy.harness && route.tier !== "quick" && (flow === "deliver" || flow === "resume")) lines.push(`Before the final report run \`node "${policy.harness}" check\`. Run the tests it lists, fix what blocks or is stale, and delete only what this change made dead. Its ship line is advice, never approval to commit or open a PR.`);
 	if (flow !== "answer") lines.push(decision(question));
 	if (tools === "discover" || (tools === "auto" && flow !== "answer" && !route.skills.length && !route.connectors.length))
 		lines.push("Match available tools and skills to the missing evidence; discover deferred capabilities before claiming a gap.");

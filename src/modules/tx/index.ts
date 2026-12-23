@@ -1,16 +1,18 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Hub } from "../../hub/hub.ts";
 import { isRecord, readJson, redactSecrets } from "../../shared/data.ts";
 import { loadEngine } from "../../shared/engine.ts";
+import { harnessScript, loadHarnessCore } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
 import { extensionDataDir } from "../../shared/paths.ts";
 import { BROWSER_SKILLS, browserInventory, probeBrowsers, routeBrowser, type BrowserInventory } from "./browser.ts";
-import { goAhead, priorTx, routingSubject, sessionHistory, type HistoryMode, type Turn } from "./context.ts";
+import { continuation, goAhead, priorTx, routingSubject, sessionHistory, type HistoryMode, type Turn } from "./context.ts";
 import { correction, namedReview, resolveFlow, type Policy } from "./flow.ts";
 import { detectTx, explicitSkills } from "./detect.ts";
+import { dictionaryPrompt, parseDictionary, type ProjectWords, type Restatement } from "./dictionary.ts";
 import { effort } from "./effort.ts";
 import { withTxHighlight } from "./highlight.ts";
 import { compactTxSkills } from "./skills.ts";
@@ -28,7 +30,7 @@ type TxEditorFactory = EditorFactory & { [OURS]?: true; [WRAPS]?: EditorFactory 
 
 type Classify = (prompt: string, ctx: ExtensionContext, signal: AbortSignal) => Promise<string | undefined>;
 
-interface TxConfig extends Pick<Policy, "view" | "tools"> { readonly model?: string; readonly thinking: boolean; readonly context: HistoryMode }
+interface TxConfig extends Pick<Policy, "view" | "tools"> { readonly model?: string; readonly thinking: boolean; readonly dictionary: boolean; readonly context: HistoryMode }
 
 function readConfig(agentDir: string): TxConfig {
 	const raw = readJson<unknown>(join(extensionDataDir(agentDir), "tx.json"), {});
@@ -41,6 +43,7 @@ function readConfig(agentDir: string): TxConfig {
 		tools: tools === "minimal" || tools === "discover" ? tools : "auto",
 		model: typeof config.model === "string" ? config.model : undefined,
 		thinking: config.thinking !== false,
+		dictionary: (process.env.OMO_TX_DICTIONARY ?? config.dictionary) !== "off",
 		context: mode === "off" || mode === "full" || mode === "recent" ? mode : "auto",
 	};
 }
@@ -68,7 +71,12 @@ export function routerModels(ctx: Pick<ExtensionContext, "model" | "modelRegistr
 	return out;
 }
 
-const modelClassify = (configured?: string): Classify => async (prompt, ctx, signal) => {
+interface AskOptions { readonly timeoutMs: number; readonly maxTokens: number; readonly reasoning?: "low"; readonly keepPartial?: true }
+const ROUTE: AskOptions = { timeoutMs: CLASSIFY_TIMEOUT_MS, maxTokens: 1_600 };
+/** Restating needs little reasoning, and a reply cut off by the deadline still holds usable parts. */
+const RESTATE: AskOptions = { timeoutMs: 15_000, maxTokens: 3_000, reasoning: "low", keepPartial: true };
+
+const modelClassify = (configured?: string, { timeoutMs, maxTokens, reasoning, keepPartial }: AskOptions = ROUTE): Classify => async (prompt, ctx, signal) => {
 	const models = routerModels(ctx, configured);
 	if (models.length === 0) throw new Error("no model available for the router");
 	const refusals: string[] = [];
@@ -77,8 +85,10 @@ const modelClassify = (configured?: string): Classify => async (prompt, ctx, sig
 		try {
 			const result = await ctx.modelRegistry.modelRuntime.completeSimple(model, {
 				messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: 0 }],
-			}, { signal, timeoutMs: CLASSIFY_TIMEOUT_MS, maxRetries: 0, maxTokens: 1_600, transport: "sse" });
-			if (result.stopReason !== "error" && result.stopReason !== "aborted") return result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+			}, { signal, timeoutMs, maxRetries: 0, maxTokens, transport: "sse", ...(reasoning ? { reasoning } : {}) });
+			const text = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+			if (result.stopReason !== "error" && result.stopReason !== "aborted") return text;
+			if (keepPartial && result.stopReason === "aborted" && text) return text;
 			refusals.push(`${model.provider}/${model.id}: ${result.errorMessage?.slice(0, 160) ?? result.stopReason}`);
 		} catch (error) {
 			refusals.push(`${model.provider}/${model.id}: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`);
@@ -159,6 +169,36 @@ export async function routeRequest(input: string | RoutingInput, catalog: TxCata
 	return withBrowser(routed, subject, catalog, explicit, browsers);
 }
 
+function gitRoot(cwd: string | undefined): string | undefined {
+	for (let dir = cwd; dir; dir = dirname(dir)) {
+		if (existsSync(join(dir, ".git"))) return dir;
+		if (dirname(dir) === dir) return undefined;
+	}
+	return undefined;
+}
+
+async function projectWords(root: string | undefined): Promise<ProjectWords | undefined> {
+	if (!root) return undefined;
+	try {
+		return (await loadHarnessCore()).loadHarness(root);
+	} catch (error) {
+		health.recordError("tx dictionary: .harness.json", error);
+		return undefined;
+	}
+}
+
+/** A failed or slow restatement costs only itself: the request is routed and sent without it. */
+async function restate(request: string, history: readonly Turn[], root: string | undefined, ask: (prompt: string) => Promise<string | undefined>): Promise<Restatement | undefined> {
+	try {
+		const words = await projectWords(root);
+		const raw = await ask(dictionaryPrompt(request, words, history));
+		return raw ? parseDictionary(raw, request, words, history) : undefined;
+	} catch (error) {
+		health.recordError("tx dictionary", error);
+		return undefined;
+	}
+}
+
 /** The last decision, so "why did TX pick that?" has an answer: <data>/tx/last.json. */
 function recordDecision(agentDir: string, entry: Record<string, unknown>): void {
 	try {
@@ -176,6 +216,7 @@ const label = (route: TxRoute): string => [
 	...(route.delegation.length ? [`${route.delegation.length} subagent part${route.delegation.length > 1 ? "s" : ""}`] : []),
 	...(route.connectors.length ? [route.connectors.join(", ")] : []),
 	...(route.browser ? [`browser ${route.browser.choice ?? "none"}`] : []),
+	...(route.dictionary ? [`dictionary ${route.dictionary.terms.length} term${route.dictionary.terms.length === 1 ? "" : "s"}`] : []),
 	route.via,
 	...(route.excluded?.length ? [`not started: ${route.excluded.join(", ")} (type $${route.excluded[0]} to use it)`] : []),
 ].join(" · ");
@@ -190,7 +231,7 @@ async function loadScan(): Promise<Scan | undefined> {
 	}
 }
 
-export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify, scanner: () => Promise<Scan | undefined> = loadScan): void {
+export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classify, scanner: () => Promise<Scan | undefined> = loadScan, rewriter?: Classify): void {
 	let restore: Parameters<ExtensionAPI["setThinkingLevel"]>[0] | undefined;
 	let pending: { session: string; policy: Policy } | undefined;
 	pi.on("before_provider_request", event => compactTxSkills(event.payload));
@@ -229,6 +270,10 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 		// An explicitly configured router may use a different provider. Don't send it prior turns.
 		const external = config.model && config.model.split("/")[0] !== ctx.model?.provider;
 		const history = external || resume ? [] : await sessionHistory(ctx.sessionManager, config.context, request);
+		const root = gitRoot(ctx.cwd);
+		const rewrite = rewriter ?? (classify ? undefined : modelClassify(config.model, RESTATE));
+		const wanted = config.dictionary && rewrite && !resume && !continuation(request) && ruleRoute(request, catalog).tier !== "quick";
+		const restated = wanted ? restate(request, history, root, prompt => rewrite(prompt, ctx, AbortSignal.timeout(RESTATE.timeoutMs + 1_000))) : undefined;
 		const routed: TxRoute & { fallback?: string } = resume
 			? { ...ruleRoute(request, catalog), tier: resume, reason: "active TX follow-through" }
 			: await routeRequest({ request, history }, catalog, prompt => router(prompt, ctx, signal),
@@ -239,14 +284,16 @@ export default function txModule(pi: ExtensionAPI, _hub?: Hub, classify?: Classi
 			question: ["request_user_input", "ask_user_question", "AskUserQuestion"].find(name => active.has(name)),
 		};
 		if (policy.flow === "deliver") policy.review = namedReview(request, catalog.categories);
+		if (root) policy.harness = harnessScript();
+		const dictionary = routed.tier === "quick" || policy.flow === "plan" ? undefined : await restated;
 		const explicit = explicitSkills(request);
 		const { excluded, ...selected } = routed;
-		let choice = explicit.length ? selected : routed;
+		let choice: TxRoute = { ...(explicit.length ? selected : routed), ...(dictionary ? { dictionary } : {}) };
 		if (policy.flow === "plan" && !explicit.length) choice = { ...choice, skills: [] };
 		if (policy.review) choice = { ...choice, delegation: choice.delegation.map(step => ({ ...step, parallel: false })) };
 		const route = containRoute(choice, request, explicit, policy, scan);
 		// Free-form classifier fields may paraphrase private history. Keep only structured choices on disk.
-		const decision = history.length ? { ...route, intent: "", delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
+		const decision = history.length ? { ...route, intent: "", dictionary: route.dictionary && { terms: route.dictionary.terms.length }, delegation: route.delegation.map(({ category, parallel }) => ({ category, parallel })) } : route;
 		recordDecision(ctx.agentDir, { at: new Date().toISOString(), request: redactSecrets(request).slice(0, 500), ms: Date.now() - started, policy,
 			historyTurns: history.length, catalog: { skills: catalog.skills.length, categories: catalog.categories.length, connectors: catalog.connectors.length }, route: decision });
 		if (config.thinking && !event.streamingBehavior) {

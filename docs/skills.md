@@ -52,6 +52,8 @@ Similar-sounding skills, and the line between them:
 | Create or resume one isolated project task under a Herdr group, or continue an OmO desktop (omo-apps) thread in the CLI | `session-continuity` (`new`/`list`/`resume`, or `apps <id>`) | same-directory reopens (native `/resume`), process lists (`herdr`), worktree cleanup, Git merging |
 | Plan remote work, assign independent jobs to runners, collect and verify results, or set up the pool | `orchestrations` (`references/runners.md`; the former `omo-runner`) | unattended supervision (`watcher`), local child dependencies (native `workflow`) |
 | Plan on a big model (Astra, Fable, Mythos) and have child OmO sessions do every job, here (Herdr pane, tab, child task) or on a runner shown in Herdr when this computer is busy | `orchestrations` (planning only through `$orchestrations <task>`; `scripts/orch.mjs` gates the model, picks child models from OmO categories, places each job here or on a runner, launches children and collects their reports and runner patches) | supervising while away (`watcher`), doing the work in the main session (`max-build`) |
+| Split one task into small parts for Luna, Haiku or Flash while this model decides and judges | `$swarm` or `/swarm` | dependency graphs (native `mass-ulw`), other machines or visible panes (`orchestrations`) |
+| Check a change against the project's direction, or ask whether to commit or open a PR | `/harness`, `$max-build harness`, or `finish-pr` for the timing question alone | publishing it (`finish-pr` with permission) |
 | Claude Docs/Slides/Design/Dashboards | `claude-design` | local frontend work (`frontend`) |
 | macOS app automation: Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls, iPhone Mirroring; window or screen PNGs; point-in-time Mac health | `mac-apps` (one reference per app, plus `screenshots.md` and `health.md`) | Office files (`moffice`), UI judgment (native `visual-qa`), other UI (`opencua`) |
 | Chat platforms: Slack, Discord, KakaoTalk | `messenger` (one reference per platform) | calls (`mac-apps`); approvals still gate sending |
@@ -126,6 +128,7 @@ column matches `skills/groups.json`.
 | `orchestrations` | auto | operations |
 | `reorient` | auto | core |
 | `session-continuity` | auto | operations |
+| `swarm` | explicit | operations |
 | `vaultwarden` | auto | productivity |
 | `watcher` | auto | operations |
 

@@ -3,7 +3,7 @@ name: finish-pr
 description: "Open a labeled PR and verify its head checks, or clean approved worktrees. Use when asked to finish a PR or clean worktrees. Not for history search (git)."
 compatibility: "Instruction-only. Use the host GitHub SDK for publication and check monitoring."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   status: "unbenchmarked"
 ---
 
@@ -65,6 +65,13 @@ If auth or repository state makes publication unsafe, finish the independent
 work and report the exact blocker.
 
 ## 2. Review, test, prepare
+
+Asked only “커밋할까, PR 올릴까?” or “is this ready to commit?”: run
+`node <skill-dir>/../max-build/scripts/harness.mjs check`, answer with its `ship`
+line and reasons, and stop. The question is not permission to do either.
+Without max-build read `git status`, `git log <base>..HEAD` and the diff
+yourself: uncommitted work with one purpose is a commit, several purposes are
+several, and a clean branch with commits is ready for a PR.
 
 Review the diff for scope and correctness. max-build sits next to this
 skill (both are core): run `node <skill-dir>/../max-build/scripts/slop.mjs check --base <base>`

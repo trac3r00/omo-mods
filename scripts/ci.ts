@@ -104,6 +104,7 @@ const steps: Step[] = [
 	...(formal.length ? [{ name: `unified-TLA (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
+	...(slopFrom ? [{ name: "project direction", argv: [node, "skills/max-build/scripts/harness.mjs", "direction", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),
 	{
 		name: "build + dist parity",
 		argv: ["npm", "run", "--silent", "build"],

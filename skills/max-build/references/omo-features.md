@@ -45,7 +45,7 @@ host, note it once and take the fallback.
 | Need | Feature |
 | --- | --- |
 | Symbol graph & safe refactor | `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols`, `lsp_prepare_rename`, `lsp_rename` |
-| Syntax-shape search or codemod | `ast-grep` (`sg` / `ast_grep` MCP) |
+| Syntax-shape search or codemod | `ast-grep` (`sg` CLI) |
 | Atomic multi-file patch | `apply_patch` |
 | Independent parallel units | `task` batch (`run_in_background: true`, category per [delegation.md](delegation.md)) |
 | Risky parallel edits | `task` with `isolated: true` + `merge: "patch" \| "branch"` |

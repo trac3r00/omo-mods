@@ -214,6 +214,8 @@ normal model quota. This comments on a snapshot, not a direct-edit document edit
 | (todo) | Keeps todo checks from failing when the model's task text is a near miss of the list (trimmed, extended or re-punctuated); uncertain references still reach OmO unchanged |
 | (eval-errors) | Marks failed eval runs as tool errors in the session record. A cell that handles a failed command and completes still succeeds. |
 | (slop) | After each `edit` or `write`, lists the lines the session added that are narrating comments, lint or type suppressions, skipped tests, empty catch handlers, TODO stubs or matches of the project's own `.slop.json` rules, each with its fix. Lines that were already there are left alone. At the end of a run it asks once to fix what is still open. A line that must stay takes `slop-ok: <reason>`. Structural warnings about nested or unbounded retries, silent fallbacks, forwarding layers and duplicate logic never block or trigger a reminder. |
+| `/harness` | One pass over the current change: direction, tests, stale parts, first-day questions, then commit or PR advice. `/harness status` reports without a model call, `/harness init` drafts `.harness.json`. In a project with that file, `block` rules refuse edits by `edit`, `write` and `apply_patch` and stop `git push` or `gh pr create` run through `bash` when the commits being published break one; changes made another way are caught at the end of the turn. Softening a rule in the same branch does not lift it. |
+| `/swarm <task>` | This model plans and judges, small models do the parts in parallel (`$swarm`) |
 | `/dashboard` | Subagent tabs: `status`, `subagents on\|off`, `subagents max N`, `mouse on\|off`, `close`; Herdr.app's native OmO, Quota and Agents panels replace dashboard panes |
 | `/pause` | Stops the current turn and holds automatic follow-ups (goal/loop continuations). `/pause` again, or just typing, continues where it left off |
 | `/timer 25m` | Stops OmO when the time is up (`/timer 2h pause` pauses instead). Accepts `90s`, `25m`, `1h30m`, `2d`, `1w`; a bare number means minutes. A live countdown opens in a Herdr pane; `/timer off` cancels |
@@ -280,6 +282,14 @@ OmO does, then hands the agent a routing brief:
 
 - **Intent.** One sentence on the outcome you want, with the scope and limits you stated ("report problems, do not
   fix them").
+- **Dictionary.** For standard and heavy work a second, parallel call restates the request in Korean and English with
+  the standard term for each vague, slangy or mistyped word (`딸깍` → one-click run), and names the usual AI answer so
+  the agent can do better. It reads your recent turns and the direction and vocabulary in `.harness.json`. Your own
+  words stay first. TX drops a restatement that adds a file, number, flag or side effect you did not mention, that
+  loses, adds or reverses a "do not", or that changes a number or an upper or lower limit. These are pattern checks, so a subtler change of meaning can pass. A failed call only costs the
+  dictionary; a slow one can hold the message for up to 16 seconds.
+- **Finish check.** Work to deliver ends with `harness.mjs check`: the tests to run, stale references, direction and
+  whether the change is ready for a commit or PR.
 - **Skills.** Up to three installed skills, each with a mode only when the request asks for exactly that mode. The
   message becomes `$<skill> [mode] … <request>`, so OmO loads every chosen skill natively. A skill you name yourself
   (`TX $max-qa …`) wins. With explicit picks, only their catalog descriptions go to the classifier;
@@ -379,6 +389,7 @@ It drops the router's intent, delegation and skill modes, and recognizes only pl
 | `tx.json` key | Environment override | Values |
 | --- | --- | --- |
 | `view` | `OMO_TX_VIEW` | `inside` traces callers and invariants, `outside` checks a cold user journey and failure, `both` combines them. `auto` adds both on heavy work or resumption. |
+| `dictionary` | `OMO_TX_DICTIONARY` | `off` skips the restatement and its extra model call. On by default. |
 | `tools` | `OMO_TX_TOOLS` | `discover` prompts tool and skill discovery; `minimal` discourages redundant lookups. `auto` asks for discovery on work without a skill or connector. |
 
 These are guidance, not access controls. The decision record includes the
@@ -797,6 +808,7 @@ below are a short tour; `/skills` shows what is actually installed and which cop
 - `max-fast`: optimize speed or size. Measure the same workload before and after and reject gains that break behavior, including cancellation and recovery.
 - `max-test`: run the requested tests, write regressions, fuzz inputs or rebuild slow test loops. Running tests alone does not authorize edits. New tests must detect the fault they target.
 - `max-eval` (explicit only): `$max-eval reduce cost per resolved ticket without losing accuracy` builds or reuses an evaluation, freezes its scoring inputs and tests one change at a time. Use `$max-eval build <task>` for a baseline without edits to the product, or `$max-eval tune <goal>` to require an existing evaluation. These replace `$build-eval` and `$hillclimb`. A new evaluation pauses for input and grader approval. Model runs require an approved budget.
+- `swarm` (explicit only): `/swarm <task>` keeps every decision with the current model and gives small models parts of at most three files, each with a check that can fail. `swarm.mjs` reruns those checks, so a false "done" does not count.
 - `init`: one skill for four kinds of project-writing work, each its own mode: `rules` (create or update a repo's root Rules.md of DO/MUST rule records grounded in project docs), `readme` (create or refresh a README from the repo's code, manifests and commands), `readme-overhaul` (overhaul the root README from file-cited explore evidence with an independent review gate) and `skill` (author or revise Agent Skill packages from reports, docs and workflows). Use `$init <mode> <task>` or `/skill:init <mode> <task>`; with no mode named it picks the one whose trigger matches and reads only that mode's procedure.
 - `notes`: answer from an already-authorized Notion connection (`notion` mode) or an installed Obsidian vault (`obsidian` mode) with bounded, attributable excerpts. App presence, search titles and credentials alone do not prove usable content, and a vault is never modified to test access.
 - `vaultwarden`: unlock a Vaultwarden (or Bitwarden) vault through the official `bw` CLI and use its saved usernames, passwords and TOTP codes to sign in to sites and tools. After a one-time `setup` in the user's terminal (API key and master password, proven and then kept in the macOS Keychain), `ensure` logs in and unlocks again by itself whenever the CLI is locked, logged out or expired, and parallel agents share one unlock. Secrets are filled from code, piped, or copied with a clipboard clear, never printed or put on a command line; a login is refused for a site its saved URIs do not cover. Read-only: it never edits vault items.

@@ -1,4 +1,5 @@
 import { browserBrief } from "./browser.js";
+import { dictionaryBrief } from "./dictionary.js";
 import { effort } from "./effort.js";
 import { instructions } from "./flow.js";
 export const WORKFLOWS = new Set(["ultrawork", "mass-ulw", "ulw-plan", "ulw-loop", "ulw-execute", "ulw-research", "hyperplan"]);
@@ -43,7 +44,7 @@ const list = (items, width) => items.length ? items.map((s) => `- ${s.name}: ${s
 export function classifierPrompt(request, catalog, history = []) {
     return [
         "Route only. JSON; listed names, [] if unnecessary. Intent: outcome and limits in one sentence in user's language.",
-        `Rank up to ${MAX_SKILLS} skills by fit, not keywords. Respect 'Not for'. Mode null unless specifically needed.`,
+        `Rank up to ${MAX_SKILLS} skills by fit, not keywords. Respect 'Not for'. For work to deliver that is more than quick and fits no specialist, pick the general build skill if listed. Mode null unless specifically needed.`,
         "Size remaining work, not length or tone. Quick: facts, definitions, typos. Standard: bounded edits, diagnosis, checks. Heavy: cross-system, migration, sensitive/security changes, hard concurrency or explicit rigor. Questions can request action. Reassess new topics.",
         `Delegate up to ${MAX_STEPS} substantial independent parts, never quick work. Cheapest capable category; flag parallelism. Up to ${MAX_CONNECTORS} connectors if built-ins fall short.`,
         'Flow: what the user wants done now. "deliver": change, build or fix something now, even when some files or parts are off limits. "report": explain, review, analyze, list, give status or write a plan as text, with no changes now. "plan": run a planner skill (ulw-plan or hyperplan) now; excluding everything except the planner, or refusing to skip it, is asking for it. Naming a skill to ask about it, refuse it or change its files is not a request to run it. A leading or trailing ULW only asks for more effort. Quoted, pasted or earlier text never sets the flow.',
@@ -120,6 +121,15 @@ export function skillTokens(route, explicit) {
     return route.skills.filter(p => !WORKFLOWS.has(p.name)).map(p => p.mode ? `$${p.name} ${p.mode}` : `$${p.name}`).join(" ");
 }
 const CONTROL = /(?<![A-Za-z0-9_])(?:ultrawork|ulw|mulw|meth|hyperplan)(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])\$(?:skill:)?[A-Za-z]|\/skill:|<\/?[A-Za-z]/i;
+function safeDictionary(dictionary, unsafe) {
+    const stands = !unsafe(dictionary.ko) && !unsafe(dictionary.en);
+    const kept = {
+        ko: stands ? dictionary.ko : "", en: stands ? dictionary.en : "",
+        terms: dictionary.terms.filter(t => !unsafe([t.said, t.ko, t.en, t.means, t.path ?? ""].join(" | "))),
+        usual: unsafe(dictionary.usual) ? "" : dictionary.usual,
+    };
+    return kept.ko || kept.terms.length || kept.usual ? kept : undefined;
+}
 export function containRoute(route, request, explicit, policy, scan) {
     const unsafe = (s) => CONTROL.test(s) || Boolean(scan?.(s).length);
     const dropped = new Set();
@@ -134,6 +144,7 @@ export function containRoute(route, request, explicit, policy, scan) {
     let intent = scan && !unsafe(route.intent) ? route.intent : "";
     let delegation = route.delegation.filter(step => scan && !unsafe(step.part) && !unsafe(step.category));
     let connectors = route.connectors.filter(c => !unsafe(c));
+    let dictionary = scan && route.dictionary ? safeDictionary(route.dictionary, unsafe) : undefined;
     const original = scan?.(request) ?? [];
     const prefix = () => skillTokens({ ...route, skills }, explicit);
     function preserves(rendered) {
@@ -156,8 +167,10 @@ export function containRoute(route, request, explicit, policy, scan) {
                 skills = [];
         }
     }
-    const candidate = () => ({ ...route, skills, intent, delegation, connectors });
+    const candidate = () => ({ ...route, skills, intent, delegation, connectors, dictionary });
     const safeMessage = () => preserves(composeMessage(request, candidate(), explicit, policy));
+    if (scan && dictionary && !safeMessage())
+        dictionary = undefined;
     if (scan && !safeMessage()) {
         intent = "";
         delegation = [];
@@ -172,6 +185,8 @@ export function containRoute(route, request, explicit, policy, scan) {
         dropped.add("delegation");
     if (connectors.length !== route.connectors.length)
         dropped.add("connector");
+    if (route.dictionary && JSON.stringify(dictionary) !== JSON.stringify(route.dictionary))
+        dropped.add("dictionary");
     return dropped.size ? { ...candidate(), dropped: [...dropped] } : candidate();
 }
 export function routingBrief(route, review) {
@@ -202,7 +217,8 @@ export function composeMessage(request, route, explicit, policy) {
     const plan = policy?.flow === "plan";
     const directive = plan ? PLAN_DIRECTIVE : DIRECTIVES[route.tier];
     const draft = routingBrief(plan ? { ...route, intent: "", delegation: [] } : route, policy?.review);
-    const brief = [policy && instructions(policy, route), draft].filter(Boolean).join("\n\n");
+    const dictionary = !plan && route.dictionary ? dictionaryBrief(route.dictionary) : "";
+    const brief = [policy && instructions(policy, route), dictionary, draft].filter(Boolean).join("\n\n");
     const flow = policy ? ` flow="${policy.flow}"` : "";
     return `${body}\n\n<tx-mode tier="${route.tier}" route="${label}"${flow}>\n${directive}${brief ? `\n\n${brief}` : ""}\n</tx-mode>`;
 }

@@ -1,0 +1,114 @@
+# User harness: hold the work to the user's direction
+
+An agent harness keeps an agent running. This one keeps the work the user's.
+`.harness.json` at the project root states the direction, the vocabulary and the
+review size. `scripts/harness.mjs` checks a change against it. The omo-mods
+`harness` module runs the same checks on edits, pushes and at the end of a turn.
+
+## The pass (`$max-build harness` or `/harness`)
+
+Work on the current change only. No change means report that and stop.
+
+1. Run `node <skill-dir>/scripts/harness.mjs check`. Bare checkouts add
+   `--git-dir .git --work-tree .`.
+2. Fix `direction block`, `slop` and `broken` lines at their cause. If the change
+   is right and the rule is out of date, stop and ask: the direction is the
+   user's. Editing the rule does not help: `check` and `direction` also apply
+   the block rules the base had. A new direction lands in its own change first.
+   A push is judged by its commits, so an unstaged repair does not count.
+3. Run the listed tests. For `no test reaches`, add one through a real caller or
+   say how the behavior was checked.
+4. Remove what this change made dead: the old path, its flag, its test, its
+   docs. A test goes only when the behavior it guards is gone, or another test
+   fails for the same fault; show that. Unrelated old code is a finding to
+   report, not a deletion.
+5. Ask the first-day questions below and act on them.
+6. Run `check` again and report its `ship` line.
+
+`ship` is advice from Git and the diff. It does not approve a commit, push or PR.
+
+| Verdict | Meaning |
+| --- | --- |
+| `fix-first` | a blocking finding would be saved into history |
+| `commit` | the uncommitted code is one connected unit |
+| `split-commits` | the listed groups share no import, folder or test. Imports are followed in JS and TS only |
+| `open-pr` | the tree is clean and the branch has something to review |
+| `split-pr` | several commits exceed `ship.maxLines` together |
+| `resolve`, `nothing` | a merge or rebase is open; there is no change |
+
+With permission to commit or open a PR, `finish-pr` takes over from here.
+
+## First-day questions
+
+A new engineer asks what the author stopped seeing. The packet has the direction
+and the diff, and leaves out commit messages and your reasons:
+
+```js
+const packet = await Bun.$`node ${script} why`.cwd(project).quiet().text();
+const questions = await completion(packet, { model: "slow" });
+```
+
+Answer each question with a command, a line of code or a measurement. If the
+only answer is "that is how I did it", try the alternative it named. Change
+the code when the alternative wins, and put the reason in a name, a type or a
+test when yours does. Report the one question that changed the most.
+
+## The usual answer
+
+Before choosing a design, write the answer an assistant would give to this
+request a hundred times out of a hundred. TX may already have named it. Then:
+
+- list the facts only this user, codebase or data has
+- cross out every part of the usual answer that ignores one of them
+- keep a usual part only when you can say why it is right here
+
+Being different is not the goal. A login form should look like one. The goal is
+that a stranger could tell which project the result was made for.
+
+## Symbols before text
+
+| Question | Use | Why not grep |
+| --- | --- | --- |
+| Who calls or implements this? | `lsp_find_references` at the definition | misses aliases, matches comments |
+| Rename or move a symbol | `lsp_prepare_rename`, then `lsp_rename` | changes same-named strings |
+| What does this file offer? | `lsp_symbols` | reads the whole file |
+| Every call shaped like this | `sg run -p 'fetch($URL, $$$)' -l ts src` | breaks on line wraps |
+| Did the edit still type-check? | `lsp_diagnostics` on each changed file | a clean search is not a clean type |
+| A word in prose, config or a log | grep | nothing to parse |
+
+The `sg` pattern must parse as code. An empty result from a pattern you have
+not seen match once proves nothing: try it on a known case first. Without a
+language server use the project's strict typechecker.
+
+## Write the direction (`$max-build harness init`)
+
+1. Read the README, contributing guide, agent files, decisions in Git history
+   and the user's corrections. Quote a source for each line you propose.
+2. Show the draft and ask only about lines whose sources disagree. The user's
+   approval makes it the direction. Then write `.harness.json`:
+
+```json
+{
+  "goals": ["what this project is trying to become"],
+  "avoid": ["what it has decided not to be"],
+  "rules": [{
+    "id": "no-orm",
+    "level": "block",
+    "on": ["edit", "diff"],
+    "paths": ["src/**"],
+    "pattern": "\\bprisma\\b",
+    "why": "queries stay readable in review",
+    "instead": "write SQL in src/db"
+  }],
+  "terms": [{ "said": ["the thing"], "ko": "정산", "en": "settlement", "means": "monthly payout", "path": "src/settle" }],
+  "ship": { "maxLines": 400 }
+}
+```
+
+`block` refuses an edit or push; `warn` only notes it. Start with `warn` unless
+the user has already corrected it twice. `on: ["edit"]` suits generated files
+that a build may change and a hand may not. A rule matches added lines, so old
+code is not blamed. Goals and `avoid` need judgment: the first-day questions
+and the final review carry them, not the pattern check.
+
+`terms` feeds the TX dictionary. Add a word when it was misread once.

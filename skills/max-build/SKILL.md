@@ -2,7 +2,7 @@
 name: max-build
 description: "Build and verify a finished deliverable end to end; modes prompt and master. Use for feature or product work. Not for QA alone (max-qa)."
 metadata:
-  version: "2.11.0"
+  version: "2.12.0"
   status: "unbenchmarked"
 ---
 
@@ -23,6 +23,7 @@ owns its verification even when several Max skills contribute.
 | --- | --- |
 | `prompt [preview] <task>` | Follow [prompt-builder.md](references/prompt-builder.md) only. Source: prompt-builder-sources.md. |
 | `master [FOCUS]` | Rework the project from past requests using [master-prompt.md](references/master-prompt.md) only. It uses master-prompt-article.md and master-prompt-sources.md. |
+| `harness [init]` | Run the pass, or draft `.harness.json`, from [harness.md](references/harness.md) only. |
 | `preview` or `--preview` | Compose the remaining task, print one fenced `text` block and stop. |
 | Other | Compose the entire task, say it runs now, print it and execute in this turn. |
 
@@ -87,6 +88,8 @@ files. Revisit the choice when evidence changes it.
 | UI layout and interaction; TUI, debugging, refactoring, data, Git or loops | ui-probe.md; embedded-playbooks.md |
 | Parser, codec, validator, protocol or state machine | oracles.md |
 | CLI, API, release, config, docs or asynchronous result | qa-gates.md |
+| Accounts, others' data, money or a public service | production.md |
+| `.harness.json`, commit or PR timing, symbol search, an answer any AI would give | harness.md |
 | Tests, CI or agent evaluation; measured optimization | qa-testing-ci.md; karpathy.md |
 | Research, blocked sites or browser work | research-browsing.md |
 | Other domains, desktop apps or unclear tools | situations.md, domains.md, omo-features.md |
@@ -140,7 +143,8 @@ Preserve others' edits and identify concurrent changes under Open.
 Follow one real input through the entry point, caller, state owner and
 consumer. Find where it first differs from the contract. Check the tests,
 history and a working sibling before copying a local pattern. A workaround
-nearby may be the defect. Use symbol lookups or `ast-grep` for indirect callers.
+nearby may be the defect. Find callers with `lsp_find_references` and call
+shapes with `sg`; use grep for prose and config.
 For non-code work trace the original source to the delivered artifact.
 
 ## Phase 3: Choose where the rule belongs
@@ -161,6 +165,7 @@ meet the requirement. Before optimizing, measure the suspected bottleneck.
 | A valid choice depends on context | Keep the choice local. Let a name, type or test state it. Comment only a constraint we cannot change: license, public API doc, issue or RFC link, vendor or platform behavior. |
 | A mistake the user or a review corrected twice | Encode it highest first: architecture, type, a lint whose message names the fix, test. Without a linter for it, add a rule (`id`, `pattern`, `paths`, `fix`) to `.slop.json` at the project root; `slop.mjs` and the omo-mods slop gate enforce it. Rules or skill text come last, for judgment only. Block new cases before cleaning old ones. |
 
+Name the usual AI answer and the project fact that beats it, or why it fits.
 Name the main bottleneck, likeliest failure and simpler alternative. Keep
 the direct solution if an abstraction removes no invalid state or duplicate
 decision. Don't widen the task into a redesign. Delegate only independent
@@ -180,7 +185,8 @@ work to the cheapest capable category; escalate one tier on evidence.
    time. Require one exact match per change. Record the assertion that caught
    it, restore and compare bytes. For survivors add a detecting test or show
    why the change is equivalent. A timeout or broken setup proves nothing.
-5. Run the project's linters and `node <skill-dir>/scripts/slop.mjs check`
+5. Run the project's linters, `node <skill-dir>/scripts/harness.mjs check`
+   (direction, tests to run, stale parts, commit or PR) and `slop.mjs check`
    (`--base <ref>` after committing; bare checkout: `--git-dir .git --work-tree .`).
    It fails added narrating or workaround comments, lint and type
    suppressions, skipped or focused tests, empty catch handlers and TODO
@@ -223,10 +229,13 @@ and rerun the checks whose inputs changed.
    the implementation, then rerun `slop.mjs check`.
 2. Draft the report from observed results. Support exact numbers and cases
    with a retained test or project artifact, not a scratch file. Narrow
-   “every” to the cases checked. Label unrun checks UNKNOWN.
+   “every” to the cases checked. Run every check this session can run, even
+   a slow one. UNKNOWN needs a named blocker: access, approval, spend or a
+   machine you cannot reach. “Not checked yet” is work, not a report line.
 3. At every size report a falsifying input or mutation, a context-free
    read, a check of adjacent callers and
-   docs, and a simpler alternative. Request the cold and hostile reads
+   docs, and a simpler alternative. Answer the `harness.mjs why` questions
+   at M/L with evidence or a change. Request the cold and hostile reads
    independently in parallel. Never send sensitive material to an unapproved
    reviewer. An unavailable review is a gap, not approval.
 
