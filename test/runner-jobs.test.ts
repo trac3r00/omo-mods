@@ -241,7 +241,7 @@ test("without a Herdr window a job runs in one busy hc terminal and still collec
 	expect(call.slice(0, at)).toEqual(expect.arrayContaining(["--no-parent", "app=omo-runner", "runner=fixture", "repo=source repo", `job=${job.jobId}`]));
 	const ran = await f.exec([...call.slice(at + 1)]);
 	expect(ran.code, ran.stderr + ran.stdout).toBe(0);
-	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo-runner:msg=fixture - source repo (${job.jobId.slice(0, 8)})\u0007`);
+	expect(ran.stdout).toStartWith(`\u001b]7501;state=working:app=omo-runner:msg=${Buffer.from(`fixture: source repo (${job.jobId.slice(0, 8)})`).toString("base64")}\u0007`);
 	expect(existsSync(job.remoteDir)).toBe(false);
 	expect(existsSync(join(f.dataDir, "runner/jobs", job.jobId, "result", "changes.patch"))).toBe(true);
 	expect(readSpaces(spacesPath(f.dataDir)).at(-1)).toMatchObject({ paneId: "t9", jobId: job.jobId });

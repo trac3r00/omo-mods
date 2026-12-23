@@ -235,14 +235,14 @@ export function parseCoreTerminal(value) {
 }
 /**
  * One OSC 7501 status record, the way herdr-core reads a program's status: `ESC ] 7501 ; key=value:key=value BEL`.
- * Values may not carry `:` (the field separator) or control characters, so a message is flattened to one safe line.
+ * Values may not carry `:` (the field separator) or control characters. herdr-core reads `msg` as base64 and drops the
+ * whole record when plain text there does not decode, so the message goes as one flattened, encoded line.
  */
 export function osc7501(status) {
     const clean = (text) => [
         ...text
             .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
             .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-            .replace(/:/g, " -")
             .replace(/\s+/g, " ")
             .trim(),
     ]
@@ -251,14 +251,14 @@ export function osc7501(status) {
         .trim();
     const fields = [`state=${status.state}`];
     if (status.app)
-        fields.push(`app=${clean(status.app)}`);
+        fields.push(`app=${clean(status.app).replace(/:/g, " -")}`);
     if (status.kind && status.state === "blocked")
         fields.push(`kind=${status.kind}`);
     if (typeof status.progress === "number" && Number.isFinite(status.progress))
         fields.push(`progress=${Math.max(0, Math.min(100, Math.round(status.progress)))}`);
     const msg = status.msg ? clean(status.msg) : "";
     if (msg)
-        fields.push(`msg=${msg}`);
+        fields.push(`msg=${Buffer.from(msg).toString("base64")}`);
     return `\u001b]7501;${fields.join(":")}\u0007`;
 }
 function ok(result) {

@@ -14,6 +14,8 @@ import { chooseDirection, Herdr, shellLine, socketCall, splitRatio } from "../sr
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
+const said = (wire = "") => Buffer.from(/msg=([^:\u0007]*)/.exec(wire)?.[1] ?? "", "base64").toString();
+
 test("host detection excludes RPC sessions and gives legacy panes precedence", () => {
 	const argv = ["bun", "extension.ts"];
 	for (const [env, host] of [
@@ -175,7 +177,7 @@ test("a host dialog blocker left open by a replaced dialog clears on typed input
 		omo.emit("herdr:blocked", { active: true, id: "question-1", label: "Scope - which?", kind: "question" });
 		await omo.fire("input", { type: "input", source: "interactive", text: "go" });
 		expect(writes.at(-1)).toContain("state=blocked");
-		expect(writes.at(-1)).toContain("Scope - which?");
+		expect(said(writes.at(-1))).toContain("Scope - which?");
 		omo.emit("herdr:blocked", { active: false, id: "question-1" });
 		expect(writes.at(-1)).toContain("state=idle");
 		omo.emit("herdr:blocked", { active: true, id: "dialog-2", label: "Confirm" });
@@ -197,7 +199,7 @@ test("a goal waiting on its continuation timer reports working, and idle once th
 		expect(writes.at(-1)).toContain("state=idle");
 		omo.emit("goal_continuation_timer_state", { armed: true, kind: "monitor", dueAtMs: 1 });
 		expect(writes.at(-1)).toContain("state=working");
-		expect(writes.at(-1)).toContain("keeping cache warm");
+		expect(said(writes.at(-1))).toContain("keeping cache warm");
 		omo.emit("goal_continuation_timer_state", { armed: false, kind: "monitor" });
 		expect(writes.at(-1)).toContain("state=idle");
 	} finally {
@@ -219,7 +221,7 @@ test("the host's own program status cannot report idle over live background work
 		ui.setProgramStatus?.({ state: "idle" });
 		await omo.fire("agent_settled");
 		expect(writes.at(-1)).toContain("state=working");
-		expect(writes.at(-1)).toContain("1 background session");
+		expect(said(writes.at(-1))).toContain("1 background session");
 		expect(writes.filter(w => w.startsWith("host:"))).toEqual([]);
 	} finally {
 		await omo.fire("session_shutdown", { reason: "quit" });

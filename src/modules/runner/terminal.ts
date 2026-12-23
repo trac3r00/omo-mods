@@ -36,7 +36,7 @@ export function parseResult(text: string): Record<string, unknown> {
 /** Shell text that marks its terminal busy. The app is not `omo`: panels would take the terminal for a local OmO session. Escapes stay printable because Herdr types the command into a shell. */
 export function busyCommand(msg: string): string {
 	const record = osc7501({ state: "working", app: "omo-runner", msg });
-	return `printf %b ${quote(record.replaceAll("\\", "\\\\").replaceAll("\u001b", "\\0033").replaceAll("\u0007", "\\0007"))}`;
+	return `printf %b ${quote(record.replaceAll("\u001b", "\\0033").replaceAll("\u0007", "\\0007"))}`;
 }
 
 export async function openTerminal(spec: TerminalSpec, run?: HerdrRunner, headless: HeadlessCore = headlessCore): Promise<OpenedTerminal> {
