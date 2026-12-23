@@ -62,6 +62,11 @@ private npm registry; the public npm package stopped at 0.3.0.
   heavy, and a leading `ULW 쓰지 말고` or `ulw-execute` no longer does by itself.
   [Details and limits](README.md#tx-the-tx-keyword-a-smarter-ultrawork).
 
+### Removed
+
+- Two engine hotfixes no current OmO needs: `mcp-schema-cache`, which OmO has had since senpi 2026.12.12, and
+  `replay-history`, which only matched senpi 2026.12.14-5. On an older OmO, update it instead.
+
 ### Fixed
 
 - Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
