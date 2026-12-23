@@ -23,6 +23,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- Status messages now reach herdr-core in the encoding it reads. A one-word message used to hide an OmO session's busy or
+  blocked state in `hc`, Herdr.app and Doriterm, and other messages never appeared.
+- `omo-mods runner run` and `resume` use herdr-core whenever `hc` is installed, so jobs also start with no Herdr.app window
+  open and show in Doriterm as busy. `hc ls --label runner=NAME` lists one runner's terminals. Finish runner work still
+  open in terminal herdr before updating: with `hc` installed, omo-mods no longer looks for it there.
 - Usage scans no longer slow down on long session logs that mention `usage` outside assistant replies, and the
   dashboard clips plain ASCII lines faster under Node. Output and saved usage state are unchanged.
 - TX now asks its existing router whether to make changes, report findings or run a planner. Mentioning

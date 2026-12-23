@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { inHerdrCore } from "../../shared/herdr-core.ts";
 import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { configPath, DEFAULT_CONFIG, findRunner, type Provider, readRunnerConfig, remoteOmo, type RunnerConfig, type RunnerEntry, userHome, writeRunnerConfig } from "./config.ts";
 import { writeStatusCache } from "./handoffs.ts";
@@ -109,8 +108,8 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 				const runner = await choose(config, flag(rest, "--to"), exec);
 				const name = flag(rest, "--name");
 				const result = await runOnRunner({ repo, prompt, runner, ...(name ? { name } : {}), exec, log: out, spaces: spacesPath(dataDir) });
-				out(`started on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
-				out(`watch: ${inHerdrCore() ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   automatic collection; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
+				out(`started on ${runner.name} in ${result.core ? "hc terminal" : "Herdr pane"} ${result.paneId} (space "${result.label}")`);
+				out(`watch: ${result.core ? `hc read ${result.paneId}` : `herdr pane read ${result.paneId}`} | tail -20   automatic collection; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
 				return 0;
 			}
 			case "resume": {
@@ -121,7 +120,7 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 				}
 				const runner = await choose(config, flag(rest, "--to"), exec);
 				const result = await resumeOnRunner({ repo, sessionFile, runner, exec, log: out, spaces: spacesPath(dataDir) });
-				out(`resumed on ${runner.name} in Herdr pane ${result.paneId} (space "${result.label}")`);
+				out(`resumed on ${runner.name} in ${result.core ? "hc terminal" : "Herdr pane"} ${result.paneId} (space "${result.label}")`);
 				out(`automatic collection on exit; recovery: omo-mods runner pull ${quote(result.cwd)} --to ${runner.name} --job ${result.jobId}`);
 				return 0;
 			}
@@ -164,7 +163,7 @@ export async function runnerCommand(argv: string[], deps: CliDeps = {}): Promise
 					jump: async (row: SwitchRow) => {
 						if (!row.session) return "nothing selected";
 						const result = await jumpToSession({ runner: row.runner, session: row.session, localCwd: userHome(), spaces: spacesPath(dataDir) });
-						return result.action === "focused" ? `focused pane ${result.paneId}` : `opened pane ${result.paneId} with omo --session ${row.session.id.slice(0, 8)}`;
+						return result.action === "focused" ? `focused pane ${result.paneId}` : `opened pane ${result.paneId} with omo --session ${row.session.id.slice(0, 8)}${result.attach ? `; show it with: ${result.attach}` : ""}`;
 					},
 				});
 				if (!deps.watch) throw new Error("switch needs a terminal pane (run inside Herdr: omo-mods runner switch)");

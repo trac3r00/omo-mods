@@ -68,9 +68,11 @@ test("herdr-core gets the blocker kind its event named, and a guess only when it
 
 test("status records drop invisible formatting and never cut a surrogate pair", () => {
 	const wire = osc7501({ state: "working", msg: "a\u200bb\u202ec\u2066d\ufeffe\u00adf" });
-	expect(wire).toContain("msg=abcdef");
+	const text = (record: string) => Buffer.from(record.slice(record.indexOf("msg=") + 4, -1), "base64").toString();
+	expect(text(wire)).toBe("abcdef");
+	expect(text(osc7501({ state: "working", msg: "fix-login: 한글" }))).toBe("fix-login: 한글");
 	const long = osc7501({ state: "working", msg: `${"x".repeat(199)}😀tail` });
-	const msg = long.slice(long.indexOf("msg=") + 4, -1);
+	const msg = text(long);
 	expect(msg).toBe(`${"x".repeat(199)}😀`);
 	expect(msg).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
 });

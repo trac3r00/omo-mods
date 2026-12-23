@@ -221,6 +221,14 @@ test.each(["", "bob-mini"])("tabs reveal a matching runner once, reading only th
 	expect(h.effects).toEqual(["omo", "layout.show"]);
 });
 
+test("a runner started without a window is revealed in whichever space shows it", async () => {
+	const h = host();
+	h.files.set(`${root}/runner/spaces.json`, JSON.stringify([{ ...mapping, workspaceId: "" }]));
+	const view = await h.start("tabs", "Tabs");
+	for (let i = 0; i < 3; i++) { view.render(h.cx); await flush(); }
+	expect(h.effects).toEqual(["omo", "layout.show"]);
+});
+
 test("unrelated, obsolete and incomplete SSH mappings never reveal; a late launch can still match", async () => {
 	for (const mismatch of [{ workspaceId: "old" }, { paneId: "t8" }, { handoffId: "" }, { openedAt: 1 }, { runner: "" }]) {
 		const h = host();

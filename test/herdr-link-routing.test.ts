@@ -94,6 +94,15 @@ test("local loopback stays local and remote panel requests preserve the clicked 
 	expect(f.panelOpens[0]).toMatchObject({ path: "/tmp/report #1.ts", line: 12, column: 4, machine: "mini" });
 });
 
+test("links in a runner terminal started without a window still route to that runner", async () => {
+	const f = fixture(false, true);
+	const read = f.host.readTextFile;
+	f.host.readTextFile = async path => path.endsWith("spaces.json")
+		? JSON.stringify([{ paneId: "t1", workspaceId: "", handoffId: "a", runner: "worker", remoteDir: "/job", openedAt: Date.now() }]) : read(path);
+	expect(await f.url("http://localhost:3111/")).toBe("handled");
+	expect(f.request()).toMatchObject({ machine: "mini", runner: "worker" });
+});
+
 test("stale runner records and missing remote cwd cannot use the outer host", async () => {
 	const ssh = fixture(false, true);
 	ssh.host.readTextFile = async () => JSON.stringify([{ workspaceId: "stale", paneId: "t1", runner: "worker", handoffId: "ok", openedAt: Date.now() }]);

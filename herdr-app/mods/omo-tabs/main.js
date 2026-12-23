@@ -161,7 +161,7 @@ export default class Tabs extends View {
       if (!current()) return;
       const row = Array.isArray(records) && records.slice().reverse().find(r => r?.paneId === terminal || r?.paneId === address);
       const age = Date.now() - row?.openedAt;
-      if (row && (row.workspaceId === workspace || row.workspaceId === space.id) &&
+      if (row && (row.workspaceId === "" || row.workspaceId === workspace || row.workspaceId === space.id) &&
           typeof row.runner === "string" && row.runner.trim() && typeof row.handoffId === "string" && /^[\w-]+$/.test(row.handoffId) &&
           typeof row.openedAt === "number" && age >= -60_000 && age < 24 * 3600_000) {
         probe.ready = true;

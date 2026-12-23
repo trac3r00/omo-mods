@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { type HerdrRunner, defaultRunner } from "../../shared/herdr.ts";
+import type { HerdrRunner } from "../../shared/herdr.ts";
 import { runnerCommand } from "../runner/cli.ts";
 import { configPath, readRunnerConfig, remoteSrcDir } from "../runner/config.ts";
 import { readStatusCache, writeStatusCache } from "../runner/handoffs.ts";
 import { jobDirectory, readJob } from "../runner/jobs.ts";
 import { jumpToSession, listPanes, openSpace, readSpaces, runOnRunner, sendPrompt, spaceForSession, spacesPath } from "../runner/launch.ts";
 import { expandSessionPath, probeRunner, type Exec } from "../runner/remote.ts";
+import { runnerHerdr } from "../runner/terminal.ts";
 
 export type RunnerRequest =
 	| { action: "runner"; op: "open" | "stop" | "pull" | "resume" | "retry" | "log"; runnerId: string }
@@ -108,14 +109,14 @@ export async function applyRunnerRequest(request: RunnerRequest, deps: RunnerReq
 		if (request.op === "log") return;
 	}
 	if (!status.up) throw new Error("Runner host is unreachable");
-	const run = deps.run ?? defaultRunner;
+	const run = deps.run ?? runnerHerdr;
 	switch (request.op) {
 		case "open":
 		case "resume":
 		case "retry":
 			if (request.op === "resume" && session.live) throw new Error("Runner session is already running; use open");
 			if (request.op === "retry" && session.live) throw new Error("Runner session is still running; retry after it exits");
-			await jumpToSession({ runner, session, localCwd: deps.cwd, run, spaces: spacesPath(deps.dataDir), ...(request.op === "retry" ? { restart: true } : {}) });
+			await jumpToSession({ runner, session, localCwd: deps.cwd, run: deps.run, spaces: spacesPath(deps.dataDir), ...(request.op === "retry" ? { restart: true } : {}) });
 			return;
 		case "message": {
 			if (!session.live) throw new Error("Runner session is not running");

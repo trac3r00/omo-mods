@@ -19,7 +19,7 @@ async function origin(source) {
   const load = async (/** @type {string} */ file) => JSON.parse(await herdr.readTextFile(`${root}/${file}`, { on: machine }) || "null");
   const rows = await load("runner/spaces.json");
   const row = Array.isArray(rows) && rows.reverse().find(r => r?.paneId === address || r?.paneId === parts.at(-1));
-  const workspace = row && (row.workspaceId === source.space || (machine && `${machine}/${row.workspaceId}` === source.space));
+  const workspace = row && (row.workspaceId === "" || row.workspaceId === source.space || (machine && `${machine}/${row.workspaceId}` === source.space));
   if (!workspace || !source.space || !/^[\w-]+$/.test(row.handoffId ?? "") || !Number.isFinite(row.openedAt) ||
       Math.abs(Date.now() - row.openedAt) > 86400000) {
     throw new Error("Cannot verify this SSH terminal’s origin. Connect the machine directly in Herdr and retry.");
