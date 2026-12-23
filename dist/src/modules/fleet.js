@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { commandOnPath, extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
 import { hcMachines, runOmoMods, runProcess, shortHost } from "../shared/process.js";
 import { HOTFIXES, hotfixStatus } from "./repair/hotfix.js";
@@ -57,16 +57,19 @@ export function otherHerdrReporters(agentDir) {
         }
     }).sort();
 }
+function packageEngine(omo) {
+    try {
+        return locateRepairEngine(omo);
+    }
+    catch {
+        return null;
+    }
+}
 export async function collectHostFacts(run = runProcess, agentDir = resolveAgentDir(), root = extensionPackageRoot()) {
-    let engineRoot = null;
-    const standalone = installedStandaloneOmo();
-    if (!standalone)
-        try {
-            engineRoot = locateRepairEngine();
-        }
-        catch {
-            engineRoot = null;
-        }
+    const [login, interactive] = await Promise.all([resolveOmo(run, ["-lc"]), resolveOmo(run, ["-lic"])]);
+    const usersShell = login.path ? { ...process.env, PATH: dirname(login.path) } : process.env;
+    const standalone = installedStandaloneOmo(usersShell);
+    const engineRoot = standalone ? null : (login.path && packageEngine(login.path)) || packageEngine();
     const engineVersion = standalone ? await standaloneEngineVersion(standalone) ?? null : (() => {
         if (!engineRoot)
             return null;
@@ -77,9 +80,7 @@ export async function collectHostFacts(run = runProcess, agentDir = resolveAgent
             return null;
         }
     })();
-    const [login, interactive, branch, commit, porcelain, mainCommit, cli] = await Promise.all([
-        resolveOmo(run, ["-lc"]),
-        resolveOmo(run, ["-lic"]),
+    const [branch, commit, porcelain, mainCommit, cli] = await Promise.all([
         git(run, root, ["rev-parse", "--abbrev-ref", "HEAD"]),
         git(run, root, ["rev-parse", "--short", "HEAD"]),
         git(run, root, ["status", "--porcelain"]),
@@ -110,7 +111,7 @@ export function compareFleet(rows) {
     for (const { machine, facts } of hosts) {
         const add = (issue, fix) => { findings.push({ machine, issue, fix }); };
         if (engine && facts.engine.version && compareVersions(facts.engine.version, engine) < 0)
-            add(`OmO engine ${facts.engine.version} is older than ${engine} elsewhere`, "omo-mods upgrade latest");
+            add(`OmO engine ${facts.engine.version} is older than ${engine} elsewhere`, /[\\/]binary-runtime[\\/]/.test(facts.engine.root ?? "") ? "omo update" : "omo-mods upgrade latest");
         const { login, interactive } = facts.omo;
         if (!login.path)
             add("`omo` is not found in a non-interactive login shell (hc exec, scripts, Herdr launches)", "link ~/.local/bin/omo to the bun omo, or put it on the login PATH");
