@@ -53,7 +53,7 @@ export class PresenceBoard {
 	}
 }
 
-export type InboxCommand = { kind: "prompt"; text: string; at: number } | { kind: "abort"; at: number };
+export type InboxCommand = { sessionId: string; at: number } & ({ kind: "prompt"; text: string } | { kind: "abort" });
 
 /** One append-only file per owning process; the owner takes the whole file by renaming it, so a command is delivered once. */
 export class Inbox {

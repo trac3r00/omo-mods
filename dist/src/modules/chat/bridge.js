@@ -89,7 +89,6 @@ export class ChatBridge {
         if (Array.isArray(answer.capabilities) && !answer.capabilities.includes("multi_session"))
             throw new Error("the OmO host does not support multiple sessions");
         this.socket = answer.socket;
-        this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
         return this.socket;
     }
     async controlClient() {
@@ -178,23 +177,28 @@ export class ChatBridge {
             throw new Error("choose a session or a folder");
         if (cwd && !path && !(existsSync(cwd) && statSync(cwd).isDirectory()))
             throw new Error(`not a folder: ${cwd}`);
+        this.gc ??= safeInterval("chat.collect", () => this.collect(), 60_000);
         const owner = path ? this.board.owner(path, undefined, Date.now()) : undefined;
         if (owner && path)
-            return this.openTerminal(path, owner.pid, owner.cwd, owner.name, owner.busy);
+            return this.openTerminal(path, owner);
         return this.openHost(path, cwd);
     }
-    async openTerminal(file, pid, cwd, name, busy) {
-        const existing = [...this.chats.values()].find((c) => c.kind === "terminal" && c.file === file);
+    async openTerminal(file, { pid, sessionId, cwd, name, busy }) {
+        const existing = [...this.chats.values()].find((c) => c.kind === "terminal" && c.file === file && c.pid === pid && c.sessionId === sessionId);
         const { messages, offset } = readTranscript(file);
         const id = existing?.id ?? `t-${Math.random().toString(36).slice(2, 10)}`;
+        if (existing)
+            existing.lastUsed = Date.now();
         if (!existing) {
             const chat = {
                 id,
                 kind: "terminal",
                 pid,
+                sessionId,
                 file,
                 offset,
                 listeners: new Set(),
+                sends: new Map(),
                 lastUsed: Date.now(),
                 busy,
                 partial: "",
@@ -210,6 +214,15 @@ export class ChatBridge {
         }
         return { chat: id, kind: "terminal", title: name || "terminal session", cwd, path: file, busy, ...lastPage(messages), palette: [], models: [], dialogs: [] };
     }
+    terminalOwner(chat) {
+        const owner = this.board.owner(chat.file, undefined, Date.now());
+        return owner?.pid === chat.pid && owner.sessionId && owner.sessionId === chat.sessionId ? owner : undefined;
+    }
+    enqueue(chat, command) {
+        if (!this.terminalOwner(chat))
+            throw new Error("The terminal session changed or ended. Open it again from the list.");
+        this.inbox.push(chat.pid, { ...command, sessionId: chat.sessionId, at: Date.now() });
+    }
     pollTerminal(chat) {
         if (chat.listeners.size === 0)
             return;
@@ -217,7 +230,7 @@ export class ChatBridge {
         chat.offset = offset;
         for (const message of messages)
             this.emit(chat, { type: "message", message });
-        const owner = this.board.owner(chat.file, undefined, Date.now());
+        const owner = this.terminalOwner(chat);
         const busy = owner?.busy ?? false;
         if (busy !== chat.busy)
             this.emit(chat, { type: busy ? "busy" : "idle" });
@@ -235,6 +248,7 @@ export class ChatBridge {
                 kind: "host",
                 client,
                 listeners: new Set(),
+                sends: new Map(),
                 lastUsed: Date.now(),
                 busy: false,
                 partial: "",
@@ -279,6 +293,23 @@ export class ChatBridge {
     }
     async send(body) {
         const chat = this.chat(body.chat);
+        const id = body.requestId;
+        if (typeof id !== "string" || !id)
+            return this.deliver(chat, body);
+        const pending = chat.sends.get(id);
+        if (pending)
+            return pending;
+        const delivery = this.deliver(chat, body);
+        chat.sends.set(id, delivery);
+        try {
+            return await delivery;
+        }
+        catch (error) {
+            chat.sends.delete(id);
+            throw error;
+        }
+    }
+    async deliver(chat, body) {
         const text = typeof body.text === "string" ? body.text.trim() : "";
         const images = (Array.isArray(body.images) ? body.images : []).slice(0, MAX_IMAGES).map(imageFromDataUrl).filter((i) => i !== undefined);
         if (!text && images.length === 0)
@@ -286,7 +317,7 @@ export class ChatBridge {
         if (chat.kind === "terminal") {
             if (images.length)
                 throw new Error("images can only be sent to chats that run here, not to a terminal session");
-            this.inbox.push(chat.pid, { kind: "prompt", text, at: Date.now() });
+            this.enqueue(chat, { kind: "prompt", text });
             return { ok: true };
         }
         const mode = body.mode === "steer" || body.mode === "followUp" ? body.mode : undefined;
@@ -302,7 +333,7 @@ export class ChatBridge {
     async abort(body) {
         const chat = this.chat(body.chat);
         if (chat.kind === "terminal")
-            this.inbox.push(chat.pid, { kind: "abort", at: Date.now() });
+            this.enqueue(chat, { kind: "abort" });
         else
             await chat.client.abort();
         return { ok: true };
@@ -343,7 +374,10 @@ export class ChatBridge {
         const chat = this.chat(id);
         chat.listeners.add(listener);
         listener({ type: "hello", busy: chat.busy, ...(chat.since ? { since: chat.since } : {}), partial: chat.partial, thinking: chat.thinking, ...(chat.tool ? { tool: chat.tool } : {}), dialogs: [...chat.dialogs.values()] });
-        return () => chat.listeners.delete(listener);
+        return () => {
+            if (chat.listeners.delete(listener) && !chat.listeners.size)
+                chat.lastUsed = Date.now();
+        };
     }
     drop(id) {
         const chat = this.chats.get(id);
@@ -357,7 +391,7 @@ export class ChatBridge {
     async collect() {
         const now = Date.now();
         for (const chat of [...this.chats.values()]) {
-            if (chat.listeners.size > 0 || chat.busy || now - chat.lastUsed < IDLE_CLOSE_MS)
+            if (chat.listeners.size > 0 || (chat.kind === "host" && chat.busy) || now - chat.lastUsed < IDLE_CLOSE_MS)
                 continue;
             this.chats.delete(chat.id);
             await chat.close().catch(() => undefined);
