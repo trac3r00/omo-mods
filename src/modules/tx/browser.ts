@@ -60,15 +60,23 @@ export function explicitBrowserSkills(skills: readonly string[]): BrowserId[] {
 	return (Object.entries(BROWSER_SKILLS) as [BrowserId, string][]).filter(([, name]) => skills.includes(name)).map(([id]) => id);
 }
 
+function namedBrowsers(request: string, skills: readonly string[]): BrowserId[] {
+	const named = IDS.filter((id) => MENTION[id].positive.test(request) && !refused(MENTION[id].any).test(request));
+	return [...new Set([...explicitBrowserSkills(skills), ...named])];
+}
+
+export function isBrowserWork(request: string, explicitSkills: readonly string[] = []): boolean {
+	return INTENT.test(request) || namedBrowsers(request, explicitSkills).length > 0;
+}
+
 /**
  * Decide which browser a request should use, or undefined when it is not browser work (so unrelated prompts get no
  * browser line and any skill pick stays untouched). Precedence: an explicit choice, then the kind's chain; a chain
  * entry that is not installed, unavailable or refused by the user is skipped, never replaced by a forbidden kind.
  */
 export function routeBrowser(request: string, inventory: BrowserInventory, explicitSkills: readonly string[] = []): BrowserDecision | undefined {
-	const named = IDS.filter((id) => MENTION[id].positive.test(request) && !refused(MENTION[id].any).test(request));
-	const explicit = [...new Set([...explicitBrowserSkills(explicitSkills), ...named])];
-	if (explicit.length === 0 && !INTENT.test(request)) return undefined;
+	const explicit = namedBrowsers(request, explicitSkills);
+	if (!isBrowserWork(request, explicitSkills)) return undefined;
 	const kind: BrowserKind = ISOLATED.test(request) ? "isolated" : SIGNIN.test(request) ? "signin" : LOCAL.test(request) ? "qa" : "browse";
 	const ready = (id: BrowserId) => inventory[id] === "ready" && !refused(MENTION[id].any).test(request);
 	const choice = explicit.find(ready);

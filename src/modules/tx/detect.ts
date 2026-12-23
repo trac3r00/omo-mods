@@ -42,8 +42,12 @@ export function detectTx(text: string): TxMatch | undefined {
 	const live = findTxSpans(text).map((span) => span.start);
 	if (live.length === 0) return undefined;
 	let request = text;
-	for (const at of [...live].reverse()) request = request.slice(0, at) + request.slice(at + 2).replace(/^[:,]/, "");
-	request = request.replace(/[ \t]{2,}/g, " ").replace(/^[\s,:;-]+|[\s,:;-]+$/g, "");
+	for (const at of [...live].reverse()) {
+		const before = request.slice(0, at);
+		const after = request.slice(at + 2).replace(/^[:,]/, "");
+		request = before + (/[ \t]$/.test(before) ? after.replace(/^[ \t]+/, "") : after);
+	}
+	request = request.replace(/^[\s,:;-]+|[\s,:;-]+$/g, "");
 	return { request, count: live.length };
 }
 
