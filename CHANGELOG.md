@@ -37,6 +37,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 - The slop checker reads file names with Korean letters or spaces as written, follows custom Git diff prefixes and no
   longer stops on an untracked link.
 - `max-build` runs every check it can before reporting; `UNKNOWN` now needs a named blocker.
+- The `todo` module is gone. OmO's own todo tool now accepts close wording and refuses the rest with suggestions, while
+  the module could tick a different task: `Deploy the production build` finished `Deploy the staging build`.
+- `npm run link-host` and `npm run compat -- latest` use the engine of a standalone OmO when `omo` starts one. They used an
+  older npm or Bun install. Local CI says so when it ran on a different engine than `omo` does.
 - Status messages now reach herdr-core in the encoding it reads. A one-word message used to hide an OmO session's busy or
   blocked state in `hc`, Herdr.app and Doriterm, and other messages never appeared.
 - `omo-mods runner run` and `resume` use herdr-core whenever `hc` is installed, so jobs also start with no Herdr.app window
@@ -62,6 +66,13 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 - Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
   ended early with exit code 0 and its remaining steps undone. Check older jobs that ran long tests or builds.
+- A push that breaks a `block` rule in `.harness.json` is stopped on a computer without `node`, which a standalone OmO does
+  not need. If the check cannot run in a project with that file, or cannot read one of the pushed branches, the push
+  waits and the reason is shown. The project's own `bunfig.toml` and `.env` no longer affect the check.
+- `omo-mods upgrade` changes nothing when `omo` is a standalone OmO and points to `omo update`. It worked on an older
+  npm or Bun install instead.
+- The new-version notice asks a standalone OmO's own updater. It read npm, which can trail it by many releases.
+- TX sends a requested `ultrabrain` review to `deep` when OmO has no `ultrabrain`, instead of holding the edits.
 
 ## [1.5.0] - 2026-12-20
 

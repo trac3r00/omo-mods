@@ -15,9 +15,19 @@ function resolveFrom(engineDir, name) {
 	}
 }
 
-/** Points .host/deps/<name> at the engine's copy of each dependency; returns the names it could not find. */
+/**
+ * Points .host/deps/<name> at the engine's copy of each dependency; returns the names it could not find. TypeScript
+ * looks up the engine's own imports from .host/senpi, so .host/node_modules leads to where an install hoisted them.
+ */
 export function linkHostDeps(engineDir, hostDir) {
 	const missing = [];
+	const modules = join(hostDir, "node_modules");
+	rmSync(modules, { force: true });
+	const agentCore = resolveFrom(engineDir, "@earendil-works/pi-agent-core");
+	if (agentCore) {
+		mkdirSync(hostDir, { recursive: true });
+		symlinkSync(dirname(dirname(agentCore)), modules);
+	}
 	for (const name of HOST_DEPS) {
 		const link = join(hostDir, "deps", name);
 		rmSync(link, { force: true });

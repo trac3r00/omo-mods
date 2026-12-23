@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { loadModels, selectedModels } from "../src/modules/intelligence/formal.ts";
+import { linkedEngineNote } from "./standalone-engine.ts";
 
 const root = join(import.meta.dir, "..");
 // Run as a git hook, git exports GIT_DIR and GIT_WORK_TREE for this repository (a push with --work-tree sets
@@ -147,6 +148,8 @@ for (const step of steps.filter((s) => s.afterBuild)) {
 }
 const summary = await Promise.all(steps.map((step) => runs.get(step)!));
 if (skipSkills) summary.push("  - skill tests  skipped (no change under skills/)");
+const engineNote = linkedEngineNote(join(root, ".host", "senpi"));
+if (engineNote) summary.push(`  ! ${engineNote}`);
 const wall = ((performance.now() - wallStart) / 1000).toFixed(1);
 process.stdout.write(`\nLocal CI (${wall}s${hasRtk ? ", rtk" : ""})\n${summary.join("\n")}\n${failed ? `FAIL · ${failed} step${failed === 1 ? "" : "s"} failed` : "PASS"}\n`);
 process.exit(failed ? 1 : 0);
