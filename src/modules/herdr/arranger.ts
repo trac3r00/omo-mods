@@ -4,6 +4,7 @@ import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
 import { herdrDir, takeLease } from "./runtime.ts";
 
 const NAME_READ_MS = 30_000;
+const SPLIT_READ_MS = 9_000;
 
 interface SplitIntent {
 	readonly from: string;
@@ -54,6 +55,7 @@ export class RemotePaneArranger {
 	private readonly available: () => boolean | Promise<boolean>;
 	private readonly lease: () => boolean;
 	private readonly arranged = new Set<string>();
+	private readonly noSplitAt = new Map<string, number>();
 	private readonly namesPath: string;
 	private pending: PendingSplit | undefined;
 	private running: Promise<void> | undefined;
@@ -79,12 +81,8 @@ export class RemotePaneArranger {
 		writeJsonAtomic(this.statePath, { arranged: [...this.arranged], ...(this.pending ? { pending: this.pending } : {}) });
 	}
 
-	/**
-	 * Names a space as its remote session asked through SPACE_NAME_LABEL. Each remote terminal's label is read at
-	 * most every NAME_READ_MS (persisted, so a lease takeover does not re-read), and a name is applied only when
-	 * the label changes, so a later rename by hand stands.
-	 */
-	private async applySpaceNames(all: readonly AppTerminal[]): Promise<void> {
+	private async readLabels(all: readonly AppTerminal[]): Promise<Map<string, SplitIntent>> {
+		const intents = new Map<string, SplitIntent>();
 		const stored = readJson<unknown>(this.namesPath, {});
 		const reads: Record<string, { name?: string; readAt: number }> = {};
 		if (isRecord(stored)) for (const [terminal, entry] of Object.entries(stored)) {
@@ -94,19 +92,31 @@ export class RemotePaneArranger {
 		const next: typeof reads = {};
 		let changed = false;
 		for (const t of all) {
-			if (!t.terminal.includes("/")) continue;
+			const machine = t.terminal.substring(0, t.terminal.lastIndexOf("/"));
+			if (!machine) continue;
 			const previous = reads[t.terminal];
-			if (previous && now >= previous.readAt && now - previous.readAt < NAME_READ_MS) {
-				next[t.terminal] = previous;
-				continue;
-			}
+			const last = this.noSplitAt.get(t.terminal);
+			const checkSplit = !this.pending && !this.arranged.has(t.terminal);
+			const cached = last !== undefined && now >= last && now - last < SPLIT_READ_MS;
+			const nameFresh = previous && now >= previous.readAt && now - previous.readAt < NAME_READ_MS;
+			if (nameFresh) next[t.terminal] = previous;
+			if (nameFresh && (!checkSplit || cached)) continue;
 			const core = parseCoreTerminal(JSON.parse(await this.exec("hc", ["get", t.terminal, "--json"])));
+			if (checkSplit && core?.state === "live") {
+				const split = intent(core.labels, machine);
+				if (split) {
+					this.noSplitAt.delete(t.terminal);
+					intents.set(t.terminal, split);
+				} else this.noSplitAt.set(t.terminal, now);
+			}
+			if (nameFresh) continue;
 			const name = core?.state === "live" ? core.labels[SPACE_NAME_LABEL] : undefined;
 			if (name && name !== previous?.name && name !== t.spaceName) await this.command("space.rename", { id: t.spaceId, name });
 			next[t.terminal] = { readAt: now, ...(name ? { name } : {}) };
 			changed = true;
 		}
 		if (changed || Object.keys(next).length !== Object.keys(reads).length) writeJsonAtomic(this.namesPath, next);
+		return intents;
 	}
 
 	private async list(): Promise<AppTerminal[]> {
@@ -126,8 +136,8 @@ export class RemotePaneArranger {
 		if (isRecord(state) && Array.isArray(state.arranged)) for (const address of state.arranged) if (typeof address === "string") this.arranged.add(address);
 		this.pending = pendingSplit(isRecord(state) ? state.pending : undefined);
 		const all = await this.list();
-		await this.applySpaceNames(all);
 		const live = new Set(all.map((t) => t.terminal));
+		for (const address of this.noSplitAt.keys()) if (!live.has(address)) this.noSplitAt.delete(address);
 		for (const address of this.arranged) if (!live.has(address)) this.arranged.delete(address);
 		if (this.pending && !live.has(this.pending.terminal)) {
 			const terminal = parseCoreTerminal(JSON.parse(await this.exec("hc", ["get", this.pending.terminal, "--json"])));
@@ -136,15 +146,8 @@ export class RemotePaneArranger {
 				this.save();
 			}
 		}
+		const intents = await this.readLabels(all);
 		if (!this.pending) {
-			const intents = new Map<string, SplitIntent>();
-			for (const t of all) {
-				const machine = t.terminal.split("/").slice(0, -1).join("/");
-				if (!machine || this.arranged.has(t.terminal)) continue;
-				const core = parseCoreTerminal(JSON.parse(await this.exec("hc", ["get", t.terminal, "--json"])));
-				const split = core?.state === "live" ? intent(core.labels, machine) : undefined;
-				if (split) intents.set(t.terminal, split);
-			}
 			for (const t of all) {
 				const split = intents.get(t.terminal);
 				// Arrange anchors before their descendants; moving an anchor does not carry its adjacent panes.
