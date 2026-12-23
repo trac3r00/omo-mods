@@ -31,9 +31,19 @@ export function compareVersions(a: string, b: string): number {
 }
 
 
+interface RefreshOptions { providers?: readonly string[]; includeApi?: boolean; forceConsole?: boolean }
+
+function covers(running: RefreshOptions, wanted: RefreshOptions): boolean {
+	const reading = running.providers ?? ROUTED_PROVIDERS;
+	return (wanted.providers ?? ROUTED_PROVIDERS).every((provider) => reading.includes(provider))
+		&& ((running.includeApi ?? true) || !(wanted.includeApi ?? true))
+		&& (running.forceConsole === true || wanted.forceConsole !== true);
+}
+
 export class UsageEngine {
 	private inflight: Promise<Snapshot> | undefined;
 	/** When the in-flight refresh stops counting; past it a poll starts a fresh read instead of joining a hung one. */
+	private inflightOptions: RefreshOptions = {};
 	private inflightUntil = 0;
 	private lastProviderRefresh = new Map<string, number>();
 	private lastFull = 0;
@@ -78,18 +88,19 @@ export class UsageEngine {
 	 * freeze the quota HUD until the process restarts. An abandoned promise keeps running; its settle only
 	 * clears the in-flight slot when it is still the one on record.
 	 */
-	refresh(options: { providers?: readonly string[]; includeApi?: boolean; forceConsole?: boolean } = {}): Promise<Snapshot> {
-		if (this.inflight && this.now() < this.inflightUntil) return this.inflight;
+	refresh(options: RefreshOptions = {}): Promise<Snapshot> {
+		if (this.inflight && this.now() < this.inflightUntil && covers(this.inflightOptions, options)) return this.inflight;
 		let started: Promise<Snapshot>;
 		started = this.doRefresh(options).finally(() => {
 			if (this.inflight === started) this.inflight = undefined;
 		});
 		this.inflight = started;
+		this.inflightOptions = options;
 		this.inflightUntil = this.now() + REFRESH_DEADLINE_MS;
 		return started;
 	}
 
-	private async doRefresh(options: { providers?: readonly string[]; includeApi?: boolean; forceConsole?: boolean }): Promise<Snapshot> {
+	private async doRefresh(options: RefreshOptions): Promise<Snapshot> {
 		const pool = this.pool;
 		if (!pool) return this.store.snapshot();
 		const providers = options.providers ?? ROUTED_PROVIDERS;

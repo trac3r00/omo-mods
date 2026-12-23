@@ -21,6 +21,8 @@ function scopeMatches(scope: string | undefined, id: string): boolean {
 	if (!scope) return false;
 	const name = scope.toLowerCase();
 	if (name === id || name.endsWith(`(${id})`)) return true;
+	const slug = name.replace(/[\s.]+/g, "-");
+	if (slug === id || `claude-${slug}` === id) return true;
 	return /^(opus|sonnet|haiku|fable)$/.test(name) && id.startsWith(`claude-${name}-`);
 }
 

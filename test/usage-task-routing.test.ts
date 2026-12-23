@@ -259,3 +259,33 @@ test("an exhausted API rung cannot be selected even after subscription exhaustio
 	expect(await f.start(input)).toBeUndefined();
 	expect(input.model).toBe(other);
 });
+
+test("a bare fallback id finds whichever provider serves it, a subscription before a paid API", async () => {
+	const opus = "anthropic-subscription/claude-opus-5-6";
+	const paid = "openai/kimi-k3.1-pro";
+	const subscribed = "opencode-go/kimi-k3.1-pro";
+	for (const [ids, expected] of [[[opus, paid], paid], [[opus, paid, other], paid]] as const) {
+		const f = fixture([...ids]);
+		f.store.mergeAccounts([spent(opus)], NOW);
+		f.retry.chains["claude-opus-5-6"] = ["claude-fable-5-2:medium", "kimi-k3.1-pro:max"];
+		const input = { subagent_type: "custom", model: opus };
+		expect(await f.start(input)).toBeUndefined();
+		expect(input.model).toBe(`${expected}:max`);
+	}
+	const codexTwin = "chatgpt-subscription/gpt-6.2-sol";
+	const f = fixture([opus, "openai/gpt-6.2-sol", codexTwin, subscribed]);
+	f.store.mergeAccounts([spent(opus)], NOW);
+	f.retry.chains["claude-opus-5-6"] = ["gpt-6.2-sol"];
+	const input = { subagent_type: "custom", model: opus };
+	await f.start(input);
+	expect(input.model).toBe(codexTwin);
+});
+
+test("a Claude limit named by its display name blocks only that model", async () => {
+	const f = fixture(["cpa/claude-opus-5-6", "cpa/claude-opus-5-5", other]);
+	f.store.mergeAccounts([
+		spent(other, { tier: "included", windows: [], account: "claude-a", subLimits: [{ id: "opus", kind: "weekly", label: "Opus", scope: "Claude Opus 5.6", usedPercent: 100 }] }),
+	], NOW);
+	await f.start({ category: "demo" });
+	expect(f.available()).toEqual(["cpa/claude-opus-5-5", other]);
+});

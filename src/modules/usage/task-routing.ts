@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, ModelRegistry } from "@code-yeongyu/senpi";
 import { isRecord } from "../../shared/data.ts";
 import { loadEngine } from "../../shared/engine.ts";
+import { isApiProvider } from "./insights.ts";
 import { currentCapBreach, type UsageRuntime } from "./runtime.ts";
 import { selector, subscriptionLane } from "./subscription-fallback.ts";
 import { taskQuota } from "./task-quota.ts";
@@ -24,6 +25,12 @@ async function canonical(raw: string, registry: ModelRegistry, quota: Quota): Pr
 	return selector(result.model) + (result.thinkingLevel ? `:${result.thinkingLevel}` : "");
 }
 
+/** OmO ships its fallback chains as bare model ids: the pin's own provider first, then subscriptions, then paid APIs. */
+function servedBy(id: string, provider: string, available: ReadonlySet<string>): string[] {
+	const rank = (key: string) => key === `${provider}/${id}` ? 0 : isApiProvider(key.slice(0, key.indexOf("/"))) ? 2 : 1;
+	return [...available].filter((key) => key.slice(key.indexOf("/") + 1) === id).sort((a, b) => rank(a) - rank(b));
+}
+
 function replacement(pin: string, quota: Quota, retry: Retry | undefined): string | undefined {
 	const { base, suffix } = split(pin, quota.available);
 	const preferred = quota.preferred.get(base);
@@ -36,10 +43,12 @@ function replacement(pin: string, quota: Quota, retry: Retry | undefined): strin
 	const chains = retry?.chains ?? {};
 	const chain = chains[pin] ?? chains[base] ?? (lane ? chains[id + suffix] ?? chains[id] : undefined) ?? chains["*"];
 	for (const raw of chain ?? []) {
-		const entry = raw.includes("/") ? raw.trim() : `${provider}/${raw.trim()}`;
-		const next = split(entry, quota.available);
-		const target = quota.preferred.get(next.base) ?? next.base;
-		if (quota.available.has(target) && !quota.blocked.has(target)) return target + next.suffix;
+		const next = split(raw.trim(), quota.available);
+		const rungs = next.base.includes("/") ? [next.base] : servedBy(next.base, provider, quota.available);
+		for (const rung of rungs) {
+			const target = quota.preferred.get(rung) ?? rung;
+			if (quota.available.has(target) && !quota.blocked.has(target)) return target + next.suffix;
+		}
 	}
 	return undefined;
 }
