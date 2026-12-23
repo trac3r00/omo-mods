@@ -27,7 +27,7 @@ and always honor standing choices in memory or agreements.
 | Release, PR, commit | S | [embedded-playbooks.md](embedded-playbooks.md) #7, `finish-pr`, `$max-qa preflight`, `$max-qa dft` | checks green on exact head, dogfood journey | changelog, version, release notes |
 | Data or analysis | S-M | [embedded-playbooks.md](embedded-playbooks.md) #3-#4 (DuckDB/Polars/NumPy + `show_html_page`) | numbers recomputed from source tables | charts, report figures |
 | Mac app or desktop automation | S | Computer use below (`opencua` standing choice) | app state observed after each action | none |
-| Long, multi-phase or overnight | L | [embedded-playbooks.md](embedded-playbooks.md) #6 (`ulw-loop` + `mass-ulw` + `dag-library`) | per-phase checks, ledger receipts, clean teardown | plan file, ledger |
+| Long, multi-phase or overnight | L | [embedded-playbooks.md](embedded-playbooks.md) #6 (`ulw-loop` + `mass-ulw`) | per-phase checks, ledger receipts, clean teardown | plan file, ledger |
 | Security, auth, payments, migrations | M-L, one-way door | [embedded-playbooks.md](embedded-playbooks.md) #1, #5, #6 (adversarial critique + gate review) | adversarial pass with runs, rollback verified | migration notes, rollback steps |
 
 ## Finish and hand off

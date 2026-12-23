@@ -40,7 +40,7 @@ required checks, `auth.status`, `pr.list`, and `label.list`.
 
 - Use the host's `git`, `github` and `review-work` skills where available.
   Bind the `github` client once, pass `repo: "owner/name"` on repository calls,
-  and check the live operation schema. On hosts with `git-master`, follow its `GIT_MASTER=1` convention.
+  and check the live operation schema. Follow the host's `git` skill (`git-master` on older hosts) and prefix Git with `GIT_MASTER=1`.
 - If `git config core.bare` prints `true` in a checkout with a worktree, run
   every Git command as `git --git-dir=.git --work-tree=.` and never change
   `core.bare`.

@@ -118,7 +118,7 @@ If the proposed approach conflicts with observed behavior or the end goal:
 
 ## 4. Ask through the available question tool
 
-Use the host's schema. In OmO with `request_user_input`:
+Use the host's schema. In OmO this is `ask_user_question`, or `request_user_input` on GPT:
 
 | Field | Rule |
 | --- | --- |
@@ -126,7 +126,7 @@ Use the host's schema. In OmO with `request_user_input`:
 | Options | 2 or 3 choices. Put the recommendation first and end its label with `(Recommended)`, including for `multiSelect`. Explain each consequence. Free text is automatic. |
 | Header | Short chip label, max 12 characters, in the user's language. |
 | `multiSelect` | `true` only when choices genuinely combine. |
-| `wait_for_answer` | `true` when work cannot proceed without the answer; `false` when independent work can continue. |
+| `waitForAnswer` (`wait_for_answer` on GPT) | `true` when work cannot proceed without the answer; `false` when independent work can continue. |
 | `required` | `true` when the choice determines whether an action runs. Without an answer, leave it undone. Ask for permission separately. |
 
 Never:
