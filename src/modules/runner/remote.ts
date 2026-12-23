@@ -95,7 +95,8 @@ export interface RemoteHandoff {
  * Runs on the runner under bun (which every runner has for omo) and prints one JSON document: host facts
  * plus every omo process with its cwd, and the newest session transcript per cwd with its title, workflow and last reply.
  * Kept as plain JS so the same text runs on Node-less hosts. Load, memory and process cwds come from
- * /proc on Linux; macOS has none, so there they come from os, sysctl and lsof.
+ * /proc on Linux; macOS has none, so there they come from os, sysctl and lsof. A standalone omo is also the program
+ * of its own services, print runs and scripts, so `isSession` leaves those out.
  */
 export const PROBE_SCRIPT = String.raw`
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), cp = require("node:child_process");
@@ -119,11 +120,13 @@ const busy = mac ? NaN : busyCores();
 const load1 = Number.isFinite(busy) ? Math.round(busy * 10) / 10 : os.loadavg()[0];
 const mem = mac ? "" : fs.readFileSync("/proc/meminfo", "utf8");
 const memKb = (k) => Number((mem.match(new RegExp("^" + k + ":\\s+(\\d+)", "m")) || [0, 0])[1]);
-const omoVersion = sh(home + "/.bun/bin/omo --version").trim().split("\n")[0];
+const omoVersion = (sh(home + "/.bun/bin/omo --version") || sh(home + "/.local/bin/omo --version")).trim().split("\n")[0];
 const totalMb = mac ? Math.round(os.totalmem() / 1048576) : Math.round(memKb("MemTotal") / 1024);
 // macOS keeps almost no page free; kern.memorystatus_level is the percentage of memory it can still hand out.
 const availMb = mac ? Math.round((totalMb * Number(sh("sysctl -n kern.memorystatus_level"))) / 100) : Math.round(memKb("MemAvailable") / 1024);
-const procs = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => /senpi\/dist\/bundle\/cli\.js/.test(l) && !/\s(--print|--mode\s+rpc)\b/.test(l));
+const isSession = (args) => !/\s(--print|--mode\s+rpc)\b/.test(args) && (/senpi\/dist\/bundle\/cli\.js/.test(args)
+  || /^\S*\/binary-runtime\/[^\/\s]+\/omo(?:\s|$)/.test(args) && !/^\S+\s+(?:.*\s)?-p(?:\s|$)|^\S+\s+(?:--internal-|(?:host|daemon|app-server)(?:\s|$)|\S+\.[cm]?[jt]s(?:\s|$))/.test(args));
+const procs = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => isSession(l.replace(/^\d+\s+\S+\s+/, "")));
 const cwds = {};
 if (mac && procs.length) {
   let owner = "";

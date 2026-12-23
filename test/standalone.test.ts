@@ -1,0 +1,141 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activityPaneSpec } from "../src/modules/activity/pane.ts";
+import { agentPaneCommand } from "../src/modules/dashboard/config.ts";
+import { CONTRACT } from "../src/modules/guard/contract.ts";
+import { probeStandalone, standaloneContract } from "../src/modules/guard/standalone.ts";
+import { hotfixCommand } from "../src/modules/repair/hotfix.ts";
+import { PROBE_SCRIPT } from "../src/modules/runner/remote.ts";
+import { switcherPaneSpec } from "../src/modules/runner/index.ts";
+import { collectStatus, renderStatus } from "../src/modules/status.ts";
+import { commandMarker, shellLine } from "../src/shared/herdr.ts";
+import { installedStandaloneOmo, omoAiRoot, omoCommand, scriptCommand } from "../src/shared/paths.ts";
+
+const roots: string[] = [];
+const execPath = process.execPath;
+afterEach(() => {
+	process.execPath = execPath;
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function box(): string {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-standalone-")));
+	roots.push(root);
+	return root;
+}
+
+const ENGINE = "2026.12.22-7";
+const names = CONTRACT.map(({ id, kind }) => (kind === "event" ? `"${id.slice(6)}"` : `.${id.slice(id.indexOf(":") + 1)}(`));
+const COMPLETE = [...names, '"senpi:no-turn-retry:"', ".emitMessageEnd(", ".loadCredentialPool(", "listRotationSlots", ".mutateSlotState(", "deliverAs", ".streamSimple(",
+	".getRawFallbackChains(", ".getBranch(", "effectiveServiceTier", "RpcClient", "SessionManager", "SettingsManager", "buildDynamicSystemPrompt", "matchesKey"].join("\n");
+
+function standalone(root = box(), contents = COMPLETE) {
+	mkdirSync(root, { recursive: true });
+	const command = join(root, "omo");
+	writeFileSync(command, `#!/bin/sh\necho "omo 5.1.184 (engine: senpi ${ENGINE}; scheme nodef)"\nexit 0\n${contents}`);
+	chmodSync(command, 0o755);
+	writeFileSync(join(root, "package.json"), JSON.stringify({ name: "omo", version: "5.1.184" }));
+	return { root, command, version: "5.1.184" };
+}
+
+test("on a standalone OmO every pane runs its script instead of starting another OmO", () => {
+	expect(scriptCommand("/x/cli.ts", "timer")).toEqual([execPath, "/x/cli.ts", "timer"]);
+	const omo = standalone();
+	process.execPath = omo.command;
+	for (const command of [agentPaneCommand("owner"), activityPaneSpec("owner", "/agent").command, switcherPaneSpec("owner", "/agent").command]) {
+		expect(command.slice(0, 3)).toEqual(["env", "BUN_BE_BUN=1", omo.command]);
+		expect(commandMarker(command)).toBe(command[3]!);
+		expect(shellLine(command)).toStartWith("env BUN_BE_BUN=1 ");
+	}
+	expect(omoCommand()).toEqual({ command: omo.command, args: [] });
+	expect(omoAiRoot()).toBe(process.env.OMO_AI_ROOT ?? omo.root);
+});
+
+test("an omo started by a pane script is OmO again, not Bun", () => {
+	const home = box();
+	const seen = join(home, "seen");
+	writeFileSync(join(home, "omo"), `#!/bin/sh\necho "[$BUN_BE_BUN]" > '${seen}'\n`);
+	chmodSync(join(home, "omo"), 0o755);
+	Bun.spawnSync([execPath, join(import.meta.dir, "../bin/omo-mods.ts"), "setup"], {
+		env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, OMO_CODING_AGENT_DIR: join(home, "agent"), BUN_BE_BUN: "1" },
+	});
+	expect(readFileSync(seen, "utf8").trim()).toBe("[]");
+});
+
+test("a started pane is recognized by its script, with or without the env prefix", () => {
+	expect(commandMarker(["bun", "/x/cli.ts", "timer"])).toBe("/x/cli.ts");
+	expect(commandMarker(["env", "A=1", "B=2", "omo", "/x/a=b.ts"])).toBe("/x/a=b.ts");
+	expect(commandMarker(["top"])).toBe("top");
+});
+
+test("outside a session, the standalone OmO is the one PATH starts, not one that is merely installed", () => {
+	const home = box();
+	const bin = join(home, "bin");
+	const other = join(home, "other");
+	const files = standalone(join(home, ".omo", "binary-runtime", "5.1.184"));
+	for (const dir of [bin, other]) {
+		mkdirSync(dir);
+		writeFileSync(join(dir, "omo"), dir, { mode: 0o755 });
+	}
+	writeFileSync(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", version: "5.1.184", binPath: join(bin, "omo") }));
+	const env = (...path: string[]) => ({ OMO_HOME: join(home, ".omo"), PATH: path.join(":") });
+	expect(installedStandaloneOmo(env(bin, other))).toEqual({ ...files, command: join(bin, "omo") });
+	expect(installedStandaloneOmo(env(other, bin))).toBeUndefined();
+	expect(installedStandaloneOmo(env())).toBeUndefined();
+});
+
+test("a compiled engine that lost an integration point is reported, and an intact one is read once", async () => {
+	expect((await probeStandalone(standalone())).filter(({ ok }) => !ok)).toEqual([]);
+	const broken = standalone(box(), `${"x".repeat(9 * 1024 * 1024)}${COMPLETE.replace(".loadCredentialPool(", ".gone(")}`);
+	const data = box();
+	const failed = (await standaloneContract(broken, data)).filter(({ ok }) => !ok);
+	expect(failed).toMatchObject([{ id: "seam:credential-pool-loader", feature: "steering" }]);
+	const saved = readFileSync(join(data, "guard-standalone.json"), "utf8");
+	expect((await standaloneContract(broken, data)).filter(({ ok }) => !ok)).toEqual(failed);
+	expect(readFileSync(join(data, "guard-standalone.json"), "utf8")).toBe(saved);
+	const updated = standalone(broken.root);
+	expect((await standaloneContract(updated, data)).every(({ ok }) => ok)).toBe(true);
+});
+
+test("a name split across two reads of the binary is still found", async () => {
+	const chunk = 8 * 1024 * 1024;
+	const omo = standalone(box(), "");
+	const padding = "x".repeat(chunk - 10);
+	writeFileSync(omo.command, `${padding}${COMPLETE}`);
+	expect((await probeStandalone(omo)).filter(({ ok }) => !ok)).toEqual([]);
+});
+
+test("status describes the standalone OmO and never asks for an engine package", async () => {
+	const root = box();
+	writeFileSync(join(root, "package.json"), JSON.stringify({ version: "1.5.0", omoMods: { testedWith: [] } }));
+	const report = await collectStatus({ root, agentDir: root, standalone: () => standalone(), engineRoot: () => { throw new Error("asked for an engine package"); } });
+	expect(report.omo).toMatchObject({ version: "5.1.184", engine: ENGINE, standalone: true });
+	expect(renderStatus(report).join("\n")).toContain("OmO 5.1.184  (engine senpi 2026.12.22-7)");
+});
+
+test("hotfix commands say a compiled binary cannot be changed instead of patching another install", async () => {
+	const written: string[] = [];
+	const out = spyOn(process.stdout, "write").mockImplementation((text) => { written.push(String(text)); return true; });
+	const locate = () => { throw new Error("looked for another install"); };
+	try {
+		expect(await hotfixCommand(["status"], locate, undefined, standalone())).toBe(0);
+		expect(await hotfixCommand(["apply"], locate, undefined, standalone())).toBe(1);
+	} finally {
+		out.mockRestore();
+	}
+	expect(written.join("")).toContain("OmO 5.1.184 is one compiled binary");
+});
+
+test("the runner list counts standalone sessions but not that binary's services, print runs or scripts", () => {
+	const body = PROBE_SCRIPT.slice(PROBE_SCRIPT.indexOf("const isSession = "), PROBE_SCRIPT.indexOf("const procs = "));
+	const isSession = new Function(`${body}return isSession;`)() as (args: string) => boolean;
+	const omo = "/home/bop/.omo/binary-runtime/5.1.184/omo";
+	const cli = "/home/bop/.bun/bin/bun /home/bop/x/senpi/dist/bundle/cli.js";
+	for (const args of [omo, `${omo} --senpi-osc7577-token-fd=5`, `${omo} --session /home/bop/a.jsonl`, cli, `${cli} --session a`]) expect([args, isSession(args)]).toEqual([args, true]);
+	for (const args of [`${omo} -p hello`, `${omo} --no-extensions -p hello`, `${omo} --print hi`, `${omo} --mode rpc --multi-session`, `${omo} --internal-rpc-host-supervisor --socket x`,
+		`${omo} host ensure`, `${omo} /home/bop/omo-mods/bin/omo-mods.ts runner switch`, `${cli} --mode rpc`, `python3 -u /home/bop/.omo/binary-runtime/5.1.184/node_modules/x/prelude.py`, "vim omo"]) {
+		expect([args, isSession(args)]).toEqual([args, false]);
+	}
+});

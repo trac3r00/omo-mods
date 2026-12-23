@@ -33,6 +33,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- `max-build`, `orchestrations` and `claude-design` send library and documentation research to `explore`, since OmO
+  retired `librarian`. `max-build` also suggests `/goal-wake lanes` when a goal only waits on child tasks.
 - For work to deliver that fits no specialist skill, TX is now told to pick the general build skill instead of none.
 - The slop checker reads file names with Korean letters or spaces as written, follows custom Git diff prefixes and no
   longer stops on an untracked link.
@@ -62,8 +64,22 @@ private npm registry; the public npm package stopped at 0.3.0.
   heavy, and a leading `ULW 쓰지 말고` or `ulw-execute` no longer does by itself.
   [Details and limits](README.md#tx-the-tx-keyword-a-smarter-ultrawork).
 
+### Removed
+
+- Two engine hotfixes no current OmO needs: `mcp-schema-cache`, which OmO has had since senpi 2026.12.12, and
+  `replay-history`, which only matched senpi 2026.12.14-5. On an older OmO, update it instead.
+
 ### Fixed
 
+- Aside 2.26 no longer raises a false "no longer has capability-list" warning at start. That version marks tool
+  results as untrusted for every model, so it has no list of trusted models.
+- On a standalone OmO, agent tabs, `/activity`, `/timer` and the runner switcher open their view again. They
+  started a second OmO in the pane, as did collecting a finished runner job and Aside's OmO server.
+- `/mods health`, `omo-mods status` and `omo-mods doctor` check the standalone OmO that is running. They skipped
+  the engine checks or described an older Bun or npm install. [What is checked](README.md#troubleshooting).
+- The runner list counts sessions that run on a standalone OmO.
+- Herdr's OmO panel, `/usage` and the dashboard show the version of a standalone OmO. With an older Bun or npm
+  install still present they showed that one, such as 5.1.164 while 5.1.184 was running.
 - Runner jobs now wait for commands longer than 60 seconds. OmO moved such a command to the background, so a one-shot job
   ended early with exit code 0 and its remaining steps undone. Check older jobs that ran long tests or builds.
 - A push that breaks a `block` rule in `.harness.json` is stopped on a computer without `node`, which a standalone OmO does

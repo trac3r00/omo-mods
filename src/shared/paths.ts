@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function resolveOmoHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -140,7 +140,7 @@ function launchBrand(): string | undefined {
 }
 
 function installedOmoVersion(): string {
-	const root = omoAiRoot();
+	const root = omoPackageInstall();
 	if (!root) return "";
 	try {
 		const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown }).version;
@@ -155,12 +155,92 @@ function installedOmoVersion(): string {
 // started must not change the answer, because the running engine is still the version it launched with.
 const RUNNING_VERSION = Symbol.for("omo-mods.runningOmoVersion");
 
+/** One compiled OmO binary: its files live beside it, and there is no engine package to import or patch. */
+export interface StandaloneOmo {
+	readonly root: string;
+	readonly command: string;
+	readonly version: string;
+}
+
+function standaloneAt(binary: string): StandaloneOmo | undefined {
+	try {
+		const command = realpathSync(binary);
+		const root = dirname(command);
+		const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
+		return manifest.name === "omo" && typeof manifest.version === "string" && manifest.version.trim() ? { root, command, version: manifest.version.trim() } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The standalone OmO this process runs on; undefined under Bun or Node. */
+export function runningStandaloneOmo(): StandaloneOmo | undefined {
+	return standaloneAt(process.execPath);
+}
+
+/** The file a shell would start for `name`: the first one on PATH that is a file and may be executed. */
+export function commandOnPath(name: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | undefined {
+	const names = platform === "win32" ? [`${name}.exe`, `${name}.cmd`] : [name];
+	const runnable = (path: string): boolean => {
+		try {
+			accessSync(path, constants.X_OK);
+			return statSync(path).isFile();
+		} catch {
+			return false;
+		}
+	};
+	return (env.PATH ?? "").split(delimiter).filter(Boolean).flatMap((dir) => names.map((file) => join(dir, file))).find(runnable);
+}
+
+export interface StandaloneInstall { readonly command: string; readonly version: string }
+
 /**
- * The OmO version this process is running: the display version its launcher passed in, else the installed
- * omo-ai package as it was when first asked (at extension load, so the version that started). Fixed for
- * the life of the process, so the dashboard never reports an update as running before a restart.
+ * The compiled OmO that `omo` on PATH starts; undefined when that is an npm or Bun package, or nothing. The installer
+ * copies the binary onto PATH and records the copy in install.json.
+ */
+export function standaloneInstall(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): StandaloneInstall | undefined {
+	const command = commandOnPath("omo", env, platform);
+	const receipt = join(resolveOmoHome(env), "install.json");
+	if (!command || !existsSync(receipt)) return undefined;
+	try {
+		const value = JSON.parse(readFileSync(receipt, "utf8")) as { method?: unknown; version?: unknown; binPath?: unknown };
+		if (value.method !== "standalone" || typeof value.version !== "string" || typeof value.binPath !== "string") return undefined;
+		return realpathSync(value.binPath) === realpathSync(command) ? { command, version: value.version } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The standalone OmO this process runs on, else the one `omo` starts, with its files under binary-runtime/<version>. */
+export function installedStandaloneOmo(env: NodeJS.ProcessEnv = process.env): StandaloneOmo | undefined {
+	const running = runningStandaloneOmo();
+	if (running) return running;
+	const command = commandOnPath("omo", env);
+	const beside = command ? standaloneAt(command) : undefined;
+	if (beside) return beside;
+	const install = standaloneInstall(env);
+	const files = install && standaloneAt(join(resolveOmoHome(env), "binary-runtime", install.version, "omo"));
+	return files && { ...files, command: install.command };
+}
+
+/**
+ * The command line that runs a script on the runtime OmO runs on. A standalone binary is OmO itself and reads a
+ * script path as a prompt, unless BUN_BE_BUN=1 makes it act as plain Bun.
+ */
+export function scriptCommand(script: string, ...args: string[]): string[] {
+	const asBun = runningStandaloneOmo() && process.platform !== "win32" ? ["env", "BUN_BE_BUN=1"] : [];
+	return [...asBun, process.execPath, script, ...args];
+}
+
+/**
+ * The OmO version this process is running: a standalone binary's own version, else the display version its
+ * launcher passed in, else the installed omo-ai package as it was when first asked (at extension load, so the
+ * version that started). Fixed for the life of the process, so the dashboard never reports an update as
+ * running before a restart. A standalone build goes first: an older npm or Bun install may still be present.
  */
 export function omoVersion(): string | undefined {
+	const standalone = runningStandaloneOmo();
+	if (standalone) return standalone.version;
 	const fromEnv = displayVersionOf(process.env.SENPI_BRAND);
 	if (fromEnv) return fromEnv;
 	const holder = globalThis as unknown as Record<symbol, string | undefined>;
@@ -168,7 +248,14 @@ export function omoVersion(): string | undefined {
 	return holder[RUNNING_VERSION] || undefined;
 }
 
+/** Where OmO's bundled files (`plugin/skills` and the rest) are: a standalone build's own folder, else the omo-ai package. */
 export function omoAiRoot(): string | undefined {
+	const running = runningStandaloneOmo()?.root ?? (process.argv[1] ? omoAiRootFrom(process.argv[1]) : undefined);
+	return process.env.OMO_AI_ROOT ?? running ?? installedStandaloneOmo()?.root ?? omoPackageInstall();
+}
+
+/** The npm or Bun omo-ai package, which a standalone OmO does not have. */
+export function omoPackageInstall(): string | undefined {
 	if (process.env.OMO_AI_ROOT) return process.env.OMO_AI_ROOT;
 	const entries = [process.argv[1]];
 	try {
@@ -198,7 +285,9 @@ export function extensionPackageRoot(): string {
 }
 
 export function omoCommand(): { command: string; args: string[] } {
-	const root = omoAiRoot();
+	const standalone = runningStandaloneOmo();
+	if (standalone) return { command: standalone.command, args: [] };
+	const root = omoPackageInstall();
 	const bin = root ? join(root, "bin", "omo.js") : undefined;
 	return bin && existsSync(bin) ? { command: process.execPath, args: [bin] } : { command: "omo", args: [] };
 }

@@ -193,6 +193,14 @@ test("Aside 1.26 daemons keep every protocol marker and their version rule decid
 	expect(requestKind(parseChatRequest({ messages: [{ role: "system", content: "You name conversations in the app's task list, not the content the user asks to create." }] }))).toBe("title");
 });
 
+test("Aside 2.26 fences every tool result for every model, so no model list is expected and none is singled out", () => {
+	const fenced = NEW_DAEMON.replace(/MIN_TRUSTED_MODEL_VERSIONS=.*/, "open:{type:`text`,text:`<untrusted_tool_output_${Jn}>`}");
+	const report = scanDaemon(Buffer.from(fenced), "2.26.1222.1923", 10);
+	expect(report.missing).toEqual([]);
+	expect(describeCompat(report, "claude-haiku-5-5")).toEqual({ ok: true, detail: "ok (Aside 2.26.1222.1923)", notes: [] });
+	expect(scanDaemon(Buffer.from(fenced.replace("<untrusted_tool_output_", "")), "2.26.1222.1923", 10).missing.map(({ id }) => id)).toEqual(["capability-list"]);
+});
+
 test("a compatibility report cached by an older scanner is scanned again for the same Aside version", () => {
 	const home = box();
 	const version = "1.26.1126.1736";

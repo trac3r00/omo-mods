@@ -43,7 +43,7 @@ replace a required independent review with self-review.
 | Unit | Start at |
 | --- | --- |
 | Code, history or config facts | Local `eval` for one wave, else `explore` agent |
-| External docs, library or API facts | Local `context7` or `librarian` agent |
+| External docs, library or API facts | Local `context7`, else `explore` agent |
 | Mechanical edit, codemod or exact pattern | Local or `quick` with numbered steps and pattern file |
 | Contained implementation requiring judgment; docs, reports or prose | Local or `unspecified-low` |
 | UI, styling, layout or creative design | Local with `frontend` and `visual-qa`, else `visual-engineering` |
@@ -60,7 +60,7 @@ Rules:
   holds for mechanical units with exact steps; a unit that needs judgment goes
   to the lowest lane that has that judgment, or `quick` will guess.
 - Read-only work (questions, reviews, report-only requests) spawns only
-  `explore`, `librarian`, a dedicated reviewer, or `architect` marked advisory-only.
+  `explore`, a dedicated reviewer, or `architect` marked advisory-only.
   Never an implementation lane.
 - Never pass `model` together with `category`. Routing may fall back to another
   model when quota runs out; record the model each child actually ran on.
@@ -84,7 +84,7 @@ the next unit once the hard one is done.
 | Two fixes on one premise fail the same check | first test the premise locally ([judgment.md](judgment.md)); escalate only if the premise itself needs deeper reasoning |
 | Local work hits hard logic or contested system design | `deep` or advisory `architect` respectively, for that unit only |
 | `completion` with `smol` gives inconsistent or malformed answers | `default`, then `slow` |
-| An `explore` or `librarian` lookup returns nothing useful twice | another source first (`context7`, `web_search`, local package source), then `ulw-research` |
+| An `explore` lookup returns nothing useful twice | another source first (`context7`, `web_search`, local package source), then `ulw-research` |
 | Size S work turns out to touch many files or modules | size M (goal, evidence children, parallel `quick`) |
 | A self-audit at size S finds a risk it cannot settle | `review-work` |
 

@@ -7,7 +7,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { loadEngine } from "../../shared/engine.ts";
 import { health } from "../../shared/health.ts";
-import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot, isSessionHost, runningStandaloneOmo } from "../../shared/paths.ts";
 import { safeTimeout } from "../../shared/timers.ts";
 import { processAlive } from "../herdr/runtime.ts";
 import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
@@ -130,7 +130,7 @@ async function mcpCommand(words: readonly string[], ctx: ExtensionContext): Prom
 			transport: "stdio",
 			command: process.execPath,
 			args: [join(extensionPackageRoot(), "bin", "omo-mods.ts"), "aside-mcp"],
-			env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir },
+			env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir, ...(runningStandaloneOmo() ? { BUN_BE_BUN: "1" } : {}) },
 		};
 		const tools = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 		await withRepl((repl) => setAsideMcpServer(repl, SERVER_NAME, { entry, tools }));

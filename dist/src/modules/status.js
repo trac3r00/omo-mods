@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
+import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
+import { STANDALONE_REPAIR, standaloneEngineVersion } from "./guard/standalone.js";
 import { engineVersions, ordersAccountsNatively } from "./guard/seams.js";
 import { loadRecipes } from "./repair/index.js";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus } from "./repair/engine.js";
@@ -53,20 +54,27 @@ export async function collectStatus(deps) {
         }
     }
     let omo;
+    const standalone = deps.standalone?.();
     try {
-        const engineRoot = deps.engineRoot();
-        const versions = engineVersions(engineRoot);
-        const tested = (pkg.omoMods?.testedWith ?? []).includes(versions.senpi);
-        const recipes = await loadRecipes(engineRoot);
-        const reviewed = recipes.some((recipe) => recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
-        const repair = deps.repair?.(engineRoot) ?? repairStatus({ engineRoot, recipes });
-        const nativeRouting = ordersAccountsNatively(engineRoot);
-        omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
+        if (standalone) {
+            const engine = await standaloneEngineVersion(standalone) ?? "unknown";
+            omo = { version: standalone.version, engine, tested: (pkg.omoMods?.testedWith ?? []).includes(engine), reviewed: false, repair: "unsupported", accountRouting: "unsupported", repairDetail: STANDALONE_REPAIR, nativeRouting: true, standalone: true };
+        }
+        else {
+            const engineRoot = deps.engineRoot();
+            const versions = engineVersions(engineRoot);
+            const tested = (pkg.omoMods?.testedWith ?? []).includes(versions.senpi);
+            const recipes = await loadRecipes(engineRoot);
+            const reviewed = recipes.some((recipe) => recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
+            const repair = deps.repair?.(engineRoot) ?? repairStatus({ engineRoot, recipes });
+            const nativeRouting = ordersAccountsNatively(engineRoot);
+            omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
+        }
     }
     catch (error) {
         omo = { error: errorText(error) };
     }
-    const repairOk = omo && !("error" in omo) && (omo.repair === "patched" || omo.repair === "fixed");
+    const repairOk = omo && !("error" in omo) && (omo.standalone || omo.repair === "patched" || omo.repair === "fixed");
     const problems = [!extension.registered, extension.otherCopies.length > 0, !omo || "error" in omo, !repairOk].filter(Boolean).length;
     return { extension, ...(latest ? { latest } : {}), ...(omo ? { omo } : {}), problems };
 }
@@ -92,6 +100,10 @@ export function renderStatus(report) {
     }
     lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
     lines.push(omo.tested ? ok("tested with this extension") : "  Untested build; the guard checks each feature.");
+    if (omo.standalone) {
+        lines.push(ok("standalone binary: OmO handles account routing; runtime repairs and engine hotfixes do not apply"));
+        return lines;
+    }
     if (omo.repair === "patched" || omo.repair === "fixed")
         lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
     else if (omo.repair === "unsupported" && !omo.reviewed && !omo.repairScope
@@ -134,6 +146,7 @@ export async function statusCommand(argv, overrides = {}) {
             agentDir: resolveAgentDir(),
             ...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
             engineRoot: () => locateRepairEngine(),
+            standalone: installedStandaloneOmo,
             ...overrides,
         });
         process.stdout.write(argv.includes("--json") ? `${JSON.stringify(report, null, 2)}\n` : `${renderStatus(report).join("\n")}\n`);

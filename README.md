@@ -142,11 +142,10 @@ and its runtime snapshots. `--engine-root` points to the **senpi** directory
 containing `package.json`, not the parent `omo-ai` package. A manual `revert`
 is not a permanent opt-out: startup or an OmO update can reapply matching fixes.
 
-On OmO 5.1.164, `replay-history: not-applicable` means the patch targets an
-older build. The native replay reader skips missing text, but the token
-estimator still expects strings in text and thinking blocks. If an imported
-history fails during token estimation, check those fields in the source export
-instead of forcing the old patch onto a new bundle.
+**Standalone OmO** (the `get.omo.dev` installer) is one compiled binary. `status` and `doctor` describe the
+one your `omo` command starts, and the guard checks it by the names left in the binary, which shows that an
+integration point still exists, not that it behaves the same. Runtime repairs and engine hotfixes cannot change
+it, so `hotfix` says so; pass `--engine-root` to inspect an npm or Bun install you also have.
 
 `omo-mods doctor --fleet` runs the same read-only checks on this computer and on every machine
 `hc machine ls` reaches (through `hc exec`) and lists what differs: the OmO engine version, which `omo` a
@@ -251,7 +250,7 @@ of the brief. Goal and task text are visible, so review before sharing.
 | `omo-mods upgrade [version\|latest\|beta\|installed\|reviewed] [--no-wait\|--force\|--when-idle] [--allow-unreviewed]` | Update OmO and apply reviewed repairs; explicit manual opt-in permits a stock unreviewed release |
 | `omo-mods repair status\|apply\|recover\|revert [--engine-root PATH]` | Offline runtime repairs (stop OmO first) |
 | `omo-mods hotfix status [--json] [--engine-root PATH]` | Inspect bundle fixes and runtime copies without writing. JSON lists the engine, targets and each fix's state, detail and matching file paths. `not-applicable` means a different target version or no matching code, not proof of an upstream fix. |
-| `omo-mods hotfix apply\|revert [--engine-root PATH]` | Apply matching edits or restore known bytes. The tool-refresh fix preserves ongoing summaries on senpi 2026.12.19-12; replay-history is limited to 2026.12.14-5. |
+| `omo-mods hotfix apply\|revert [--engine-root PATH]` | Apply matching edits or restore known bytes. The tool-refresh fix preserves ongoing summaries on senpi 2026.12.19-12. A standalone OmO cannot be patched. |
 | `omo-mods web [usage\|skills\|activity\|setup]` | Open the console in your browser |
 | `omo-mods usage [status\|json]`, `usage snapshot [--write path]` | Usage, quota and token stats from stored data; a versioned machine-readable snapshot |
 | `omo-mods proxy start\|stop\|status --provider opencode-go [--port N]` | Manage the OpenCode Go recovery gateway |

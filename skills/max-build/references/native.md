@@ -71,7 +71,7 @@ moment facts demand it. Never downgrade mid-run.
 | Size | Facts that put the task here | Orchestration |
 | --- | --- | --- |
 | **S** | One behavior, at most a few files, contract clear after one read wave | Work directly in batched `eval` cells within SKILL.md's turn budget. No ledger file, no goal unless multi-turn, no children, no workflow. Full finished-product bar, proof, the panel minimum, anti-slop, and optimization feedback still run. |
-| **M** | Several files/modules, unknowns needing parallel recon, or cross-surface QA | `create_goal`; background `explore`/`librarian` when recon is wide; parallel `quick`/`task` only when disjoint parallelism beats local batching; `omo-native-gate-reviewer` for high-risk or requested code review. |
+| **M** | Several files/modules, unknowns needing parallel recon, or cross-surface QA | `create_goal`; background `explore` when recon is wide; parallel `quick`/`task` only when disjoint parallelism beats local batching; `omo-native-gate-reviewer` for high-risk or requested code review. |
 | **L** | Dependent phases, deep saturation research, multi-session or overnight work | Durable goal + append-only ledger; `team_create` for interdependent/research lanes; `tool.workflow` for dependency DAGs; adversarial critic on one-way doors; `omo-native-gate-reviewer` before delivery. |
 
 Q's prompt asks for goal, mass ulw, and workflows. At S and M scale down only

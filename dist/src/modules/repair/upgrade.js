@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.js";
-import { standaloneInstall } from "../../shared/standalone.js";
+import { standaloneInstall } from "../../shared/paths.js";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair } from "./engine.js";
 /** Background services restart on OmO's next launch; anything else is a window the user may still be using. */
 export function isBackgroundService(processLine) {

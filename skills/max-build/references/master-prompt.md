@@ -68,7 +68,7 @@ sessions.
 
 | The prompt says | Here |
 | --- | --- |
-| "do extensive research online" | The `librarian` agent, or the `ulw-research` skill when it is installed. |
+| "do extensive research online" | The `explore` agent, or the `ulw-research` skill when it is installed. |
 | "send out fresh agents with zero context" | Child tasks that receive only the artifact and the question, none of this session's history. |
 | "take screenshots at every size" | The `visual-qa` skill. |
 | "ask me all your questions upfront, in one batch" | One uniquely numbered list inside the first report, so the user can answer "1. yes 2. drop 3. wdym". Not a series of question prompts. |

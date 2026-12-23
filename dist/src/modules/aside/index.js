@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadEngine } from "../../shared/engine.js";
 import { health } from "../../shared/health.js";
-import { extensionDataDir, extensionPackageRoot, isSessionHost } from "../../shared/paths.js";
+import { extensionDataDir, extensionPackageRoot, isSessionHost, runningStandaloneOmo } from "../../shared/paths.js";
 import { safeTimeout } from "../../shared/timers.js";
 import { processAlive } from "../herdr/runtime.js";
 import { errorText, isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
@@ -110,7 +110,7 @@ async function mcpCommand(words, ctx) {
             transport: "stdio",
             command: process.execPath,
             args: [join(extensionPackageRoot(), "bin", "omo-mods.ts"), "aside-mcp"],
-            env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir },
+            env: { HOME: homedir(), PATH: process.env.PATH ?? "", OMO_CODING_AGENT_DIR: ctx.agentDir, ...(runningStandaloneOmo() ? { BUN_BE_BUN: "1" } : {}) },
         };
         const tools = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
         await withRepl((repl) => setAsideMcpServer(repl, SERVER_NAME, { entry, tools }));

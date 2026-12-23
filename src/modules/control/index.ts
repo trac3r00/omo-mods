@@ -6,7 +6,7 @@ import type { Hub } from "../../hub/hub.ts";
 import { emitAlert } from "../../shared/alerts.ts";
 import { health } from "../../shared/health.ts";
 import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.ts";
-import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.ts";
+import { extensionDataDir, extensionPackageRoot, scriptCommand } from "../../shared/paths.ts";
 import { onBeforeAgentStart } from "../../shared/preview.ts";
 import { safeInterval, safeTimeout } from "../../shared/timers.ts";
 import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
@@ -347,7 +347,7 @@ export default function controlModule(pi: ExtensionAPI, _hub: Hub, clock: Contro
 					const bin = join(extensionPackageRoot(), "bin", "omo-mods.ts");
 					const ownPane = ownPaneId();
 					const owner = ownPane ? ["--owner", ownPane] : [];
-					await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
+					await timerPane().ensure({ title: "OmO Timer", command: scriptCommand(bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir), size: "strip" });
 				}
 			} catch (error) {
 				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { engineEntryCandidates } from "./engine.ts";
-import { standaloneInstall } from "./standalone.ts";
+import { standaloneInstall } from "./paths.ts";
 
 export interface OmoUpdateCheck {
 	available?: string;

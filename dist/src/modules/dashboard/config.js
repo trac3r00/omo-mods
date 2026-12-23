@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
+import { extensionPackageRoot, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
 import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { isJob } from "./jobs.js";
 const DEFAULTS = { subagentPane: true, maxAgentPanes: 6, mouse: false };
@@ -137,5 +137,5 @@ export async function withSlotsLock(dataDir, ownerPane, work, waitMs = 5_000) {
     }
 }
 export function agentPaneCommand(ownerPane) {
-    return [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", "agent", "--owner", ownerPane, "--agent-dir", resolveAgentDir()];
+    return scriptCommand(join(extensionPackageRoot(), "bin", "omo-mods.ts"), "dashboard", "agent", "--owner", ownerPane, "--agent-dir", resolveAgentDir());
 }

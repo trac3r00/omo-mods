@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
+import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
 import { hcBin } from "../shared/herdr-core.js";
 import { hcMachines, runProcess, shortHost } from "../shared/process.js";
 import { HOTFIXES, hotfixStatus } from "./repair/hotfix.js";
+import { standaloneEngineVersion } from "./guard/standalone.js";
 import { locateRepairEngine } from "./repair/engine.js";
 import { compareVersions, packageVersion } from "./status.js";
 const VERSION = /\bomo\s+(\d+\.\d+\.\d+[\w.-]*)/;
@@ -49,13 +50,15 @@ export function otherHerdrReporters(agentDir) {
 }
 export async function collectHostFacts(run = runProcess, agentDir = resolveAgentDir(), root = extensionPackageRoot()) {
     let engineRoot = null;
-    try {
-        engineRoot = locateRepairEngine();
-    }
-    catch {
-        engineRoot = null;
-    }
-    const engineVersion = (() => {
+    const standalone = installedStandaloneOmo();
+    if (!standalone)
+        try {
+            engineRoot = locateRepairEngine();
+        }
+        catch {
+            engineRoot = null;
+        }
+    const engineVersion = standalone ? await standaloneEngineVersion(standalone) ?? null : (() => {
         if (!engineRoot)
             return null;
         try {
@@ -78,7 +81,7 @@ export async function collectHostFacts(run = runProcess, agentDir = resolveAgent
     return {
         host: shortHost(hostname()),
         omoMods: { version: packageVersion(root), root, branch, commit, dirty: porcelain === null ? null : porcelain.split("\n").filter(Boolean).length, mainCommit },
-        engine: { version: engineVersion, root: engineRoot },
+        engine: { version: engineVersion, root: standalone?.root ?? engineRoot },
         omo: { login, interactive },
         hotfixes,
         otherHerdrReporters: otherHerdrReporters(agentDir),

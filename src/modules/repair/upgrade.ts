@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ACCOUNT_ROUTING_RECIPES, RECIPES } from "./catalog.ts";
-import { standaloneInstall, type StandaloneInstall } from "../../shared/standalone.ts";
+import { standaloneInstall, type StandaloneInstall } from "../../shared/paths.ts";
 import { detectLiveConsumers, locateRepairEngine, omoPackageRoot, repair, type RepairStatus } from "./engine.ts";
 
 /** Where omo-ai lives and which package manager owns it; `prefix` is npm's --prefix or bun's BUN_INSTALL. */

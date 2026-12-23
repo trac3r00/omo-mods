@@ -6,3 +6,4 @@ registry = "https://registry.npmjs.org/"
 [test]
 # Bundled skills ship node:test suites (run by `npm run check` under node); bun only owns ./test.
 root = "./test"
+preload = ["./test/engine-root.ts"]

@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { engineEntryCandidates } from "./engine.js";
-import { standaloneInstall } from "./standalone.js";
+import { standaloneInstall } from "./paths.js";
 function isRelease(value) {
     return typeof value === "object" && value !== null && "version" in value && typeof value.version === "string";
 }

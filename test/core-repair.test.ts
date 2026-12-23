@@ -267,10 +267,10 @@ test.each(["nested", "hoisted"] as const)("resolves %s owner, AI and TUI package
 
 test("hotfix anchors patch once, preserve unrelated bytes, and revert exactly", async () => {
 	const f = fixture();
-	const hotfix = HOTFIXES.find((entry) => entry.id === "mcp-schema-cache");
+	const hotfix = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
 	const edit = hotfix?.edits[0];
 	if (!hotfix || !edit) throw new Error("missing hotfix");
-	const stock = `function hasSupportedModernToolSchemas(){return true}function normalizeTools(value,modern){let tools=[];for(let tool of value){${edit.before}export{normalizeTools};\n`;
+	const stock = `var ${edit.before}{};export{monitorSchema};\n`;
 	const path = join(f.engineRoot, hotfix.dir, "chunk-a.js");
 	put(path, stock);
 	put(join(f.engineRoot, hotfix.dir, "chunk-b.js"), before);
@@ -490,61 +490,24 @@ test("late MCP registration cannot cancel a paused turn or stale its summary", a
 	expect(readFileSync(path, "utf8")).toBe(stock);
 });
 
-test("replay-history covers the install, snapshot and both codemode layouts without touching other versions", async () => {
-	const fix = HOTFIXES.find((entry) => entry.id === "replay-history");
-	if (!fix?.targets) throw new Error("missing replay-history");
+test("startup patches the install and its snapshot, and again after an update replaces the bundle", async () => {
+	const fix = HOTFIXES.find((entry) => entry.id === "bounded-monitor-deadline");
+	if (!fix) throw new Error("missing monitor hotfix");
 	const f = fixture();
-	expect((await hotfixStatus(f.engineRoot, fix)).state).toBe("not-applicable");
-	const engine = join(f.root, "node_modules/@code-yeongyu/senpi");
 	const agent = join(f.root, "agent");
 	const snapshot = join(agent, "runtime/build");
-	const data = join(f.root, "data");
-	const pkg = (root: string, name: string) => put(join(root, "package.json"), JSON.stringify({ name: `@code-yeongyu/${name}`, version: "2026.12.14-5" }));
-	const ai = (host: string) => join(host, "node_modules/@earendil-works/pi-ai");
-	for (const root of [engine, snapshot]) {
-		const code = root === engine ? `${engine}-codemode` : join(root, "node_modules/@code-yeongyu/senpi-codemode");
-		pkg(root, "senpi");
-		pkg(code, "senpi-codemode");
-		for (const host of [root, code]) pkg(ai(host), "senpi-ai");
-		const targets = fix.targets(root);
-		expect(targets).toHaveLength(10);
-		for (const { path, edits } of targets) {
-			// The bundle fragments are inert here; exercise the standalone replay function below.
-			put(path, `/*${edits.map((edit) => edit.before).join("\n")}*/`);
-		}
-	}
-	put(join(snapshot, "runtime-snapshot.json"), JSON.stringify({ installPackageDir: engine }));
-	const path = join(ai(`${engine}-codemode`), "dist/utils/replay-header.js");
-	const stock = `const replayMarker = "marker";
-export function replay(message) {
-    if (!message.content.some((block) => block.type === "text" && block.text.includes(replayMarker))) return message;
-    return { ...message, content: message.content.map((block) => {
-            if (block.type !== "text")
-                return block;
-            return block;
-    }) };
-}`;
-	put(path, stock);
-	const original = tree(engine);
-	const options = { stateRoot: f.stateRoot };
-	const start = async () => (await ensureHotfixes(engine, data, agent, options)).find((s) => s.id === fix.id);
+	const stock = `var ${fix.edits[0]!.before}{};\n`;
+	put(join(snapshot, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: recipe.engineVersion }));
+	put(join(snapshot, "runtime-snapshot.json"), JSON.stringify({ installPackageDir: f.engineRoot }));
+	for (const root of [f.engineRoot, snapshot]) put(join(root, fix.dir, "chunk.js"), stock);
+	const start = async () => (await ensureHotfixes(f.engineRoot, join(f.root, "data"), agent, { stateRoot: f.stateRoot })).find((s) => s.id === fix.id);
 	expect((await start())?.state).toBe("applied");
-	expect((await hotfixStatus(snapshot, fix)).state).toBe("applied");
-	const { replay } = await import(path);
-	const input = { content: [{ type: "text" }, { type: "thinking" }, { type: "text", text: "ok" }] };
-	expect(replay(input).content).toEqual([{ type: "text", text: "" }, { type: "thinking", thinking: "" }, input.content[2]]);
-	expect(input.content[0]).not.toHaveProperty("text");
-	const patched = readFileSync(path, "utf8");
+	for (const root of [f.engineRoot, snapshot]) expect(readFileSync(join(root, fix.dir, "chunk.js"), "utf8")).toContain(fix.edits[0]!.after);
 	expect((await start())?.state).toBe("applied");
-	put(path, stock); // In-place update: the chunk directory timestamp does not change.
+	rmSync(join(f.engineRoot, fix.dir, "chunk.js"));
+	put(join(f.engineRoot, fix.dir, "chunk-new.js"), stock);
 	expect((await start())?.state).toBe("applied");
-	expect(readFileSync(path, "utf8")).toBe(patched);
-	expect((await revertHotfix(engine, fix, options)).state).toBe("pending");
-	expect(tree(engine)).toEqual(original);
-	expect(readFileSync(path, "utf8")).toBe(stock);
-	put(path, stock + stock);
-	expect((await applyHotfix(engine, fix, options)).state).toBe("conflict");
-	expect(tree(engine)).toEqual(original);
+	expect(readFileSync(join(f.engineRoot, fix.dir, "chunk-new.js"), "utf8")).toContain(fix.edits[0]!.after);
 });
 
 test("host-session-reclaim opens a host-held idle session here, attaches when the host refuses, and honours OMO_MODS_HOST_ATTACH", async () => {

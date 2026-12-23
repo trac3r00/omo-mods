@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveOmoHome } from "../src/shared/paths.ts";
-import { standaloneInstall } from "../src/shared/standalone.ts";
+import { resolveOmoHome, standaloneInstall } from "../src/shared/paths.ts";
 import { compareVersions, newestVersion } from "./omo-versions.mjs";
 
 const ENGINE = "@code-yeongyu/senpi";

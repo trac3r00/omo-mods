@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
+import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir, type StandaloneOmo } from "../shared/paths.ts";
+import { STANDALONE_REPAIR, standaloneEngineVersion } from "./guard/standalone.ts";
 import { engineVersions, ordersAccountsNatively } from "./guard/seams.ts";
 import { loadRecipes } from "./repair/index.ts";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
@@ -41,13 +42,15 @@ export interface StatusDeps {
 	/** The newest version on the checkout's upstream branch and where it was read; undefined skips the check. */
 	latest?: () => Promise<{ version: string; registry: string }>;
 	engineRoot: () => string;
+	/** The standalone OmO that `omo` starts; it has no engine package, so `engineRoot` is not asked. */
+	standalone?: () => StandaloneOmo | undefined;
 	repair?: (engineRoot: string) => RepairStatus;
 }
 
 export interface StatusReport {
 	extension: { version: string; root: string; registered: boolean; otherCopies: string[]; registrationError?: string };
 	latest?: { version: string; registry: string; newer: boolean } | { error: string };
-	omo?: { version?: string; engine: string; tested: boolean; reviewed: boolean; repair: RepairStatus["state"]; repairScope?: RepairStatus["scope"]; accountRouting: RepairStatus["state"]; repairDetail: string; nativeRouting?: boolean } | { error: string };
+	omo?: { version?: string; engine: string; tested: boolean; reviewed: boolean; repair: RepairStatus["state"]; repairScope?: RepairStatus["scope"]; accountRouting: RepairStatus["state"]; repairDetail: string; nativeRouting?: boolean; standalone?: boolean } | { error: string };
 	problems: number;
 }
 
@@ -77,19 +80,25 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
 		}
 	}
 	let omo: StatusReport["omo"];
+	const standalone = deps.standalone?.();
 	try {
-		const engineRoot = deps.engineRoot();
-		const versions = engineVersions(engineRoot);
-		const tested = (pkg.omoMods?.testedWith ?? []).includes(versions.senpi);
-		const recipes = await loadRecipes(engineRoot);
-		const reviewed = recipes.some((recipe) => recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
-		const repair = deps.repair?.(engineRoot) ?? repairStatus({ engineRoot, recipes });
-		const nativeRouting = ordersAccountsNatively(engineRoot);
-		omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
+		if (standalone) {
+			const engine = await standaloneEngineVersion(standalone) ?? "unknown";
+			omo = { version: standalone.version, engine, tested: (pkg.omoMods?.testedWith ?? []).includes(engine), reviewed: false, repair: "unsupported", accountRouting: "unsupported", repairDetail: STANDALONE_REPAIR, nativeRouting: true, standalone: true };
+		} else {
+			const engineRoot = deps.engineRoot();
+			const versions = engineVersions(engineRoot);
+			const tested = (pkg.omoMods?.testedWith ?? []).includes(versions.senpi);
+			const recipes = await loadRecipes(engineRoot);
+			const reviewed = recipes.some((recipe) => recipe.scope === "account-routing" && recipe.engineVersion === versions.senpi && (recipe.omoVersion === undefined || recipe.omoVersion === versions.omo));
+			const repair = deps.repair?.(engineRoot) ?? repairStatus({ engineRoot, recipes });
+			const nativeRouting = ordersAccountsNatively(engineRoot);
+			omo = { ...(versions.omo ? { version: versions.omo } : {}), engine: versions.senpi, tested, reviewed, repair: repair.state, repairScope: repair.scope, accountRouting: accountRoutingRepairState(repair), repairDetail: repair.detail, ...(nativeRouting ? { nativeRouting } : {}) };
+		}
 	} catch (error) {
 		omo = { error: errorText(error) };
 	}
-	const repairOk = omo && !("error" in omo) && (omo.repair === "patched" || omo.repair === "fixed");
+	const repairOk = omo && !("error" in omo) && (omo.standalone || omo.repair === "patched" || omo.repair === "fixed");
 	const problems = [!extension.registered, extension.otherCopies.length > 0, !omo || "error" in omo, !repairOk].filter(Boolean).length;
 	return { extension, ...(latest ? { latest } : {}), ...(omo ? { omo } : {}), problems };
 }
@@ -112,6 +121,10 @@ export function renderStatus(report: StatusReport): string[] {
 	}
 	lines.push(`OmO ${omo.version ?? "(version unknown)"}  (engine senpi ${omo.engine})`);
 	lines.push(omo.tested ? ok("tested with this extension") : "  Untested build; the guard checks each feature.");
+	if (omo.standalone) {
+		lines.push(ok("standalone binary: OmO handles account routing; runtime repairs and engine hotfixes do not apply"));
+		return lines;
+	}
 	if (omo.repair === "patched" || omo.repair === "fixed") lines.push(ok(`runtime repairs ${omo.repair} (${omo.repairScope ?? "coverage unverified"})`));
 	else if (omo.repair === "unsupported" && !omo.reviewed && !omo.repairScope
 		&& (!omo.repairDetail || omo.repairDetail.startsWith("Unsupported engine/dependency version:"))) {
@@ -152,6 +165,7 @@ export async function statusCommand(argv: readonly string[], overrides: Partial<
 			agentDir: resolveAgentDir(),
 			...(argv.includes("--offline") ? {} : { latest: () => gitLatest(extensionPackageRoot()) }),
 			engineRoot: () => locateRepairEngine(),
+			standalone: installedStandaloneOmo,
 			...overrides,
 		});
 		process.stdout.write(argv.includes("--json") ? `${JSON.stringify(report, null, 2)}\n` : `${renderStatus(report).join("\n")}\n`);

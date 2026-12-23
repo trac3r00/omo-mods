@@ -1,14 +1,17 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.js";
+import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
 import { evaluateContract } from "./guard/contract.js";
+import { probeStandalone } from "./guard/standalone.js";
 import { locateRepairEngine } from "./repair/engine.js";
 import { collectStatus, renderStatus } from "./status.js";
 /** Read-only diagnostics: actual engine contracts, not membership in a version allowlist. */
 export async function collectDoctor(deps) {
     let root;
+    const standalone = deps.standalone?.();
     const status = await collectStatus({
         ...deps,
+        standalone: () => standalone,
         engineRoot: () => {
             const path = deps.engineRoot();
             if (!existsSync(join(path, "package.json")))
@@ -19,7 +22,15 @@ export async function collectDoctor(deps) {
     });
     let checks = [];
     let probeError;
-    if (root && status.omo && !("error" in status.omo)) {
+    if (standalone) {
+        try {
+            checks = await probeStandalone(standalone);
+        }
+        catch (error) {
+            probeError = error instanceof Error ? error.message : String(error);
+        }
+    }
+    else if (root && status.omo && !("error" in status.omo)) {
         try {
             checks = evaluateContract(root);
         }
@@ -66,6 +77,7 @@ export async function doctorCommand(argv, overrides = {}) {
         const report = await collectDoctor({
             root: extensionPackageRoot(), agentDir: resolveAgentDir(),
             engineRoot: () => engineRoot ?? locateRepairEngine(),
+            ...(engineRoot ? {} : { standalone: installedStandaloneOmo }),
             ...overrides,
         });
         if (argv.includes("--json"))

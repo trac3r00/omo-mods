@@ -36,8 +36,8 @@ yourself on the smaller model.
 
 ## 2. Plan
 
-1. Gather the facts the plan needs with cheap readers in parallel: `explore` for
-   this repo, `librarian` for outside docs. Read files yourself only to settle a
+1. Gather the facts the plan needs with cheap `explore` readers in parallel, for
+   this repo and for outside docs. Read files yourself only to settle a
    decision, never whole trees.
 2. Cut the task into jobs. A job has one goal, a file set only it owns, and
    checks a script can decide. Two jobs that would edit the same file become one

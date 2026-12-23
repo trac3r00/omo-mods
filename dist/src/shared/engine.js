@@ -18,7 +18,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineRootsFor, extensionPackageRoot, omoAiRoot } from "./paths.js";
+import { engineRootsFor, extensionPackageRoot, omoPackageInstall, runningStandaloneOmo } from "./paths.js";
 let loading;
 /** The engine package's own entry: its export map, then `main`. Engines before 2026.11.30 shipped only dist/index.js. */
 export function engineEntry(engineRoot) {
@@ -38,15 +38,17 @@ export function engineEntry(engineRoot) {
     const entry = [typeof root === "string" ? root : undefined, conditional?.import, conditional?.default, main].find((value) => typeof value === "string");
     return entry ? join(engineRoot, entry) : legacy;
 }
-export function engineEntryCandidates(root = omoAiRoot()) {
+export function engineEntryCandidates(root = omoPackageInstall()) {
     return [
         ...(root ? engineRootsFor(root).map(engineEntry) : []),
         engineEntry(join(extensionPackageRoot(), ".host", "senpi")),
     ];
 }
-/** The installed OmO engine's public entry, imported at runtime; the extension itself only carries its types. */
+/** The running engine's public entry: a standalone OmO serves it to extensions by name, other installs from their files. */
 export function loadEngine() {
     loading ??= (async () => {
+        if (runningStandaloneOmo())
+            return import("@code-yeongyu/senpi");
         const entry = engineEntryCandidates().find((path) => existsSync(path));
         if (!entry)
             throw new Error("could not find the OmO engine (@code-yeongyu/senpi) next to the omo command");

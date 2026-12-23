@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.js";
-import { extensionDataDir, extensionPackageRoot, resolveAgentDir } from "../../shared/paths.js";
+import { extensionDataDir, extensionPackageRoot, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
 import { configPath, readRunnerConfig } from "./config.js";
 import { probeAll } from "./remote.js";
 import { statusLines } from "./cli.js";
 import { describeRunnerPolicy } from "./policy.js";
 export function switcherPaneSpec(ownerPane = ownPaneId(), agentDir = resolveAgentDir()) {
-    return { title: "OmO Runners", command: [process.execPath, join(extensionPackageRoot(), "bin", "omo-mods.ts"), "runner", "switch", ...(ownerPane ? ["--owner", ownerPane] : []), "--agent-dir", agentDir], size: "side" };
+    return { title: "OmO Runners", command: scriptCommand(join(extensionPackageRoot(), "bin", "omo-mods.ts"), "runner", "switch", ...(ownerPane ? ["--owner", ownerPane] : []), "--agent-dir", agentDir), size: "side" };
 }
 export function switcherPaneStatePath(dataDir) {
     return join(dataDir, "runner", "pane.json");

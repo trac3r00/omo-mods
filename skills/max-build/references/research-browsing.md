@@ -40,7 +40,7 @@ multi-source technical decision where under-exploration is the failure mode.
    coordinate background `task` batches and relay leads between waves.
    Mix cheap breadth with independent skepticism and synthesis; polish locally
    or use `unspecified-low` for an authorized writing task. Add background
-   `explore` / `librarian` `task` lanes for code/docs (curated read-only
+   `explore` `task` lanes for code/docs (curated read-only
    agents cannot join teams). Give each worker one unique angle and the
    evidence rules above. Team members send masked findings and dead ends
    immediately (`task_send({ to: "lead" })`); standalone workers return them

@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { extensionPackageRoot, resolveAgentDir } from "../shared/paths.ts";
+import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.ts";
 import { evaluateContract, type ContractResult } from "./guard/contract.ts";
+import { probeStandalone } from "./guard/standalone.ts";
 import { locateRepairEngine } from "./repair/engine.ts";
 import { collectStatus, renderStatus, type StatusDeps, type StatusReport } from "./status.ts";
 
@@ -15,8 +16,10 @@ export interface DoctorReport {
 /** Read-only diagnostics: actual engine contracts, not membership in a version allowlist. */
 export async function collectDoctor(deps: StatusDeps): Promise<DoctorReport> {
 	let root: string | undefined;
+	const standalone = deps.standalone?.();
 	const status = await collectStatus({
 		...deps,
+		standalone: () => standalone,
 		engineRoot: () => {
 			const path = deps.engineRoot();
 			if (!existsSync(join(path, "package.json"))) throw new Error(`No engine package.json in ${path}; check --engine-root`);
@@ -26,7 +29,13 @@ export async function collectDoctor(deps: StatusDeps): Promise<DoctorReport> {
 	});
 	let checks: readonly ContractResult[] = [];
 	let probeError: string | undefined;
-	if (root && status.omo && !("error" in status.omo)) {
+	if (standalone) {
+		try {
+			checks = await probeStandalone(standalone);
+		} catch (error) {
+			probeError = error instanceof Error ? error.message : String(error);
+		}
+	} else if (root && status.omo && !("error" in status.omo)) {
 		try {
 			checks = evaluateContract(root);
 		} catch (error) {
@@ -73,6 +82,7 @@ export async function doctorCommand(argv: readonly string[], overrides: Partial<
 		const report = await collectDoctor({
 			root: extensionPackageRoot(), agentDir: resolveAgentDir(),
 			engineRoot: () => engineRoot ?? locateRepairEngine(),
+			...(engineRoot ? {} : { standalone: installedStandaloneOmo }),
 			...overrides,
 		});
 		if (argv.includes("--json")) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

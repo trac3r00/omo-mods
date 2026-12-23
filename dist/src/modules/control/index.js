@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { emitAlert } from "../../shared/alerts.js";
 import { health } from "../../shared/health.js";
 import { Herdr, inHerdr, ManagedPane, ownPaneId } from "../../shared/herdr.js";
-import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
+import { extensionDataDir, extensionPackageRoot, scriptCommand } from "../../shared/paths.js";
 import { onBeforeAgentStart } from "../../shared/preview.js";
 import { safeInterval, safeTimeout } from "../../shared/timers.js";
 import { formatDuration, isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
@@ -343,7 +343,7 @@ export default function controlModule(pi, _hub, clock = runtime) {
                     const bin = join(extensionPackageRoot(), "bin", "omo-mods.ts");
                     const ownPane = ownPaneId();
                     const owner = ownPane ? ["--owner", ownPane] : [];
-                    await timerPane().ensure({ title: "OmO Timer", command: [process.execPath, bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir], size: "strip" });
+                    await timerPane().ensure({ title: "OmO Timer", command: scriptCommand(bin, "timer", "--watch", ...owner, "--agent-dir", ctx.agentDir), size: "strip" });
                 }
             }
             catch (error) {

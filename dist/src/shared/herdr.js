@@ -79,6 +79,11 @@ export function splitRatio(direction, size, rect) {
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, Number(value.toFixed(2))));
 }
+/** What a started command shows in its process list: its script, or its program. `env NAME=value` is replaced by the program it runs. */
+export function commandMarker(command) {
+    const program = command[0] === "env" ? command.findIndex((part, index) => index > 0 && !/^\w+=/.test(part)) : 0;
+    return command[program + 1] ?? command[program] ?? "";
+}
 export function shellLine(argv) {
     return argv.map((part) => (/^[\w./:=@%+-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`)).join(" ");
 }
@@ -260,7 +265,7 @@ export class Herdr {
     /** Runs `command` in a fresh pane and waits until it is really running there. */
     async launch(paneId, command) {
         const line = this.core ? inDirectory(command) : shellLine(command);
-        const marker = command[1] ?? command[0] ?? "";
+        const marker = commandMarker(command);
         await this.run(["pane", "run", paneId, line]);
         // Herdr 0.9.1 can drop input sent to a fresh --no-focus pane before its shell is ready (herdr#4537).
         if (marker && !(await this.started(paneId, marker))) {

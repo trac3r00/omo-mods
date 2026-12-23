@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { health } from "../../shared/health.js";
 import { inHerdr } from "../../shared/herdr.js";
 import { hcBin, inHerdrCore } from "../../shared/herdr-core.js";
-import { extensionDataDir, extensionPackageRoot } from "../../shared/paths.js";
+import { extensionDataDir, extensionPackageRoot, runningStandaloneOmo } from "../../shared/paths.js";
 import { safeTimeout, setBackgroundErrorSink } from "../../shared/timers.js";
 import { PoolAdapter } from "../usage/pool.js";
 import { readJson, writeJsonAtomic } from "../../shared/data.js";
@@ -14,6 +14,7 @@ import { ensureHotfixes } from "../repair/hotfix.js";
 import { armAutoRepair, autoRepairAction, autoRepairEnabled, autoRepairPaths, clearAutoRepair } from "../repair/auto.js";
 import { processAlive } from "../herdr/runtime.js";
 import { affectedFeatures, probeContract } from "./contract.js";
+import { STANDALONE_REPAIR, standaloneContract } from "./standalone.js";
 import { engineVersions, findEngineDir, ordersAccountsNatively } from "./seams.js";
 const STATUS_KEY = "omo-mods.guard";
 const STARTUP_NOTICE_MS = 1_500;
@@ -131,7 +132,7 @@ export default function guardModule(pi, _hub, deps = {}) {
         if (!ctxRef?.hasUI)
             return;
         const errors = health.recentErrors().length;
-        const text = [health.statusText(), `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/mods health)` : undefined].filter(Boolean).join(" · ");
+        const text = [health.statusText(), repairState && `repair ${repairState}`, errors ? `ext ⚠ ${errors} background error${errors === 1 ? "" : "s"} (/mods health)` : undefined].filter(Boolean).join(" · ");
         ctxRef.ui.setStatus(STATUS_KEY, text || undefined);
     };
     setBackgroundErrorSink((scope, error) => {
@@ -151,9 +152,12 @@ export default function guardModule(pi, _hub, deps = {}) {
     });
     pi.on("session_start", async (_event, ctx) => {
         ctxRef = ctx;
-        const engineDir = (deps.findEngine ?? findEngineDir)(process.argv[1]);
+        const standalone = runningStandaloneOmo();
+        const engineDir = standalone ? undefined : (deps.findEngine ?? findEngineDir)(process.argv[1]);
         const repair = await startupRepairStatus(engineDir);
-        repairState = repair.state;
+        repairState = standalone ? undefined : repair.state;
+        if (standalone)
+            hotfixReport = `Engine hotfixes: ${STANDALONE_REPAIR}`;
         repairReport = `Runtime repairs: ${repair.state}. ${repair.detail}`;
         const auto = engineDir ? autoRepair(repair, engineDir, extensionDataDir(ctx.agentDir)) : undefined;
         if (auto?.text?.startsWith("Runtime repairs: "))
@@ -173,11 +177,11 @@ export default function guardModule(pi, _hub, deps = {}) {
                 ctx.ui.notify(noticeText, coverageWarning ? "warning" : level);
             }, STARTUP_NOTICE_MS);
         }
-        if (!engineDir)
+        if (!engineDir && !standalone)
             health.recordError("engine contract", "engine not found: dependency checks skipped");
         try {
             applyChecks(health, {
-                seams: engineDir ? probe(engineDir) : [],
+                seams: standalone ? await standaloneContract(standalone, extensionDataDir(ctx.agentDir)) : engineDir ? probe(engineDir) : [],
                 poolReady: PoolAdapter.from(ctx.modelRegistry) instanceof PoolAdapter,
                 contextReady: typeof ctx.abort === "function" && typeof ctx.isIdle === "function",
             });
@@ -185,7 +189,7 @@ export default function guardModule(pi, _hub, deps = {}) {
         catch (error) {
             health.recordError("engine contract", error);
         }
-        const versions = engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
+        const versions = standalone ? { senpi: standalone.version, omo: standalone.version } : engineDir ? engineVersions(engineDir) : { senpi: "unknown" };
         const notice = guardNotice(versions, health.failures(), testedWith());
         const statePath = join(extensionDataDir(ctx.agentDir), "guard.json");
         const state = readJson(statePath, {});
