@@ -13,7 +13,8 @@ now, without leaving a skill behind, use `max-qa`.
 Read the manifest, CI, entry points and existing project skills. Name the
 surface: a command, a page, an API, an app window, a library call. Take the
 build and start commands from the manifest or CI. A README may be stale: try its
-commands too, but only after step 2.
+build and start commands too, but only after step 2. Never run a command that
+deploys, publishes, deletes or messages anyone to see whether it works.
 
 If the project already has such a skill, update it and keep what still works.
 Put a new one where the project keeps its skills, otherwise in
