@@ -229,7 +229,7 @@ function renderUsage(s) {
 }
 
 RENDER.usage = renderUsage;
-HANDLERS.push(async (d, b) => {
+HANDLERS.push(async (d) => {
   if (d.usage === "paid") { if ((state.usage.config.paidPolicy === "never") === (d.value === "never")) return; return act("usage", "paid", { value: d.value }, "Saved"); }
   if (d.usage === "steering") return act("usage", "steering", { value: !state.usage.config.steering }, "Saved");
   if (d.pin) { const [provider, name] = d.pin.split("|"); return act("usage", "pin", { provider, name }, name + " is now first"); }

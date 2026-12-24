@@ -121,7 +121,7 @@ export async function runQuality(models: readonly string[], args: string[]): Pro
 		}
 		return failed ? 1 : 0;
 	} finally {
-		server?.stop(true);
+		await server?.stop(true);
 		rmSync(dir, { recursive: true, force: true });
 	}
 }

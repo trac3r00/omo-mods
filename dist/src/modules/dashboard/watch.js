@@ -6,8 +6,8 @@ import { processAlive } from "../herdr/runtime.js";
 import { defaultRunner, Herdr } from "../../shared/herdr.js";
 import { agentTabLabel, jobTabLabel } from "./agents.js";
 import { inboxDir, postMessage as postAgentMessage, takeReceipt } from "./agent-inbox.js";
-import { isJobKey, jobKey, readJobs } from "./jobs.js";
-import { readSlots, slotsPath, readOwner } from "./config.js";
+import { isJobKey, jobKey } from "./jobs.js";
+import { readJobs, readSlots, slotsPath, readOwner } from "./config.js";
 import { emptyView, SessionLogFollower } from "./log.js";
 import { agentLabel, renderAgentPane, renderJobPane } from "./render.js";
 /** How long a pane waits between frames: quick only while a spinner is on screen, slow otherwise. */

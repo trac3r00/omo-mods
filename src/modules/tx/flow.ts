@@ -29,7 +29,7 @@ export function namedReview(request: string, categories: TxCatalog["categories"]
 }
 
 export function typedPlanner(request: string, scan?: Scan): boolean {
-	return /(?<![\p{L}\p{N}_$\/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
+	return /(?<![\p{L}\p{N}_$/])(?:\$(?:skill:)?|\/skill:)(?:ulw-plan|hyperplan)(?![\w-])/iu.test(mask(request))
 		|| Boolean(scan?.(request).some(({ keyword, start, end }) => keyword === "ulw-plan"
 			&& !BEFORE.test(request.slice(Math.max(0, start - 40), start))
 			&& !AFTER.test(request.slice(end, end + 22))));

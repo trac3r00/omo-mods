@@ -128,7 +128,7 @@ posixTest("a warning about a tested standalone OmO does not call the build untes
 
 test("on a standalone OmO, Daybreak wraps the providers the binary serves, not an installed package's", async () => {
 	const native = (id: string) => ({ id, name: id, auth: {}, getModels: () => [], stream: () => undefined, streamSimple: () => undefined });
-	mock.module("@earendil-works/pi-ai/providers/all", () => ({ builtinProviders: () => ["anthropic", "openai", "chatgpt-subscription"].map((id) => ({ ...native(id), served: true })) }));
+	await mock.module("@earendil-works/pi-ai/providers/all", () => ({ builtinProviders: () => ["anthropic", "openai", "chatgpt-subscription"].map((id) => ({ ...native(id), served: true })) }));
 	const registered: { id: string; served?: boolean }[] = [];
 	process.execPath = standalone().command;
 	await daybreakModule({ registerProvider: (provider: { id: string }) => void registered.push(provider), on: () => undefined } as never);

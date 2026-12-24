@@ -47,7 +47,7 @@ async function closeSlot(deps: TilerDeps, slot: AgentSlot): Promise<void> {
 
 async function living(deps: TilerDeps, slots: readonly AgentSlot[]): Promise<AgentSlot[]> {
 	const tabs = slots.some((slot) => slot.native) ? await deps.native?.live().catch(() => undefined) : undefined;
-	const alive = await Promise.all(slots.map((slot) => slot.native ? Boolean(slot.tabId && tabs?.has(slot.tabId)) : deps.herdr.alive(slot.paneId)));
+	const alive = await Promise.all(slots.map(async (slot) => slot.native ? Boolean(slot.tabId && tabs?.has(slot.tabId)) : deps.herdr.alive(slot.paneId)));
 	return slots.filter((_, index) => alive[index]);
 }
 

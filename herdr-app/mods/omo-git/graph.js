@@ -169,7 +169,7 @@ export class Graph {
       } catch { if (token === this.watchToken) this.watching = null; }
     });
     loop(root, false);
-    cx.spawn(async (cx) => {
+    cx.spawn(async () => {
       const common = (await exec("git", [...pre, ...READ, "rev-parse", "--git-common-dir"], { cwd: root })).stdout.trim();
       const dir = /^([a-zA-Z]:)?[\\/]/.test(common) ? common : `${root}/${common}`;
       if (token === this.watchToken && this.key() === context && !dir.startsWith(`${root}/`)) loop(dir, true);

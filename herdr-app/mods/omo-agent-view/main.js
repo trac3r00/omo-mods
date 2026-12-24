@@ -126,7 +126,7 @@ function wrap(text, units) {
     for (const word of para.slice(lead.length).split(" ")) {
       const ww = width(word);
       if (ww > units) {
-        if (line.trim()) { lines.push(line); line = ""; lw = 0; }
+        if (line.trim()) lines.push(line);
         let piece = "", pw = 0;
         for (const ch of word) { const c = cw(ch); if (pw + c > units) { lines.push(piece); piece = ""; pw = 0; } piece += ch; pw += c; }
         line = piece; lw = pw;
@@ -584,7 +584,7 @@ export default class OmoAgentView extends View {
               .child(div().min_w(0).truncate().text_size(13).font_medium().text_color(done === list.length && list.length ? t.muted : t.foreground).child(String(p.name ?? `Phase ${i + 1}`)))
               .child(div().flex_none().text_size(12).text_color(t.dim).child(`${done}/${list.length}`))
               .child(bar(list.length ? done / list.length : 0, false, null, 4).w(60)))
-            .when(open, (el) => el.children(list.map((x, j) => {
+            .when(open, (el) => el.children(list.map((x) => {
               const [g, gc, tc] = taskLook(x?.status);
               return h_flex().h(24).flex_none().pl(26).gap(8).items_center()
                 .child(g === null ? div().w(14).flex_none().text_size(12).text_color(gc).frames(DOTS, 140) : div().w(14).flex_none().text_size(12).text_color(gc).child(g))

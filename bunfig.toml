@@ -7,3 +7,45 @@ registry = "https://registry.npmjs.org/"
 # Bundled skills ship node:test suites (run by `npm run check` under node); bun only owns ./test.
 root = "./test"
 preload = ["./test/engine-root.ts"]
+
+# `bun lint` (Bun 1.5+). There is no package.json "lint" script on purpose: Bun 1.4 would run it instead of a linter.
+[lint]
+maxWarnings = 0
+reportUnusedDisableDirectives = true
+ignorePatterns = [
+  "dist/",
+  # Skill benches keep deliberately bad code as samples to grade.
+  "bench/skills/exec/**/fixture/",
+  "bench/skills/exec/**/mutants/",
+  "bench/skills/exec/**/reference/",
+  "bench/skills/exec/**/samples/",
+  "bench/skills/exec/**/variants/",
+]
+
+[lint.rules]
+"eqeqeq" = ["error", "smart"]
+"import/no-cycle" = ["error", { allowUnsafeDynamicCyclicDependency = true }]
+"no-empty" = ["error", { allowEmptyCatch = true }] # The slop gate owns empty catches.
+"no-misleading-character-class" = ["error", { allowEscape = true }]
+"prefer-const" = "error"
+"@typescript-eslint/await-thenable" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-this-alias" = ["error", { allowedNames = ["self"] }]
+"@typescript-eslint/only-throw-error" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = ["error", { considerDefaultExhaustiveForUnions = true }]
+# Terminal output is parsed here, so escape bytes in patterns are intended.
+"no-control-regex" = "off"
+# Some rewritten errors drop their cause because it can hold a private URL or a login token.
+"preserve-caught-error" = "off"
+
+[[lint.overrides]]
+# The hub page joins these files into one script, so they share names no single file declares.
+files = ["src/hub/tabs/*.js"]
+rules = { "no-undef" = "off" }
+
+[[lint.overrides]]
+# Stand-ins for engine objects, streams that fail before their first item, and loops that only drain one.
+files = ["test/**"]
+rules = { "@typescript-eslint/no-explicit-any" = "off", "no-empty" = "off", "require-yield" = "off" }

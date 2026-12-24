@@ -1,4 +1,4 @@
-import * as qa from "./fixture.mjs";
+import "./fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pathToFileURL } from "node:url";

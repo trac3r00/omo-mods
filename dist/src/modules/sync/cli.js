@@ -173,7 +173,7 @@ export async function syncCommand(argv, agent = resolveAgentDir()) {
         console.error(usage);
         return 2;
     }
-    do {
+    for (;;) {
         const cfg = configuration(agent);
         if (!cfg) {
             console.error("Missing or invalid omo-mods/sync.json; see docs/sync.md");
@@ -207,5 +207,5 @@ export async function syncCommand(argv, agent = resolveAgentDir()) {
         if (action !== "watch")
             return 0;
         await delay(cfg.intervalSeconds * 1000);
-    } while (true);
+    }
 }

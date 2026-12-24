@@ -59,7 +59,7 @@ function proseFigures(text: string, line: number, block: number): Figure[] {
 	});
 }
 
-const HEADER_UNIT = /[(\[/]\s*(밀리초|ms|milliseconds?|초|s|secs?|seconds?)\s*[)\]]|\b(seconds?|secs?|milliseconds?)\b|(밀리초|초)(?![가-힣])/i;
+const HEADER_UNIT = /[([/]\s*(밀리초|ms|milliseconds?|초|s|secs?|seconds?)\s*[)\]]|\b(seconds?|secs?|milliseconds?)\b|(밀리초|초)(?![가-힣])/i;
 
 function headerUnit(cell: string | undefined): string | undefined {
 	const match = cell?.match(HEADER_UNIT);

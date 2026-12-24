@@ -123,7 +123,7 @@ function withCwd(raw: string, cwd: string): { cwd: string; command: string } {
 // Only a concrete invocation counts: a synopsis with [optional] or <placeholder> parts is not run.
 function parseInvocation(raw: string, cwd = ""): Invocation | undefined {
 	const text = raw.trim().replace(/^[$>]\s+/, "").replace(/\s+#\s.*$/, "");
-	if (text === "" || /[|<>;&`*?(){}$\[\]…]|\.\.\./.test(text) || cwd.startsWith("..") || cwd.startsWith("/")) return undefined;
+	if (text === "" || /[|<>;&`*?(){}$[\]…]|\.\.\./.test(text) || cwd.startsWith("..") || cwd.startsWith("/")) return undefined;
 	const tokens = text.split(/\s+/).map(unquote);
 	const env: string[] = [];
 	while (tokens[0] !== undefined && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) env.push(tokens.shift() as string);

@@ -6,8 +6,8 @@ import { processAlive } from "../herdr/runtime.ts";
 import { type HerdrRunner, defaultRunner, Herdr } from "../../shared/herdr.ts";
 import { agentTabLabel, jobTabLabel } from "./agents.ts";
 import { inboxDir, postMessage as postAgentMessage, takeReceipt } from "./agent-inbox.ts";
-import { isJobKey, jobKey, readJobs } from "./jobs.ts";
-import { readSlots, slotsPath, type AgentSlot, readOwner, type OwnerPointer } from "./config.ts";
+import { isJobKey, jobKey } from "./jobs.ts";
+import { readJobs, readSlots, slotsPath, type AgentSlot, readOwner, type OwnerPointer } from "./config.ts";
 import { emptyView, SessionLogFollower } from "./log.ts";
 import { agentLabel, renderAgentPane, renderJobPane, type SubagentView } from "./render.ts";
 

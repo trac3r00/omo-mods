@@ -31,7 +31,7 @@ export function replay(plan, rows, lock, report) {
   const sealed = plan.cases.filter(c => c.split === "test");
   const originals = new Map(), ids = new Set();
   let incumbent = plan.original, stalls = 0, stage = 0, offset = 0;
-  let spent = usage([]);
+  const spent = usage([]);
   const rounds = [];
   while (offset < rows.length) {
     const final = rows[offset].stage === "test";

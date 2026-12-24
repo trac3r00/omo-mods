@@ -97,7 +97,7 @@ document.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.id === "setup-cred") { setupUi.withCred = t.checked; return; }
   if (t.dataset && t.dataset.modId) {
-    try { const r = await act("setup", "modules", { words: [t.checked ? "on" : "off", t.dataset.modId] }); toast(r.note || "Reload OmO (/mods reload) to apply"); } catch (err) { render(); }
+    try { const r = await act("setup", "modules", { words: [t.checked ? "on" : "off", t.dataset.modId] }); toast(r.note || "Reload OmO (/mods reload) to apply"); } catch { render(); }
     return;
   }
   if (t.id === "setup-file" && t.files && t.files[0]) {

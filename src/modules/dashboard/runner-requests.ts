@@ -95,7 +95,8 @@ export async function applyRunnerRequest(request: RunnerRequest, deps: RunnerReq
 		return;
 	}
 	if (!found) throw new Error("Runner session is not available in the status cache");
-	let { runner, status, session } = found;
+	const { runner } = found;
+	let { status, session } = found;
 	if (request.op === "log" || request.op === "retry") {
 		const refreshed = await probeRunner(runner, deps.exec, deps.now);
 		const cached = readStatusCache(deps.dataDir)?.statuses ?? [];

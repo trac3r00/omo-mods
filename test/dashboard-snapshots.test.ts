@@ -7,8 +7,8 @@ import { resolveAgentDir } from "../src/shared/paths.ts";
 import { emptyView } from "../src/modules/dashboard/log.ts";
 import { rosterAgents, rosterRunners, writeRoster } from "../src/modules/dashboard/roster.ts";
 import { Subagents } from "../src/modules/dashboard/watch.ts";
-import { JobBook, readJobs, writeJobs } from "../src/modules/dashboard/jobs.ts";
-import { HEARTBEAT_MS } from "../src/modules/dashboard/config.ts";
+import { JobBook } from "../src/modules/dashboard/jobs.ts";
+import { HEARTBEAT_MS, readJobs, writeJobs } from "../src/modules/dashboard/config.ts";
 import { readSessionAccount } from "../src/modules/dashboard/hud.ts";
 import { sessionIdentityPath } from "../src/modules/usage/store.ts";
 

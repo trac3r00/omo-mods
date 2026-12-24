@@ -36,7 +36,7 @@ test("the module answers OmO's tool_result event with the corrected flag", async
 	const handlers = new Map<string, (event: ToolResultEvent) => ToolResultEventResult | undefined>();
 	evalErrorsModule({ on: (event: string, handler: (event: ToolResultEvent) => ToolResultEventResult | undefined) => void handlers.set(event, handler) } as unknown as ExtensionAPI);
 	expect([...handlers.keys()]).toEqual(["tool_result"]);
-	expect(await handlers.get("tool_result")?.(evalResult({ language: "js", code: "throw 1" }, details("error", { isError: true })))).toEqual({ isError: true });
+	expect(handlers.get("tool_result")?.(evalResult({ language: "js", code: "throw 1" }, details("error", { isError: true })))).toEqual({ isError: true });
 });
 
 test.each(["Invalid monitor filter regex: [ERR_", 'Validation failed for tool "monitor":\n  - action: invalid'])("a rejected registration cannot look like a started watch: %s", (error) => {

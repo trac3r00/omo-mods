@@ -201,7 +201,7 @@ test("the human report names attention panes and every session once", () => {
   })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /attention w1:p1 blocked blocked:/)
-  const hostRows = result.stdout.split("\n").filter((line) => /^  \w+ +host /.test(line))
+  const hostRows = result.stdout.split("\n").filter((line) => /^ {2}\w+ +host /.test(line))
   assert.equal(hostRows.length, 10)
   for (const id of ["s-active", "s-blocked", "s-stalled", "s-failed", "s-herdr", "s-herdr-old", "s-idle", "s-orphan", "s-unattributed", "s-large"]) {
     assert.equal(hostRows.filter((row) => row.trim().split(/\s+/)[4] === id.slice(0, 12)).length, 1, `${id} must appear once`)

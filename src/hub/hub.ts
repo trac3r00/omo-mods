@@ -165,20 +165,21 @@ function createHandler(options: { token: string; sections: () => ReadonlyMap<str
 export async function startHubServer(options: { port: number; sections: () => ReadonlyMap<string, HubSection>; infoPath: string }): Promise<RunningHub> {
 	const token = randomBytes(24).toString("hex");
 	let boundPort = options.port;
-	const server = createServer(createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` }));
+	const handle = createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` });
+	const server = createServer((req, res) => void handle(req, res));
 	const connections = new Set<Socket>();
 	server.on("connection", (socket) => {
 		connections.add(socket);
 		socket.once("close", () => connections.delete(socket));
 	});
-	let lastError: unknown;
+	let lastError: Error | undefined;
 	for (let attempt = 0; attempt < 10; attempt++) {
 		try {
 			boundPort = await listen(server, options.port === 0 ? 0 : options.port + attempt);
 			lastError = undefined;
 			break;
 		} catch (error) {
-			lastError = error;
+			lastError = error instanceof Error ? error : new Error(String(error));
 		}
 	}
 	if (lastError) throw lastError;

@@ -70,7 +70,7 @@ export function scriptHandler(platform: NodeJS.Platform, script: string, execute
 		};
 	}
 	const entry = join(dataHome, "applications", DESKTOP_ENTRY);
-	const argument = (text: string): string => `"${text.replace(/[\\"\`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
+	const argument = (text: string): string => `"${text.replace(/[\\"`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
 	return {
 		register: async () => {
 			mkdirSync(dirname(entry), { recursive: true });

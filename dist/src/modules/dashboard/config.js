@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir, scriptCommand } from "../../shared/paths.js";
-import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.js";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.js";
 import { isJob } from "./jobs.js";
 const DEFAULTS = { subagentPane: true, maxAgentPanes: 6, mouse: false };
 export const MAX_AGENT_PANES = 8;
@@ -91,8 +91,17 @@ export function readOwner(dataDir, ownerPane) {
 export function slotsPath(dataDir, ownerPane) {
     return join(dashboardDir(dataDir), "agents", `${safe(ownerPane)}.json`);
 }
-export function jobsPath(dataDir, ownerPane) {
+function jobsPath(dataDir, ownerPane) {
     return join(dashboardDir(dataDir), "jobs", `${safe(ownerPane)}.json`);
+}
+export function writeJobs(dataDir, ownerPane, doc) {
+    writeSnapshot(jobsPath(dataDir, ownerPane), doc);
+}
+export function readJobs(dataDir, ownerPane) {
+    const raw = readJson(jobsPath(dataDir, ownerPane), undefined);
+    if (!isRecord(raw) || typeof raw.sessionId !== "string" || !Array.isArray(raw.jobs))
+        return undefined;
+    return { sessionId: raw.sessionId, updatedAt: num(raw.updatedAt) ?? 0, jobs: raw.jobs.filter(isJob) };
 }
 export function readSlots(dataDir, ownerPane) {
     const raw = readJson(slotsPath(dataDir, ownerPane), undefined);

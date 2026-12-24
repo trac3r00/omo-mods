@@ -50,7 +50,7 @@ async function openOverlay(ctx: ExtensionContext, rt: UsageRuntime, run: UsageAc
 	});
 }
 
-async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandContext, rt: UsageRuntime, run: UsageAction, hub: Hub, pi: ExtensionAPI): Promise<void> {
+async function runSubcommand(sub: string, rest: string[], ctx: ExtensionCommandContext, rt: UsageRuntime, run: UsageAction, hub: Hub): Promise<void> {
 	const { store } = rt.ready();
 	const modelProvider = ctx.model?.provider;
 	const provider = modelProvider && (ROUTED_PROVIDERS as readonly string[]).includes(modelProvider) ? modelProvider : CODEX_PROVIDER;
@@ -172,7 +172,7 @@ export function registerUsageCommand(pi: ExtensionAPI, rt: UsageRuntime, run: Us
 			rt.init(ctx);
 			const [sub = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
 			try {
-				await runSubcommand(sub, rest, ctx, rt, run, hub, pi);
+				await runSubcommand(sub, rest, ctx, rt, run, hub);
 			} catch (error) {
 				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 			}

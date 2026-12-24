@@ -89,8 +89,7 @@ export class UsageEngine {
 	 */
 	refresh(options: RefreshOptions = {}): Promise<Snapshot> {
 		if (this.inflight && this.now() < this.inflightUntil && covers(this.inflightOptions, options)) return this.inflight;
-		let started: Promise<Snapshot>;
-		started = this.doRefresh(options).finally(() => {
+		const started: Promise<Snapshot> = this.doRefresh(options).finally(() => {
 			if (this.inflight === started) this.inflight = undefined;
 		});
 		this.inflight = started;

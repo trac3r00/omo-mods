@@ -17,6 +17,7 @@ private npm registry; the public npm package stopped at 0.3.0.
   in a new terminal, watcher and session scans, computer health, screenshots and Herdr's PDF and image previews work there
   too. `moffice` drives Microsoft Office on Windows. The README table names what stays macOS-only and why.
 - `npm run ci` runs both suites on Windows and Linux as well and fails when one of them fails or was not checked.
+- `npm run ci` runs `bun lint` with type-aware rules and no warnings allowed. Contributing now needs Bun 1.5+.
 - Runner jobs start from Windows. Their paths on the runner were built with backslashes, so no job could launch or be collected.
 - An OmO installed with `sudo` on Linux gets its engine hotfixes in the copy you run, instead of a background error in every session.
 - `max-test` and `swarm` find Git's `sh` on Windows without it being on `Path`.

@@ -30,7 +30,7 @@ function frame(lines, file, expected) {
     const missing = new Set(expected.actions);
     const asyncActions = new Set();
     for (const _ of expected.actions) {
-        const step = lines[i++]?.match(/^  \\\/(?: \\E .+ :)? ([A-Za-z_]\w*)(?:\([\w, ]+\))?(  \\\* async: every await is a step)?$/);
+        const step = lines[i++]?.match(/^ {2}\\\/(?: \\E .+ :)? ([A-Za-z_]\w*)(?:\([\w, ]+\))?( {2}\\\* async: every await is a step)?$/);
         const action = step?.[1];
         if (!action || !missing.delete(action))
             return;
@@ -71,7 +71,7 @@ function counterexample(report, names, expected, asyncActions) {
     for (;;) {
         const fields = [];
         while (report[i]?.startsWith("  ")) {
-            const key = report[i++]?.match(/^  (\w+) = .+$/)?.[1];
+            const key = report[i++]?.match(/^ {2}(\w+) = .+$/)?.[1];
             if (!key || !names.includes(key) || fields.includes(key))
                 return false;
             fields.push(key);

@@ -475,7 +475,7 @@ function keepSpaceNames(run) {
   if (want.size === 0) return;
   const ls = spawnSync("herdr-app", ["ls"], { encoding: "utf8", timeout: 10000 });
   if (ls.status !== 0) return;
-  let spaces = [];
+  let spaces;
   try { spaces = JSON.parse(ls.stdout).spaces ?? []; } catch { return; }
   for (const s of spaces) {
     const name = want.get(s.id);

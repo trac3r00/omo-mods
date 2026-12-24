@@ -263,7 +263,7 @@ HANDLERS.push(async (d, b) => {
   if (d.closeModal) return closeModal();
   if (d.chatNew) return chatNewSheet();
   if (d.newCwd) { closeModal(); return chatOpen({ cwd: d.newCwd }); }
-  if (d.model) { closeModal(); const [provider, ...rest] = d.model.split("/"); try { const r = await chatCall("model", { provider, id: rest.join("/") }); chatUI.model = r.model; const mb = document.getElementById("chat-model-label"); if (mb) mb.textContent = shortModel(r.model); toast("Model: " + shortModel(r.model)); } catch (err) {} return; }
+  if (d.model) { closeModal(); const [provider, ...rest] = d.model.split("/"); try { const r = await chatCall("model", { provider, id: rest.join("/") }); chatUI.model = r.model; const mb = document.getElementById("chat-model-label"); if (mb) mb.textContent = shortModel(r.model); toast("Model: " + shortModel(r.model)); } catch {} return; } // slop-ok: chatCall already shows its error
   if (!document.getElementById("chat-root")) return;
   if (d.open) return chatOpen({ path: d.open });
   if (d.pal !== undefined) return chatInsert(Number(d.pal));
@@ -416,7 +416,7 @@ async function chatEarlier() {
     list.insertAdjacentHTML("afterbegin", html);
     chatUI.earlier = page.earlier;
     list.scrollTop = list.scrollHeight - height;
-  } catch (e) { b.disabled = false; }
+  } catch { b.disabled = false; }
 }
 
 function shortTool(s) { return String(s).replace(/(?:\/[^\s/]+){2,}\/([^\s/]+)/g, "…/$1"); }
@@ -584,7 +584,7 @@ function chatDialog(d) {
 async function chatAnswer(id, raw) {
   let reply = JSON.parse(raw);
   if (reply.fromField) reply = { value: document.getElementById("dlg-" + id).value };
-  try { await chatCall("answer", { id, reply }); const el = document.querySelector('[data-dialog="' + CSS.escape(id) + '"]'); if (el) el.remove(); } catch (e) {}
+  try { await chatCall("answer", { id, reply }); const el = document.querySelector('[data-dialog="' + CSS.escape(id) + '"]'); if (el) el.remove(); } catch {} // slop-ok: chatCall already shows its error
 }
 
 function chatAddImage(file) {
@@ -615,7 +615,7 @@ async function chatSend(retry) {
   chatScroll(true);
   chatStatus();
   try { await chatCall("send", request); if (chat === chatUI.chat && chatUI.phase === "sending") { chatUI.phase = "thinking"; chatLive(); chatStatus(); } }
-  catch (e) {
+  catch {
     if (chat !== chatUI.chat) return;
     if (chatUI.phase === "sending") { chatUI.phase = null; chatUI.since = 0; chatSettle(); }
     bubble.classList.add("failed"); delete bubble.dataset.pending; failedSends.set(bubble, request);

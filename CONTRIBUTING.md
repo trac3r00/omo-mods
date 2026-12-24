@@ -2,7 +2,7 @@
 
 ## Set up
 
-Requirements: [Bun](https://bun.sh) 1.4+, Node.js 24+ and an OmO installation (its engine provides the
+Requirements: [Bun](https://bun.sh) 1.5+, Node.js 24+ and an OmO installation (its engine provides the
 extension's types). Full local CI also needs the [TLA-ts checker](docs/intelligence.md#unified-tla-bounded-verification).
 With `tla@0.0.22` installed separately, set `OMO_TLA_BIN` to its absolute executable path.
 Use real Node, not a Bun `node` shim.
@@ -60,6 +60,7 @@ reports a second registered copy.
 
 ## Conventions
 
+- `bun lint` must report nothing; `npm run ci` runs it. The rules are in `bunfig.toml`. Fix the cause instead of disabling a rule on a line.
 - Docstrings explain a non-obvious contract, policy or failure mode; they do not restate a name.
 - Background `setTimeout` callbacks go through `safeTimeout` or `guarded` in `src/shared/timers.ts`.
 - Bundled skills: [docs/skills.md](docs/skills.md) holds the routing rules and catalog;

@@ -119,7 +119,7 @@ test("a refusal pin is about the conversation and survives a provider change", {
 
 test("the recovery revision tracks credentials and live blocks, not bookkeeping", { skip }, async () => {
   let credential = { type: "oauth", pinned: "a", accounts: [{ name: "a", access: "1" }] };
-  let slots = { a: { blockedUntil: Date.now() + 60_000, blockReason: "rate_limit", lastSuccessAt: 1 } };
+  const slots = { a: { blockedUntil: Date.now() + 60_000, blockReason: "rate_limit", lastSuccessAt: 1 } };
   const fake = {
     credentials: { read: async () => credential },
     loadCredentialPool: async () => ({ repository: { listSlots: async () => structuredClone(slots) } }),
