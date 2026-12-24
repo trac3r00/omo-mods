@@ -38,13 +38,25 @@ const LANGUAGES = [
   },
 ];
 
+/** In package.json only what runs counts: a linter that is merely installed lints nothing. */
+function commands(path, text) {
+  if (!path.endsWith("package.json")) return text;
+  try {
+    const { scripts, "lint-staged": staged } = JSON.parse(text);
+    return JSON.stringify([scripts, staged]);
+  } catch (error) {
+    if (error instanceof SyntaxError) return "";
+    throw error;
+  }
+}
+
 /** Languages that make up at least a tenth of the code and that no config or check command lints. */
 export function unlinted(files) {
   const code = [...files.keys()].filter(isCode);
   return LANGUAGES.flatMap(({ name, extensions, config, section, command, starter }) => {
     const count = code.filter((path) => extensions.includes(extname(path))).length;
     if (!count || count * 10 < code.length) return [];
-    const linted = [...files].some(([path, text]) => config.test(path) || (section?.path.test(path) && section.text.test(text)) || (RUNS_CHECKS.test(path) && command.test(text)));
+    const linted = [...files].some(([path, text]) => config.test(path) || (section?.path.test(path) && section.text.test(text)) || (RUNS_CHECKS.test(path) && command.test(commands(path, text))));
     return linted ? [] : [{ language: name, files: count, starter }];
   });
 }

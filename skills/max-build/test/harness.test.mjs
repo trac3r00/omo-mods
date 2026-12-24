@@ -292,6 +292,8 @@ test("a language nothing lints is named without blocking, and any config or chec
   assert.deepEqual(gaps(code), ["lint: nothing lints the 1 JavaScript and TypeScript file", python]);
   assert.deepEqual(gaps({ ...code, "bunfig.toml": "[test]\nroot = \"lint\"\n" }).length, 2);
   for (const lint of [{ "bunfig.toml": "[lint.rules]\n" }, { "web/.oxlintrc.json": "{}\n" }, { "package.json": '{"scripts":{"check":"eslint ."}}\n' }]) assert.deepEqual(gaps({ ...code, ...lint }), [python]);
+  assert.equal(gaps({ ...code, "package.json": '{"scripts":{"test":"bun test"},"devDependencies":{"eslint":"^9"}}\n' }).length, 2);
+  assert.deepEqual(gaps({ ...code, "package.json": '{"lint-staged":{"*.ts":"eslint --fix"}}\n' }), [python]);
   assert.deepEqual(gaps({ ...code, "biome.json": "{}\n", "pyproject.toml": "[tool.ruff.lint]\n" }), []);
   const mostlyGo = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`cmd/${i}.go`, "package main\n"]));
   assert.deepEqual(gaps({ ...mostlyGo, "one.py": "x = 1\n" }), ["lint: nothing lints the 10 Go files"]);

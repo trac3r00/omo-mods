@@ -140,7 +140,7 @@ and the final review carry them, not the pattern check.
 ### Strict lint
 
 `check` prints a `lint:` line for each language that no config or check command
-lints. For each one, put this in the same draft:
+lints and that makes up at least a tenth of the code files. For each one, put this in the same draft:
 
 - the proposed config, the number of findings it gives today and the rules that
   find real bugs here. Try it with the config outside the project first
