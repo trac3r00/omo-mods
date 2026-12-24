@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- `$init verify` writes a short `verify` skill for a project: build it, run it on throwaway data, try to break it, say what it
+  showed. omo-mods has its own in `.agents/skills/verify`. The idea is from
+  [Boris Cherny's Claude Code tips](https://x.com/bcherny/status/2135821789733499201).
 - `$max-qa council` and `sol loop` have models from other providers review a change in rounds, an idea from
   [tstack](https://github.com/t3dotgg/tstack). A bug is fixed everywhere the change has it, from round 3 reviewers see only
   what changed since the last round, closed findings stay closed, and bugs that were there before the change do not block it.

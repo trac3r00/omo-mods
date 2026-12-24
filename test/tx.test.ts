@@ -73,6 +73,7 @@ test("rules pick specific intents before the build catch-all and size the tier",
 	const everyday = { skills: ["max-build", "max-qa", "init"].map((name) => ({ name, description: "" })) };
 	for (const [said, skill] of [
 		["council this change", "max-qa"], ["이 변경 sol loop 돌려줘", "max-qa"], ["Build a site for the city council", "max-build"],
+		["write a verify skill for this repo", "init"], ["이 저장소 verify 스킬 만들어줘", "init"], ["Implement and verify the parser", "max-build"],
 	] as const) expect([said, ruleRoute(said, everyday).skills[0]?.name]).toEqual([said, skill]);
 	expect(ruleRoute("워크트리 정리해줘", CATALOG)).toMatchObject({ skills: [{ name: "finish-pr", mode: "cleanup" }] });
 	expect(ruleRoute("결제 모듈 전체를 새 아키텍처로 마이그레이션해줘", CATALOG)).toMatchObject({ skills: [{ name: "max-build" }], tier: "heavy" });

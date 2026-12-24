@@ -39,7 +39,7 @@ dash means the skill has no bench yet.
 | [`swarm`](../skills/swarm/SKILL.md) | 0.1.0 | explicit | `/swarm <task>`: the current model decides everything; small models carry out parts that a script has checked before and after. | executed bench available (decision only) |
 | [`watcher`](../skills/watcher/SKILL.md) | 2.3.0 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
 | [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
-| [`init`](../skills/init/SKILL.md) | 1.2.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill). | routing + executed (`readme`, `skill`; `rules`/`readme-overhaul` incomplete in print mode) |
+| [`init`](../skills/init/SKILL.md) | 1.3.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill), `verify` (a project skill that checks changes by running the product). | routing + executed (`readme`, `skill`; `verify` is calibrated, no agent run yet; `rules`/`readme-overhaul` incomplete in print mode) |
 
 ## Agents, sessions and Herdr
 

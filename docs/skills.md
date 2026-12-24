@@ -59,6 +59,7 @@ Similar-sounding skills, and the line between them:
 | Chat platforms: Slack, Discord, KakaoTalk | `messenger` (one reference per platform) | calls (`mac-apps`); approvals still gate sending |
 | Knowledge lookup | `notes` (`notion` or `obsidian` mode) | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
+| Give a project a `verify` skill that checks changes by running the product | `init` (verify mode) | checking one release now (`max-qa`), writing tests (`max-test`) |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
 | Build representative cases, calibrate a grader and measure a baseline | `$max-eval build` | test suites (`max-test`), measurement audits (native `eval-integrity`) |
 | Improve a measured outcome with held-out checks | `$max-eval tune` requires an existing calibrated evaluation; `$max-eval <goal>` can build one first | general speed work (`max-fast`) |

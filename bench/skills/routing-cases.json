@@ -76,6 +76,16 @@
 			"refresh the README"
 		]
 	},
+	"init/verify": {
+		"use": [
+			"write a verify skill so agents run the built CLI and try to break it before shipping a change",
+			"이 저장소에 변경을 실제로 실행해서 확인하는 verify 스킬 만들어줘"
+		],
+		"avoid": [
+			"turn docs/deploy-runbook.md into an agent skill",
+			"fix the wrong install command in the README"
+		]
+	},
 	"init/skill": {
 		"use": [
 			"turn our deploy runbook into a SKILL.md package",
