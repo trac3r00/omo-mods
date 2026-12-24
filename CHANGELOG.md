@@ -43,6 +43,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `.harness.json` states a project's direction, vocabulary and PR size. The new `harness` module refuses edits and pushes
   that break a `block` rule, also when the same change softens that rule, flags exports removed while editing, and tells you when to commit, split or open a PR. It
   never commits. `/harness` runs the whole pass, `/harness status` only reports and `/harness init` drafts the file.
+- `/harness` and `/harness status` name each language that nothing lints (JavaScript and TypeScript, Python, Go, Rust, Swift), in any
+  project. `/harness init` drafts a strict lint setup and, where the code calls for it, rules for `main`/`renderer` style
+  boundaries and `.hot.` files.
 - `/swarm <task>`: the session's model plans and judges while small models do the parts. A script rejects vague or
   overlapping parts and reruns every check itself.
 - `max-build` gains release gates for services with accounts, other people's data or payments, and first-day questions

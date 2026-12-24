@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { env, repo, script } from "./harness-project.mjs";
+import { env, repo } from "./harness-project.mjs";
 
 const rule = (extra) => JSON.stringify({ goals: ["stay small"], rules: [{ id: "no-orm", level: "block", paths: ["src/**"], pattern: "\\bprisma\\b", why: "SQL stays visible.", instead: "write the query", ...extra }] });
 
@@ -279,4 +279,20 @@ test("the question packet carries direction and diff, and leaves commit messages
   assert.match(text, /new file src\/new\.js\nexport const fresh = 3;/);
   assert.doesNotMatch(text, /the author says|canary-value/);
   assert.match(text, /Left out for size or privacy: \.env\.local/);
+});
+
+test("a language nothing lints is named without blocking, and any config or check command that lints it counts", (t) => {
+  const gaps = (files) => {
+    const { code, out } = repo(t, files).harness("check");
+    assert.equal(code, 0);
+    return out.filter((line) => line.startsWith("lint: ")).map((line) => line.split(" -> ")[0]);
+  };
+  const code = { "src/a.ts": "export const a = 1;\n", "tools/b.py": "b = 1\n" };
+  const python = "lint: nothing lints the 1 Python file";
+  assert.deepEqual(gaps(code), ["lint: nothing lints the 1 JavaScript and TypeScript file", python]);
+  assert.deepEqual(gaps({ ...code, "bunfig.toml": "[test]\nroot = \"lint\"\n" }).length, 2);
+  for (const lint of [{ "bunfig.toml": "[lint.rules]\n" }, { "web/.oxlintrc.json": "{}\n" }, { "package.json": '{"scripts":{"check":"eslint ."}}\n' }]) assert.deepEqual(gaps({ ...code, ...lint }), [python]);
+  assert.deepEqual(gaps({ ...code, "biome.json": "{}\n", "pyproject.toml": "[tool.ruff.lint]\n" }), []);
+  const mostlyGo = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`cmd/${i}.go`, "package main\n"]));
+  assert.deepEqual(gaps({ ...mostlyGo, "one.py": "x = 1\n" }), ["lint: nothing lints the 10 Go files"]);
 });

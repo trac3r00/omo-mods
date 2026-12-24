@@ -136,3 +136,52 @@ code is not blamed. Goals and `avoid` need judgment: the first-day questions
 and the final review carry them, not the pattern check.
 
 `terms` feeds the TX dictionary. Add a word when it was misread once.
+
+### Strict lint
+
+`check` prints a `lint:` line for each language that no config or check command
+lints. For each one, put this in the same draft:
+
+- the proposed config, the number of findings it gives today and the rules that
+  find real bugs here. Try it with the config outside the project first
+- how it runs: in the command that already gates a merge, with no warnings allowed
+- what happens to old findings: fix them when they are few, otherwise record
+  them in the linter's own baseline so that only new ones fail
+
+Extend a linter the project has instead of adding a second one. A new
+dependency needs the user's approval. A language outside that list (C#, Java)
+gets no line: look for its linter yourself.
+
+### Main and hot paths
+
+A folder or file name can carry a constraint, and a rule can hold it. Propose
+one only when the code has the constraint, and quote the import or the loop
+that shows it:
+
+- **Boundary:** two parts that must not import each other, such as Electron's
+  main and renderer process or a server and its browser code. Shared types go
+  to a third folder. When the linter has an import rule, use that instead.
+- **Hot:** code that runs every frame, tick or token. Name such a file
+  `<name>.hot.<ext>` so that the next author sees it too. Renaming a file is a
+  code change: list it in the draft.
+
+```json
+[{
+  "id": "main-renderer",
+  "level": "block",
+  "paths": ["src/electron-main/**"],
+  "pattern": "(?:from|import|require)\\s*\\(?\\s*[\"'][^\"']*electron-renderer/",
+  "why": "the main process must not load page code.",
+  "instead": "move what both need to src/shared"
+}, {
+  "id": "hot-no-alloc",
+  "level": "warn",
+  "paths": ["**/*.hot.*"],
+  "pattern": "\\.(?:map|filter|flatMap|slice|concat)\\(|\\bnew [A-Z]|[\\[{(,]\\s*\\.\\.\\.",
+  "why": "this runs every tick; garbage collection shows up as a stutter.",
+  "instead": "reuse a buffer allocated outside the loop"
+}]
+```
+
+A boundary needs one rule per direction. Break each rule once in a scratch
+file and see it reported before calling it done.
