@@ -46,6 +46,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `/harness` and `/harness status` name each language that nothing lints (JavaScript and TypeScript, Python, Go, Rust, Swift), in any
   project. `/harness init` drafts a strict lint setup and, where the code calls for it, rules for `main`/`renderer` style
   boundaries and `.hot.` files.
+- `omo -p "/harness init"` and `omo -p "/swarm <task>"` wait for the answer and print it, and `omo -p "/harness status"` prints its
+  report. They exit with 1 when there is something to fix or the model never started.
 - `/swarm <task>`: the session's model plans and judges while small models do the parts. A script rejects vague or
   overlapping parts and reruns every check itself.
 - `max-build` gains release gates for services with accounts, other people's data or payments, and first-day questions
