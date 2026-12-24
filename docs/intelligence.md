@@ -73,6 +73,35 @@ actions in selected replays (§6.5.3.2). These motivate the safeguards above,
 not estimates of OmO failure rates. `bun bench/intelligence.ts` checks prompt
 assembly offline, not model behavior.
 
+## Check the report before it is final
+
+When a reply that used tools admits something was not checked, the `agent_before_settle` hook sends the agent back once
+for that request, before the turn ends. It must:
+
+1. check the open items the request or its own change depends on, or name what prevents it (spending, sending, publishing,
+   deleting, a limit you set, work still running)
+2. find the result behind each reassurance and recommendation, or check it, or take it out
+3. leave files alone unless one of those checks fails on something required, and then fix only that
+4. send the whole report again
+
+You see both reports. The first one is not hidden. Text in tables, quotes and code does not count as an admission. The hook
+reads English and Korean wording only. **It does not see a wrong claim in a report that admits no gap**, and it
+cannot prove that a check was a good one. It grants no permission.
+
+**Why at the end.** In 120 local sessions (2026-12-24) only 2 of 137 requests with edits started editing before looking at
+anything, so a gate before the first edit would add waiting and fix little. About 1 in 10 reports admitted an unchecked item.
+
+**Measured** with GPT-6.3 Astra on one rounding fix, 3 sessions per arm, so read it as a behavior check, not a rate:
+
+| Arm | Follow-up checks | Edits after the first report | Tokens after the first report |
+| --- | --- | --- | --- |
+| Without the hook | none | 0, 0, 0 | 0 |
+| First wording ("check each item") | 9 to 20 tool calls | 1, 3, 0 | 274k to 657k |
+| Shipped wording | 5 to 7 tool calls | 0, 0, 0 | 165k to 228k |
+| Shipped wording, false refund claim planted in the first report | caught in 3 of 3 | 1, 1, 1 (the fix) | not compared |
+
+Tokens add up every request, cached input included. `intelligence off` also turns this hook off; a custom `common.md` does not.
+
 ## Version 17: the OmO 5.1.182+ prompts
 
 OmO 5.1.182 gave Opus 5.6 its own system prompt. Intelligence replaces that core, so v17 carries over

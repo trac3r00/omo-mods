@@ -2,6 +2,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.js";
 import { isRecord } from "../../shared/data.js";
 import { nativePresets } from "../../shared/prompt.js";
 import { registerFormal } from "./formal-hook.js";
+import { registerOpenEnds } from "./open-ends.js";
 import { registerPremiseCheck } from "./premise.js";
 import { loadProfiles, profileFor, projectProfile } from "./profiles.js";
 /** Replace only a core reproduced by the engine itself. Never cut at a heading in user content. */
@@ -119,4 +120,5 @@ export default function intelligenceModule(pi, notes) {
     registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
     registerFormal(pi);
     registerPremiseCheck(pi);
+    registerOpenEnds(pi);
 }

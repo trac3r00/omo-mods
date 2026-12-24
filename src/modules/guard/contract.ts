@@ -83,7 +83,7 @@ const EVENTS: readonly (readonly [event: string, feature: string, alsoBreaks?: r
 	["session_resumed", "notify", ["companion"]],
 	["agent_start", "control", ["server-pause", "dashboard", "chat", "notify", "aside", "intelligence"]],
 	["agent_end", "control", ["dashboard", "steering", "companion", "herdr", "tx", "intelligence", "server-pause"]],
-	["agent_before_settle", "tx"],
+	["agent_before_settle", "tx", ["intelligence"]],
 	["agent_settled", "control", ["chat", "notify", "companion", "tx"]],
 	["session_abort", "tx", ["usage"]],
 	["before_agent_start", "handoff", ["artifacts", "gemini", "intelligence"]],
