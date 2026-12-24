@@ -47,8 +47,8 @@ export function registeredEntries(agentDir: string): Array<{ path: string; real?
 const USAGE = "omo-mods setup [--replace]";
 
 /**
- * Registers this installed copy with OmO (`omo install <root>`). install.sh runs it after cloning, and running
- * install.sh again (or `/mods update`) updates the checkout in place.
+ * Registers this installed copy with OmO (`omo install <root>`). The installer runs it, and
+ * `omo-mods update` (or `/mods update`) runs the installer again.
  */
 export async function setupOmoMods(argv: readonly string[], deps: SetupDeps): Promise<number> {
 	if (argv.includes("--help") || argv.includes("-h")) {
@@ -67,7 +67,7 @@ export async function setupOmoMods(argv: readonly string[], deps: SetupDeps): Pr
 			deps.write(`omo install ${root} exited with ${code}; the extension is not registered.\n`);
 			return code;
 		}
-		deps.write(`Registered ${root} with OmO. Start OmO again to load it; update later with /mods update or by running install.sh again\n`);
+		deps.write(`Registered ${root} with OmO. Start OmO again to load it; update later with /mods update or omo-mods update\n`);
 	}
 	const others: string[] = [];
 	for (const { path: other } of entries.filter((entry) => entry.real !== root)) {

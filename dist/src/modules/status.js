@@ -2,12 +2,14 @@ import { execFile } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { releasedFile } from "../shared/github.js";
 import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir } from "../shared/paths.js";
 import { STANDALONE_REPAIR, standaloneEngineVersion } from "./guard/standalone.js";
 import { engineVersions, ordersAccountsNatively } from "./guard/seams.js";
 import { loadRecipes } from "./repair/index.js";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus } from "./repair/engine.js";
 import { registeredEntries } from "./setup.js";
+import { isGitCheckout } from "./update.js";
 const run = promisify(execFile);
 function manifest(root) {
     return JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -91,7 +93,7 @@ export function renderStatus(report) {
     if (latest && "error" in latest)
         lines.push(warn(`could not check for updates: ${latest.error}`));
     else if (latest?.newer)
-        lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or install.sh again`));
+        lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or omo-mods update`));
     else if (latest)
         lines.push(ok(`up to date (latest on ${latest.registry} is ${latest.version})`));
     if (!omo || "error" in omo) {
@@ -121,8 +123,14 @@ export function renderStatus(report) {
     }
     return lines;
 }
-/** Fetches the checkout's upstream and reads package.json there; install.sh installs omo-mods as a git checkout. */
+/** The version on the checkout's upstream, or on GitHub's main for a copy without Git history. */
 async function gitLatest(root) {
+    if (!isGitCheckout(root)) {
+        const published = JSON.parse(await releasedFile("package.json")).version;
+        if (!published)
+            throw new Error("main has no package version");
+        return { version: published, registry: "GitHub main" };
+    }
     const options = { timeout: 30_000 };
     await run("git", ["-C", root, "fetch", "--quiet"], options);
     const { stdout: upstream } = await run("git", ["-C", root, "rev-parse", "--abbrev-ref", "@{upstream}"], options);

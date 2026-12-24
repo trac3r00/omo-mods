@@ -1,9 +1,9 @@
 # Releasing omo-mods
 
 A release is a version commit and a `vX.Y.Z` tag on GitHub. Users install and update from the git
-checkout with `install.sh` (or `/mods update`); nothing is published to npm. The runtime-repair recipes
-embed short excerpts of `omo-ai` code and `omo-ai` declares no license (see
-`src/modules/repair/recipes/PROVENANCE.md`), so the repository stays private until that is settled.
+checkout with `install.sh`, or on Windows from GitHub's zip with `install.ps1` (or `/mods update`); nothing is published to npm. The runtime-repair recipes
+embed short excerpts of `omo-ai` and Senpi code (see `src/modules/repair/recipes/PROVENANCE.md`). Their terms are in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), which ships with every copy; omo-mods stays free of charge because of them.
 
 ## Build a local release tree
 
@@ -23,7 +23,7 @@ result into place. It refuses existing destinations. Keep output outside the che
 existing `.qa/` directory.
 
 The result includes `dist/`, the TypeScript `src/` and `bin/` used by OmO and its panes, bundled
-skills, Herdr files, `install.sh`, package metadata, lockfile, license, README and changelog. It is
+skills, Herdr files, both installers, package metadata, lockfile, licenses, README and changelog. It is
 a private runtime tree, not a development checkout: no Git history, build tooling, host links or
 installed dependencies. The CLI version check needs only Node; full use still needs OmO and the
 production dependencies. Running the builder does not install, register, tag or publish anything.
@@ -97,8 +97,7 @@ explicitly even though the tests still run. A pass records the engine in `packag
 5. Tag the release commit: `git tag -a vx.y.z -m "omo-mods x.y.z"`.
 6. Push `main` and the tag: `git push origin main vx.y.z`. The tag push runs
    `.github/workflows/release.yml`, which publishes the GitHub Release with the version's
-   `CHANGELOG.md` section as its notes. It refuses unless the repository is private
-   (`OMO_MODS_PUBLIC=1` overrides), so releases stay private with the repository.
+   `CHANGELOG.md` section as its notes.
 7. Check it: `gh release view vx.y.z`, then on a machine: `sh install.sh && omo-mods status` (or the README
    one-liner `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref vx.y.z`). To
    publish or refresh a release by hand (for example after fixing its notes), run

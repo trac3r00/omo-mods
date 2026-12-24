@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Release notes come from CHANGELOG.md, so the GitHub Release and the changelog
-// never disagree. `--publish` creates (or updates) the GitHub Release for v<version>.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
