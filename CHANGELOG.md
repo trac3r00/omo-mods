@@ -113,6 +113,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- `omo-mods upgrade` reports why an installation failed even when a paused background service cannot be restored either.
+  Before, only the restore problem was shown. Ctrl-C while those services are being restored no longer leaves some of them paused.
 - The repository is public: installing and updating need no GitHub sign-in, and an expired one no longer stops them. The
   licenses of the OmO and Senpi excerpts in the repair recipes are in `THIRD-PARTY-NOTICES.md`.
 - **Windows:** `install.ps1` installs and updates omo-mods from PowerShell without Git or Git Bash, and `omo-mods update` and

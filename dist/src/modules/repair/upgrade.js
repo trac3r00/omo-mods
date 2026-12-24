@@ -306,7 +306,7 @@ export async function upgradeOmo(argv, deps) {
     process.on("SIGINT", interrupted);
     process.on("SIGTERM", interrupted);
     let appliedScope;
-    try {
+    const upgrade = async () => {
         if (!force && !noWait && !whenIdle) {
             stopKeys = deps.listenForKeys?.((key) => {
                 if (key === "\u0003")
@@ -391,14 +391,23 @@ export async function upgradeOmo(argv, deps) {
             }
             deps.write(`Runtime repairs: ${result.state} (${result.changed} file${result.changed === 1 ? "" : "s"} updated).\n`);
         }
+        return undefined;
+    };
+    let stopped;
+    let restoreFailed;
+    try {
+        stopped = await upgrade();
     }
     finally {
         keysDone();
+        restoreFailed = restorePaused();
         process.off("SIGINT", interrupted);
         process.off("SIGTERM", interrupted);
-        if (restorePaused())
-            throw new Error("One or more launchd jobs could not be restored; run the printed bootstrap command.");
     }
+    if (restoreFailed)
+        throw new Error("One or more background services could not be restored; run the printed command.");
+    if (stopped !== undefined)
+        return stopped;
     const coverage = appliedScope === "account-routing" ? "the repaired Codex/Claude account code"
         : appliedScope === "account-management" ? "the Anthropic account-management mods; full Codex/Claude routing repairs are not covered"
             : "runtime mods with unreported coverage";
