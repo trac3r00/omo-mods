@@ -225,6 +225,9 @@ test("--tags and --mirror judge every ref with commits the trunk lacks, and skip
   r.git("branch", "-D", "gone");
   assert.equal(r.harness("direction", "--heads").code, 0);
   for (const flag of ["--tags", "--mirror"]) assert.match(r.harness("direction", flag).err[0], /^block src\/db\.js:1 no-orm:/);
+  r.git("tag", "-a", "outer", "-m", "outer", "v1");
+  r.git("tag", "-d", "v1");
+  assert.equal(r.harness("direction", "--tags").code, 1);
 });
 
 test("the agent's own records under .omo are neither stale, uncommitted work nor review material", (t) => {

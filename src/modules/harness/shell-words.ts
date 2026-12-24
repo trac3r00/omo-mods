@@ -3,9 +3,13 @@ export interface Word { readonly text: string; readonly quoted: boolean }
 export type Part = { readonly words: readonly Word[]; readonly inner: readonly string[] } | "(" | ")";
 
 function closing(source: string, from: number): number {
-	let depth = 0;
+	let depth = 0, inText = false;
 	for (let i = from; i < source.length; i++) {
 		if (source[i] === "\\") i++;
+		else if (inText && source.startsWith("$(", i)) i = closing(source, i + 1);
+		else if (source[i] === '"') inText = !inText;
+		else if (inText) continue;
+		else if (source[i] === "'" && source.includes("'", i + 1)) i = source.indexOf("'", i + 1);
 		else if (source[i] === "(") depth++;
 		else if (source[i] === ")" && --depth === 0) return i;
 	}

@@ -160,7 +160,9 @@ const REF_GROUPS = { heads: "refs/heads", tags: "refs/tags", mirror: "refs" };
 function unmergedRefs({ config, root, trunkRef }, groups, base) {
   const unmerged = trunkRef && !base ? [`--no-merged=${trunkRef}`] : [];
   return git(config, ["for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)", ...unmerged, ...groups], root).split("\n")
-    .map((row) => /^(?:commit |tag commit) (.+)$/.exec(row)?.[1]).filter(Boolean);
+    .map((row) => /^(commit|tag) (\w*) (.+)$/.exec(row)).filter(Boolean)
+    .filter(([, type, target, ref]) => type === "commit" || target === "commit" || (target === "tag" && hasRef(config, `${ref}^{commit}`, root)))
+    .map(([, , , ref]) => ref);
 }
 
 function checkDirection(values) {

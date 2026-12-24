@@ -294,14 +294,19 @@ test("every publish in a command is judged, in its own folder and from the branc
 		["echo $(git push origin bad)", ["--ref", "bad"]], ['echo "git push origin bad" | sh', ["--ref", "bad"]], ['git submodule foreach "git push origin bad"', ["--ref", "bad"]],
 		["timeout 60 git push origin bad > out.log", ["--ref", "bad"]], ["cat <<EOF\ndon't\nEOF\ngit push origin bad", ["--ref", "bad"]], ["gh pr new --head bad", ["--ref", "bad"]], ["gh -R a/b pr create --head bad", ["--ref", "bad"]],
 		["git push --tags", ["--tags"]], ["git push origin good --tags", ["--tags", "--ref", "good"]], ["git push --mirror", ["--mirror"]], ["git push origin 'refs/tags/*'", ["--tags"]], ["git push origin 'refs/*:refs/*'", ["--mirror"]], ["git push origin :", ["--heads"]],
+		["echo $(printf ')' ; git push origin bad)", ["--ref", "bad"]], ['echo $(printf "\\")" ; git push origin bad)', ["--ref", "bad"]], ["echo git push origin bad | sh", ["--ref", "bad"]],
 		["git switch -c fresh && git push origin fresh bad", ["--committed", "--ref", "bad"]],
 	] as const) expect([command, published(command)]).toEqual([command, [...args]]);
 	expect(publishChecks("git push origin good; cd .. && git push origin bad", here)).toEqual([{ folder: here, state: ["--ref", "good"] }, { folder: up, state: ["--ref", "bad"] }]);
 	expect(publishChecks("(cd .. && git push origin good); git push origin bad", here)).toEqual([{ folder: up, state: ["--ref", "good"] }, { folder: here, state: ["--ref", "bad"] }]);
+	expect(publishChecks('echo $(cd .. && printf ")" && git push origin bad) && git push origin good', here)).toEqual([{ folder: up, state: ["--ref", "bad"] }, { folder: here, state: ["--ref", "good"] }]);
+	const beside = join(up, "src");
+	for (const command of [`git switch other && cd ${beside} && git push`, `git -C ${beside} switch other && git push`]) expect(publishChecks(command, here).map(({ state }) => state)).toEqual([["--committed"]]);
+	expect(publishChecks("git switch other && cd .. && git push", here)).toEqual([{ folder: up, state: ["--ref", "other"] }]);
 });
 
 test("a push that is only text or a comment publishes nothing", () => {
-	for (const command of ['echo "git push origin main"', "printf 'run git push'", "ls # git push origin main", "# git push\nls", "git commit -m 'later; git push origin main'", 'rg "git push" docs', "gh issue create --body 'git push fails'"]) expect([command, published(command)]).toEqual([command, []]);
+	for (const command of ['echo "git push origin main"', "echo git push origin main", "printf 'run git push'", "ls # git push origin main", "# git push\nls", "git commit -m 'later; git push origin main'", 'rg "git push" docs', "gh issue create --body 'git push fails'"]) expect([command, published(command)]).toEqual([command, []]);
 });
 
 test("a blocked edit names the line it would land on", async () => {
@@ -311,7 +316,11 @@ test("a blocked edit names the line it would land on", async () => {
 	const patch = (body: string) => refused("apply_patch", { input: `*** Begin Patch\n${body}\n*** End Patch` });
 	expect(await patch("*** Update File: src/db.ts\n@@\n one\n two\n+prisma.user();")).toEqual(["src/db.ts:4"]);
 	expect(await patch("*** Update File: src/db.ts\n@@\n-zero\n+a\n+b\n+c\n@@ two\n three\n+prisma.user();\n four")).toEqual(["src/db.ts:7"]);
+	expect(await patch("*** Update File: src/db.ts\n@@ one\n@@ three\n four\n+prisma.user();")).toEqual(["src/db.ts:6"]);
+	expect(await patch("*** Update File: src/db.ts\n@@ one\n+prisma.user();")).toEqual(["src/db.ts:6"]);
 	expect(await patch("*** Update File: src/db.ts\n*** Move to: src/moved.ts\n@@\n three\n+prisma.user();")).toEqual(["src/db.ts:5", "src/moved.ts:5"]);
+	s.put("src/twice.ts", "x\nk\nb\nx\nk\n");
+	expect(await patch("*** Update File: src/twice.ts\n@@ b\n@@ x\n k\n+prisma.user();")).toEqual(["src/twice.ts:6"]);
 	expect(await patch("*** Add File: src/new.ts\n+ok\n+prisma.user();")).toEqual(["src/new.ts:2"]);
 	expect(await refused("edit", { path: "src/db.ts", edits: [{ oldText: "zero", newText: "a\nb" }, { oldText: "three", newText: "three\nprisma.user();" }] })).toEqual(["src/db.ts:6"]);
 });

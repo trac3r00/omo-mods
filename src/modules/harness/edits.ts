@@ -26,8 +26,8 @@ function patchedLines(body: readonly string[], source: string): number[] {
 	const lines: number[] = [];
 	let from = 0, shift = 0;
 	for (const { header, rows } of hunks) {
-		if (!rows.length) continue;
 		if (header) from = Math.max(from, find(file, [header], from) + 1);
+		if (!rows.length) continue;
 		const old = rows.filter((row) => row[0] !== "+").map((row) => row.slice(1));
 		const at = old.length ? find(file, old, from) : file.length;
 		if (at < 0) return [];
