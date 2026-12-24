@@ -3,6 +3,7 @@ import { extensionDataDir, resolveAgentDir } from "../../shared/paths.ts";
 import { isRecord } from "../../shared/data.ts";
 import { nativePresets, type ModelRef, type Presets } from "../../shared/prompt.ts";
 import { registerFormal } from "./formal-hook.ts";
+import { registerOpenEnds } from "./open-ends.ts";
 import { registerPremiseCheck } from "./premise.ts";
 import { loadProfiles, profileFor, projectProfile, type Profile } from "./profiles.ts";
 
@@ -110,4 +111,5 @@ export default function intelligenceModule(pi: ExtensionAPI, notes?: ModelNotes)
 	registerIntelligence(pi, loadProfiles(extensionDataDir(resolveAgentDir())), nativePresets, notes);
 	registerFormal(pi);
 	registerPremiseCheck(pi);
+	registerOpenEnds(pi);
 }
