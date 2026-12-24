@@ -68,7 +68,7 @@ test("a test that lists a folder runs every time, because its imports do not sho
   assert.deepEqual(r.ran(), ["price", "price"]);
 });
 
-test("a test that hangs is stopped with everything it started, and counts as unfinished", async (t) => {
+test("a test that hangs is stopped with everything it started, and counts as unfinished", { timeout: 60_000 }, async (t) => {
   const server = createServer((socket) => socket.on("error", (error) => assert.equal(error.code, "ECONNRESET"))).listen(0, "127.0.0.1");
   const sockets = new Set();
   server.on("connection", (socket) => sockets.add(socket));
@@ -77,7 +77,7 @@ test("a test that hangs is stopped with everything it started, and counts as unf
     for (const socket of sockets) socket.destroy();
   });
   await once(server, "listening");
-  const connected = once(server, "connection");
+  const gone = new Promise((done) => server.once("connection", (socket) => socket.resume().once("close", done)));
   const holds = `require("node:net").connect(${server.address().port}, "127.0.0.1", () => require("node:fs").appendFileSync(process.env.RAN, process.pid + "\\n"))`;
   const r = project(t, { ...shop, "test/price.test.js": suite("price", `const child = spawn(process.execPath, ["-e", ${JSON.stringify(holds)}]); await new Promise(() => child.on("exit", () => {}));`, 'import { spawn } from "node:child_process";\nimport "../src/price.js";') });
   r.put("src/price.js", source(2));
@@ -85,8 +85,7 @@ test("a test that hangs is stopped with everything it started, and counts as unf
   assert.equal(run.code, 1);
   assert.match(run.out[0], /^unfinished test\/price\.test\.js/);
   assert.ok(Number(r.ran()[1]) > 0);
-  const [held] = await connected;
-  if (!held.closed) await once(held.resume(), "close", { signal: AbortSignal.timeout(10_000) });
+  await gone;
   assert.match(r.harness("test", "--timeout", "1").out[0], /^unfinished/);
 });
 
