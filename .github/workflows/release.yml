@@ -1,7 +1,6 @@
 name: Release
 
 # Pushing a release tag (vX.Y.Z) publishes its GitHub Release with the notes from CHANGELOG.md.
-# The script refuses when the repository is not private (see docs/releasing.md).
 on:
   push:
     tags: ["v*.*.*"]

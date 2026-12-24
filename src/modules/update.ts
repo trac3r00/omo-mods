@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { posixShell } from "../shared/shell.ts";
+import { runWindowsInstaller } from "../shared/windows-installer.ts";
 
 export interface UpdateDeps {
 	root: string;
@@ -13,13 +13,13 @@ export interface UpdateDeps {
 	notify(text: string, level: "info" | "warning" | "error"): void;
 }
 
-/** install.sh installs a git checkout; only those are updated in place. Anything else is reloaded as it is. */
+/** install.sh updates only a git checkout and leaves anything else as it is; install.ps1 also updates a plain copy. */
 export function isGitCheckout(root: string): boolean {
 	return existsSync(join(root, ".git"));
 }
 
-export async function updateExtension(deps: UpdateDeps): Promise<void> {
-	if (!isGitCheckout(deps.root)) {
+export async function updateExtension(deps: UpdateDeps, platform: NodeJS.Platform = process.platform): Promise<void> {
+	if (platform !== "win32" && !isGitCheckout(deps.root)) {
 		deps.notify(`omo-mods at ${deps.root} is not a git checkout; run install.sh again to update it, then /mods reload. Reloading now`, "info");
 	} else {
 		const before = deps.version(deps.root);
@@ -44,7 +44,8 @@ const run = promisify(execFile);
 export async function gitUpdateCheckout(root: string, execute: (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; stderr: string }> = run): Promise<{ code: number; output: string }> {
 	let output = "";
 	try {
-		const result = await execute(posixShell("bash"), ["-c",
+		if (process.platform === "win32") return await runWindowsInstaller(["--dir", root], false);
+		const result = await execute("bash", ["-c",
 			'headers=(); if command -v gh >/dev/null 2>&1 && token=$(gh auth token 2>/dev/null); then headers=(-H "Authorization: Bearer $token"); fi; installer=$(curl -fsSL --connect-timeout 15 --max-time 120 "${headers[@]}" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh) && bash -c "$installer" -- --dir "$1"',
 			"omo-mods-update", root,
 		], { timeout: 300_000 });

@@ -2,12 +2,14 @@ import { execFile } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { releasedFile } from "../shared/github.ts";
 import { extensionPackageRoot, installedStandaloneOmo, resolveAgentDir, type StandaloneOmo } from "../shared/paths.ts";
 import { STANDALONE_REPAIR, standaloneEngineVersion } from "./guard/standalone.ts";
 import { engineVersions, ordersAccountsNatively } from "./guard/seams.ts";
 import { loadRecipes } from "./repair/index.ts";
 import { accountRoutingRepairState, locateRepairEngine, repairStatus, type RepairStatus } from "./repair/engine.ts";
 import { registeredEntries } from "./setup.ts";
+import { isGitCheckout } from "./update.ts";
 
 const run = promisify(execFile);
 
@@ -113,7 +115,7 @@ export function renderStatus(report: StatusReport): string[] {
 		: extension.registered ? ok("registered with OmO") : warn("not registered with OmO; run: omo-mods setup"));
 	for (const other of extension.otherCopies) lines.push(warn(`another copy is registered and would load twice: ${other} (omo remove ${other})`));
 	if (latest && "error" in latest) lines.push(warn(`could not check for updates: ${latest.error}`));
-	else if (latest?.newer) lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or install.sh again`));
+	else if (latest?.newer) lines.push(warn(`update available: ${extension.version} -> ${latest.version} on ${latest.registry}; run: /mods update in OmO, or omo-mods update`));
 	else if (latest) lines.push(ok(`up to date (latest on ${latest.registry} is ${latest.version})`));
 	if (!omo || "error" in omo) {
 		lines.push(warn(`OmO: ${omo && "error" in omo ? omo.error : "no installation found"}`));
@@ -139,8 +141,13 @@ export function renderStatus(report: StatusReport): string[] {
 	return lines;
 }
 
-/** Fetches the checkout's upstream and reads package.json there; install.sh installs omo-mods as a git checkout. */
+/** The version on the checkout's upstream, or on GitHub's main for a copy without Git history. */
 async function gitLatest(root: string): Promise<{ version: string; registry: string }> {
+	if (!isGitCheckout(root)) {
+		const published = (JSON.parse(await releasedFile("package.json")) as Manifest).version;
+		if (!published) throw new Error("main has no package version");
+		return { version: published, registry: "GitHub main" };
+	}
 	const options = { timeout: 30_000 };
 	await run("git", ["-C", root, "fetch", "--quiet"], options);
 	const { stdout: upstream } = await run("git", ["-C", root, "rev-parse", "--abbrev-ref", "@{upstream}"], options);

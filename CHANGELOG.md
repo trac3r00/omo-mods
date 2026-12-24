@@ -113,6 +113,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- The repository is public: installing and updating need no GitHub sign-in, and an expired one no longer stops them. The
+  licenses of the OmO and Senpi excerpts in the repair recipes are in `THIRD-PARTY-NOTICES.md`.
+- **Windows:** `install.ps1` installs and updates omo-mods from PowerShell without Git or Git Bash, and `omo-mods update` and
+  `/mods update` use it. They used to stop at `uv_spawn 'sh'`. A copied folder without Git history can be updated too, and
+  `omo-mods status` checks GitHub for its newest version.
 - `omo-mods repair` leaves an older npm or Bun install alone when `omo` starts a standalone binary, and says that the binary
   takes no repairs. It used to describe the old install, and `apply` acted on it.
 - `/reload` on OmO 5.1.188 no longer reports that omo-mods left a timer open. That OmO loads the extensions again before it

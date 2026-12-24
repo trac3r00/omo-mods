@@ -178,6 +178,17 @@ test.each([0, 1])("extension update reloads only after successful checkout updat
 	expect(calls).toEqual(code === 0 ? [root, "reload"] : [root]);
 });
 
+test.each([["win32", ["update", "reload"]], ["linux", ["reload"]]] as const)("/mods update of a copy without Git on %s", async (platform, expected) => {
+	const { root } = fixture();
+	const calls: string[] = [];
+	await updateExtension({
+		root, version: () => "1.5.0",
+		gitUpdate: async () => { calls.push("update"); return { code: 0, output: "" }; },
+		reload: async () => { calls.push("reload"); }, notify: () => undefined,
+	}, platform);
+	expect(calls).toEqual([...expected]);
+});
+
 function upgrade(overrides: Partial<UpgradeDeps> = {}) {
 	const calls: string[] = [];
 	const deps: UpgradeDeps = {

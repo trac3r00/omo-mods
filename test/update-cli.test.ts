@@ -60,5 +60,5 @@ test("when nothing can download it, the update stops with the reason and never r
 	const r = await run({ gh: "signed-out", curl: "404" });
 	expect(r.code).toBe(1);
 	expect(r.stdout).toBe("");
-	expect(r.stderr).toContain("the repository is private, so run 'gh auth login'");
+	expect(r.stderr).toContain("could not download install.sh from GitHub");
 });

@@ -29,8 +29,8 @@ function fixture(mode: "stale" | "source-only" | "mismatch") {
 	put("src/index.ts", `export const version: string = "${mode === "mismatch" ? "0.0.0" : "1.2.3"}";`);
 	put("skills/example/SKILL.md", "fixture skill");
 	put("herdr-app/layouts/example.json", "{}");
-	for (const name of ["tsconfig.build.json", "bun.lock", "install.sh"]) copyFileSync(join(root, name), join(repo, name));
-	for (const name of ["LICENSE", "README.md", "CHANGELOG.md"]) put(name, name);
+	for (const name of ["tsconfig.build.json", "bun.lock", "install.sh", "install.ps1"]) copyFileSync(join(root, name), join(repo, name));
+	for (const name of ["LICENSE", "THIRD-PARTY-NOTICES.md", "README.md", "CHANGELOG.md"]) put(name, name);
 	mkdirSync(join(repo, "scripts"));
 	copyFileSync(join(root, "scripts/release-tree.mjs"), join(repo, "scripts/release-tree.mjs"));
 	if (mode === "stale") {
@@ -57,7 +57,7 @@ test.each(["source-only", "stale"] as const)("the %s snapshot produces a working
 	expect(result.status, result.stdout + result.stderr).toBe(0);
 	const cli = join(output, "dist/bin/omo-mods.js");
 	expect(execFileSync("node", [cli, "--version"], { env, encoding: "utf8" })).toBe("omo-mods 1.2.3\n");
-	for (const path of ["src/index.ts", "skills/example/SKILL.md", "herdr-app/layouts/example.json", "install.sh", "bun.lock"]) {
+	for (const path of ["src/index.ts", "skills/example/SKILL.md", "herdr-app/layouts/example.json", "install.sh", "install.ps1", "bun.lock"]) {
 		expect(readFileSync(join(output, path))).toEqual(readFileSync(join(repo, path)));
 	}
 	for (const path of [".git", ".host", "node_modules", "scripts", "dist/obsolete", "src/local.json", "dist/src/local.json", "skills/example/.env"]) {

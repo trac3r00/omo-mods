@@ -49,9 +49,10 @@ omo-mods runs on macOS, Linux and Windows. Tested on macOS, Ubuntu 24.04 in WSL 
 
 | | You need first |
 | --- | --- |
-| Every platform | [OmO](https://github.com/code-yeongyu/oh-my-openagent), Git, and [Bun](https://bun.sh) 1.4+ or Node.js 24+ with its npm. While the repository is private: access to it and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` |
-| Linux and WSL | `curl` and `unzip` (`sudo apt install git curl unzip` covers Git and what Bun's installer needs on Ubuntu). The dashboard opens with `xdg-open`; WSL without it uses the Windows browser. |
-| Windows | [Git for Windows](https://git-scm.com/download/win): `winget install --id Git.Git -e`. OmO runs its own shell commands in the same Git Bash. |
+| Every platform | [OmO](https://github.com/code-yeongyu/oh-my-openagent) and [Bun](https://bun.sh) 1.4+ or Node.js 24+ with its npm. No GitHub account is needed |
+| macOS | Git |
+| Linux and WSL | Git, `curl` and `unzip` (`sudo apt install git curl unzip` covers Git and what Bun's installer needs on Ubuntu). The dashboard opens with `xdg-open`; WSL without it uses the Windows browser. |
+| Windows | Nothing else to install or update omo-mods. Features that run shell scripts or use Git, such as `/parallel` and remote runners, need [Git for Windows](https://git-scm.com/download/win): `winget install --id Git.Git -e`. |
 
 WSL is a separate Linux computer to OmO: an install there and one on Windows share nothing, so install omo-mods on each side
 you use.
@@ -62,29 +63,27 @@ you use.
 curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
 ```
 
-That line answers 404 while the repository is private: use the `gh` line below instead, on every platform.
+**Windows**, one line in **PowerShell**:
 
-**Windows:** run the install line in **Git Bash** (Start menu), not in PowerShell. It also writes `omo-mods.cmd`, so afterwards
-`omo-mods` works in PowerShell, cmd and Git Bash.
+```powershell
+irm https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.ps1 | iex
+```
 
-The command goes to `~/.local/bin`. If that folder is not on your `PATH`, the installer's last lines say what to add; do that and
+It downloads omo-mods as a zip, without Git or Git Bash, and writes `omo-mods.cmd`, so `omo-mods` works in PowerShell, cmd and
+Git Bash. Options come from the environment, for example `$env:OMO_MODS_REF = 'v0.10.0'` before that line, or from flags on a
+saved `install.ps1`: `-Ref`, `-Dir`, `-Repo`, `-Uninstall`.
+
+On every platform the command goes to `~/.local/bin`. If that folder is not on your `PATH`, the installer's last lines say what to add; do that and
 open a new terminal. Then check it:
 
 ```sh
 omo-mods status             # version, OmO registration, update check, OmO and repair state
 ```
 
-Options pass through the pipe with `sh -s --`, for example
+On macOS and Linux, options pass through the pipe with `sh -s --`, for example
 `curl -fsSL https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh -s -- --ref v0.10.0`.
 
-The repository is private for now, so the raw URL needs a token. Either run it
-through `gh` (signed in with `gh auth login`):
-
-```sh
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh | sh
-```
-
-or clone it yourself and run `sh install.sh` from the checkout (`--repo
+You can also clone it yourself and run `sh install.sh` from the checkout (`--repo
 <path>` installs from a local clone). The script clones into
 `~/.omo/mods/omo-mods`, installs its one runtime dependency, puts an `omo-mods`
 command in `~/.local/bin`, and runs `omo-mods setup --replace`: OmO loads this
@@ -123,24 +122,23 @@ setup` tells you if another copy is still registered.
 
 ## Update
 
-Run `omo-mods update` to download and run the public installer, updating the
-checkout that provides your CLI. It accepts `--ref <branch|tag>`, `--dir <path>`
+Run `omo-mods update` to download and run the installer, updating the
+copy that provides your CLI. On Windows this works in PowerShell and cmd without Git: the folder is replaced as a whole and the
+version before it stays beside it as `omo-mods.previous`, until the next update. An existing Git checkout is moved forward with Git.
+Close OmO first if it says the folder is in use. It accepts `--ref <branch|tag>`, `--dir <path>`
 and `--repo <owner/name|url|path>`, and honors the installer's environment
-variables. Restart OmO or run `/reload` afterward. The public raw URL must be
-accessible; private repositories still need the authenticated installation
-method above.
+variables. Restart OmO or run `/reload` afterward.
 
 You can also run the installer again (same command as above), or, without leaving OmO,
-`/mods update`: it downloads `install.sh` from GitHub with curl and runs it
-against the checkout OmO is using, then reloads the session through OmO's own `/reload`, so the
+`/mods update`: it downloads `install.sh` (`install.ps1` on Windows) from GitHub and runs it
+against the copy OmO is using, then reloads the session through OmO's own `/reload`, so the
 new code is active in that session immediately. Other open OmO windows and the
 shared session host pick it up when they restart or run `/mods reload`.
 `/mods reload` reloads without updating.
 
 This updates **omo-mods only**, never `omo-ai`. Installer dependencies use
-public npm, not a machine's private registry. `/mods update` uses the signed-in
-`gh` credential for the curl request when available, so private repository
-access works too.
+public npm, not a machine's private registry. A signed-in `gh` is used for the download when there is one, and
+is not required.
 
 Updating **OmO** is a different thing: `omo-mods upgrade` moves OmO to a
 reviewed version and re-applies the runtime repairs in one maintenance window.
@@ -160,9 +158,13 @@ then changes nothing and says so, even when an older npm or Bun install is still
    sh ~/.omo/mods/omo-mods/install.sh --uninstall
    ```
 
-   On Windows run it in Git Bash.
+   In PowerShell on Windows:
 
-   The checkout in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.omo\mods\omo-mods\install.ps1" -Uninstall
+   ```
+
+   The folder in `~/.omo/mods/omo-mods` is kept; delete it by hand if you want it gone.
 
 3. Optional: delete this extension's data (usage history, settings, dashboard state) in
    `~/.omo/agent/omo-mods`. Bundled skills it installed stay in your skills folder
@@ -204,6 +206,7 @@ are listed with the reason instead of failing the run. It exits 1 when it finds 
 | `omo-mods: command not found` | `~/.local/bin` is not on `PATH`; the installer prints the line to add. On Windows add `%USERPROFILE%\.local\bin` to your user `Path`, then open a new terminal |
 | Windows: `trust-load-mismatch`, or `omo install … exited with 78` | OmO 5.1.184 cannot start from a user folder whose name has letters outside the console's code page, such as Korean. Set the user environment variable `OMO_HOME` to a folder with a plain name, for example `C:\omo`, open a new terminal and run the installer again |
 | Windows: `Git for Windows is required for this` | `winget install --id Git.Git -e`, then open a new terminal. The `bash` in `System32` is WSL and is not used |
+| Windows: `Update failed` with `uv_spawn 'sh'` or `Executable not found in $PATH: "sh"` | This copy is from before the PowerShell installer. Run the PowerShell install line [above](#install) once; `omo-mods update` works from then on |
 | Dashboard panels are missing | Run `omo-mods herdr install`, then switch Herdr.app to `omo-main`; terminal herdr has no dashboard panes |
 | An agent tab shows old code | `/omo-mods reload` restarts this session's agent-tab views; `/reload` reloads OmO's side |
 

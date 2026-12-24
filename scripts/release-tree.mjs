@@ -5,7 +5,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { basename, dirname, join, resolve, sep } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const runtime = ["package.json", "bun.lock", "install.sh", "LICENSE", "README.md", "CHANGELOG.md", "bin", "src", "skills", "herdr-app"];
+const runtime = ["package.json", "bun.lock", "install.sh", "install.ps1", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md", "CHANGELOG.md", "bin", "src", "skills", "herdr-app"];
 const buildOnly = ["tsconfig.json", "tsconfig.build.json", "scripts"];
 
 function destination(args) {

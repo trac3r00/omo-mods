@@ -102,9 +102,8 @@ test("release notes extraction uses section boundaries and release gates", () =>
 	expect(releaseNotes(changelog, "0.5.0")).toBe(body);
 	expect(releaseNotes(changelog, "Unreleased")).toBeUndefined();
 	expect(releaseNotes(changelog, "0.5.1")).toBeUndefined();
-	const candidate = { version: "0.5.0", notes: body, visibility: "PRIVATE", allowPublic: false };
+	const candidate = { version: "0.5.0", notes: body };
 	expect(releaseProblems(candidate)).toEqual([]);
-	expect(releaseProblems({ ...candidate, visibility: "PUBLIC" })).toHaveLength(1);
 	expect(releaseProblems({ ...candidate, notes: undefined })).toHaveLength(1);
 	expect(releaseProblems({ ...candidate, version: "main" })).toHaveLength(1);
 });

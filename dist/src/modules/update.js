@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { posixShell } from "../shared/shell.js";
-/** install.sh installs a git checkout; only those are updated in place. Anything else is reloaded as it is. */
+import { runWindowsInstaller } from "../shared/windows-installer.js";
+/** install.sh updates only a git checkout and leaves anything else as it is; install.ps1 also updates a plain copy. */
 export function isGitCheckout(root) {
     return existsSync(join(root, ".git"));
 }
-export async function updateExtension(deps) {
-    if (!isGitCheckout(deps.root)) {
+export async function updateExtension(deps, platform = process.platform) {
+    if (platform !== "win32" && !isGitCheckout(deps.root)) {
         deps.notify(`omo-mods at ${deps.root} is not a git checkout; run install.sh again to update it, then /mods reload. Reloading now`, "info");
     }
     else {
@@ -31,7 +31,9 @@ const run = promisify(execFile);
 export async function gitUpdateCheckout(root, execute = run) {
     let output = "";
     try {
-        const result = await execute(posixShell("bash"), ["-c",
+        if (process.platform === "win32")
+            return await runWindowsInstaller(["--dir", root], false);
+        const result = await execute("bash", ["-c",
             'headers=(); if command -v gh >/dev/null 2>&1 && token=$(gh auth token 2>/dev/null); then headers=(-H "Authorization: Bearer $token"); fi; installer=$(curl -fsSL --connect-timeout 15 --max-time 120 "${headers[@]}" https://raw.githubusercontent.com/trac3r00/omo-mods/main/install.sh) && bash -c "$installer" -- --dir "$1"',
             "omo-mods-update", root,
         ], { timeout: 300_000 });
