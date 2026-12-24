@@ -28,11 +28,16 @@ test.each([
 	["This has not been tested on Windows.", true],
 	["실제 창에서는 아직 확인하지 못했습니다.", true],
 	["전체 테스트는 실행하지 않았습니다.", true],
+	["I couldn't run the Windows tests.", true],
+	["I was unable to verify its live configuration.", true],
+	["- Fixed the export.\n    - I could not test the import.", true],
 	["Every test passes and nothing is left open.", false],
+	["Windows cannot run shell scripts, so those tests are skipped.", false],
 	["클릭 뒤에는 다시 실행하지 않습니다.", false],
 	["| Dispatched | not verified | query the state |", false],
 	["The status now reads `not tested` for a new build.", false],
 	["```\nnot checked\n```\nDone.", false],
+	["~~~\nnot checked\n~~~\nDone.", false],
 ])("only an admission in the report's own prose counts: %s", (text, goesBack) => {
 	expect(session()([user(1), tool, says(text)]) !== undefined).toBe(goesBack);
 });
