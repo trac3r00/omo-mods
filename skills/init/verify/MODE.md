@@ -1,8 +1,9 @@
 # Init Verify
 
 Write a short `verify` skill for one project, so an agent can check a change by
-running the real product and trying to break it. Every command in it has been
-run here first. It complements the test suite; it does not repeat it.
+running the real product and trying to break it. Run every command before it
+goes in, and mark the ones you could not run as unchecked. The skill
+complements the test suite; it does not repeat it.
 
 For a skill built from a runbook or report use `init skill`. To check a release
 now, without leaving a skill behind, use `max-qa`.
@@ -11,8 +12,8 @@ now, without leaving a skill behind, use `max-qa`.
 
 Read the manifest, CI, entry points and existing project skills. Name the
 surface: a command, a page, an API, an app window, a library call. Take the
-build and start commands from the manifest or CI. A README may be stale, so run
-a command before you copy it.
+build and start commands from the manifest or CI. A README may be stale: try its
+commands too, but only after step 2.
 
 If the project already has such a skill, update it and keep what still works.
 Put a new one where the project keeps its skills, otherwise in
@@ -44,11 +45,12 @@ Name the second place to look, such as the saved file or the list.
 
 ## 4. Write the skill
 
+The name is the folder's name, so `verify-<app>` for one of several apps.
 Aim for 40 lines. Leave out advice that would fit any project.
 
 ```markdown
 ---
-name: verify
+name: <folder name>
 description: "Check a change to <product> by running <surface> and trying to break it. Use before shipping a behavior change. Not for docs or tests alone."
 ---
 

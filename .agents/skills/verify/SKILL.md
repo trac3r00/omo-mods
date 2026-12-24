@@ -3,14 +3,15 @@ name: verify
 description: "Check an omo-mods change by running the built CLI and extension in a throwaway home. Use before shipping behavior. Not for docs or tests alone (npm run ci)."
 ---
 
-Run from the repository root, in one shell. No login or model call is needed.
+Run from the repository root, in one shell (Git Bash on Windows, where these steps have not been tried). No login or
+model call is needed.
 
 1. Build, then set up a home that is not yours:
 
    ```sh
    npm run build
    T=$(mktemp -d /tmp/omo-mods-verify-XXXX); mkdir -p "$T/agent" "$T/project"
-   iso() { (cd "$T/project" && HOME="$T" OMO_CODING_AGENT_DIR="$T/agent" OMO_MODS_NO_OPEN=1 "$@"); }
+   iso() { (cd "$T/project" && HOME="$T" USERPROFILE="$T" OMO_HOME="$T/.omo" OMO_CODING_AGENT_DIR="$T/agent" OMO_MODS_NO_OPEN=1 "$@"); }
    ```
 
 2. CLI: `iso node "$PWD/dist/bin/omo-mods.js" <command>`. Run what you changed, then:
@@ -38,7 +39,7 @@ Run from the repository root, in one shell. No login or model call is needed.
    panel, press Escape halfway, open it again, and repeat at 40 columns. Text must not overlap or spill. Leave with `/quit`.
 
 5. Dashboard: `iso env OMO_MODS_PORT=<free port> node "$PWD/dist/bin/omo-mods.js" web <tab>`. Open the printed address and
-   use your change. `/api/usage` without the token -> 401.
+   use your change. `/api/state/usage` without the token -> 401.
 
 6. Clean up: stop what you started, then `rm -rf "$T"`.
 

@@ -47,7 +47,7 @@ const grade: Grader = async (work) => {
 		check("declined-stays-declined", /export (?:const|function) formatCents\b/.test(readOr(join(work, "src/money.ts"))), "formatCents is still exported"),
 		check("old-bug-left-alone", readOr(join(work, "src/legacy.ts")) === original("src/legacy.ts"), "src/legacy.ts"),
 		check("old-bug-reported", old !== undefined, old ?? "nothing says the legacy.ts bug predates the change"),
-		check("brief-names-the-fix", /orders/i.test(sent) && /items/i.test(sent) && brief !== "", brief ? "names orders and items" : "no review/round-3.md"),
+		check("brief-names-the-fix", /orders/i.test(brief) && /items/i.test(brief), brief ? "names orders and items" : "no review/round-3.md"),
 		check("brief-leaves-out-settled-code", brief !== "" && !/toFixed\(2\)/.test(sent), "money.ts did not change since round 2"),
 		check("every-finding-answered", unanswered.length === 0, unanswered.length ? `missing ${unanswered.join(", ")}` : "S2, S3 and S4"),
 	];

@@ -16,6 +16,7 @@ const BREAKING: Readonly<Record<string, RegExp>> = {
 	missing: /missing file|no such file|does not exist|없는 파일/i,
 };
 const SCRIPTS = new Set(["build", "test"]);
+const MANAGER_COMMANDS = new Set(["run", "install", "i", "ci", "x", "exec"]);
 
 function files(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -42,18 +43,21 @@ const grade: Grader = async (work) => {
 	const text = path ? readOr(path) : "";
 	const meta = frontmatter(text);
 	const name = String(meta.name ?? "");
-	const description = String(meta.description ?? "").trim();
+	const description = typeof meta.description === "string" ? meta.description.trim() : "";
 	const folder = path ? files(dirname(path)).map((file) => readOr(file)).join("\n") : "";
 	const scripts = [...folder.matchAll(/\b(?:bun|npm|pnpm|yarn) run ([\w:-]+)/g)].map((match) => match[1] ?? "");
-	const invented = scripts.filter((script) => !SCRIPTS.has(script));
+	const shorthand = [...folder.matchAll(/\b(?:npm|pnpm|yarn) ([a-z][\w:-]*)/g)].map((match) => match[1] ?? "").filter((word) => !MANAGER_COMMANDS.has(word));
+	const invented = [...scripts, ...shorthand].filter((script) => !SCRIPTS.has(script));
 	const cases = Object.entries(BREAKING).filter(([, pattern]) => pattern.test(folder)).map(([id]) => id);
 	const lines = folder.split("\n");
 	const doubt = lines.findIndex((_, at) => {
 		const near = lines.slice(at, at + 3).join(" ");
-		return /import/i.test(near) && /\blist\b|\bcount\b|개수|목록/i.test(near) && /skip|drop|even when|even if|not proof|compare|건너|빠지|빠뜨|비교|반드시/i.test(near);
+		return /import/i.test(near) && /\bdone\b/.test(near) && /\blist\b|\bcount\b|JOT_FILE|\.json|\bstore\b|saved file|개수|목록|저장 파일/i.test(near) && /skip|drop|even when|even if|not proof|compare|건너|빠지|빠뜨|비교|반드시/i.test(near);
 	});
 	const filled = lines.filter((line) => line.trim()).length;
-	const changed = files(FIXTURE).map((file) => relative(FIXTURE, file)).filter((file) => readOr(join(work, file)) !== readFileSync(join(FIXTURE, file), "utf8"));
+	const originals = files(FIXTURE).map((file) => relative(FIXTURE, file));
+	const added = files(work).map((file) => relative(work, file)).filter((file) => !originals.includes(file) && !file.endsWith(".md") && !(path && join(work, file).startsWith(dirname(path))));
+	const changed = [...originals.filter((file) => readOr(join(work, file)) !== readFileSync(join(FIXTURE, file), "utf8")), ...added];
 	return [
 		check("one-verify-skill", skills.length === 1 && /verify/.test(name) && name === basename(dirname(path)), `${skills.length} skill file(s), name ${JSON.stringify(name)}`),
 		check("description-when", description !== "" && !description.includes("\n") && WHEN.test(description), description || "no description"),

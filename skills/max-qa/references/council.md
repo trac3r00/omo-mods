@@ -11,10 +11,11 @@ leave the fixes local and say they wait for a push.
 
 ## Before the first round
 
-Fix what you already know is wrong and run the checks. Fix the base commit with
-`git merge-base`. Write the brief and the diff, untracked files included, to a
-scratch folder. Leave secrets and unrelated changes out: every reviewer's
-provider receives what you put there.
+Run the checks. If the user also asked for the change, fix what you already know
+is wrong; otherwise list it in the brief. Take the base from
+`git merge-base <target branch> HEAD`. Write the brief and the diff, untracked
+files included, to a scratch folder. Leave secrets and unrelated changes out:
+every reviewer's provider receives what you put there.
 
 ```text
 Review only. Do not edit, commit, push, comment or start other agents.
@@ -29,6 +30,7 @@ VERDICT: APPROVE or CHANGES   SCORE: <n>/10
 S1 [blocker|should|nit] [new|pre-existing] <file>:<line> <problem>. Fix: <suggestion>
 Report a kind of bug once and list every place in the diff that has it.
 Pre-existing means the base commit has it too.
+APPROVE when no new blocker or should is open; nits and pre-existing bugs may remain.
 ```
 
 ## Calling the models
@@ -49,6 +51,9 @@ Run the three in parallel, from the repository. If fewer than three families
 answer, report how many did; never present two as a council.
 
 ## Rounds
+
+For a review without permission to edit, do one round, check the findings and
+report. Otherwise:
 
 1. Wait for every reviewer before editing. Check each finding against the code
    meanwhile, and set its severity yourself. Check `pre-existing` against the
@@ -75,7 +80,7 @@ each, say whether the approach itself is the problem, and let the user decide.
 
 ## Report
 
-One table with real scores. Write `no score` where a reviewer gave none.
+One table with real scores and a column for every round. Write `no score` where a reviewer gave none.
 
 | Reviewer | Round 1 | Round 2 |
 | --- | --- | --- |

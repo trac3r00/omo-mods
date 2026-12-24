@@ -1,8 +1,20 @@
---- a/src/orders.ts
-+++ b/src/orders.ts
--	return rows("order").slice(0, Number(query.limit ?? 20));
-+	return rows("order").slice(0, pageSize(query.limit));
 --- a/src/items.ts
 +++ b/src/items.ts
+@@ -1,5 +1,5 @@
+-import { rows, type Query } from "./rows.ts";
++import { pageSize, rows, type Query } from "./rows.ts";
+ 
+ export function listItems(query: Query): string[] {
 -	return rows("item").slice(0, Number(query.limit ?? 20));
 +	return rows("item").slice(0, pageSize(query.limit));
+ }
+--- a/src/orders.ts
++++ b/src/orders.ts
+@@ -1,5 +1,5 @@
+-import { rows, type Query } from "./rows.ts";
++import { pageSize, rows, type Query } from "./rows.ts";
+ 
+ export function listOrders(query: Query): string[] {
+-	return rows("order").slice(0, Number(query.limit ?? 20));
++	return rows("order").slice(0, pageSize(query.limit));
+ }
