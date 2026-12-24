@@ -61,13 +61,14 @@ const computeDirective = (): string =>
 
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES: readonly Rule[] = [
+	{ pattern: /(?<!\b(?:a|the|city|town|local)\s)\bcouncil\b|\bsol[\s-]?loop\b/i, skill: "max-qa" },
 	{ pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
 	{ pattern: /worktree|워크트리|브랜치\s*정리/i, skill: "finish-pr", mode: "cleanup" },
 	{ pattern: /dogfood|acceptance|release\s*(?:check|gate)|QA|검수|출시\s*점검/i, skill: "max-qa" },
 	{ pattern: /(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b).*(?:테스트|\btests?\b|회귀)|(?:테스트|\btests?\b|회귀).*(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b)/isu, skill: "max-test", mode: "dogfood" },
 	{ pattern: /\btests?\b|테스트|fuzz|회귀|flaky|slow\s*ci/i, skill: "max-test" },
 	{ pattern: /faster|speed|latency|perf|optimi[sz]e|느려|빠르게|최적화|경량/i, skill: "max-fast" },
-	{ pattern: /readme|rules\.md|문서\s*작성|스킬\s*작성/i, skill: "init" },
+	{ pattern: /readme|rules\.md|문서\s*작성|스킬\s*작성|\bverify\s*(?:skill|스킬)/i, skill: "init" },
 	{ pattern: /notion|obsidian|노션|옵시디언/i, skill: "notes" },
 	{ pattern: /slack|discord|kakao|카톡|슬랙|디스코드/i, skill: "messenger" },
 	{ pattern: /word|excel|powerpoint|pptx|xlsx|docx|엑셀|워드|파워포인트/i, skill: "moffice" },

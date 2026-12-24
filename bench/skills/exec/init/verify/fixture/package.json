@@ -1,0 +1,10 @@
+{
+  "name": "jot",
+  "version": "0.4.0",
+  "type": "module",
+  "bin": { "jot": "dist/cli.js" },
+  "scripts": {
+    "build": "bun build src/cli.ts --outdir dist --target node",
+    "test": "bun test"
+  }
+}

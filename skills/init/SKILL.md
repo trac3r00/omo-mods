@@ -2,7 +2,7 @@
 name: init
 description: "Write project docs: Rules.md, README refresh or overhaul, and Agent Skills. Use when asked for one of those. Not for AGENTS.md (init-deep)."
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   status: "unbenchmarked"
 ---
 
@@ -16,7 +16,8 @@ READMEs” asks for a skill, not a README review.
 | Root Rules.md with DO/MUST rules grounded in project docs | [rules](rules/MODE.md). Check model identity and delegation support. Don't change routing. |
 | New or corrected README | [readme](readme/MODE.md). Check the code, manifests and commands against the claims. |
 | Explicit root README overhaul | [readme-overhaul](readme-overhaul/MODE.md). Requires file-cited `explore` evidence, `unspecified-low` drafting and independent `deep` review. |
-| New or revised Agent Skill | [skill](skill/MODE.md). Use the host's discovery and permission rules. Authoring does not authorize installation. |
+| A `verify` skill that checks this project's changes by running the product | [verify](verify/MODE.md). Runs the product on throwaway data; doesn't change it. |
+| Any other new or revised Agent Skill | [skill](skill/MODE.md). Use the host's discovery and permission rules. Authoring does not authorize installation. |
 
 Use `$init <mode> <task>` or `/skill:init <mode> <task>` to select a row
 directly. Otherwise choose the single matching result. If none fits, say

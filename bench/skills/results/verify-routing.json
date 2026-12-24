@@ -1,0 +1,47 @@
+{
+	"date": "2026-12-24",
+	"omo": "omo 5.1.188 (engine: senpi 2026.12.23-4; scheme nodef)",
+	"model": "cpa/claude-opus-5-6",
+	"dropped": null,
+	"groups": "all",
+	"cases": 4,
+	"passed": 4,
+	"failed": 0,
+	"invalid": 0,
+	"tokens": 36541,
+	"seconds": 5,
+	"results": [
+		{
+			"unit": "init/verify",
+			"kind": "use",
+			"request": "write a verify skill so agents run the built CLI and try to break it before shipping a change",
+			"answer": "verify",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "init/verify",
+			"kind": "use",
+			"request": "이 저장소에 변경을 실제로 실행해서 확인하는 verify 스킬 만들어줘",
+			"answer": "verify",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "init/verify",
+			"kind": "avoid",
+			"request": "turn docs/deploy-runbook.md into an agent skill",
+			"answer": "skill",
+			"valid": true,
+			"pass": true
+		},
+		{
+			"unit": "init/verify",
+			"kind": "avoid",
+			"request": "fix the wrong install command in the README",
+			"answer": "readme",
+			"valid": true,
+			"pass": true
+		}
+	]
+}

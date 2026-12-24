@@ -59,6 +59,7 @@ Similar-sounding skills, and the line between them:
 | Chat platforms: Slack, Discord, KakaoTalk | `messenger` (one reference per platform) | calls (`mac-apps`); approvals still gate sending |
 | Knowledge lookup | `notes` (`notion` or `obsidian` mode) | note-taking, auto-indexing |
 | Sign in with a saved credential | `vaultwarden` (Vaultwarden or Bitwarden vault through `bw`) | general browsing (native `browser`), editing vault items |
+| Give a project a `verify` skill that checks changes by running the product | `init` (verify mode) | checking one release now (`max-qa`), writing tests (`max-test`) |
 | Author a skill | `init` (skill mode) | installing one, doing its domain task, repo docs (`init-deep`) |
 | Build representative cases, calibrate a grader and measure a baseline | `$max-eval build` | test suites (`max-test`), measurement audits (native `eval-integrity`) |
 | Improve a measured outcome with held-out checks | `$max-eval tune` requires an existing calibrated evaluation; `$max-eval <goal>` can build one first | general speed work (`max-fast`) |
@@ -67,6 +68,7 @@ Similar-sounding skills, and the line between them:
 | Fix or test a problem someone reported | `max-test` (dogfood) | finding the cause of one live crash (native `debugging`), trying a finished product (`max-qa` dft) |
 | Turn a rough idea into a request that does not get the usual answer | `$max-build prompt ask <idea>` | running the task (`$max-build prompt <task>`) |
 | Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
+| Have models from other providers review a change until they agree | `max-qa` (`council`, `sol loop`) | one ordinary review (native `review-work`) |
 | Define done, dogfood, or gate a release | `max-qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
 | Improve product speed or cut size while preserving behavior | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |
 | Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |

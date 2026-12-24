@@ -64,6 +64,13 @@ bun bench/skills/routing.ts --pin cpa/claude-opus-5-5 --only max-build,max-fast,
 `cpa/claude-opus-5-5`: 4/4 (39,390 tokens, 5 seconds). The other `max-test` modes were not rerun after
 the skill gained this mode.
 
+### Verify routing, 2026-12-24
+
+`results/verify-routing.json` holds the four `init/verify` requests on OmO 5.1.188 with
+`cpa/claude-opus-5-6`: 4/4 (36,541 tokens, 5 seconds). The other `init` modes were not rerun after the
+skill gained this mode. The executed units `init/verify` and `max-qa/council` are calibrated; no agent
+has run them yet.
+
 `bun bench/skills/routing.ts --only max-qa --drop max-qa` leaves a skill out of the catalog; its `use` cases
 must then fail. Run it after changing the runner or the grading.
 
