@@ -122,6 +122,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- In a project with `.harness.json`, every `git push` and `gh pr create` in a command is checked, not only the first, and `--tags` and
+  `--mirror` check the commits they send. A push command that is only quoted text or a comment no longer starts a check, and a
+  refused edit names the right line.
 - `omo-mods upgrade` reports why an installation failed even when a paused background service cannot be restored either.
   Before, only the restore problem was shown. Ctrl-C while those services are being restored no longer leaves some of them paused.
 - The repository is public: installing and updating need no GitHub sign-in, and an expired one no longer stops them. The

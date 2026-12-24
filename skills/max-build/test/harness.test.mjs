@@ -212,6 +212,24 @@ test("a named branch is judged by its own commits, whatever is checked out", (t)
   assert.equal(r.harness("direction", "--ref", "feature", "--project", r.root).code, 1);
 });
 
+test("--tags and --mirror judge every ref with commits the trunk lacks, and skip tags on plain files", (t) => {
+  const r = repo(t, { ".harness.json": rule() });
+  r.git("tag", "old");
+  r.git("tag", "file", "HEAD:README.md");
+  assert.deepEqual(r.harness("direction", "--tags"), { code: 0, out: ["direction: no branch or tag has commits the trunk does not have"], err: [] });
+  r.git("switch", "-q", "-c", "gone");
+  r.put("src/db.js", "prisma.user();\n");
+  r.commit("feat: db");
+  r.git("tag", "-a", "v1", "-m", "v1");
+  r.git("switch", "-q", "main");
+  r.git("branch", "-D", "gone");
+  assert.equal(r.harness("direction", "--heads").code, 0);
+  for (const flag of ["--tags", "--mirror"]) assert.match(r.harness("direction", flag).err[0], /^block src\/db\.js:1 no-orm:/);
+  r.git("tag", "-a", "outer", "-m", "outer", "v1");
+  r.git("tag", "-d", "v1");
+  assert.equal(r.harness("direction", "--tags").code, 1);
+});
+
 test("the agent's own records under .omo are neither stale, uncommitted work nor review material", (t) => {
   const r = repo(t, { "src/old.js": "export const old = 1;\n" });
   r.git("switch", "-q", "-c", "work");
