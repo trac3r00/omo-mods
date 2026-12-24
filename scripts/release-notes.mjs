@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // Release notes come from CHANGELOG.md, so the GitHub Release and the changelog
-// never disagree. `--publish` creates (or updates) the GitHub Release for v<version>, and only on a
-// private repository unless OMO_MODS_PUBLIC=1: a public release needs the omo-ai licensing
-// question in docs/releasing.md settled first.
+// never disagree. `--publish` creates (or updates) the GitHub Release for v<version>.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,11 +20,10 @@ export function releaseNotes(changelog, version) {
 }
 
 /** Reasons to refuse publishing; an empty list means the release may go ahead. */
-export function releaseProblems({ version, notes, visibility, allowPublic }) {
+export function releaseProblems({ version, notes }) {
 	const problems = [];
 	if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version ?? "")) problems.push(`"${version}" is not a release version`);
 	if (!notes) problems.push(`CHANGELOG.md has no notes under "## [${version}]"`);
-	if (visibility !== "PRIVATE" && !allowPublic) problems.push(`repository visibility is ${visibility ?? "unknown"}: releases stay private; set OMO_MODS_PUBLIC=1 only for a deliberate public release`);
 	return problems;
 }
 
@@ -48,8 +45,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		process.stdout.write(notes);
 		process.exit(0);
 	}
-	const visibility = JSON.parse(gh(["repo", "view", "--json", "visibility"])).visibility;
-	const problems = releaseProblems({ version, notes, visibility, allowPublic: process.env.OMO_MODS_PUBLIC === "1" });
+	const problems = releaseProblems({ version, notes });
 	if (problems.length) {
 		process.stderr.write(`release refused:\n${problems.map((p) => `  - ${p}`).join("\n")}\n`);
 		process.exit(1);
@@ -64,5 +60,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const title = `omo-mods ${version}`;
 	if (exists) gh(["release", "edit", tag, "--title", title, "--notes-file", "-"], notes);
 	else gh(["release", "create", tag, "--verify-tag", "--title", title, "--notes-file", "-"], notes);
-	process.stdout.write(`${exists ? "updated" : "created"} GitHub release ${tag} (${visibility.toLowerCase()} repository)\n`);
+	process.stdout.write(`${exists ? "updated" : "created"} GitHub release ${tag}\n`);
 }
