@@ -121,9 +121,7 @@ export async function startReviewServer(options) {
     const token = randomBytes(32).toString("hex");
     let delivery = "open";
     let closePromise;
-    let expiry;
     let port = 0;
-    let running;
     const server = createServer((req, res) => {
         void (async () => {
             const host = req.headers.host ?? "";
@@ -188,18 +186,17 @@ export async function startReviewServer(options) {
     });
     port = await listen(server);
     server.unref();
-    running = {
+    const running = {
         url: `http://127.0.0.1:${port}/#t=${token}`,
         close: () => {
             if (closePromise)
                 return closePromise;
-            if (expiry)
-                clearTimeout(expiry);
+            clearTimeout(expiry);
             closePromise = new Promise((resolve) => server.close(() => resolve()));
             return closePromise;
         },
     };
-    expiry = setTimeout(() => void running.close(), REVIEW_TTL_MS);
+    const expiry = setTimeout(() => void running.close(), REVIEW_TTL_MS);
     expiry.unref?.();
     return running;
 }

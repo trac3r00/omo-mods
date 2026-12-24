@@ -30,7 +30,7 @@ test("status never suggests going back to an older OmO, and a scoped recipe read
 	}
 });
 import { updateExtension } from "../src/modules/update.ts";
-import { windows } from "./platform.ts";
+import { posixTest, windows } from "./platform.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -254,15 +254,33 @@ test("busy no-wait and force-own-session upgrades refuse mutation", async () => 
 	}
 });
 
-test("a paused supervisor is restored even when installation fails", async () => {
+test.each([["works", (): void => undefined], ["fails too", (): void => { throw new Error("restore"); }]] as const)("a failed installation is what gets reported when restoring the paused supervisor %s", async (_, restored) => {
 	let consumers = 0;
 	const h = upgrade({
 		consumers: async () => consumers++ === 0 ? ["42 omo --mode rpc"] : [],
 		supervisor: async () => ({ parent: "fixture", job: { label: "fixture", plistPath: "/fixture/job.plist" } }),
 		install: async () => { throw new Error("injected"); },
+		restoreJob: () => { h.calls.push("restore"); restored(); },
 	});
-	await expect(upgradeOmo([], h.deps)).rejects.toThrow();
+	await expect(upgradeOmo([], h.deps)).rejects.toThrow("injected");
 	expect(h.calls).toEqual(["pause", "stop", "restore"]);
+});
+
+posixTest("Ctrl-C while paused supervisors are being restored still restores all of them", () => {
+	const script = `
+		import { upgradeOmo } from ${JSON.stringify(join(import.meta.dir, "../src/modules/repair/upgrade.ts"))};
+		let asked = 0;
+		await upgradeOmo([], {
+			reviewedVersions: ["5.1.24"], maintainableVersions: ["5.1.24"], resolveVersion: async () => "5.1.24",
+			current: () => ({ version: "5.1.9", prefix: "/fixture", manager: "npm" }),
+			consumers: async () => asked++ === 0 ? ["41 omo --mode rpc", "42 omo --mode rpc"] : [],
+			supervisor: async (pid) => ({ parent: "fixture", job: { label: "job" + pid, plistPath: "/fixture/job.plist" } }),
+			pauseJob: () => {}, stopServices: async () => {}, install: async () => {}, write: () => {},
+			apply: async () => ({ engineRoot: "/fixture", state: "patched", changed: 1, detail: "" }),
+			restoreJob: (job) => { console.log(job.label); process.kill(process.pid, "SIGINT"); },
+		});`;
+	const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: 20_000 });
+	expect(child.stdout.toString().trim().split("\n")).toEqual(["job42", "job41"]);
 });
 
 test.each([

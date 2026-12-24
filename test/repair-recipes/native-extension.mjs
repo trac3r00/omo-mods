@@ -14,8 +14,7 @@ export default function routingQa(pi) {
       throw new Error("QA forbids unexpected network access");
     }
     const token = new Headers(init?.headers).get("authorization").slice("Bearer ".length);
-    const account = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString())
-      ["https://api.openai.com/auth"].chatgpt_account_id;
+    const account = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString())["https://api.openai.com/auth"].chatgpt_account_id;
     const exhausted = account === "quota-a";
     return Response.json({
       rate_limit: { allowed: !exhausted, limit_reached: exhausted, primary_window: { used_percent: exhausted ? 100 : 20 } },

@@ -47,7 +47,7 @@ function lights() {
 const ROW = 30;
 
 export default class OmoChrome extends View {
-  init(_props, cx) {
+  init() {
     if (props()?.footer) return;
     const initial = typeof shared(FILTER_KEY) === "string" ? String(shared(FILTER_KEY)) : "";
     this.filtering = Boolean(initial);

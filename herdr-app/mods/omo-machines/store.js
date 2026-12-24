@@ -538,7 +538,7 @@ export class MachineStore {
         }
         if (!removed) {
           const rm = await hc(["machine", "rm", name]);
-          if (rm.code !== 0) throw { message: (rm.stderr || rm.stdout || "Could not remove stale entry.").trim() };
+          if (rm.code !== 0) throw new Error((rm.stderr || rm.stdout || "Could not remove stale entry.").trim());
           removed = true;
         }
         const add = await hc([...displayArgs, "--json"]);

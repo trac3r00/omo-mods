@@ -93,6 +93,7 @@ const slopFrom = slopBase();
 const steps: Step[] = [
 	// Not through `rtk tsc`: it ran 3-10x longer here (13-24 s against 2-4 s), and tsc output is short already.
 	{ name: "typecheck", argv: ["npm", "run", "--silent", "typecheck"] },
+	{ name: "lint", argv: ["bun", "lint", "--no-script"] },
 	...(formal.length ? [{ name: `unified-TLA (${formal.length} bounded models)`, argv: ["bun", "scripts/formal.ts", "--changed", ...formal], afterBuild: true }] : []),
 	{ name: "commit messages", argv: ["bun", "scripts/commit-messages.ts"] },
 	...(slopFrom ? [{ name: "slop in new lines", argv: [node, "skills/max-build/scripts/slop.mjs", "check", "--git-dir", ".git", "--work-tree", ".", "--base", slopFrom] }] : []),

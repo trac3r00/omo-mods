@@ -9,8 +9,8 @@ import { collectTasks, goalScope, sessionTasks, taskDirs } from "../activity/col
 import { showAgentPane, syncAgentPanes } from "./agents.js";
 import { deliver, deliveryTarget, inboxDir, pendingMessages, writeReceipt } from "./agent-inbox.js";
 import { closeSessionPanes, pruneStaleDashboardData, restartSessionPanes } from "./teardown.js";
-import { followJobs, isJobKey, JobBook, opensOwnTab, writeJobs } from "./jobs.js";
-import { clearResume, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeOwner } from "./config.js";
+import { followJobs, isJobKey, JobBook, opensOwnTab } from "./jobs.js";
+import { clearResume, HEARTBEAT_MS, MAX_AGENT_PANES, readDashboardConfig, readSlots, writeDashboardConfig, writeJobs, writeOwner } from "./config.js";
 import { followGoalHud, readGoalHud, readSessionAccount, writeHud } from "./hud.js";
 import { isRecord } from "../../shared/data.js";
 import { SessionLogFollower, todosFromPayload } from "./log.js";

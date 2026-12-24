@@ -58,7 +58,7 @@ export function kind(path) {
 // Where a Markdown link goes: the web, nowhere (a fragment), or a file beside the one that links to it.
 export function resolveLink(file, href) {
   const raw = href.trim();
-  const link = raw.startsWith("\\\\") ? raw : raw.replace(/\\([\\`*{}\[\]()#+.!_> -])/g, "$1");
+  const link = raw.startsWith("\\\\") ? raw : raw.replace(/\\([\\`*{}[\]()#+.!_> -])/g, "$1");
   if (/^https?:\/\//i.test(link)) return { url: link };
   if (link.startsWith("//")) return { url: `https:${link}` };
   if (!link || link.startsWith("#")) return { anchor: true };

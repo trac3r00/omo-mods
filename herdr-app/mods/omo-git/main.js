@@ -136,8 +136,6 @@ export default class OmoGit extends View {
       .child(div().text_size(12).font_medium().text_color(t.dim).child(label))
       .child(div().text_size(24).font_semibold().truncate().text_color(color ?? t.foreground).child(value))
       .child(div().text_size(12.6).truncate().text_color(t.dim).child(sub ?? ""));
-    const plusMinus = (add, del) => h_flex().gap(6).flex_none().text_size(13.2).font_family(mono)
-      .child(div().text_color(t.ansi2).child(`+${add}`)).child(div().text_color(t.ansi1).child(`−${del}`));
     const prChip = (pr) => pr && chip(`#${pr.number}${pr.isDraft ? " draft" : ""}`, pr.isDraft ? t.dim : pr.reviewDecision === "APPROVED" ? t.ansi2 : pr.reviewDecision === "CHANGES_REQUESTED" ? t.ansi1 : t.ansi4, "mods/omo-tabs/git-pull-request.svg");
     const aheadBehind = (ahead, behind) => h_flex().gap(6).flex_none().text_size(13.2).font_family(mono)
       .when(ahead > 0, (el) => el.child(div().text_color(t.ansi2).child(`↑${ahead}`)))

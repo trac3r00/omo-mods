@@ -40,7 +40,7 @@ export function buildAddCommand(spec = {}) {
     return { ok: false, error: "Session cannot contain spaces or start with '-'." };
   }
 
-  let target = "";
+  let target;
   const args = ["machine", "add"];
 
   if (via) {

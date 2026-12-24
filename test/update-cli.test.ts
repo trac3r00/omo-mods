@@ -29,7 +29,7 @@ async function run(scenario: { gh?: "authed" | "signed-out" | "fails"; curl?: "o
 	if (scenario.token) env.GITHUB_TOKEN = scenario.token;
 	const proc = Bun.spawn([testShell, "-c", INSTALL_SCRIPT, "omo-mods update", "--ref", "main"], { env, stdout: "pipe", stderr: "pipe" });
 	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-	let calls: string[] = [];
+	let calls: string[];
 	try { calls = readFileSync(log, "utf8").trim().split("\n"); } catch { calls = []; }
 	return { code, stdout, stderr, calls };
 }

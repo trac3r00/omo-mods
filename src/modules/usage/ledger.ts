@@ -75,7 +75,7 @@ function readBytesFrom(path: string, offset: number, size: number): Buffer {
 	}
 	const buffer = Buffer.allocUnsafe(length);
 	const fd = openSync(path, "r");
-	let bytesRead = 0;
+	let bytesRead: number;
 	try {
 		bytesRead = readSync(fd, buffer, 0, length, offset);
 	} finally {

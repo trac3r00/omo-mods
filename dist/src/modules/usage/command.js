@@ -47,7 +47,7 @@ async function openOverlay(ctx, rt, run, hub) {
         overlayOptions: { width: "90%", maxHeight: "90%", anchor: "center" },
     });
 }
-async function runSubcommand(sub, rest, ctx, rt, run, hub, pi) {
+async function runSubcommand(sub, rest, ctx, rt, run, hub) {
     const { store } = rt.ready();
     const modelProvider = ctx.model?.provider;
     const provider = modelProvider && ROUTED_PROVIDERS.includes(modelProvider) ? modelProvider : CODEX_PROVIDER;
@@ -182,7 +182,7 @@ export function registerUsageCommand(pi, rt, run, hub) {
             rt.init(ctx);
             const [sub = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
             try {
-                await runSubcommand(sub, rest, ctx, rt, run, hub, pi);
+                await runSubcommand(sub, rest, ctx, rt, run, hub);
             }
             catch (error) {
                 ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

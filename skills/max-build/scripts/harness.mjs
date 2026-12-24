@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { addedLines, git, hasRef, tryGit, UsageError } from "./git-diff.mjs";
 import { commitGroups, deletedImports, describeDirection, directionFindings, exportedNames, importGraph, isCode, isTest, loadHarness, nearestTests, questionPacket, removedExports, shipVerdict, staleReferences, usersOf } from "./harness-core.mjs";
+import { unlinted } from "./harness-lint.mjs";
 import { describeMap, existingWork, mapOf, repeatedExports } from "./harness-map.mjs";
 import { baseHarness, repository, savedHarness, withBaseRules } from "./harness-repo.mjs";
+import { report } from "./harness-report.mjs";
 import { planTests, receiptPath, runTests, stopRunning } from "./harness-tests.mjs";
-import { describe, findings, ignored, loadProject, SKIPPED_PATH } from "./slop-core.mjs";
+import { findings, ignored, loadProject, SKIPPED_PATH } from "./slop-core.mjs";
 
 const USAGE = `usage: harness.mjs check [--base REF] [--json] | direction [--base REF] [--committed | --staged | --ref REF... | --heads] | why [--base REF]
        harness.mjs test [--path FILE...] [--rerun] [--timeout SECONDS] [--json] | map FILE... | existing "REQUEST" [--json]   (bare checkout: --git-dir D --work-tree W)
-check      direction, slop, tests to run, stale references and the commit or PR verdict
+check      direction, slop, tests to run, stale references, languages without a linter and the commit or PR verdict
 direction  only the .harness.json rules, for a pre-push hook; --committed reads HEAD, --staged the index,
            --ref the named commits and --heads every local branch
 why        prints a question packet for a reviewer who knows nothing about the change
@@ -114,34 +116,11 @@ function inspect(repo, harness) {
     lines: reviewLines(repo), units, blockers, unreached: tests.unreached.filter((path) => dirtyCode.has(path)), maxLines: harness.maxLines,
   });
   return {
-    changed: change.paths.length, direction: rules, slop, broken, missing, stale: staleReferences(change.deleted, files), tests: { ...tests, passed }, repeated,
+    changed: change.paths.length, direction: rules, slop, broken, missing, stale: staleReferences(change.deleted, files), unlinted: unlinted(kept), tests: { ...tests, passed }, repeated,
     state: Object.fromEntries(change.paths.map((path) => [path, files.has(path) ? createHash("sha256").update(files.get(path)).digest("hex") : "unread"])),
     analysed: change.paths.filter((path) => isCode(path) && !isTest(path) && !graph.has(path) && files.has(path)),
     units: units.length > 1 ? units : [], shared: units.length > 1 ? shared : [], ship, configured: harness.present, notes: ruleNotes(harness), blockers,
   };
-}
-
-function report(result) {
-  const out = [];
-  const err = [];
-  for (const f of result.direction) (f.level === "block" ? err : out).push(`direction ${f.level} ${describeDirection(f)}`);
-  for (const f of result.slop) err.push(`slop ${describe(f)}`);
-  for (const f of result.broken) err.push(`broken ${f.path}:${f.number} still imports ${f.name}, which ${f.from} no longer exports -> confirm with lsp_find_references, then update or restore it`);
-  for (const f of result.missing) err.push(`broken ${f.path}:${f.number} still imports ${f.name}, which this change deletes -> update the import or restore the file`);
-  for (const f of result.stale) out.push(`stale ${f.path}:${f.number} still names ${f.name}, deleted in this change -> update or remove the mention`);
-  out.push(...result.notes);
-  if (!result.configured) out.push("direction: no .harness.json, so nothing was checked against a stated direction");
-  for (const f of result.repeated) out.push(`repeated ${f.path} exports ${f.name}, which ${f.others.join(", ")} already does -> extend or replace that one, or rename this if it means something else`);
-  const waiting = result.tests.run.filter((path) => !result.tests.passed.includes(path));
-  if (waiting.length) out.push(`tests to run: ${waiting.join(" ")}`, "  run them: harness.mjs test");
-  if (result.tests.passed.length) out.push(`tests that passed on this code: ${result.tests.passed.join(" ")}`);
-  for (const path of result.tests.unreached) out.push(`no test reaches ${path} within 3 imports -> add one, or say how it was checked`);
-  if (result.analysed.length) out.push(`tests not mapped for ${result.analysed.join(" ")}: only JS and TS imports are followed`);
-  result.units.forEach((paths, i) => out.push(`commit ${i + 1}: ${paths.join(" ")}`));
-  if (result.shared.length) out.push(`place with the commit they describe: ${result.shared.join(" ")}`);
-  out.push(`ship: ${result.ship.verdict} (${result.ship.reasons.join("; ")})`);
-  for (const step of result.ship.first) out.push(`  first: ${step}`);
-  return { out, err };
 }
 
 function packet(repo, harness) {

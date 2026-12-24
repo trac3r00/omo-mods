@@ -17,6 +17,7 @@ private npm registry; the public npm package stopped at 0.3.0.
   in a new terminal, watcher and session scans, computer health, screenshots and Herdr's PDF and image previews work there
   too. `moffice` drives Microsoft Office on Windows. The README table names what stays macOS-only and why.
 - `npm run ci` runs both suites on Windows and Linux as well and fails when one of them fails or was not checked.
+- `npm run ci` runs `bun lint` with type-aware rules and no warnings allowed. Contributing now needs Bun 1.5+.
 - Runner jobs start from Windows. Their paths on the runner were built with backslashes, so no job could launch or be collected.
 - An OmO installed with `sudo` on Linux gets its engine hotfixes in the copy you run, instead of a background error in every session.
 - `max-test` and `swarm` find Git's `sh` on Windows without it being on `Path`.
@@ -43,6 +44,11 @@ private npm registry; the public npm package stopped at 0.3.0.
 - `.harness.json` states a project's direction, vocabulary and PR size. The new `harness` module refuses edits and pushes
   that break a `block` rule, also when the same change softens that rule, flags exports removed while editing, and tells you when to commit, split or open a PR. It
   never commits. `/harness` runs the whole pass, `/harness status` only reports and `/harness init` drafts the file.
+- `/harness` and `/harness status` name each language that nothing lints (JavaScript and TypeScript, Python, Go, Rust, Swift) and that
+  makes up at least a tenth of the code files, in any project. `/harness init` drafts a strict lint setup and, where the code calls for it, rules for `main`/`renderer` style
+  boundaries and `.hot.` files.
+- `omo -p "/harness init"` and `omo -p "/swarm <task>"` wait for the answer and print it, and `omo -p "/harness status"` prints its
+  report. They exit with 1 when there is something to fix or the model never started.
 - `/swarm <task>`: the session's model plans and judges while small models do the parts. A script rejects vague or
   overlapping parts and reruns every check itself.
 - `max-build` gains release gates for services with accounts, other people's data or payments, and first-day questions
@@ -116,6 +122,8 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Fixed
 
+- `omo-mods upgrade` reports why an installation failed even when a paused background service cannot be restored either.
+  Before, only the restore problem was shown. Ctrl-C while those services are being restored no longer leaves some of them paused.
 - The repository is public: installing and updating need no GitHub sign-in, and an expired one no longer stops them. The
   licenses of the OmO and Senpi excerpts in the repair recipes are in `THIRD-PARTY-NOTICES.md`.
 - **Windows:** `install.ps1` installs and updates omo-mods from PowerShell without Git or Git Bash, and `omo-mods update` and

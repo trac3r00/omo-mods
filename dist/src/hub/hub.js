@@ -146,7 +146,8 @@ function createHandler(options) {
 export async function startHubServer(options) {
     const token = randomBytes(24).toString("hex");
     let boundPort = options.port;
-    const server = createServer(createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` }));
+    const handle = createHandler({ token, sections: options.sections, hostAllowed: (host) => host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}` });
+    const server = createServer((req, res) => void handle(req, res));
     const connections = new Set();
     server.on("connection", (socket) => {
         connections.add(socket);
@@ -160,7 +161,7 @@ export async function startHubServer(options) {
             break;
         }
         catch (error) {
-            lastError = error;
+            lastError = error instanceof Error ? error : new Error(String(error));
         }
     }
     if (lastError)

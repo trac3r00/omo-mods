@@ -88,7 +88,7 @@ describe("runner todo progress", () => {
 		expect(asked).toEqual([["r1"]]);
 		expect(readJson<{ at?: number }>(statusCachePath(dataDir), {}).at).toBe(NOW);
 		expect(watch.rows(NOW + 10_000)[0]?.todo).toEqual({ done: 1, total: 4 });
-		expect(await new HandoffWatch(dataDir, async () => { throw new Error("must not probe"); }).rows(NOW + 20_000)[0]?.live).toBe(true);
+		expect(new HandoffWatch(dataDir, async () => { throw new Error("must not probe"); }).rows(NOW + 20_000)[0]?.live).toBe(true);
 		expect(asked).toHaveLength(1);
 	});
 });

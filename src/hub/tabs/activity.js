@@ -15,6 +15,6 @@ function renderActivity(s) {
 }
 
 RENDER.activity = renderActivity;
-HANDLERS.push(async (d, b) => {
+HANDLERS.push(async (d) => {
   if (d.activityPane !== undefined) { const r = await act("activity", "pane", {}); return toast(r.created ? "Opened pane " + r.paneId : "Pane " + r.paneId + " is already open"); }
 });

@@ -56,7 +56,7 @@ HANDLERS.push(async (d, b) => {
   if (d.skillExport !== undefined) { const names = [...new Set(list_shown().map((k) => k.name))]; if (!names.length) return toast("No writable skills shown", { bad: true }); const r = await act("skills", "export", { names }); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))], { type: "application/gzip" })); a.download = r.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); return toast("Exported " + r.names.length + " skills"); }
   if (d.skillArchive !== undefined) return document.getElementById("skill-archive-file").click();
   if (d.skillNew !== undefined) { modal('<h3>New skill</h3><input class="field" id="ns-name" placeholder="Name, lowercase (release-notes)" autocapitalize="off" autocorrect="off"><input class="field" id="ns-desc" placeholder="When should the agent use it? One sentence."><div class="actions">' + btn("Cancel", 'id="ns-cancel"', "ghost") + btn("Create and edit", 'id="ns-create"', "primary") + "</div>"); document.getElementById("ns-cancel").onclick = closeModal;
-    document.getElementById("ns-create").onclick = async () => { try { const r = await act("skills", "create", { name: document.getElementById("ns-name").value.trim(), description: document.getElementById("ns-desc").value.trim() }); closeModal(); openSkill(r.path); } catch (e) {} }; return; }
+    document.getElementById("ns-create").onclick = async () => { try { const r = await act("skills", "create", { name: document.getElementById("ns-name").value.trim(), description: document.getElementById("ns-desc").value.trim() }); closeModal(); openSkill(r.path); } catch {} }; return; } // slop-ok: act already shows its error
   if (d.skillOpen) return openSkill(d.skillOpen);
   if (d.skillFork) { const r = await act("skills", "fork", { path: d.skillFork }, "Forked to Custom"); return openSkill(r.path); }
   if (d.skillToggle) return act("skills", "toggle", { path: d.skillToggle, enabled: d.on === "1" }, d.on === "1" ? "Enabled" : "Disabled");
@@ -67,7 +67,7 @@ function list_shown() { const q = ui.skillQuery.toLowerCase(); return (state.ski
 document.addEventListener("change", (e) => {
   if (e.target.id !== "skill-archive-file" || !e.target.files[0]) return;
   const reader = new FileReader();
-  reader.onload = async () => { try { const r = await act("skills", "import-archive", { base64: String(reader.result).split(",")[1] || "" }); toast("Imported " + (r.imported || []).join(", ")); } catch (err) {} };
+  reader.onload = async () => { try { const r = await act("skills", "import-archive", { base64: String(reader.result).split(",")[1] || "" }); toast("Imported " + (r.imported || []).join(", ")); } catch {} }; // slop-ok: act already shows its error
   reader.readAsDataURL(e.target.files[0]); e.target.value = "";
 });
 document.addEventListener("input", (e) => {

@@ -5,10 +5,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../src/hub/hub.ts";
 import { AreaMaps } from "../src/modules/harness/areas.ts";
-import harnessModule, { publishedRefs, publishFolder } from "../src/modules/harness/index.ts";
+import harnessModule from "../src/modules/harness/index.ts";
+import { publishedRefs, publishFolder } from "../src/modules/harness/publish.ts";
 import { type CheckResult, harnessCommand, harnessScript, loadHarnessCore, type RunCheck, runCheck } from "../src/shared/harness.ts";
 import { posixTest } from "./platform.ts";
 
@@ -61,7 +63,8 @@ async function session(files: Record<string, string>, dirty: Record<string, stri
 		sendUserMessage: (text: string) => void asked.push(text),
 		getCommands: () => [{ name: "skill:max-build", source: "skill" }],
 	} as unknown as ExtensionAPI, {} as Hub, check);
-	const ctx = { cwd: root, hasUI: true, isIdle: () => true, isProjectTrusted: () => trusted, ui: { notify: (text: string) => {
+	const idle = Promise.withResolvers<void>();
+	const ctx = { cwd: root, mode: "tui", waitForIdle: () => idle.promise, hasUI: true, isIdle: () => true, isProjectTrusted: () => trusted, ui: { notify: (text: string) => {
 		notices.push(text);
 		if (!/^Harness → [a-z-]+: /.test(text)) say(text);
 	} } };
@@ -80,7 +83,7 @@ async function session(files: Record<string, string>, dirty: Record<string, stri
 		await emit("agent_end");
 		return next;
 	};
-	return { root, put, git, emit, write, sent, asked, notices, endAndHear, command: (name: string, args: string) => commands.get(name)?.handler(args, ctx) };
+	return { root, put, git, emit, write, sent, asked, notices, endAndHear, idle, command: (name: string, args: string, mode = "tui") => commands.get(name)?.handler(args, { ...ctx, mode }) };
 }
 
 test("an edit against a block rule is refused before the file changes, with the reason and the other route", async () => {
@@ -406,6 +409,32 @@ test("/harness starts the pass, /harness status only reports, and /swarm says wh
 	await s.command("swarm", "port the parsers");
 	expect(s.asked).toHaveLength(2);
 	expect(s.notices.at(-1)).toContain("swarm skill is not installed");
+});
+
+test("omo -p \"/harness init\" stays until the model has answered", async () => {
+	const s = await session({});
+	const steps: string[] = [];
+	const command = s.command("harness", "init", "print")?.then(() => steps.push("returned"));
+	const answered = s.idle.promise.then(() => steps.push("answered"));
+	await s.emit("agent_start");
+	await new Promise(setImmediate);
+	s.idle.resolve();
+	await Promise.all([command, answered]);
+	expect(steps).toEqual(["answered", "returned"]);
+});
+
+test.each([
+	["harness", "status", { code: 0, stdout: "ship: commit", stderr: "" }, { out: "ship: commit", err: "", exit: 0 }],
+	["harness", "status", { code: 1, stdout: "ship: fix-first", stderr: "slop a.ts:1" }, { out: "slop a.ts:1\nship: fix-first", err: "", exit: 1 }],
+	["swarm", "port the parsers", { code: 0, stdout: "", stderr: "" }, { out: "", err: "The swarm skill is not installed or its group is off (/skills groups).", exit: 1 }],
+] as const)("omo -p /%s %s prints its result and fails when there is something to fix: %j", (name, args, check, expected) => {
+	const script = `
+		import { registerCommands } from ${JSON.stringify(pathToFileURL(join(import.meta.dir, "../src/modules/harness/commands.ts")).href)};
+		const commands = new Map();
+		registerCommands({ on: () => {}, getCommands: () => [], registerCommand: (name, command) => commands.set(name, command) }, async () => (${JSON.stringify(check)}));
+		await commands.get(${JSON.stringify(name)}).handler(${JSON.stringify(args)}, { mode: "print", cwd: "." });`;
+	const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: 20_000 });
+	expect({ out: child.stdout.toString().trim(), err: child.stderr.toString().trim(), exit: child.exitCode }).toEqual({ ...expected });
 });
 
 const SHOP = {

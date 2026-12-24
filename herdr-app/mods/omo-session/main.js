@@ -6,7 +6,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, window, writeTextFile } from "herdr";
+import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, settings, theme, window } from "herdr";
 import { liveSession, panelFocus, remoteNotice, remoteText, sendPanelRequest } from "./remote.js";
 import { keepWatching } from "./watch.js";
 import { runnerProbe } from "./dashboard.js";
@@ -84,7 +84,7 @@ function summarize(text, max = 140) {
   else if (flat.length <= max) short = flat;
   else {
     const head = flat.slice(0, max), cut = head.lastIndexOf(" ");
-    short = `${(cut > max / 2 ? head.slice(0, cut) : head).replace(/[\s,;:·(\[{-]+$/, "")}…`;
+    short = `${(cut > max / 2 ? head.slice(0, cut) : head).replace(/[\s,;:·([{-]+$/, "")}…`;
   }
   return { text: short, shortened: short !== whole };
 }
@@ -537,7 +537,7 @@ export default class OmoSession extends View {
           .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
           .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO and its session shows here.")));
     }
-    const { address, on, via, id, owner, plugins } = found;
+    const { address, on, via, owner, plugins } = found;
     // Isolated --no-extensions jobs only have a launcher receipt, not a TUI.
     const receipt = !found.hud && found.job;
     const hud = found.hud ?? {

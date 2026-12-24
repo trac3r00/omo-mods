@@ -737,7 +737,7 @@ export default class OmoAgents extends View {
     const matchFilter = (state) => this.filter === "all" || (this.filter === "running" && (state === "running" || state === "queued")) || (this.filter === "failed" && state === "failed");
     const visibleSubagents = subagents.filter((s) => matchFilter(s.state));
     const top = visibleSubagents.length ? Math.min(...visibleSubagents.map((s) => s.depth ?? 1)) : 1;
-    const agentRows = visibleSubagents.map((s, i) => [s, Math.max(0, (s.depth ?? top) - top)]).map(([s, nest], i) => {
+    const agentRows = visibleSubagents.map((s) => [s, Math.max(0, (s.depth ?? top) - top)]).map(([s, nest], i) => {
       const key = s.id ?? `sa-${i}`;
       const open = this.openRows.has(key);
       const live = s.state === "running" || s.state === "queued";

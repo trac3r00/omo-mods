@@ -1,85 +1,27 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import type { Hub } from "../../hub/hub.ts";
-import { errorText, isRecord } from "../../shared/data.ts";
-import { type CheckResult, type DirectionFinding, type Harness, type HarnessCore, harnessCommand, loadHarnessCore, patchTargets, type RunCheck, runCheck } from "../../shared/harness.ts";
+import { errorText } from "../../shared/data.ts";
+import { type CheckResult, type DirectionFinding, type Harness, type HarnessCore, harnessCommand, loadHarnessCore, type RunCheck, runCheck } from "../../shared/harness.ts";
 import { health } from "../../shared/health.ts";
 import { extensionPackageRoot, slashPath } from "../../shared/paths.ts";
-import { typedPath } from "../../shared/shell.ts";
 import { loadCore as loadSlopCore, projectRoot } from "../slop/index.ts";
 import { AreaMaps } from "./areas.ts";
+import { registerCommands } from "./commands.ts";
+import { plannedEdits, readText } from "./edits.ts";
+import { publishedStates, publishFolder } from "./publish.ts";
 import { type RepeatedExport, TestDebt } from "./tests.ts";
 
 const CUSTOM_TYPE = "omo-mods.harness";
-const VALUE = String.raw`(?:"[^"]*"|'[^']*'|[^\s"'])+`;
-const program = (name: string): string => String.raw`(?:^|[;&|(\s\\/"'])${name}(?:\.exe)?["']?`;
-const PUBLISH = new RegExp(String.raw`(?:${program("gh")}\s+pr\s+create|${program("git")}((?:\s+-${VALUE}(?:\s+(?!push\b)(?!-)${VALUE})?)*)\s+push)\b`);
-const COMMITS = new RegExp(String.raw`${program("git")}\s[^;&|]*\bcommit\b`);
-const STAGES = new RegExp(String.raw`${program("git")}\s(?:[^;&|]*\s)?(?:add|commit\s[^;&|]*(?:--all|-[a-z]*a[a-z]*))\b`);
 const CHANGES_FILES = new Set(["edit", "write", "apply_patch", "bash", "powershell", "eval", "task"]);
 const CHECK_TIMEOUT_MS = 30_000;
 
-interface Edit { readonly path: string; readonly before: string; readonly after: string }
-
-/** Arguments that point the direction check at what a push or PR command would publish; empty when it only deletes. */
-export function publishedRefs(command: string): string[] {
-	const match = PUBLISH.exec(command);
-	if (!match) return [];
-	const words = (/^[^;&|\n]*/.exec(command.slice(match.index + match[0].length).replace(/\d*>&?\S*/g, " "))?.[0] ?? "").trim().split(/\s+/).filter(Boolean).map((word) => word.replace(/^(["'])(.*)\1$/, "$2"));
-	const named = (refs: readonly string[]): string[] => refs.some((ref) => /[$`("']/.test(ref)) ? ["--committed"] : refs.flatMap((ref) => ["--ref", ref]);
-	const moved = [...command.slice(0, match.index).matchAll(/\bgit(?:\.exe)?["']?\s+(?:switch|checkout)\s+([^-\s;&|]\S*)/g)].at(-1)?.[1];
-	const created = [...command.slice(0, match.index).matchAll(/\bgit(?:\.exe)?["']?\s+(?:switch\s+-[cC]|checkout\s+-[bB])\s+([^\s;&|]+)/g)].at(-1)?.[1];
-	const current = moved ? named([moved]) : ["--committed"];
-	if (/gh(?:\.exe)?["']?\s+pr/.test(match[0])) {
-		const at = words.findIndex((word) => word === "--head" || word === "-H");
-		const head = at >= 0 ? words[at + 1] : words.find((word) => word.startsWith("--head="))?.slice(7);
-		return head ? named([head.replace(/^[^:]*:/, "")]) : current;
-	}
-	if (words.includes("--all") || words.includes("--mirror") || words.includes("--branches")) return ["--heads"];
-	if (words.includes("--delete") || words.includes("-d")) return [];
-	const specs = words.filter((word) => !word.startsWith("-")).slice(1);
-	if (!specs.length) return current;
-	const sources = specs.map((spec) => spec.replace(/^\+/, "").split(":")[0] ?? "").filter(Boolean);
-	return created && sources.includes(created) ? ["--committed"] : named(sources.map((ref) => ref === "HEAD" && moved ? moved : ref));
-}
-
-/** The folder a shell command publishes from; undefined when it publishes nothing. */
-export function publishFolder(command: string, cwd: string): string | undefined {
-	const match = PUBLISH.exec(command);
-	if (!match) return undefined;
-	const moved = [...command.slice(0, match.index).matchAll(/(?:^|[;&|(]\s*)(?:cd|Set-Location(?:\s+-(?:Literal)?Path)?)\s+("[^"]+"|'[^']+'|[^\s;&|]+)/gi)].at(-1)?.[1];
-	const base = moved ? resolve(cwd, typedPath(moved)) : cwd;
-	const flag = /\s-C\s+("[^"]+"|'[^']+'|\S+)/.exec(match[1] ?? "")?.[1];
-	const folder = flag ? resolve(base, typedPath(flag)) : base;
-	return existsSync(folder) ? folder : cwd;
-}
-
-const readText = (path: string): string => existsSync(path) ? readFileSync(path, "utf8") : "";
-
 function baseRefs(cwd: string): Promise<string | undefined> {
 	return new Promise(done => {
-		execFile("git", ["show-ref", "--head", "HEAD", "main", "master"], { cwd, timeout: CHECK_TIMEOUT_MS }, (error, stdout) => {
-			done(error ? undefined : stdout);
-		});
+		execFile("git", ["show-ref", "--head", "HEAD", "main", "master"], { cwd, timeout: CHECK_TIMEOUT_MS }, (error, stdout) => done(error ? undefined : stdout));
 	});
-}
-
-/** The text each native edit tool is about to put in each file; empty for a call this cannot read. */
-export function plannedEdits(toolName: string, input: unknown, cwd: string): Edit[] {
-	if (!isRecord(input)) return [];
-	if (toolName === "apply_patch") {
-		return patchTargets(input, cwd).map(({ path, body }) => {
-			const side = (mark: string) => body.filter((line) => line.startsWith(mark)).map((line) => line.slice(1)).join("\n");
-			return { path, before: side("-"), after: side("+") };
-		});
-	}
-	if (typeof input.path !== "string" || !input.path) return [];
-	const path = resolve(cwd, input.path);
-	if (toolName === "write") return typeof input.content === "string" ? [{ path, before: readText(path), after: input.content }] : [];
-	const edits = Array.isArray(input.edits) ? input.edits : [input];
-	return edits.filter(isRecord).map((item) => ({ path, before: String(item.oldText ?? ""), after: String(item.newText ?? "") }));
 }
 
 interface Inspection {
@@ -130,12 +72,6 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 	const judge = async (state: readonly string[], folder: string): Promise<CheckResult> => {
 		const result = await run(["direction", ...state], folder);
 		return result.code === 2 || /^direction\b/m.test(result.stdout) ? result : { ...result, code: 2 };
-	};
-	const states = (command: string): string[][] => {
-		const commit = COMMITS.test(command) ? [["--staged"], ...(STAGES.test(command) ? [[]] : [])] : [];
-		const refs = publishedRefs(command);
-		const publish = refs[0] === "--ref" ? refs.filter((word) => word !== "--ref").map((ref) => ["--ref", ref]) : refs.length ? [refs] : [];
-		return [...commit, ...publish];
 	};
 	const opted = async (cwd: string): Promise<boolean> => Boolean(await project(resolve(cwd, "x"), cwd));
 	/** Like `opted`, but a direction file too broken to load still counts: its project asked for checks. */
@@ -218,7 +154,7 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 				if (!folder) return undefined;
 				let result: CheckResult = { code: 0, stdout: "", stderr: "" };
 				let failure = "";
-				for (const state of states(command)) if (result.code !== 1) {
+				for (const state of publishedStates(command)) if (result.code !== 1) {
 					result = await judge(state, folder);
 					if (result.code === 2 && result.stderr.startsWith("unknown ref ")) result = await judge(["--committed"], folder);
 					if (result.code === 2) {
@@ -322,33 +258,5 @@ export default function harnessModule(pi: ExtensionAPI, _hub: Hub, run: RunCheck
 		}
 	});
 
-	const send = (text: string, ctx: ExtensionContext): void => pi.sendUserMessage(text, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "followUp" as const }) });
-	const startSkill = (skill: string, args: string, ctx: ExtensionContext): void => {
-		if (pi.getCommands().some((c) => c.source === "skill" && c.name.replace(/^skill:/, "") === skill)) send(`/skill:${skill} ${args}`, ctx);
-		else ctx.ui.notify(`The ${skill} skill is not installed or its group is off (/skills groups).`, "warning");
-	};
-
-	pi.registerCommand("harness", {
-		description: "One pass over this change: direction, tests, stale parts, first-day questions, commit or PR (omo-mods)",
-		argumentHint: "[status|init]",
-		getArgumentCompletions: (prefix) => ["status", "init"].filter((c) => c.startsWith(prefix.trim())).map((c) => ({ value: c, label: c })),
-		handler: async (args, ctx) => {
-			const mode = args.trim();
-			if (mode === "status") {
-				const { code, stdout, stderr } = await run(["check"], ctx.cwd);
-				ctx.ui.notify([stderr.trim(), stdout.trim()].filter(Boolean).join("\n"), code === 0 ? "info" : "warning");
-				return;
-			}
-			if (mode && mode !== "init") return ctx.ui.notify("Use /harness, /harness status or /harness init", "warning");
-			startSkill("max-build", mode === "init" ? "harness init" : "harness", ctx);
-		},
-	});
-	pi.registerCommand("swarm", {
-		description: "This model plans and judges; small models do the parts in parallel (omo-mods)",
-		argumentHint: "<task>",
-		handler: async (args, ctx) => {
-			if (!args.trim()) return ctx.ui.notify("Use /swarm <task>", "warning");
-			startSkill("swarm", args.trim(), ctx);
-		},
-	});
+	registerCommands(pi, run);
 }

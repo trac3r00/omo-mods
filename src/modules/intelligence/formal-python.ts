@@ -41,7 +41,7 @@ function frame(lines: string[], file: string, expected: PythonExpectation) {
 	const missing = new Set(expected.actions);
 	const asyncActions = new Set<string>();
 	for (const _ of expected.actions) {
-		const step = lines[i++]?.match(/^  \\\/(?: \\E .+ :)? ([A-Za-z_]\w*)(?:\([\w, ]+\))?(  \\\* async: every await is a step)?$/);
+		const step = lines[i++]?.match(/^ {2}\\\/(?: \\E .+ :)? ([A-Za-z_]\w*)(?:\([\w, ]+\))?( {2}\\\* async: every await is a step)?$/);
 		const action = step?.[1];
 		if (!action || !missing.delete(action)) return;
 		if (step[2]) asyncActions.add(action);
@@ -73,7 +73,7 @@ function counterexample(report: string[], names: string[], expected: PythonExpec
 	for (;;) {
 		const fields: string[] = [];
 		while (report[i]?.startsWith("  ")) {
-			const key = report[i++]?.match(/^  (\w+) = .+$/)?.[1];
+			const key = report[i++]?.match(/^ {2}(\w+) = .+$/)?.[1];
 			if (!key || !names.includes(key) || fields.includes(key)) return false;
 			fields.push(key);
 		}

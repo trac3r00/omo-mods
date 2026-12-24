@@ -210,7 +210,7 @@ test.each(PANELS)("%s reads a file again when an earlier read never answered", a
 	try {
 		view.pick(cx);
 		expect(dropped).toBe(true);
-		pending.splice(0);
+		pending.length = 0;
 		clock = now + 30_000;
 		expect((await settle())?.id).toBe("other");
 	} finally {

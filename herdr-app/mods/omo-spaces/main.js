@@ -1370,7 +1370,7 @@ export default class OmoSpaces extends View {
     }
   }
 
-  unreachableToggle(t, collapsed, hiddenCount, unreachableCount, cx) {
+  unreachableToggle(t, collapsed, hiddenCount, unreachableCount) {
     const on = this.hideUnreachable;
     const label = on
       ? hiddenCount > 0
@@ -1541,7 +1541,7 @@ export default class OmoSpaces extends View {
               .gap(4)
               .items_center()
               .flex_none()
-              .when(showFilterToggle, (el) => el.child(this.unreachableToggle(t, collapsed, hiddenTotal, unreachableTotal, cx)))
+              .when(showFilterToggle, (el) => el.child(this.unreachableToggle(t, collapsed, hiddenTotal, unreachableTotal)))
               .child(
                 div()
                   .id("space-new")

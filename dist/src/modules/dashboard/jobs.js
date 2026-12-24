@@ -1,5 +1,4 @@
-import { isRecord, num, readJson } from "../../shared/data.js";
-import { jobsPath, writeSnapshot } from "./config.js";
+import { isRecord, num } from "../../shared/data.js";
 /**
  * OmO's cross-package liveness events. The literals are duplicated on purpose, as OmO's own packages
  * do: the engine's modules are not a stable import surface for an extension.
@@ -181,13 +180,4 @@ export class JobBook {
 }
 export function isJob(value) {
     return isRecord(value) && typeof value.id === "string" && typeof value.kind === "string" && KINDS.has(value.kind) && typeof value.description === "string" && typeof value.startedAt === "number";
-}
-export function writeJobs(dataDir, ownerPane, doc) {
-    writeSnapshot(jobsPath(dataDir, ownerPane), doc);
-}
-export function readJobs(dataDir, ownerPane) {
-    const raw = readJson(jobsPath(dataDir, ownerPane), undefined);
-    if (!isRecord(raw) || typeof raw.sessionId !== "string" || !Array.isArray(raw.jobs))
-        return undefined;
-    return { sessionId: raw.sessionId, updatedAt: num(raw.updatedAt) ?? 0, jobs: raw.jobs.filter(isJob) };
 }

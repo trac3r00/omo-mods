@@ -1,8 +1,8 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { extensionPackageRoot, resolveAgentDir, scriptCommand } from "../../shared/paths.ts";
-import { isRecord, readJson, writeJsonAtomic } from "../../shared/data.ts";
-import { isJob, type BackgroundJob } from "./jobs.ts";
+import { isRecord, num, readJson, writeJsonAtomic } from "../../shared/data.ts";
+import { isJob, type BackgroundJob, type JobsDoc } from "./jobs.ts";
 
 export interface DashboardConfig {
 	/** One background tab per running subagent or background job. */
@@ -140,8 +140,18 @@ export function slotsPath(dataDir: string, ownerPane: string): string {
 	return join(dashboardDir(dataDir), "agents", `${safe(ownerPane)}.json`);
 }
 
-export function jobsPath(dataDir: string, ownerPane: string): string {
+function jobsPath(dataDir: string, ownerPane: string): string {
 	return join(dashboardDir(dataDir), "jobs", `${safe(ownerPane)}.json`);
+}
+
+export function writeJobs(dataDir: string, ownerPane: string, doc: JobsDoc): void {
+	writeSnapshot(jobsPath(dataDir, ownerPane), doc);
+}
+
+export function readJobs(dataDir: string, ownerPane: string): JobsDoc | undefined {
+	const raw = readJson<unknown>(jobsPath(dataDir, ownerPane), undefined);
+	if (!isRecord(raw) || typeof raw.sessionId !== "string" || !Array.isArray(raw.jobs)) return undefined;
+	return { sessionId: raw.sessionId, updatedAt: num(raw.updatedAt) ?? 0, jobs: raw.jobs.filter(isJob) };
 }
 
 export function readSlots(dataDir: string, ownerPane: string): AgentSlot[] {

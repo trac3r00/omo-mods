@@ -57,7 +57,7 @@ export function scriptHandler(platform, script, execute, runtime = scriptRuntime
         };
     }
     const entry = join(dataHome, "applications", DESKTOP_ENTRY);
-    const argument = (text) => `"${text.replace(/[\\"\`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
+    const argument = (text) => `"${text.replace(/[\\"`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
     return {
         register: async () => {
             mkdirSync(dirname(entry), { recursive: true });

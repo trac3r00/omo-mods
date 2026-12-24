@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slashPath } from "../../shared/paths.js";
 const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|_[^\x1b]*(?:\x1b\\))/g;
-const TOKENS = /(["'`])([^"'`\r\n]+)\1|[^\s<>"'`(){}\[\]\x00-\x1f]+/g;
+const TOKENS = /(["'`])([^"'`\r\n]+)\1|[^\s<>"'`(){}[\]\x00-\x1f]+/g;
 export function fileLinkURL(path) {
     const slashed = slashPath(path);
     return `omo-open://${slashed.startsWith("/") ? "" : "/"}${slashed.split("/").map(encodeURIComponent).join("/")}`;

@@ -248,7 +248,7 @@ export default class Runners extends View {
     cx.notify();
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     const mono = (typeof settings === "function" ? settings()?.font_family : null) ?? "JetBrains Mono";
     const now = Date.now();
