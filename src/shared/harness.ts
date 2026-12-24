@@ -10,7 +10,7 @@ export function patchTargets(input: unknown, cwd: string) {
 	return patch.split(/^\*\*\* (?:Add|Update|Delete) File: /m).slice(1).flatMap(part => {
 		const [path = "", ...body] = part.split("\n");
 		const move = /^\*\*\* Move to: (.+)/.exec(body[0] ?? "")?.[1];
-		return (move ? [path, move] : [path]).map(name => ({ path: resolve(cwd, name.trim()), body }));
+		return (move ? [path, move] : [path]).map(name => ({ path: resolve(cwd, name.trim()), from: resolve(cwd, path.trim()), body }));
 	});
 }
 

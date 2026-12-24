@@ -10,7 +10,7 @@ import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import type { Hub } from "../src/hub/hub.ts";
 import { AreaMaps } from "../src/modules/harness/areas.ts";
 import harnessModule from "../src/modules/harness/index.ts";
-import { publishedRefs, publishFolder } from "../src/modules/harness/publish.ts";
+import { publishChecks } from "../src/modules/harness/publish.ts";
 import { type CheckResult, harnessCommand, harnessScript, loadHarnessCore, type RunCheck, runCheck } from "../src/shared/harness.ts";
 import { posixTest } from "./platform.ts";
 
@@ -284,6 +284,53 @@ test("a branch that could not be checked is not judged by another one", async ()
 	expect(await real.emit("tool_call", { toolName: "bash", input: { command: "git push origin work no-such-branch" } })).toMatchObject({ block: true });
 });
 
+const published = (command: string): string[] => publishChecks(command, ".").flatMap(({ state }) => state);
+
+test("every publish in a command is judged, in its own folder and from the branch it is on", () => {
+	const here = realpathSync(import.meta.dir), up = join(here, "..");
+	for (const [command, args] of [
+		["git push origin good && git push origin bad", ["--ref", "good", "--ref", "bad"]], ["git push origin good\ngh pr create --head bad", ["--ref", "good", "--ref", "bad"]],
+		["git push || (git switch bad; git push) && git push", ["--committed", "--ref", "bad"]], ['bash -lc "git push origin good; git push origin bad"', ["--ref", "good", "--ref", "bad"]],
+		["echo $(git push origin bad)", ["--ref", "bad"]], ['echo "git push origin bad" | sh', ["--ref", "bad"]], ['git submodule foreach "git push origin bad"', ["--ref", "bad"]],
+		["timeout 60 git push origin bad > out.log", ["--ref", "bad"]], ["cat <<EOF\ndon't\nEOF\ngit push origin bad", ["--ref", "bad"]], ["gh pr new --head bad", ["--ref", "bad"]], ["gh -R a/b pr create --head bad", ["--ref", "bad"]],
+		["git push --tags", ["--tags"]], ["git push origin good --tags", ["--tags", "--ref", "good"]], ["git push --mirror", ["--mirror"]], ["git push origin 'refs/tags/*'", ["--tags"]], ["git push origin 'refs/*:refs/*'", ["--mirror"]], ["git push origin :", ["--heads"]],
+		["git switch -c fresh && git push origin fresh bad", ["--committed", "--ref", "bad"]],
+	] as const) expect([command, published(command)]).toEqual([command, [...args]]);
+	expect(publishChecks("git push origin good; cd .. && git push origin bad", here)).toEqual([{ folder: here, state: ["--ref", "good"] }, { folder: up, state: ["--ref", "bad"] }]);
+	expect(publishChecks("(cd .. && git push origin good); git push origin bad", here)).toEqual([{ folder: up, state: ["--ref", "good"] }, { folder: here, state: ["--ref", "bad"] }]);
+});
+
+test("a push that is only text or a comment publishes nothing", () => {
+	for (const command of ['echo "git push origin main"', "printf 'run git push'", "ls # git push origin main", "# git push\nls", "git commit -m 'later; git push origin main'", 'rg "git push" docs', "gh issue create --body 'git push fails'"]) expect([command, published(command)]).toEqual([command, []]);
+});
+
+test("a blocked edit names the line it would land on", async () => {
+	const s = await session({ ".harness.json": CONFIG, "src/db.ts": "zero\none\ntwo\nthree\nfour\n" });
+	await s.emit("tool_call", { toolName: "read", input: { path: "src/db.ts" } });
+	const refused = async (toolName: string, input: unknown) => ((await s.emit("tool_call", { toolName, input }) as { reason?: string } | undefined)?.reason ?? "").match(/src\/\w+\.ts:\d+/g);
+	const patch = (body: string) => refused("apply_patch", { input: `*** Begin Patch\n${body}\n*** End Patch` });
+	expect(await patch("*** Update File: src/db.ts\n@@\n one\n two\n+prisma.user();")).toEqual(["src/db.ts:4"]);
+	expect(await patch("*** Update File: src/db.ts\n@@\n-zero\n+a\n+b\n+c\n@@ two\n three\n+prisma.user();\n four")).toEqual(["src/db.ts:7"]);
+	expect(await patch("*** Update File: src/db.ts\n*** Move to: src/moved.ts\n@@\n three\n+prisma.user();")).toEqual(["src/db.ts:5", "src/moved.ts:5"]);
+	expect(await patch("*** Add File: src/new.ts\n+ok\n+prisma.user();")).toEqual(["src/new.ts:2"]);
+	expect(await refused("edit", { path: "src/db.ts", edits: [{ oldText: "zero", newText: "a\nb" }, { oldText: "three", newText: "three\nprisma.user();" }] })).toEqual(["src/db.ts:6"]);
+});
+
+test("a later push, a mirror and a tag push are stopped when they send something that breaks a rule", async () => {
+	const s = await session({ ".harness.json": CONFIG }, { "src/db.ts": "prisma.user();\n" });
+	s.git("switch", "-q", "-c", "bad");
+	s.git("add", "-A");
+	s.git("commit", "-q", "-m", "db");
+	s.git("tag", "v1");
+	s.git("switch", "-q", "main");
+	const send = (command: string) => s.emit("tool_call", { toolName: "bash", input: { command } });
+	expect(await send("git push origin main")).toBeUndefined();
+	for (const command of ["git push origin main && git push origin bad", "git push --mirror", "git push --tags"]) expect(await send(command)).toMatchObject({ block: true, reason: expect.stringContaining("src/db.ts:1 no-orm") });
+	s.git("branch", "-D", "bad");
+	expect(await send("git push --all")).toBeUndefined();
+	expect(await send("git push --tags")).toMatchObject({ block: true });
+});
+
 test("the branches a command publishes are read from the command", () => {
 	for (const [command, args] of [
 		["git push", ["--committed"]], ["git push -u origin", ["--committed"]], ["git push origin feature", ["--ref", "feature"]],
@@ -291,14 +338,14 @@ test("the branches a command publishes are read from the command", () => {
 		["git switch feature && git push -u origin HEAD", ["--ref", "feature"]], ["git checkout feature && git push origin HEAD:feature", ["--ref", "feature"]], ["git push -u origin HEAD", ["--ref", "HEAD"]],
 		["git switch -c fresh && git push -u origin fresh", ["--committed"]], ["git checkout -b fresh && git push -u origin HEAD", ["--ref", "HEAD"]], ["git push --all origin", ["--heads"]], ["gh pr create --head feature --fill", ["--ref", "feature"]], ["gh pr create --fill", ["--committed"]], ["gh.exe pr create --head feature", ["--ref", "feature"]], ['git.exe -C "C:\\My Project" push origin feature', ["--ref", "feature"]],
 		['git push origin "$(git branch --show-current)"', ["--committed"]], ["git push origin feature 2>&1 | tail -3", ["--ref", "feature"]], ["git push origin --delete old", []], ["git push origin :old", []],
-	] as const) expect([command, publishedRefs(command)]).toEqual([command, [...args]]);
+	] as const) expect([command, published(command)]).toEqual([command, [...args]]);
 });
 
 test("the folder a command publishes from is found through flags and cd, and other Git commands publish nothing", () => {
 	const here = realpathSync(import.meta.dir), up = join(here, "..");
-	for (const command of ["git push", "git --git-dir=.git --work-tree=. push -u origin work", "bun test && gh pr create --fill", "git -c user.name=x push", "git.exe push origin main", "gh.exe pr create --fill"]) expect(publishFolder(command, here)).toBe(here);
-	for (const command of ["git -C .. push", "cd .. && git push", `cd "${up}" && git push`, `git -C "${up}" push origin main`, `git.exe -C '${up}' push`, `git -C "${join(here, "..", "no such dir", "..")}" push`]) expect(publishFolder(command, here)).toBe(up);
-	for (const command of ["git status", "git stash push", "git commit -m 'push later'", "echo git-push", "npm run push"]) expect(publishFolder(command, here)).toBeUndefined();
+	for (const command of ["git push", "git --git-dir=.git --work-tree=. push -u origin work", "bun test && gh pr create --fill", "git -c user.name=x push", "git.exe push origin main", "gh.exe pr create --fill"]) expect(publishChecks(command, here)[0]?.folder).toBe(here);
+	for (const command of ["git -C .. push", "cd .. && git push", `cd "${up}" && git push`, `git -C "${up}" push origin main`, `git.exe -C '${up}' push`, `git -C "${join(here, "..", "no such dir", "..")}" push`]) expect(publishChecks(command, here)[0]?.folder).toBe(up);
+	for (const command of ["git status", "git stash push", "git commit -m 'push later'", "echo git-push", "npm run push"]) expect(publishChecks(command, here)).toEqual([]);
 });
 
 test("a rule softened or removed during the session still holds edits and pushes to the base direction", async () => {

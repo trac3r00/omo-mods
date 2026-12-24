@@ -9,7 +9,7 @@ import { loadCore as loadSlopCore, projectRoot } from "../slop/index.js";
 import { AreaMaps } from "./areas.js";
 import { registerCommands } from "./commands.js";
 import { plannedEdits, readText } from "./edits.js";
-import { publishedStates, publishFolder } from "./publish.js";
+import { publishChecks } from "./publish.js";
 import { TestDebt } from "./tests.js";
 const CUSTOM_TYPE = "omo-mods.harness";
 const CHANGES_FILES = new Set(["edit", "write", "apply_patch", "bash", "powershell", "eval", "task"]);
@@ -149,24 +149,21 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
         areas.look(event.toolName, event.input);
         try {
             if (event.toolName === "bash" || event.toolName === "powershell") {
-                const command = String(event.input.command ?? "");
-                const folder = publishFolder(command, ctx.cwd);
-                if (!folder)
-                    return undefined;
                 let result = { code: 0, stdout: "", stderr: "" };
                 let failure = "";
-                for (const state of publishedStates(command))
+                for (const { folder, state } of publishChecks(String(event.input.command ?? ""), ctx.cwd))
                     if (result.code !== 1) {
                         result = await judge(state, folder);
                         if (result.code === 2 && result.stderr.startsWith("unknown ref "))
                             result = await judge(["--committed"], folder);
-                        if (result.code === 2) {
-                            if (!failure.startsWith(".harness.json"))
-                                failure = result.stderr.trim().split("\n")[0] || "no output";
-                            health.recordError("harness: publish check", new Error(failure));
-                        }
+                        if (result.code !== 2)
+                            continue;
+                        const reason = result.stderr.trim().split("\n")[0] || "no output";
+                        health.recordError("harness: publish check", new Error(reason));
+                        if (!failure.startsWith(".harness.json") && (reason.startsWith(".harness.json") || await directed(folder)))
+                            failure = reason;
                     }
-                if (result.code !== 1 && failure && (failure.startsWith(".harness.json") || await directed(folder)))
+                if (result.code !== 1 && failure)
                     return { block: true, reason: `The check against this project's direction in .harness.json could not run, so nothing was published: ${failure}\nFix that and retry, or ask the user to publish from their own terminal.` };
                 return result.code === 1 ? { block: true, reason: `This branch goes against the project direction in .harness.json, so it was not published:\n${result.stderr.trim()}\nChange the code, or ask the user whether the direction itself changed.` } : undefined;
             }
@@ -183,7 +180,7 @@ export default function harnessModule(pi, _hub, run = runCheck, core = loadHarne
                 const at = slashPath(relative(found.root, edit.path));
                 if (found.lib.isCode(at) && !found.lib.isTest(at))
                     targets.set(found.root, [...(targets.get(found.root) ?? []), at]);
-                const lines = (await loadSlopCore()).addedLines(edit.before, edit.after);
+                const lines = (await loadSlopCore()).addedLines(edit.before, edit.after).map((line) => ({ ...line, number: edit.lines[line.number - 1] ?? line.number }));
                 blocked.push(...found.lib.directionFindings(at, lines, found.harness, "edit").filter((f) => f.level === "block").map((f) => found.lib.describeDirection(f)));
             }
             if (blocked.length)

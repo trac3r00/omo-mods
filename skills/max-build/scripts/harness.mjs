@@ -12,11 +12,11 @@ import { report } from "./harness-report.mjs";
 import { planTests, receiptPath, runTests, stopRunning } from "./harness-tests.mjs";
 import { findings, ignored, loadProject, SKIPPED_PATH } from "./slop-core.mjs";
 
-const USAGE = `usage: harness.mjs check [--base REF] [--json] | direction [--base REF] [--committed | --staged | --ref REF... | --heads] | why [--base REF]
+const USAGE = `usage: harness.mjs check [--base REF] [--json] | direction [--base REF] [--committed | --staged | --ref REF... | --heads | --tags | --mirror] | why [--base REF]
        harness.mjs test [--path FILE...] [--rerun] [--timeout SECONDS] [--json] | map FILE... | existing "REQUEST" [--json]   (bare checkout: --git-dir D --work-tree W)
 check      direction, slop, tests to run, stale references, languages without a linter and the commit or PR verdict
 direction  only the .harness.json rules, for a pre-push hook; --committed reads HEAD, --staged the index,
-           --ref the named commits and --heads every local branch
+           --ref the named commits, --heads every local branch, --tags every tag and --mirror every ref
 why        prints a question packet for a reviewer who knows nothing about the change
 test       runs only the tests the change can reach; one that passed on exactly this code is not run again
 map        who uses a file, what it uses, what lies beside it and which tests reach it
@@ -154,12 +154,19 @@ function load(repo, saved) {
   }
 }
 
+const REF_GROUPS = { heads: "refs/heads", tags: "refs/tags", mirror: "refs" };
+
+/** The refs that point at commits the trunk does not have yet. */
+function unmergedRefs({ config, root, trunkRef }, groups, base) {
+  const unmerged = trunkRef && !base ? [`--no-merged=${trunkRef}`] : [];
+  return git(config, ["for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)", ...unmerged, ...groups], root).split("\n")
+    .map((row) => /^(?:commit |tag commit) (.+)$/.exec(row)?.[1]).filter(Boolean);
+}
+
 function checkDirection(values) {
-  const heads = () => {
-    const { config, root } = repository(values);
-    return git(config, ["for-each-ref", "--format=%(refname)", "refs/heads"], root).split("\n").filter(Boolean);
-  };
-  const states = values.heads ? heads() : values.ref ?? [values.committed ? "HEAD" : values.staged ? "--cached" : undefined];
+  const groups = Object.entries(REF_GROUPS).filter(([name]) => values[name]).map(([, prefix]) => prefix);
+  const states = groups.length ? unmergedRefs(repository(values), groups, values.base) : values.ref ?? [values.committed ? "HEAD" : values.staged ? "--cached" : undefined];
+  if (!states.length) console.log("direction: no branch or tag has commits the trunk does not have");
   let blocked = 0;
   for (const saved of states) {
     const repo = repository({ ...values, at: saved && saved !== "--cached" ? saved : undefined });
@@ -222,7 +229,7 @@ function describeProject(command, repo, harness, words, values) {
 async function main(argv) {
   const [command, ...rest] = argv;
   if (!["check", "direction", "why", "test", "map", "existing"].includes(command)) throw new UsageError(USAGE);
-  const { values, positionals } = parseArgs({ args: rest, allowPositionals: command === "map" || command === "existing", options: { path: { type: "string", multiple: true }, rerun: { type: "boolean" }, timeout: { type: "string" }, base: { type: "string" }, json: { type: "boolean" }, committed: { type: "boolean" }, staged: { type: "boolean" }, ref: { type: "string", multiple: true }, heads: { type: "boolean" }, "git-dir": { type: "string" }, "work-tree": { type: "string" }, project: { type: "string" } } });
+  const { values, positionals } = parseArgs({ args: rest, allowPositionals: command === "map" || command === "existing", options: { path: { type: "string", multiple: true }, rerun: { type: "boolean" }, timeout: { type: "string" }, base: { type: "string" }, json: { type: "boolean" }, committed: { type: "boolean" }, staged: { type: "boolean" }, ref: { type: "string", multiple: true }, heads: { type: "boolean" }, tags: { type: "boolean" }, mirror: { type: "boolean" }, "git-dir": { type: "string" }, "work-tree": { type: "string" }, project: { type: "string" } } });
   if (values.project) process.chdir(values.project);
   if (command === "direction") return checkDirection(values);
   const repo = repository(values);
