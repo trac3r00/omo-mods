@@ -61,6 +61,7 @@ const computeDirective = (): string =>
 
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES: readonly Rule[] = [
+	{ pattern: /(?<!\b(?:a|the|city|town|local)\s)\bcouncil\b|\bsol[\s-]?loop\b/i, skill: "max-qa" },
 	{ pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
 	{ pattern: /worktree|워크트리|브랜치\s*정리/i, skill: "finish-pr", mode: "cleanup" },
 	{ pattern: /dogfood|acceptance|release\s*(?:check|gate)|QA|검수|출시\s*점검/i, skill: "max-qa" },

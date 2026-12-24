@@ -1,0 +1,8 @@
+--- a/src/orders.ts
++++ b/src/orders.ts
+-	return rows("order").slice(0, Number(query.limit ?? 20));
++	return rows("order").slice(0, pageSize(query.limit));
+--- a/src/items.ts
++++ b/src/items.ts
+-	return rows("item").slice(0, Number(query.limit ?? 20));
++	return rows("item").slice(0, pageSize(query.limit));

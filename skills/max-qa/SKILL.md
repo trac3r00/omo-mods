@@ -1,8 +1,8 @@
 ---
 name: max-qa
-description: "QA products and audit answers. Use for dogfooding, acceptance, release checks, false claims or missed instructions. Not for writing tests (max-test)."
+description: "QA products, audit answers, run a model council. Use for dogfooding, acceptance, release checks, false claims or 'council'. Not for writing tests (max-test)."
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
   status: "unbenchmarked"
 ---
 
@@ -24,6 +24,7 @@ choice remains unclear. Use the named mode or select by requested output.
 | Build a reusable release check | [preflight](preflight/MODE.md): derive one script from the roadmap and Rules.md. |
 | Find gaps or close them | [checklist](checklist/MODE.md): compare actual with expected. Only for authorized fixes, keep the ledger and verify each repair with `--strict-ideal`. |
 | Did this answer follow the request? | [anti-bs](anti-bs/MODE.md): match each order and factual claim to independent evidence. |
+| Do models from other providers agree? (`council`, `sol loop`) | [council](references/council.md): three providers, or one second model, review the change read-only in rounds. |
 
 Translate the user's label into a starting state, action and result a
 different observer can check. If “archive” hides a row, reopen the list
@@ -36,6 +37,7 @@ with actual decisions, including failure and cancellation. Check the mapped
 inputs in `formal/models.json` where present. Replay a counterexample on the
 real surface; a model violation alone is not a product failure. Record the
 trace, bounds, distinct states and omissions. Treat skipped exports, an
+`await` inside the model (TLA-ts runs an async function as one step), an
 unfinished queue or a missing checker as inconclusive. Do not edit a model
 or install tools during an inspection.
 

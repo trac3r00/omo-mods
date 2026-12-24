@@ -18,6 +18,7 @@ export const DIRECTIVES = {
 const computeDirective = () => `Run eligible heavy commands and local CI on available compute first: node "${join(extensionPackageRoot(), "skills", "orchestrations", "scripts", "compute.mjs")}" run [--input relative-file ...] -- command args. It starts in an empty folder and returns output and the exit code, never files; no files travel by default, so review each one you pass. Keep lightweight, private, host-specific, interactive or stateful work here. Only exit 75 (unavailable, nothing ran) falls back to running it normally; never retry other failures. No installs or cloud CI.`;
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES = [
+    { pattern: /(?<!\b(?:a|the|city|town|local)\s)\bcouncil\b|\bsol[\s-]?loop\b/i, skill: "max-qa" },
     { pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
     { pattern: /worktree|워크트리|브랜치\s*정리/i, skill: "finish-pr", mode: "cleanup" },
     { pattern: /dogfood|acceptance|release\s*(?:check|gate)|QA|검수|출시\s*점검/i, skill: "max-qa" },

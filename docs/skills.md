@@ -67,6 +67,7 @@ Similar-sounding skills, and the line between them:
 | Fix or test a problem someone reported | `max-test` (dogfood) | finding the cause of one live crash (native `debugging`), trying a finished product (`max-qa` dft) |
 | Turn a rough idea into a request that does not get the usual answer | `$max-build prompt ask <idea>` | running the task (`$max-build prompt <task>`) |
 | Run or write tests, fuzz or prove invariants | `max-test` (fdd for generated inputs, bugs for fixed-bug property tests and invariants) | one live crash (native `debugging`), dogfooding (`max-qa` dft) |
+| Have models from other providers review a change until they agree | `max-qa` (`council`, `sol loop`) | one ordinary review (native `review-work`) |
 | Define done, dogfood, or gate a release | `max-qa` (loe for acceptance criteria, dft for real-product journeys, preflight for the release gate script) | code review (native `review-work`), one failing test (native `debugging`) |
 | Improve product speed or cut size while preserving behavior | `max-fast` (stretch) | a minimal patch; slow tests or CI (`max-test` ci-test-rebuild) |
 | Take existing work to its ideal state through a gated repair loop | `max-qa` (checklist mode) | new builds (`max-build`), inspection without repairs (`max-qa` dft) |
