@@ -301,7 +301,7 @@ test("every publish in a command is judged, in its own folder and from the branc
 	expect(publishChecks("(cd .. && git push origin good); git push origin bad", here)).toEqual([{ folder: up, state: ["--ref", "good"] }, { folder: here, state: ["--ref", "bad"] }]);
 	expect(publishChecks('echo $(cd .. && printf ")" && git push origin bad) && git push origin good', here)).toEqual([{ folder: up, state: ["--ref", "bad"] }, { folder: here, state: ["--ref", "good"] }]);
 	const beside = join(up, "src");
-	for (const command of [`git switch other && cd ${beside} && git push`, `git -C ${beside} switch other && git push`]) expect(publishChecks(command, here).map(({ state }) => state)).toEqual([["--committed"]]);
+	for (const command of [`git switch other && cd "${beside}" && git push`, `git -C "${beside}" switch other && git push`]) expect(publishChecks(command, here).map(({ state }) => state)).toEqual([["--committed"]]);
 	expect(publishChecks("git switch other && cd .. && git push", here)).toEqual([{ folder: up, state: ["--ref", "other"] }]);
 });
 
