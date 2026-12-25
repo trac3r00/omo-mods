@@ -33,7 +33,10 @@ an isolated copy and require a counterexample. Replay the failing sequence
 on the implementation before calling it a product bug. Keep a regression
 test, fix the responsible code or model, and rerun both checks. Report
 states explored, bounds and omissions. Missing tools, skipped exports,
-timeouts or unfinished searches are inconclusive.
+timeouts or unfinished searches are inconclusive. So is a clean search of a
+model that uses `await`: TLA-ts 0.0.24 runs an exported async
+function as one step and never enters the gap where the race is. Export one
+function per part between the awaits, as in `beginSave` and `finishSave`.
 
 ## 1. Tiered QA Standards (audit a repo, pick the next rung)
 

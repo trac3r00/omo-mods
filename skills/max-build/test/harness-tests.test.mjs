@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { env, repo } from "./harness-project.mjs";
+import { env, repo, script } from "./harness-project.mjs";
 
 const source = (value) => `export const price = () => ${value};\n`;
 /** A node:test file that leaves one line in .git/ran each time it really runs. */
@@ -87,6 +88,23 @@ test("a test that hangs is stopped with everything it started, and counts as unf
   assert.ok(Number(r.ran()[1]) > 0);
   await gone;
   assert.match(r.harness("test", "--timeout", "1").out[0], /^unfinished/);
+});
+
+for (const signal of ["SIGHUP", "SIGKILL"]) test(`a hanging test does not outlive a run that ended by ${signal}`, { skip: process.platform === "win32" && "Windows has no process groups or signals" }, async (t) => {
+  const r = project(t, { ...shop, "test/price.test.js": suite("price", 'const held = connect(Number(process.env.HELD)); held.write(String(process.pid)); await new Promise(() => held.on("close", () => {}));', 'import { connect } from "node:net";\nimport "../src/price.js";') });
+  r.put("src/price.js", source(2));
+  const server = createServer().listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const connected = once(server, "connection");
+  const run = spawn(process.execPath, [script, "test", "--timeout", "60"], { cwd: r.root, env: { ...env, HELD: String(server.address().port) }, stdio: "ignore" });
+  const [held] = await connected;
+  held.on("error", (error) => assert.equal(error.code, "ECONNRESET"));
+  const [pid] = await once(held, "data");
+  t.after(() => { try { process.kill(Number(pid), "SIGKILL"); } catch (error) { assert.equal(error.code, "ESRCH"); } });
+  const gone = once(held, "close", { signal: AbortSignal.timeout(10_000) });
+  run.kill(signal);
+  await gone;
 });
 
 test("another worktree of the repository reuses a pass on identical code", (t) => {
