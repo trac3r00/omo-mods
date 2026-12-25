@@ -130,6 +130,15 @@ test("seam failure disables only its affected feature", () => {
 	expect(guardNotice({ senpi: "fixture" }, health.failures(), [])).toBeDefined();
 });
 
+test("a missing event that redaction needs is named at startup", () => {
+	const item = CONTRACT.find((check) => check.id === "event:message_end");
+	if (!item) throw new Error("missing contract item");
+	const health = new Health();
+	applyChecks(health, { seams: [{ ...item, ok: false, detail: "gone" }], poolReady: true, contextReady: true });
+	expect(health.enabled("redaction")).toBe(false);
+	expect(guardNotice({ senpi: "fixture" }, health.failures(), [])).toContain("redaction");
+});
+
 test("runtime duck typing still disables features when disk seams pass", () => {
 	const health = new Health();
 	const seams = probeSeams(engine());

@@ -24,7 +24,7 @@ let repairReport = "Runtime repairs: not inspected yet.";
 let repairState = "unknown";
 let hotfixReport = "Engine hotfixes: not inspected yet.";
 const ALWAYS_REPORTED = ["server-pause", "steering", "control", "aside"];
-const CONDITIONALLY_REPORTED = ["herdr", "aside-app"];
+const CONDITIONALLY_REPORTED = ["herdr", "aside-app", "redaction"];
 const KNOWN_FEATURES = new Set([...ALWAYS_REPORTED, ...CONDITIONALLY_REPORTED]);
 /**
  * Folds static contract probes and live duck-typing into per-feature health. Only proven breakage switches a

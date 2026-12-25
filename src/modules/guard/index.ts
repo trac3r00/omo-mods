@@ -40,7 +40,7 @@ export interface GuardDeps {
 }
 
 const ALWAYS_REPORTED: readonly Feature[] = ["server-pause", "steering", "control", "aside"];
-const CONDITIONALLY_REPORTED: readonly Feature[] = ["herdr", "aside-app"];
+const CONDITIONALLY_REPORTED: readonly Feature[] = ["herdr", "aside-app", "redaction"];
 const KNOWN_FEATURES: ReadonlySet<string> = new Set<string>([...ALWAYS_REPORTED, ...CONDITIONALLY_REPORTED]);
 
 /**

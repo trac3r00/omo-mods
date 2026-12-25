@@ -2,7 +2,7 @@ import { readFileSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { errorText, isRecord, writeJsonAtomic } from "./data.js";
 /** What `lite` keeps: account routing, the Herdr dashboard, the console and the safety fixes; `/mods modules on <id>` adds others. */
-export const LITE_MODULES = ["guard", "usage", "model-blacklist", "daybreak", "dashboard", "herdr", "eval-errors", "handoff", "artifacts", "console"];
+export const LITE_MODULES = ["guard", "usage", "model-blacklist", "daybreak", "dashboard", "herdr", "redaction", "eval-errors", "handoff", "artifacts", "console"];
 const DEFAULTS = { profile: "full", enabled: [], disabled: [] };
 const SAFE = { profile: "lite", enabled: [], disabled: [] };
 export function modulesConfigPath(dataDir) {
