@@ -1,7 +1,6 @@
-import { expect, test } from "bun:test";
-import { once } from "node:events";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { type AddressInfo, createServer } from "node:net";
+import { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub } from "../src/hub/hub.ts";
@@ -47,23 +46,18 @@ test("opening while the dashboard closes leaves no server behind", () => withDir
 	expect(await reachable(await opening)).toBe(false);
 }));
 
-async function freePort(): Promise<number> {
-	const probe = createServer().listen(0, "127.0.0.1");
-	await once(probe, "listening");
-	const { port } = probe.address() as AddressInfo;
-	probe.close();
-	await once(probe, "close");
-	return port;
-}
-
 test("a dashboard that failed to start leaves no server behind and can be opened again", () => withDir(async (dir) => {
 	const data = join(dir, "data");
 	writeFileSync(data, "a file where the folder belongs");
-	const port = await freePort();
-	const hub = new Hub(port);
+	const hub = new Hub(0);
 	hub.configure(data);
-	await expect(hub.open()).rejects.toThrow();
-	expect(await reachable(`http://127.0.0.1:${port}/`)).toBe(false);
+	const listen = spyOn(Server.prototype, "listen");
+	try {
+		await expect(hub.open()).rejects.toThrow();
+		expect(listen.mock.contexts.map((server) => (server as Server).listening)).toEqual([false]);
+	} finally {
+		listen.mockRestore();
+	}
 	rmSync(data);
 	try {
 		expect(await reachable(await hub.open())).toBe(true);
