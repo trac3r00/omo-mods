@@ -192,8 +192,8 @@ function claudeHud(focus, { session, hud }) {
   const { context } = hud;
   return {
     claude: focus, address: focus.address, on: focus.on, id: session.sessionId, owner: null,
-    plugins: { current: { provider: "Claude", model: hud.model, thinking: hud.effort }, thinkingLevels: hud.models.find((m) => m.levels.length)?.levels ?? [],
-      models: hud.models.map((m) => ({ provider: "Claude", id: m.id, name: m.name, reasoning: m.levels.length > 0, contextWindow: m.contextWindow })) },
+    plugins: { current: { provider: "Claude", model: hud.model, thinking: hud.effort },
+      models: hud.models.map((m) => ({ provider: "Claude", id: m.id, name: m.name, levels: m.levels, reasoning: m.levels.length > 0, contextWindow: m.contextWindow })) },
     watchdog: { mode: "running", busy: busy && !waiting, minutes: CLAUDE_QUIET_MIN, lastProgressAt: hud.progressAt ?? Date.now(), stalled: Boolean(busy && !waiting && hud.progressAt && Date.now() - hud.progressAt > CLAUDE_QUIET_MIN * 60_000) },
     hud: {
       ...hud, sessionId: session.sessionId, sessionName: hud.title || "Claude Code session", cwd: session.cwd, version: session.version,
@@ -730,11 +730,11 @@ export default class OmoSession extends View {
     const models = this.picker ? plugins?.models ?? [] : [];
     const current = plugins?.current ?? {};
     const currentLevel = current.thinking ?? hud.thinking ?? null;
-    const levels = Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : [];
     const isCurrent = (m) => current.provider === m.provider && current.model === m.id;
     // Under an opened model: its effort levels (reasoning models), else one Use button; the current pair is marked.
     const efforts = (m) => {
       const mkey = `${m.provider}/${m.id}`;
+      const levels = m.levels ?? (Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : []);
       const withLevels = Boolean(m.reasoning) && levels.length > 0;
       return h_flex().px(10).pt(2).pb(10).gap(6).flex_wrap().items_center()
         .when(withLevels, (el) => el

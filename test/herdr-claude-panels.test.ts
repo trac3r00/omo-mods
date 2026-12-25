@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -30,6 +30,7 @@ function claudeHome(rows: Row[], files: Record<string, unknown> = {}) {
 	const write = (path: string, value: unknown) => {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		writeFileSync(join(root, path), typeof value === "string" ? value : Array.isArray(value) ? value.map((row) => `${JSON.stringify(row)}\n`).join("") : JSON.stringify(value));
+		if (path.endsWith("/start.json")) utimesSync(join(root, path), AT / 1000, AT / 1000);
 	};
 	write("config/sessions/42.json", { pid: 42, sessionId: SESSION, cwd, status: "busy", version: "2.1.358", startedAt: AT, name: "work-1" });
 	write(`${project}.jsonl`, rows);
@@ -96,7 +97,7 @@ test("teams, orchestrations and runner jobs come from the run folders claude-mod
 	const { work } = claudeHome([], {
 		[`${mods}/.claude-plugin/plugin.json`]: { name: "mods" }, [`${mods}/skills/swarm/SKILL.md`]: "x", [`${mods}/skills/orchestrations/SKILL.md`]: "x",
 		"work/.claude/mods/swarm/dates/plan.json": { goal: "Parse dates", units: [{ id: "parse", goal: "Parser" }, { id: "print", goal: "Printer" }] }, "work/.claude/mods/swarm/dates/start.json": {},
-		"$PROJECT/subagents/agent-w1.jsonl": [{ type: "user", timestamp: new Date(Date.now() + 60_000).toISOString(), message: { role: "user", content: "TASK: Parser\n\nSteps" } }],
+		"$PROJECT/subagents/agent-w1.jsonl": [{ type: "user", timestamp: at(60), message: { role: "user", content: "TASK: Parser\n\nSteps" } }],
 		[`${run}/api/brief.md`]: "b", [`${run}/api/launch.json`]: { where: "local", model: "haiku" },
 		[`${run}/ui/brief.md`]: "b", [`${run}/ui/launch.json`]: { where: "runner", machine: "r1", model: "haiku", remoteDir: "/r/ui", startedAt: at(1) }, [`${run}/ui/report.md`]: "STATUS: failed\nno tests",
 	}).read("agents");
@@ -243,4 +244,23 @@ test("the HUD shows the focused Claude session and leaves OmO panes to the OmO v
 test("a Claude that waits for folder trust says so instead of showing another session", async () => {
 	const h = panel("omo-session", "OmoSession", "omo", { session: null });
 	expect(await h.draw()).toContain("trust this folder");
+});
+
+test("team and orchestration commands can come from separate enabled plugins", () => {
+	const home = claudeHome([], {
+		"config/skills/one/.claude-plugin/plugin.json": { name: "one" },
+		"config/skills/one/skills/swarm/SKILL.md": "x",
+		"config/skills/two/.claude-plugin/plugin.json": { name: "two" },
+		"config/skills/two/skills/orchestrations/SKILL.md": "x",
+	});
+	expect(home.read("agents").work.commands).toEqual({ team: "/one:swarm", orchestrate: "/two:orchestrations" });
+});
+
+test("All machines notices changes to MCP servers in CLAUDE_CONFIG_DIR", () => {
+	const home = claudeHome([]);
+	const before = home.read("inventory");
+	home.write("config/.claude.json", { mcpServers: { added: { command: "/bin/new" } } });
+	const after = home.read("inventory", before.stamp);
+	expect(after.plugins.mcp.map((item: Row) => item.name)).toContain("added");
+	expect(home.read("inventory", after.stamp)).toEqual({ stamp: after.stamp });
 });

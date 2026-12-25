@@ -311,7 +311,7 @@ export default class OmoPlugins extends View {
 
   async claudeAction(found, body, cx) {
     const { controls } = this, focus = found.claude;
-    if (body.action === "skill") { controls.insert(focus, `/${body.name} `, cx); return "In Claude's prompt, not sent (also on the clipboard)"; }
+    if (body.action === "skill" || body.action === "paste") { controls.insert(focus, body.action === "paste" ? body.text : `/${body.name} `, cx); return "In Claude's prompt, not sent (also on the clipboard)"; }
     if (body.action === "plugin") {
       await controls.cli(focus, found.cwd, ["plugin", body.on ? "enable" : "disable", body.id]);
       return "Saved. Run /reload-plugins in Claude or start it again to use the change.";
@@ -477,7 +477,7 @@ export default class OmoPlugins extends View {
         const off = id === "session" && !found;
         return div().id(`scope-${id}`).px(8).h_full().flex().items_center().font_medium()
           .bg(chosen ? t.raised : t.background).text_color(chosen ? t.foreground : t.dim)
-          .when(off, (el) => el.tooltip("Focus a pane running OmO to see its session"))
+          .when(off, (el) => el.tooltip("Focus a pane running the agent to see its session"))
           .when(!off, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
             .on_click((_e, cx) => { setScope(id); cx.notify(); }))
           .child(label);
@@ -533,8 +533,8 @@ export default class OmoPlugins extends View {
         .child(div().px(5).h(16).flex().items_center().rounded(4).bg(t.background).text_size(11).text_color(id === "mcp" && failedMcpCount > 0 ? t.ansi1 : t.dim).child(String(listed[id])))))
       .child(div().flex_1())
       .when(view === "skills" && Boolean(failedJump) && !claude, (el) => el.child(failedJump))
-      .when(this.view === "skills" && !failedJump && Boolean(inv) && offlineHosts > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi3).child(`${offlineHosts} offline`)))
-      .when(this.view === "mcp" && Boolean(inv) && Boolean(found?.plugins), (el) => el.child(manageSessionBtn))
+      .when(view === "skills" && !failedJump && Boolean(inv) && offlineHosts > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi3).child(`${offlineHosts} offline`)))
+      .when(view === "mcp" && Boolean(inv) && Boolean(found?.plugins), (el) => el.child(manageSessionBtn))
       .when(view === "mcp" && !inv, (el) => el.child(addToggle));
     const q = this.query.trim().toLowerCase();
     const match = (...texts) => !q || texts.some((x) => (x ?? "").toLowerCase().includes(q));
@@ -583,7 +583,7 @@ export default class OmoPlugins extends View {
     if (inv) return card.child(header).child(tabs)
       .when(found && !found.plugins, el => el.child(div().px(12).py(6).text_size(12).text_color(t.dim)
         .child(`${found.address}: no plugin snapshot from omo-mods. Showing available machines.`)))
-      .child(this.inventoryBody(inv, found, { t, mono, q, match, button, miniBtn, filterPill, withOutcome, mcpLook, invMcpStates, activeMcpCount, failedMcpCount, search }, cx));
+      .child(this.inventoryBody(inv, found, { view, t, mono, q, match, button, miniBtn, filterPill, withOutcome, mcpLook, invMcpStates, activeMcpCount, failedMcpCount, search }, cx));
 
     const skillName = (s) => s.name.replace(/^skill:/, "");
     const allEntries = [
@@ -605,7 +605,7 @@ export default class OmoPlugins extends View {
       const prompt = e.kind === "prompt";
       const text = open && !prompt ? this.preview(e.item, found.on, cx) : null;
       const label = prompt ? `/${e.name}` : e.name;
-      const labels = { pending: `Adding ${label} to OmO's prompt…`, ok: `${label} added to OmO's prompt (not sent)`, fail: `Could not add ${label}` };
+      const labels = { pending: `Adding ${label} to the prompt…`, ok: `${label} added to the prompt (not sent)`, fail: `Could not add ${label}` };
       const body = prompt ? { action: "paste", text: `/${e.name} ` } : { action: "skill", name: e.name };
       const cardEl = v_flex().id(`skill-${i}`).mt(6).rounded(9).border_1().border_color(open ? t.accent + "66" : t.border).bg(open ? t.surface : t.background)
         .child(v_flex().id(`skill-head-${i}`).px(10).py(8).gap(3).cursor_pointer().rounded(9).hover((st) => st.bg(t.hover))
@@ -614,7 +614,7 @@ export default class OmoPlugins extends View {
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
             .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().font_family(mono).truncate().child(label))
             .when(prompt, (el) => el.child(div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(t.ansi5 + "22").text_size(10.5).text_color(t.ansi5).child("prompt")))
-            .when(!open, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
+            .when(!open, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into the prompt (not sent)` : `Add ${e.name} to the prompt (not sent)`))))
           .when(Boolean(e.item.description) || Boolean(e.item.scope), (el) => el.child(h_flex().pl(18).gap(6).items_center()
             .when(Boolean(e.item.description), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))
             .when(Boolean(e.item.scope) && !open, (el) => el.child(div().flex_none().px(5).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.dim).child(e.item.scope))))));
@@ -732,7 +732,7 @@ export default class OmoPlugins extends View {
   // machine) and Copy path; Add to prompt shows only where the focused session lists that very skill itself.
   inventoryBody(inv, found, ui, cx) {
     const { t, mono, q, match, button, miniBtn, filterPill, withOutcome, mcpLook, invMcpStates, activeMcpCount, failedMcpCount, search } = ui;
-    const view = this.view;
+    const view = ui.view;
     const toggle = (id) => (_e, cx) => { if (!this.folded.delete(id)) this.folded.add(id); cx.notify(); };
     const chevron = (open) => svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim);
     const chip = (text, color) => div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(color + "22").text_size(10.5).text_color(color).child(text);

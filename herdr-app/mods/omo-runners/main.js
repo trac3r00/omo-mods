@@ -6,7 +6,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { appHome, exec, home, layout, machines, readTextFile, run, settings, theme, window } from "herdr";
+import { appHome, exec, hc, home, layout, machines, readTextFile, run, settings, theme, window } from "herdr";
 import { remoteText } from "./remote.js";
 import { claudeFocus } from "./claude.js";
 
@@ -341,7 +341,23 @@ export default class Runners extends View {
       .when(frac !== null, (el) => el.child(meter(frac, level(frac))))
       .child(div().text_size(11.5).text_color(t.muted).child(text));
 
-    const openClaude = (r, s) => run("tab.new", { name: s ? s.title || repo(s.cwd) : `Claude · ${r.name}`, argv: ["ssh", "-t", sshTarget(r), claudeCommand(s)] });
+    const openClaude = (r, s, cx) => {
+      const argv = ["ssh", "-t", sshTarget(r), claudeCommand(s)];
+      if (!r.on) return run("tab.new", { name: s ? s.title || repo(s.cwd) : `Claude · ${r.name}`, argv });
+      this.launchError = null;
+      cx.spawn(async (cx) => {
+        try {
+          const result = await hc(["run", "--on", r.on, "--bg", "--json", "--no-parent", "--no-notify", ...argv]);
+          if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not open Claude");
+          const id = JSON.parse(result.stdout).address;
+          if (!id) throw new Error("No terminal address returned");
+          run("terminal.keep", { terminal: id.includes("/") ? id : `${r.on}/${id}`, place: "tab" });
+        } catch (error) {
+          this.launchError = `${r.on}: ${error.message ?? error}`;
+          cx.notify();
+        }
+      });
+    };
     const sessionRow = (s, r) => v_flex().pl(8).py(5).gap(2)
       .child(h_flex().gap(6).items_center()
         .child(s.error ? div().w(12).flex_none().text_size(12).text_color(t.ansi1).child("✗")
@@ -352,12 +368,14 @@ export default class Runners extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(s.title ?? ""))
         .when(s.todo?.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(`${s.todo.done}/${s.todo.total}`)))
         .when(typeof s.lastAt === "number", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(now - s.lastAt))))
-        .when(claude && Boolean(r), (el) => el.child(miniBtn(`claude-open-${s.id}`, "Open a copy", () => openClaude(r, s)).tooltip("Continues this conversation in a new tab as its own session; the one running there stays as it is"))))
+        .when(claude && Boolean(r), (el) => el.child(miniBtn(`claude-open-${s.id}`, "Open a copy", (_e, cx) => openClaude(r, s, cx)).tooltip("Continues this conversation in a new tab as its own session; the one running there stays as it is"))))
       .when(Boolean(s.error), (el) => el.child(div().pl(18).truncate().text_size(11.5).text_color(t.ansi1).child(s.error)))
       .when(!s.error && Boolean(s.last), (el) => el.child(div().pl(18).truncate().text_size(11.5).text_color(t.dim).child(s.last)));
 
     const hostCard = ({ key, r, status: s, routes }) => {
       const open = this.open.has(key);
+      const route = routes.find((rt) => rt.online && rt.status === s);
+      const launch = route ? { ...r, on: route.on } : null;
       const color = !s ? t.dim : s.up && !s.error ? t.ansi2 : t.ansi1;
       const matchesSession = (x) => Boolean(q) && [repo(x.cwd), x.title, x.workflow, x.error].some((v) => String(v ?? "").toLowerCase().includes(q));
       const sessions = sessionsOf(s).slice().sort((a, b) => Number(matchesSession(b)) - Number(matchesSession(a)) || Number(Boolean(b.live)) - Number(Boolean(a.live)) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
@@ -415,8 +433,8 @@ export default class Runners extends View {
           .when(!s?.up, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child("Sessions appear once this host responds.")))
           .when(Boolean(s?.up), (el) => el
             .when(sessions.length === 0, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child(unknown ? "Refresh to look for Claude Code here. A connected machine needs the current omo-mods for that." : `No ${claude ? "open Claude Code" : "OmO"} sessions on this host`)))
-            .children(shownSessions.map((s) => sessionRow(s, routes.some((rt) => rt.on === null) ? r : null)))
-            .when(claude && Boolean(ver) && routes.some((rt) => rt.on === null), (el) => el.child(h_flex().pl(8).pt(4).child(miniBtn(`claude-new-${key}`, "New Claude here", () => openClaude(r, null)))))
+            .children(shownSessions.map((s) => sessionRow(s, launch)))
+            .when(claude && Boolean(ver) && Boolean(launch), (el) => el.child(h_flex().pl(8).pt(4).child(miniBtn(`claude-new-${key}`, "New Claude here", (_e, cx) => openClaude(launch, null, cx)))))
             .when(sessions.length > SESSIONS_SHOWN, (el) => el.child(h_flex().pl(8).pt(3)
               .child(miniBtn(`more-${key}`, showAll ? "Show fewer" : `Show all ${sessions.length} sessions`, (_e, cx) => {
                 showAll ? this.expandedSessions.delete(key) : this.expandedSessions.add(key);
@@ -447,6 +465,7 @@ export default class Runners extends View {
       .filter((rows) => rows.length > 0);
 
     const body = v_flex().id("runners-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
+      .when(Boolean(this.launchError), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.launchError)))
       .children(groups.filter(({ h }) => h.error).map(({ on, h }) => div().pt(8).text_size(12).text_color(t.ansi1).child(`${on ?? "Local"} check failed: ${h.error}`)))
       .when(Boolean(searchBar), (el) => el.child(searchBar))
       .child(toolbar)

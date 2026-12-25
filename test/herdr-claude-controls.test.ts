@@ -16,7 +16,7 @@ const session = { sessionId: SESSION, cwd: "/home/me/work", status: "idle", vers
 function panel(mod: string, name: string, active: string, snapshot: Row) {
 	type Click = (e: unknown, cx: unknown) => void;
 	type Node = { id: string; click?: Click; children: unknown[] };
-	const state = { pane: CLAUDE, snapshot, timers: [] as Row[], hc: (_args: string[]): Result => ({ code: 0, stdout: "{}", stderr: "" }) };
+	const state = { pane: CLAUDE, snapshot, screen: "──────\n❯\u00a0\n──────\n? for shortcuts", timers: [] as Row[], hc: (_args: string[]): Result => ({ code: 0, stdout: "{}", stderr: "" }) };
 	const sent: string[][] = [], ran: unknown[][] = [], copied: string[] = [], work: Promise<unknown>[] = [];
 	const inputs: { value(): string; set_value(text: string): void }[] = [];
 	const nodes = new WeakMap<object, Node>();
@@ -61,7 +61,10 @@ function panel(mod: string, name: string, active: string, snapshot: Row) {
 		terminals: () => [...state.timers, { address: state.pane.terminal, pid: 41, foreground: { pid: 42, argv: [state.pane.program.key] } }],
 		readTextFile: async () => { throw new Error("ENOENT"); }, run: (...args: unknown[]) => { ran.push(args); }, appRun: (...args: unknown[]) => { ran.push(args); },
 		shared: (key: string) => together.get(key), setShared: (key: string, value: unknown) => { together.set(key, value); },
-		hc: async (args: string[]) => { sent.push(args); return state.hc(args); },
+		hc: async (args: string[]) => {
+			if (args[0] === "read") return { code: 0, stdout: JSON.stringify({ complete: true, text: state.screen }), stderr: "" };
+			sent.push(args); return state.hc(args);
+		},
 		exec: async (_: string, args: string[]) => {
 			if (args.includes(PROBE)) return { code: 0, stdout: JSON.stringify(state.snapshot), stderr: "" };
 			if (String(args[1]).includes("exec claude")) sent.push(["claude", ...args.slice(3)]);
@@ -95,7 +98,7 @@ function panel(mod: string, name: string, active: string, snapshot: Row) {
 
 const levels = ["medium", "high"];
 const HUD: Row = { stamp: "1", session, said: [], hud: { title: "Fix the login", tasks: [], model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "high", goal: null, progressAt: AT, lastAt: AT, branch: "main", host: "mac",
-	models: [{ id: "claude-opus-5-6", name: "Opus 5.6", levels }, { id: "claude-sonnet-5-6", name: "Sonnet 5.6", levels }], context: null, totals: { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } };
+	models: [{ id: "claude-opus-5-6", name: "Opus 5.6", levels: ["low"] }, { id: "claude-sonnet-5-6", name: "Sonnet 5.6", levels }], context: null, totals: { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } };
 
 test("picking a model and effort types Claude's own commands and reports what Claude answered", async () => {
 	const h = panel("omo-session", "OmoSession", "omo", HUD);
@@ -114,12 +117,12 @@ test("picking a model and effort types Claude's own commands and reports what Cl
 
 test("text the person has not sent is never overwritten, and the panel says why nothing happened", async () => {
 	const h = panel("omo-session", "OmoSession", "omo", HUD);
-	h.state.hc = () => ({ code: 1, stdout: "", stderr: "hc took longer than 30 s and was stopped" });
+	h.state.screen = "──────\n❯ \n──────\n──────\n❯ unsent draft\n──────";
 	await h.draw();
 	await h.click("model-toggle");
 	await h.click("m-Claude-1");
 	expect(await h.click("lv-Claude/claude-sonnet-5-6-medium")).toContain("text you have not sent");
-	expect(h.sent).toHaveLength(1);
+	expect(h.sent).toHaveLength(0);
 });
 
 test("a terminal whose Claude ended offers that session again", async () => {
@@ -179,7 +182,7 @@ test("orchestrating on a model claude-mods refuses is stopped before anything is
 	await h.draw();
 	h.inputs[0]!.set_value("fix dates");
 	await h.click("launch-orchestrate");
-	expect(await h.click("spawn-agent")).toContain("only on Fable or Mythos");
+	expect(await h.click("spawn-agent")).toContain("only on Astra, Fable or Mythos");
 	expect(h.sent).toEqual([]);
 });
 

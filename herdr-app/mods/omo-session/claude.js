@@ -276,13 +276,16 @@ function modsCommands(session) {
   for (const [id, installs] of Object.entries(json(path.join(root, "plugins", "installed_plugins.json"))?.plugins ?? {})) {
     if (enabled[id] === true && Array.isArray(installs)) for (const i of installs) if (i?.installPath) dirs.push([i.installPath, id]);
   }
+  const commands = { team: null, orchestrate: null };
   for (const [dir, id] of dirs) {
     const name = json(path.join(dir, ".claude-plugin", "plugin.json"))?.name;
     if (!name || enabled[id] === false || enabled[name + "@skills-dir"] === false) continue;
     const command = skill => stat(path.join(dir, "skills", skill, "SKILL.md")) ? "/" + name + ":" + skill : null;
-    if (command("swarm") || command("orchestrations")) return { team: command("swarm"), orchestrate: command("orchestrations") };
+    commands.team ??= command("swarm");
+    commands.orchestrate ??= command("orchestrations");
+    if (commands.team && commands.orchestrate) break;
   }
-  return { team: null, orchestrate: null };
+  return commands;
 }
 
 function modsRuns(session, agents) {
@@ -347,7 +350,8 @@ const hostOf = server => {
   if (server?.url) { try { return new URL(server.url).host; } catch { return "remote"; } }
   return server?.command ? path.basename(String(server.command).split(/\s/)[0]) : null;
 };
-const readConfig = () => json(process.env.CLAUDE_CONFIG_DIR ? path.join(root, ".claude.json") : path.join(home, ".claude.json")) ?? {};
+const configPath = path.join(process.env.CLAUDE_CONFIG_DIR ? root : home, ".claude.json");
+const readConfig = () => json(configPath) ?? {};
 function pluginsOf(session, all) {
   const config = readConfig();
   const project = config.projects?.[session.cwd] ?? {}, local = path.join(session.cwd, ".claude");
@@ -430,7 +434,7 @@ function pluginsOf(session, all) {
 
 function probe() {
   if (view === "inventory") {
-    const cwd = home, stamp = [path.join(root, "settings.json"), path.join(root, "plugins", "installed_plugins.json"), path.join(root, "skills"), path.join(home, ".claude.json")].map(mark).join("|");
+    const cwd = home, stamp = [path.join(root, "settings.json"), path.join(root, "plugins", "installed_plugins.json"), path.join(root, "skills"), configPath].map(mark).join("|");
     return stamp === previous ? { stamp } : { stamp, installed: Boolean(stat(root)), plugins: pluginsOf({ cwd }, []) };
   }
   const session = pids.map(pid => json(path.join(root, "sessions", pid + ".json"))).find(s => typeof s?.sessionId === "string" && /^[\w-]+$/.test(s.sessionId) && typeof s.cwd === "string");
@@ -505,8 +509,13 @@ const CLAUDE_ANSWER_MS = 20_000;
 const quoteClaude = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
 const localId = (address) => address.split("/").pop();
 
+const EMPTY_PROMPT = String.raw`(?:^|\n)[ \t]*─{3,}[ \t]*\r?\n[ \t]*❯[ \t\u00a0]*\r?\n[ \t]*─{3,}[ \t]*(?:\r?\n(?![ \t]*(?:❯|─{3,}))[^\n]*)*$`;
+const draftMessage = "Claude's prompt holds text you have not sent or could not be verified empty. Send or clear it, then try again";
+
 /** @param {string} address @param {string} text */
 async function sendTo(address, text) {
+  const screen = JSON.parse(await hcOk(["read", "--json", address]));
+  if (!screen.complete || !new RegExp(EMPTY_PROMPT).test(screen.text)) throw new Error(draftMessage);
   try { await hcOk(["send", "--json", address, text]); }
   catch (e) {
     const why = String(e?.message ?? e);
@@ -572,15 +581,18 @@ export class ClaudeControls {
   /** @param {any} focus @param {"stop" | "pause"} kind @param {number} minutes */
   async addTimer(focus, kind, minutes) {
     const due = Date.now() + minutes * 60_000;
-    const script = 'while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; kill -0 "$2" 2>/dev/null || exit 0; hc interrupt --json "$3"; [ "$4" = pause ] || hc send --json "$3" "/goal clear"';
+    const clear = `const {execFileSync:hc}=require("node:child_process");
+const id=process.argv[1], screen=JSON.parse(hc("hc",["read","--json",id],{encoding:"utf8",timeout:5000}));
+if(screen.complete && new RegExp(${JSON.stringify(EMPTY_PROMPT)}).test(screen.text)) hc("hc",["send","--json",id,"/goal clear"],{timeout:30000});`;
+    const script = 'while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; kill -0 "$2" 2>/dev/null || exit 0; hc interrupt --json "$3" || exit 1; [ "$4" = pause ] && exit 0; runtime=$(command -v bun || command -v node) || exit 1; exec "$runtime" -e "$5" "$3"';
     await hcOk(["run", "--bg", "--rm", "--no-parent", "--no-notify", "--json", ...(focus.on ? ["--on", focus.on] : []), "--label", `hud.timer=${kind}`, "--label", `hud.for=${localId(focus.address)}`,
-      "--label", `hud.pid=${focus.pids[0]}`, "--label", `hud.due=${due}`, "--label", `hud.set=${Date.now()}`, "sh", "-c", script, "sh", String(Math.ceil(due / 1000)), String(focus.pids[0]), localId(focus.address), kind]);
+      "--label", `hud.pid=${focus.pids[0]}`, "--label", `hud.due=${due}`, "--label", `hud.set=${Date.now()}`, "sh", "-c", script, "sh", String(Math.ceil(due / 1000)), String(focus.pids[0]), localId(focus.address), kind, clear]);
   }
 
   timers(focus) {
     return terminals().filter((t) => t.labels?.["hud.timer"] && t.state === "live" && t.labels["hud.for"] === localId(focus.address) && focus.pids.includes(Number(t.labels["hud.pid"]))
       && (t.address.includes("/") ? t.address.split("/")[0] : null) === focus.on)
-      .map((t) => ({ id: t.address, kind: t.labels["hud.timer"], label: t.labels["hud.timer"] === "pause" ? "Pause Claude" : "Stop Claude and its goal", state: "waiting", dueAt: Number(t.labels["hud.due"]), createdAt: Number(t.labels["hud.set"]) }));
+      .map((t) => ({ id: t.address, kind: t.labels["hud.timer"], label: t.labels["hud.timer"] === "pause" ? "Pause Claude" : "Stop Claude; clear goal if prompt is empty", state: "waiting", dueAt: Number(t.labels["hud.due"]), createdAt: Number(t.labels["hud.set"]) }));
   }
 
   async cancelTimer(id) { await hcOk(["kill", "--json", id]); }
@@ -607,6 +619,6 @@ export function claudeLaunch(commands, kind, text, model) {
   if (kind === "agent") return `Start one background subagent with the Agent tool for this task, then carry on with what you were doing. Task: ${text}`;
   const command = kind === "team" ? commands?.team : commands?.orchestrate;
   if (!command) throw new Error("needs claude-mods: run its install.sh, then start Claude again");
-  if (kind !== "team" && !/astra|fable|mythos/i.test(model ?? "")) throw new Error("orchestrations plans only on Fable or Mythos. Switch the model in HUD, then try again");
+  if (kind !== "team" && !/(?:^|[-_.])(astra|fable|mythos)(?:$|[-_.])/i.test(String(model ?? "").split("/").pop().split(":")[0].trim())) throw new Error("orchestrations plans only on Astra, Fable or Mythos. Switch the model in HUD, then try again");
   return `${command} ${kind === "runner" ? "Run this as one job on a runner (--where runner). " : ""}${text}`;
 }

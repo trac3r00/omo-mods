@@ -291,7 +291,14 @@ export default class OmoAgentView extends View {
     if (this.loading || !this.dir || !this.taskId) return;
     if (this.claude) {
       const focus = claudeFocus(this.claude);
-      if (!focus) return;
+      this.claudeMissing = !focus;
+      if (!focus) {
+        if (this.live() && this.feed) {
+          this.adopt({ ...this.feed, state: "interrupted", endedAt: Date.now() });
+          cx.notify();
+        }
+        return;
+      }
       const { data } = this.claudeFeed.read(focus, cx);
       if (data?.feed && data.feed !== this.feed) { this.adopt(data.feed); cx.notify(); }
       return;
@@ -528,7 +535,7 @@ export default class OmoAgentView extends View {
 
   render(cx) {
     const t = theme();
-    const claude = this.claude && this.claudeFeed.data?.feed;
+    const claude = this.claude && !this.claudeMissing && this.claudeFeed.data?.feed;
     if (claude && claude !== this.feed) this.adopt(claude);
     const now = Date.now();
     const mono = settings().font_family ?? "JetBrains Mono";
