@@ -27,7 +27,7 @@ dash means the skill has no bench yet.
 | --- | --- | --- | --- | --- |
 | [`max-build`](../skills/max-build/SKILL.md) | 2.13.0 | auto | Traces a request to the code or source that controls the result, implements the change and verifies the user’s operation. Modes: `prompt` (Q's work prompt; `preview` only prints it; `ask` turns a rough idea into a sharper request) and `master` (rework an existing project from past prompts), `harness` (check a change against `.harness.json`, tests and first-day questions). | routing + executed |
 | [`max-qa`](../skills/max-qa/SKILL.md) | 2.3.0 | auto | Inspects by default. `council` and `sol loop` have models from other providers review a change in rounds. Modes: `dft` (dogfooding), `loe` (acceptance criteria), `preflight` (release script), `checklist` (gaps and authorized repairs), `anti-bs` (answer audit). | routing + executed (all 5 modes; `council` is calibrated, no agent run yet) |
-| [`max-test`](../skills/max-test/SKILL.md) | 1.4.0 | auto | Runs existing tests without edits or checks new tests against realistic faults. Modes: `dogfood` (replay a reported problem, then vary its circumstances), `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (`dogfood` is calibrated, no agent run yet) |
+| [`max-test`](../skills/max-test/SKILL.md) | 1.5.0 | auto | Runs existing tests without edits or checks new tests against realistic faults. Looks npm dependencies up in the TLA-ts bug index. Modes: `dogfood` (replay a reported problem, then vary its circumstances), `fdd` (generated inputs), `bugs` (property tests for fixed bugs), `ci-test-rebuild` (slow tests and CI). | routing + executed (`dogfood` is calibrated, no agent run yet) |
 | [`max-fast`](../skills/max-fast/SKILL.md) | 1.3.0 | auto | Measures the operation the user cares about. Diagnosis stops at the bottleneck. Mode `stretch` compares speed or size changes against locked behavior. | routing + executed (`stretch`) |
 | [`max-eval`](../skills/max-eval/SKILL.md) | 1.3.0 | explicit | `build` measures a baseline, `tune` improves against an existing evaluation, and an improvement goal combines them. [Offline evaluator](../skills/max-eval/references/protocol.md) checks split leakage, budgets, paired gains and sealed confirmation. | executed bench available (decision only) |
 
@@ -38,7 +38,7 @@ dash means the skill has no bench yet.
 | [`orchestrations`](../skills/orchestrations/SKILL.md) | 1.1.2 | auto | `$orchestrations <task>`: a big model only plans and judges while child OmO sessions do every job. Remote runner work (dispatch, collection, pool setup; formerly `omo-runner`) selects it automatically. | routing + executed |
 | [`swarm`](../skills/swarm/SKILL.md) | 0.1.0 | explicit | `/swarm <task>`: the current model decides everything; small models carry out parts that a script has checked before and after. | executed bench available (decision only) |
 | [`watcher`](../skills/watcher/SKILL.md) | 2.3.0 | auto | Supervises delegated OmO work while you are away. Fixes ship as PRs with CI watched; destructive, publishing and merge decisions wait for you. | routing |
-| [`reorient`](../skills/reorient/SKILL.md) | 0.1.1 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. | routing |
+| [`reorient`](../skills/reorient/SKILL.md) | 0.2.0 | auto | Recovers project context from memory, sessions, Git and PRs into one journal. "Catch me up" says whether an old thread is still needed. | routing |
 | [`init`](../skills/init/SKILL.md) | 1.3.0 | auto | Writes project docs. Modes: `rules` (Rules.md), `readme`, `readme-overhaul`, `skill` (author an Agent Skill), `verify` (a project skill that checks changes by running the product). | routing + executed (`readme`, `skill`; `verify` is calibrated, no agent run yet; `rules`/`readme-overhaul` incomplete in print mode) |
 
 ## Agents, sessions and Herdr
@@ -53,13 +53,13 @@ dash means the skill has no bench yet.
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`finish-pr`](../skills/finish-pr/SKILL.md) | 0.5.0 | auto | Says whether a change is ready for a commit or PR, commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. Mode `cleanup` removes only the worktrees and branches you approve (formerly `cleanup-worktrees`). | routing |
+| [`finish-pr`](../skills/finish-pr/SKILL.md) | 0.6.0 | auto | `full send` takes a change to a merged PR, `full stop` to one you merge; also babysits, modernizes and takes over PRs. Says whether a change is ready for a commit or PR, commits scoped work, opens or updates a labeled PR, and checks it on its exact head commit. Mode `cleanup` removes only the worktrees and branches you approve (formerly `cleanup-worktrees`). | routing |
 
 ## Mac, apps and messaging
 
 | Skill | Version | Mode | What it does | Bench |
 | --- | --- | --- | --- | --- |
-| [`mac-apps`](../skills/mac-apps/SKILL.md) | 1.2.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health (formerly `sys-health`). | routing |
+| [`mac-apps`](../skills/mac-apps/SKILL.md) | 1.3.0 | auto | Scripts Notes, Reminders, Calendar, Mail, Finder, Settings, Home, TV, Spotify, calls and iPhone Mirroring; captures window or screen PNGs (formerly `appshot`) and checks Mac health, including real memory use and left-behind processes (formerly `sys-health`). | routing |
 | [`moffice`](../skills/moffice/SKILL.md) | 1.2.0 | auto | Reads, edits, creates and exports Word, Excel and PowerPoint files on macOS and Windows. | routing |
 | [`messenger`](../skills/messenger/SKILL.md) | 1.0.0 | auto | Reads and replies on Slack, Discord and KakaoTalk; sends only after your approval. | routing |
 | [`claude-design`](../skills/claude-design/SKILL.md) | 0.3.0 | explicit | Creates or revises Claude Artifacts (Docs, Slides, Design, Dashboards) through OmO's signed-in browser. | - |

@@ -1,13 +1,18 @@
 # Third-party notices
 
 omo-mods itself is under the [MIT License](LICENSE). Its runtime-repair recipes and patches in `src/modules/repair/` (and the
-built copies in `dist/`) contain short excerpts of the programs below, **modified by omo-mods**. Those excerpts stay under their
-own licenses.
+built copies in `dist/`) contain short excerpts of Senpi and OmO, **modified by omo-mods**. The hushout and tstack sections name the
+files adapted from them. All of these stay under their own licenses.
 
 ## Senpi
 
 From [code-yeongyu/senpi](https://github.com/code-yeongyu/senpi), MIT License. Copyright (c) 2025 Mario Zechner (upstream
 pi-mono). Copyright (c) 2026 Yeongyu Kim and senpi contributors. The permission notice is the same text as in [LICENSE](LICENSE).
+
+## hushout
+
+The credential patterns in `src/modules/redaction/redact.ts` are adapted from [Nivethan1/hushout](https://github.com/Nivethan1/hushout)
+at `0e31ddf`, MIT License. Copyright (c) 2026 Nivethan Karalasingam. The permission notice is the same text as in [LICENSE](LICENSE).
 
 ## OmO (`omo-ai`)
 
@@ -96,3 +101,9 @@ management and policies by vote, contract, or otherwise. Control can be direct o
 "Use" means anything you do with the software requiring your license.
 
 "Trademark" means trademarks, service marks, and similar rights.
+
+## tstack
+
+Parts of `skills/finish-pr/references/delivery.md` and `skills/max-qa/references/council.md` are adapted from
+[t3dotgg/tstack](https://github.com/t3dotgg/tstack) at `b4260d8`, MIT License. Copyright (c) 2026 Theo Browne. The permission
+notice is the same text as in [LICENSE](LICENSE).

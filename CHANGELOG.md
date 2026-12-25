@@ -12,6 +12,17 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **Secrets stay out of the conversation.** The new `redaction` module hides API keys, tokens, private keys and passwords in tool
+  output from the model and the session file (background command notices only from the model). It is on by default and
+  covers every tool; OmO's own setting covers `bash` only and starts off. Scripts keep the real value, and a marker cannot be
+  written over it. `/mods modules off redaction` turns it off.
+- `mac-apps` machine health lists the processes that hold the most memory, compressed and swapped memory included, and the ones
+  left behind by a program that is gone.
+- `finish-pr` knows the everyday phrases from [tstack](https://github.com/t3dotgg/tstack): `full send` (to a merged PR),
+  `full stop` (to a PR you merge), `babysit`, `modernize` and `take over`. Only your own words in the request count.
+  `reorient` answers "catch me up" with whether the old work is still needed. TX routes these phrases without a model too.
+- `max-test` looks your npm dependencies up in the [TLA-ts bug index](https://www.tla-ts.com/bugs.md) with
+  `known-bugs.mjs`, and describes how to find, audit and prepare a report. It never submits one by itself.
 - `$init verify` writes a short `verify` skill for a project: build it, run it on throwaway data, try to break it, say what it
   showed. omo-mods has its own in `.agents/skills/verify`. The idea is from
   [Boris Cherny's Claude Code tips](https://x.com/bcherny/status/2135821789733499201).
@@ -73,6 +84,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Changed
 
+- `harness.mjs test` stops its tests when it is killed or its terminal closes. Hanging tests used to keep running for days.
+- The TLA-ts checker is `tla@0.0.24`; run `bun run unified-TLA --update tla-ts`. That version runs an `async` export as one
+  step and passes models with a race across `await`, so unified-TLA calls a clean search of such a model `inconclusive`.
 - Tested with OmO 5.1.188 (senpi 2026.12.23-4).
 - omo-mods supports Windows and Linux as well as macOS. The README lists
   [what to install first and what each platform can do](README.md#install).
