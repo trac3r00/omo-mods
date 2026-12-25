@@ -6,7 +6,7 @@ import { isRecord } from "../../shared/data.ts";
 interface Rule { readonly id: string; readonly re: RegExp; accept?(value: string, name?: string): boolean }
 
 const isPlaceholder = (value: string): boolean => /example|dummy|placeholder|redacted|sentinel|your[-_]|(.)\1{7}|0123456|1234567|abcdefg/i.test(value);
-const isReference = (value: string): boolean => /\$[{(]|\{\{|^[$%<]/.test(value)
+const isReference = (value: string): boolean => /\$[{(]|\{\{|^(?:\$\w+|%\w+%|%\(\w+\)[a-z]|<[^<>]*>)$/.test(value)
 	|| /^(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*$/.test(value)
 	|| /^(?:\.{1,2}|~)?\/(?:[\w-]+\/)+[\w.-]+$|^(?:[\w-]+\/)+[\w.-]+\.[A-Za-z]{1,5}$/.test(value);
 const isIdentifier = (value: string): boolean => /^[A-Za-z_]+\d{0,3}$/.test(value);
@@ -54,13 +54,13 @@ function fieldRule(name: string, value: string): string | undefined {
 
 export interface Known { readonly name: string; readonly value: string }
 
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW(?:OR)?D|CREDENTIAL|PRIVATE|(?:^|_)(?:PASS|PWD|AUTH|PAT)(?:$|_)/i;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW(?:OR)?D|PASSPHRASE|CREDENTIAL|PRIVATE|(?:^|_)(?:PASS|PWD|AUTH|PAT)(?:$|_)/i;
 const PUBLIC_NAME = /PUBLIC|PUBLISHABLE|_(?:URL|HOST|PORT|PATH|DIR|FILE|ENV|MODE|LEVEL|ID|SOCK|NAME)$/i;
 const ENV_FILE = /^\.env(?:\.(?!(?:.*\.)?(?:example|sample|template|dist|defaults?)$).+)?$/i;
 const MAX_ENV_BYTES = 256 * 1024;
 const MAX_PARENTS = 6;
 
-const PHRASE_NAME = /SECRET|PASSW(?:OR)?D|PASSPHRASE|(?:^|_)(?:PASS|PWD)(?:$|_)/i;
+const PHRASE_NAME = /(?:SECRET|PASSW(?:OR)?D|PASSPHRASE|(?:^|_)(?:PASS|PWD))(?:_?\d+)?$/i;
 
 /** A short or word-like value, such as `postgres`, would be hidden all over ordinary output. */
 function isKnowable({ name, value }: Known): boolean {

@@ -121,6 +121,25 @@ test("a quoted passphrase in a project's settings is known, while a described ke
 	expect(new Redactor(new KnownSecrets({}).for(cwd)).text(`${phrase}; ask the platform team`)).toBe("[REDACTED:DB_PASSWORD]; ask the platform team");
 });
 
+test("a password may start like a variable, while real variables and placeholders stay readable", () => {
+	const redact = new Redactor();
+	for (const password of [`$2b$12$${random(22)}`, `%${random(9)}!x`, `<${random(9)}`]) {
+		expect(JSON.stringify(redact.deep({ password }))).not.toContain(password);
+	}
+	for (const password of ["$DB_PASSWORD_2", "${DB_PASSWORD_2}", "%DB_PASSWORD_2%", "%(password1)s", "<password-1>"]) {
+		expect(redact.deep({ password })).toEqual({ password });
+	}
+});
+
+test("a passphrase is known by a name that ends in the secret, not by one that describes it", () => {
+	const cwd = temp();
+	const phrase = joined("purple river", " seven lamps");
+	writeFileSync(join(cwd, ".env"), `SIGNING_PASSPHRASE="${phrase}"\nPASSWORD_HELP="use the shared vault"\nSECRET_HELP="ask the owner first"\n`);
+	const text = new Redactor(new KnownSecrets({}).for(cwd)).text(`${phrase}; use the shared vault; ask the owner first`);
+	expect(text).not.toContain(phrase);
+	expect(text).toEndWith("; use the shared vault; ask the owner first");
+});
+
 type Handler = (event: unknown, ctx: unknown) => unknown;
 function session(branch: unknown[] = []) {
 	const cwd = temp();

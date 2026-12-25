@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isRecord } from "../../shared/data.js";
 const isPlaceholder = (value) => /example|dummy|placeholder|redacted|sentinel|your[-_]|(.)\1{7}|0123456|1234567|abcdefg/i.test(value);
-const isReference = (value) => /\$[{(]|\{\{|^[$%<]/.test(value)
+const isReference = (value) => /\$[{(]|\{\{|^(?:\$\w+|%\w+%|%\(\w+\)[a-z]|<[^<>]*>)$/.test(value)
     || /^(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*$/.test(value)
     || /^(?:\.{1,2}|~)?\/(?:[\w-]+\/)+[\w.-]+$|^(?:[\w-]+\/)+[\w.-]+\.[A-Za-z]{1,5}$/.test(value);
 const isIdentifier = (value) => /^[A-Za-z_]+\d{0,3}$/.test(value);
@@ -46,12 +46,12 @@ function fieldRule(name, value) {
         return value.length >= 8 && !isReference(value) ? "password" : undefined;
     return isCredential(value) && SECRET_FIELD.test(name) && !isHandle(name) && value.length >= 16 ? "secret-value" : undefined;
 }
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW(?:OR)?D|CREDENTIAL|PRIVATE|(?:^|_)(?:PASS|PWD|AUTH|PAT)(?:$|_)/i;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW(?:OR)?D|PASSPHRASE|CREDENTIAL|PRIVATE|(?:^|_)(?:PASS|PWD|AUTH|PAT)(?:$|_)/i;
 const PUBLIC_NAME = /PUBLIC|PUBLISHABLE|_(?:URL|HOST|PORT|PATH|DIR|FILE|ENV|MODE|LEVEL|ID|SOCK|NAME)$/i;
 const ENV_FILE = /^\.env(?:\.(?!(?:.*\.)?(?:example|sample|template|dist|defaults?)$).+)?$/i;
 const MAX_ENV_BYTES = 256 * 1024;
 const MAX_PARENTS = 6;
-const PHRASE_NAME = /SECRET|PASSW(?:OR)?D|PASSPHRASE|(?:^|_)(?:PASS|PWD)(?:$|_)/i;
+const PHRASE_NAME = /(?:SECRET|PASSW(?:OR)?D|PASSPHRASE|(?:^|_)(?:PASS|PWD))(?:_?\d+)?$/i;
 /** A short or word-like value, such as `postgres`, would be hidden all over ordinary output. */
 function isKnowable({ name, value }) {
     return SECRET_NAME.test(name) && !PUBLIC_NAME.test(name) && value.length >= 8 && (!/\s/.test(value) || PHRASE_NAME.test(name))
