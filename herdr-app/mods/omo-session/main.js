@@ -10,6 +10,7 @@ import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, s
 import { liveSession, panelFocus, remoteNotice, remoteText, sendPanelRequest } from "./remote.js";
 import { keepWatching } from "./watch.js";
 import { runnerProbe } from "./dashboard.js";
+import { aiIn, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -184,8 +185,26 @@ const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this se
 const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
   .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
 
+function claudeHud(focus, { session, hud }) {
+  const waiting = focus.status === "blocked" || /wait|block/i.test(session.status ?? "");
+  const busy = focus.status === "working" || (session.status && session.status !== "idle");
+  const { context } = hud;
+  return {
+    claude: true, address: focus.address, on: focus.on, id: session.sessionId, owner: null, plugins: null,
+    hud: {
+      ...hud, sessionId: session.sessionId, sessionName: hud.title || "Claude Code session", cwd: session.cwd, version: session.version,
+      model: hud.modelName ?? (hud.configured ? `${hud.configured} (default)` : "No reply yet"), thinking: hud.effort, lastRunAt: hud.lastAt, todos: hud.tasks.length ? [{ name: "Tasks", tasks: hud.tasks }] : [],
+      now: waiting ? "waiting for your answer" : busy ? "working" : "idle",
+      context: context && { tokens: context.tokens, window: context.window, percent: context.window ? context.tokens / context.window * 100 : null },
+      statuses: { ...(hud.mode ? { permissions: hud.mode } : {}) },
+    },
+  };
+}
+
 export default class OmoSession extends View {
   init(_props, cx) {
+    this.claude = new ClaudeFeed("hud");
+    cx.timer.every(1000, (cx) => { const focus = panelShown("omo") && claudeFocus(); if (focus) this.claude.read(focus, cx); });
     this.picker = false;
     this.pickerQuery = "";
     this.pickerSearch = InputState.new({ placeholder: "Search models" });
@@ -440,6 +459,7 @@ export default class OmoSession extends View {
     const switched = this.lastFocus !== focus;
     this.lastFocus = focus;
     for (const list of [() => own, owners]) for (const address of list()) {
+      if (aiIn(address, all).ai === "claude") continue;
       const [on, terminal] = address.includes("/") ? address.split("/") : [null, address];
       // A collected job keeps its space record. The pane can since have been
       // reused by a local OmO, or by its restored shell after the next reboot.
@@ -491,13 +511,23 @@ export default class OmoSession extends View {
 
   render(cx) {
     const t = theme();
-    const found = this.pick(cx);
+    const focus = claudeFocus();
+    const omo = focus?.focused ? null : this.pick(cx);
+    const claude = focus && !omo ? this.claude.read(focus, cx) : null;
+    const notice = claude && claudeNotice(focus, claude.data, claude.error);
+    const found = claude && !notice ? claudeHud(focus, claude.data) : omo;
     const mono = settings().font_family ?? "JetBrains Mono";
     const card = v_flex().id("omo-session").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
     const nowDate = new Date();
     const clock = v_flex().items_end().flex_none()
       .child(div().text_size(20).font_semibold().child(clockText(nowDate)))
       .child(div().text_size(12).text_color(t.dim).child(dateText(nowDate)));
+    if (notice) {
+      return card.child(h_flex().h(50).flex_none().px(16).items_center().border_b(1).border_color(t.border).child(div().text_size(16).font_semibold().child("Claude Code")).child(div().flex_1()).child(clock))
+        .child(v_flex().p(16).gap(8)
+          .child(div().text_color(t.accent).child(`${focus.address} · ${focus.status ?? "connected"}`))
+          .child(div().text_size(13).text_color(t.dim).child(notice)));
+    }
     if (found?.report && !found.hud && (!found.job || found.source)) {
       const { report, address } = found;
       return card.child(v_flex().p(16).gap(12)
@@ -531,11 +561,11 @@ export default class OmoSession extends View {
           .child(opened ? "Opened in a new tab" : "Resume in a new tab")));
     }
     if (!found) {
-      return card.child(h_flex().h(50).flex_none().px(16).items_center().border_b(1).border_color(t.border).child(div().text_size(16).font_semibold().child("OmO")).child(div().flex_1()).child(clock))
+      return card.child(h_flex().h(50).flex_none().px(16).items_center().border_b(1).border_color(t.border).child(div().text_size(16).font_semibold().child("HUD")).child(div().flex_1()).child(clock))
         .child(v_flex().flex_1().items_center().justify_center().gap(10).p(24)
           .child(svg("mods/omo-tabs/list-checks.svg").size(32).text_color(t.dim))
-          .child(div().text_size(14.5).text_color(t.muted).child("No OmO session in this tab"))
-          .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO and its session shows here.")));
+          .child(div().text_size(14.5).text_color(t.muted).child("No OmO or Claude session in this tab"))
+          .child(div().text_size(13).text_color(t.dim).child("Focus a pane running OmO or Claude Code and its session shows here.")));
     }
     const { address, on, via, owner, plugins } = found;
     // Isolated --no-extensions jobs only have a launcher receipt, not a TUI.
@@ -569,7 +599,7 @@ export default class OmoSession extends View {
         .child(selectable(`fv-${label}`, value))); };
 
     const header = (right) => h_flex().h(50).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
-      .child(div().text_size(16).font_semibold().child("OmO"))
+      .child(div().text_size(16).font_semibold().child(found.claude ? "Claude Code" : "OmO"))
       .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(right));
     const pane = panes().find((p) => p.terminal === address);
     const cwd = hud.cwd ?? owner?.cwd ?? pane?.cwd ?? null;
@@ -589,7 +619,7 @@ export default class OmoSession extends View {
     const runnerName = found.runnerName ?? found.job?.runner;
     const launcher = on ?? (runnerName ? localHost() : host?.replace(/\.local$/i, ""));
     const refId = receipt ? receipt.jobId : sessionId;
-    const ref = launcher && refId && (!via || runnerName)
+    const ref = !found.claude && launcher && refId && (!via || runnerName)
       ? `omo://${encodeURIComponent(launcher)}${runnerName ? `/${encodeURIComponent(runnerName)}` : ""}/${receipt ? "job" : "session"}/${encodeURIComponent(refId)}`
       : null;
     const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
@@ -616,7 +646,8 @@ export default class OmoSession extends View {
         .child(div().size(44).flex_none().rounded(10).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center().child(pic))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(17).font_semibold().truncate().child(hud.sessionName || "OmO session"))
-          .when(!receipt, row => row.child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
+          .when(Boolean(found.claude), row => row.child(div().text_size(12.5).text_color(t.dim).truncate().child([hud.model, hud.thinking].filter(Boolean).join(" · "))))
+          .when(!receipt && !found.claude, row => row.child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
             .hover((st) => st.text_color(t.foreground))
             .on_click((_e, cx) => { this.togglePicker(); cx.notify(); })
             .child(div().truncate().child(hud.model ?? "?"))
@@ -716,21 +747,23 @@ export default class OmoSession extends View {
       .when(Boolean(ref), el => el.child(field(receipt ? "Job Ref" : "Session Ref", ref, { mono: true, color: t.muted })))
       .child(field("Last run", typeof lastRunAt === "number" ? `${ago(now - lastRunAt)} · ${clockText(new Date(lastRunAt))}` : state === "working" ? "running now" : "?"))
       .child(field("Machine", `${host ?? "?"} · ${address}${zone() ? ` · ${zone()}` : ""}`, { color: t.muted }))
-      .when(!receipt, el => el.child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted })));
+      .when(Boolean(found.claude), el => el.child(field("Claude Code", hud.version ?? "?", { color: t.muted })))
+      .when(!receipt && !found.claude, el => el.child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted })));
 
     const ctxPct = typeof hud.context?.percent === "number" ? hud.context.percent : null;
     const totals = hud.totals;
     const prompt = totals ? totals.input + totals.cacheRead + totals.cacheWrite : 0;
     const sessionHit = prompt > 0 ? (totals.cacheRead / prompt) * 100 : null;
     const usage = receipt ? null : v_flex()
-      .child(section("mods/workspace-chrome/monitor.svg", "CONTEXT", ctxPct === null ? "" : `${compact(hud.context.tokens)} / ${compact(hud.context.window)}`))
+      .child(section("mods/workspace-chrome/monitor.svg", "CONTEXT", ctxPct === null ? found.claude && hud.context ? `${compact(hud.context.tokens)} tokens` : "" : `${compact(hud.context.tokens)} / ${compact(hud.context.window)}`))
       .when(ctxPct !== null, (el) => el.child(h_flex().gap(14).items_center()
         .child(div().flex_none().w(76).text_size(28).font_semibold().text_color(level(ctxPct)).child(`${ctxPct.toFixed(0)}%`))
         .child(div().flex_1().min_w(0).child(meter("ctx-meter", ctxPct, level(ctxPct))))))
       .when(Boolean(totals), (el) => el.child(h_flex().pt(14).gap(10)
         .child(tile("req", "REQUESTS", typeof totals.requests === "number" ? String(totals.requests) : "–", "this session"))
         .child(tile("hit", "CACHE HIT", typeof totals.latestCacheHitRate === "number" ? `${totals.latestCacheHitRate.toFixed(1)}%` : "–", sessionHit === null ? "last request" : `last · ${sessionHit.toFixed(1)}% session`, typeof totals.latestCacheHitRate === "number" ? level(100 - totals.latestCacheHitRate) : t.dim))
-        .child(tile("tok", "TOKENS", compact(totals.input + totals.output + totals.cacheRead + totals.cacheWrite), `in ${compact(totals.input)} · out ${compact(totals.output)}`))));
+        .child(tile("tok", "TOKENS", compact(totals.input + totals.output + totals.cacheRead + totals.cacheWrite), `in ${compact(totals.input)} · out ${compact(totals.output)}`))))
+      .when(Boolean(found.claude) && typeof hud.cost === "number", (el) => el.child(h_flex().pt(10).child(tile("cost", "API PRICE", `$${hud.cost.toFixed(2)}${hud.costFresh ? "" : "+"}`, hud.costFresh ? "what this session costs at API prices" : "last recorded; the newest replies are not in it yet"))));
 
     const todos = (Array.isArray(hud.todos) ? hud.todos : []).filter((p) => (p.tasks ?? []).length);
     const tasks = todos.flatMap((p) => p.tasks);
@@ -758,7 +791,7 @@ export default class OmoSession extends View {
         .when(phases.length > 1, (el) => el
           .child(foldLink("todos-expand", "Expand all", phases.some((x) => !x.open), foldAll(true)))
           .child(foldLink("todos-collapse", "Collapse all", phases.some((x) => x.open), foldAll(false)))))
-      .when(tasks.length === 0, (el) => el.child(div().text_size(13.5).text_color(t.dim).child(Array.isArray(hud.todos) ? "No todo list yet" : "This session runs an omo-mods build that does not publish todos yet; it shows them after a restart.")))
+      .when(tasks.length === 0, (el) => el.child(div().text_size(13.5).text_color(t.dim).child(found.claude ? "No task list. Newer Claude models work without one." : Array.isArray(hud.todos) ? "No todo list yet" : "This session runs an omo-mods build that does not publish todos yet; it shows them after a restart.")))
       .when(tasks.length > 0, (el) => el.child(h_flex().gap(3).pb(12).children(tasks.map((x) => div().flex_1().h(8).rounded(2).bg(taskColor(x.status))))))
       .children(phases.map(({ p, i, pd, active, complete, open }) => v_flex().id(`phase-${i}`).mb(10).rounded(10).overflow_hidden().border_1().border_color(active ? t.working + "66" : t.border).bg(t.surface)
         .child(h_flex().id(`phase-head-${i}`).px(12).py(10).gap(10).items_center().cursor_pointer().hover((st) => st.bg(t.hover))
@@ -834,8 +867,8 @@ export default class OmoSession extends View {
       .child(header(hud.provider ?? ""))
       .child(v_flex().id("omo-session-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
         .child(hero)
-        .when(this.picker && !receipt, (el) => el.child(picker))
-        .when(Boolean(this.pickerNote) && !receipt, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
+        .when(this.picker && !receipt && !found.claude, (el) => el.child(picker))
+        .when(Boolean(this.pickerNote) && !receipt && !found.claude, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
           .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
           .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
         .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(statusView));

@@ -5,7 +5,8 @@ import { commandOnPath, extensionPackageRoot } from "../../shared/paths.js";
 /** Panels that read omo-mods' data folder; each gets the folder in a paths.json beside its main.js. */
 const READS_DATA = ["omo-session", "omo-quota", "omo-agents", "omo-sidebar-agents", "omo-plugins", "omo-bots", "omo-agent-view", "omo-runners", "omo-render", "omo-tabs", "omo-machines"];
 /** Modules in omo-session that the installer copies beside every mod file importing them (mods cannot import across folders). */
-const SHARED = ["remote.js", "watch.js"];
+const SHARED_FIRST = ["remote.js", "watch.js"];
+const SHARED = ["claude.js", ...SHARED_FIRST];
 /** Files earlier versions installed and this one no longer ships; removed so Herdr stops loading them. */
 const RETIRED = [join("mods", "omo-browser"), join("mods", "omo-tabs", "globe.svg"), join("mods", "omo-files", "mentions.js"), "tools", join("mods", "omo-phone"), join("mods", "omo-chrome", "phone.svg"), join("mods", "omo-agents", "bots.js"), join("mods", "omo-dock"), join("mods", "omo-web"), join("mods", "omo-tabs", "web.svg"), join("mods", "omo-tabs", "layout.svg")];
 function userHome(env, platform) {
@@ -77,7 +78,7 @@ export function installAppMods(dataDir, options = {}) {
         written.push(path);
     }
     // The host hot-reloads immediately. Publish shared modules first, other helpers next, entry points last.
-    const priority = (file) => SHARED.includes(basename(file)) ? 0 : /\.(?:m?js)$/.test(file) && basename(file) !== "main.js" ? 1 : 2;
+    const priority = (file) => SHARED_FIRST.includes(basename(file)) ? 0 : /\.(?:m?js)$/.test(file) && basename(file) !== "main.js" ? 1 : 2;
     const ordered = [...wanted].sort(([a], [b]) => priority(a) - priority(b));
     for (const [path, content] of ordered) {
         const dest = join(target, path);

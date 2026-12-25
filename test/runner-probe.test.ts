@@ -63,6 +63,23 @@ posixTest("the probe script reports host facts on the platform it runs on", asyn
 	expect(facts.sessions).toEqual([]);
 }, 30_000);
 
+posixTest("the probe lists Claude Code sessions whose process still runs, with Claude's own title", async () => {
+	const home = temporary();
+	const write = (path: string, text: string, mode = 0o644) => { mkdirSync(dirname(join(home, path)), { recursive: true }); writeFileSync(join(home, path), text, { mode }); };
+	write(".local/bin/claude", "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.358 (Claude Code)' && exit\nread line\n", 0o755);
+	const open = spawn(join(home, ".local/bin/claude"), [], { stdio: ["pipe", "ignore", "ignore"] });
+	await once(open, "spawn");
+	const session = (pid: number, id: string) => write(`.claude/sessions/${pid}.json`, JSON.stringify({ pid, sessionId: id, cwd: "/src/my_app", name: "my-app-1", status: "idle", statusUpdatedAt: 7 }));
+	session(open.pid!, "s-open");
+	session(process.pid, "s-reused-pid");
+	write(".claude/projects/-src-my-app/s-open.jsonl", `${JSON.stringify({ type: "ai-title", aiTitle: "Fix the login" })}\n`);
+	try {
+		const { CLAUDE_CONFIG_DIR: _, ...env } = process.env;
+		const child = Bun.spawnSync([process.execPath, "-e", PROBE_SCRIPT], { env: { ...env, HOME: home } });
+		expect(parseProbe(child.stdout.toString()).claude).toEqual({ version: "2.1.358", sessions: [{ id: "s-open", cwd: "/src/my_app", title: "Fix the login", status: "idle", lastAt: 7, live: true }] });
+	} finally { open.kill(); }
+}, 30_000);
+
 posixTest("a runner's version is asked from the omo it launches", async () => {
 	const home = temporary();
 	const omo = join(home, "my tools", "omo");

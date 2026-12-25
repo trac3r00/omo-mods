@@ -109,7 +109,7 @@ test("a local checkout does not replace Herdr's generated types and editor setti
 	for (const name of ["gpui-kit.d.ts", "jsconfig.json"]) expect(readFileSync(join(target, panel, name), "utf8")).toBe("host");
 });
 
-test.each(["remote.js", "watch.js"])("every installed panel can resolve its own %s before its entry point reloads", (name) => {
+test.each(["remote.js", "watch.js", "claude.js"])("every installed panel can resolve its own %s before its entry point reloads", (name) => {
 	const { target } = fixture();
 	const written = installAppMods("/data", { target });
 	const shared = readFileSync(join(target, "mods", "omo-session", name), "utf8");
@@ -124,7 +124,8 @@ test.each(["remote.js", "watch.js"])("every installed panel can resolve its own 
 	expect(machinesStore).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
 	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes(`from "./${name}"`)).sort();
 	const expected = name === "remote.js"
-		? ["omo-agent-view/main.js", "omo-agents/main.js", "omo-bots/session.js", "omo-changes/main.js", "omo-files/main.js", "omo-git/repo.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-runners/main.js", "omo-session/main.js", "omo-sidebar-agents/main.js"]
+		? ["omo-agent-view/main.js", "omo-agents/claude.js", "omo-agents/main.js", "omo-bots/session.js", "omo-changes/main.js", "omo-files/main.js", "omo-git/repo.js", "omo-plugins/claude.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-runners/claude.js", "omo-runners/main.js", "omo-session/claude.js", "omo-session/main.js", "omo-sidebar-agents/main.js"]
+		: name === "claude.js" ? ["omo-agents/main.js", "omo-plugins/main.js", "omo-runners/main.js", "omo-session/main.js"]
 		: ["omo-agent-view/main.js", "omo-agents/main.js", "omo-bots/session.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-session/main.js", "omo-sidebar-agents/main.js"];
 	expect(users).toEqual(expected.map(path => join("mods", path)));
 	for (const file of users) {

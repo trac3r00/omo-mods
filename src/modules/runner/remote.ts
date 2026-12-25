@@ -66,6 +66,12 @@ export function expandSessionPath(path: string, session: RemoteSession): string 
 	return home && path.startsWith("~/") ? `${home}/${path.slice(2)}` : path;
 }
 
+/** Claude Code on a runner: its version (absent when not installed) and the sessions open there now. */
+export interface RemoteClaude {
+	version?: string;
+	sessions: { id: string; title: string; cwd: string; status?: string; lastAt: number; live: true }[];
+}
+
 export interface RunnerStatus {
 	runner: RunnerEntry;
 	up: boolean;
@@ -76,6 +82,8 @@ export interface RunnerStatus {
 	availMb?: number;
 	totalMb?: number;
 	omoVersion?: string;
+	/** Absent when the status was written by an omo-mods that did not look for Claude Code. */
+	claude?: RemoteClaude;
 	sessions: RemoteSession[];
 	checkedAt: number;
 	handoffs?: RemoteHandoff[];
@@ -125,9 +133,10 @@ const omoVersion = versionOf(process.env.OMO_MODS_RUNNER_OMO || home + "/.bun/bi
 const totalMb = mac ? Math.round(os.totalmem() / 1048576) : Math.round(memKb("MemTotal") / 1024);
 // macOS keeps almost no page free; kern.memorystatus_level is the percentage of memory it can still hand out.
 const availMb = mac ? Math.round((totalMb * Number(sh("sysctl -n kern.memorystatus_level"))) / 100) : Math.round(memKb("MemAvailable") / 1024);
+const everyProc = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim());
 const isSession = (args) => !/\s(--print|--mode\s+rpc)\b/.test(args) && (/senpi\/dist\/bundle\/cli\.js/.test(args)
   || /^\S*\/binary-runtime\/[^\/\s]+\/omo(?:\s|$)/.test(args) && !/^\S+\s+(?:.*\s)?-p(?:\s|$)|^\S+\s+(?:--internal-|(?:host|daemon|app-server)(?:\s|$)|\S+\.[cm]?[jt]s(?:\s|$)|\/.*\/bin\/omo-mods\.[jt]s(?:\s|$))/.test(args));
-const procs = sh(mac ? "ps -eo pid,etime,args" : "ps -eo pid,etimes,args").split("\n").slice(1).map((l) => l.trim()).filter((l) => isSession(l.replace(/^\d+\s+\S+\s+/, "")));
+const procs = everyProc.filter((l) => isSession(l.replace(/^\d+\s+\S+\s+/, "")));
 const cwds = {};
 if (mac && procs.length) {
   let owner = "";
@@ -213,7 +222,30 @@ try {
     } catch {}
   }
 } catch {}
-process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb, totalMb, omoVersion, sessions, handoffs }));
+const claudeRoot = process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
+const claudeBin = [home + "/.local/bin/claude", home + "/.bun/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude", "/usr/bin/claude"].find((f) => fs.existsSync(f));
+const claudeTitle = (cwd, id) => {
+  const file = path.join(claudeRoot, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), id + ".jsonl");
+  let fd; try { fd = fs.openSync(file, "r"); } catch { return ""; }
+  try {
+    const size = fs.fstatSync(fd).size, tail = Buffer.alloc(Math.min(size, 262144));
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+    const line = tail.toString("utf8").split("\n").filter((l) => l.startsWith('{"type":"ai-title"')).at(-1);
+    return line ? String(JSON.parse(line).aiTitle || "") : "";
+  } catch { return ""; } finally { fs.closeSync(fd); }
+};
+const claudeSessions = [];
+const unlessGone = (error) => { if (error.code !== "ENOENT") process.stderr.write("claude sessions: " + error.message + "\n"); };
+let claudeFiles = []; try { claudeFiles = fs.readdirSync(path.join(claudeRoot, "sessions")).filter((f) => /^\d+\.json$/.test(f)); } catch (error) { unlessGone(error); }
+for (const name of claudeFiles) {
+  if (!everyProc.some((l) => l.startsWith(name.slice(0, -5) + " ") && /(^|[\/\s])claude(\s|$)|\/claude-code\//.test(l))) continue;
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(claudeRoot, "sessions", name), "utf8"));
+    claudeSessions.push({ id: s.sessionId, cwd: s.cwd, title: (claudeTitle(s.cwd, s.sessionId) || s.name || "").slice(0, 120), status: s.status, lastAt: s.statusUpdatedAt || s.updatedAt || s.startedAt });
+  } catch (error) { unlessGone(error); }
+}
+const claude = { version: claudeBin && versionOf(claudeBin).trim().split(/\s/)[0] || undefined, sessions: claudeSessions };
+process.stdout.write(JSON.stringify({ hostname: os.hostname(), cores: os.cpus().length, load1, availMb, totalMb, omoVersion, claude, sessions, handoffs }));
 `;
 
 const inFlight = new WeakMap<Exec, Map<string, Promise<RunnerStatus>>>();
@@ -303,6 +335,7 @@ export function parseProbe(stdout: string): Omit<RunnerStatus, "runner" | "up" |
 		availMb: num(parsed.availMb),
 		totalMb: num(parsed.totalMb),
 		omoVersion: str(parsed.omoVersion),
+		...(typeof parsed.claude === "object" && parsed.claude !== null ? { claude: remoteClaude(parsed.claude as Record<string, unknown>) } : {}),
 		...(Array.isArray(parsed.handoffs) ? { handoffs: parsed.handoffs.flatMap((raw): RemoteHandoff[] => {
 			if (typeof raw !== "object" || raw === null) return [];
 			const handoff = raw as Record<string, unknown>;
@@ -329,6 +362,18 @@ export function parseProbe(stdout: string): Omit<RunnerStatus, "runner" | "up" |
 				...(str(s.logTail) ? { logTail: str(s.logTail)?.split("\n").slice(-40).join("\n").slice(-16000) } : {}),
 				...(num(s.lastHeartbeatAt) !== undefined ? { lastHeartbeatAt: num(s.lastHeartbeatAt) } : {}),
 			})),
+	};
+}
+
+function remoteClaude(raw: Record<string, unknown>): RemoteClaude {
+	const sessions = Array.isArray(raw.sessions) ? (raw.sessions as Record<string, unknown>[]) : [];
+	return {
+		...(str(raw.version) ? { version: str(raw.version) } : {}),
+		sessions: sessions.flatMap((s) => {
+			const id = str(s?.id), cwd = str(s?.cwd);
+			if (id === undefined || cwd === undefined) return [];
+			return [{ id, cwd, title: str(s.title) ?? "", ...(str(s.status) ? { status: str(s.status) } : {}), lastAt: num(s.lastAt) ?? 0, live: true as const }];
+		}),
 	};
 }
 

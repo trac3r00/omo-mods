@@ -12,6 +12,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } 
 import { appHome, home, machines, nextCommand, panes, readTextFile, settings, terminals, theme, window } from "herdr";
 import { remoteText, sendPanelRequest, liveSession, panelFocus, remoteNotice } from "./remote.js";
 import { keepWatching } from "./watch.js";
+import { aiIn, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -24,6 +25,7 @@ const ANSWER_MS = 20_000;
 // How long a change queued during a turn waits for its final answer before the panel stops watching.
 const QUEUED_MS = 60 * 60_000;
 const VIEWS = [["skills", "Skills"], ["mcp", "MCP"]];
+const CLAUDE_VIEWS = [...VIEWS, ["plugins", "Plugins"], ["agents", "Agents"]];
 // The Prompts view folded into Skills: a remembered or key-bound "prompts" lands there.
 const viewOf = (name) => (name === "prompts" ? "skills" : name);
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -165,6 +167,10 @@ const lists = (plugins, e) => (e.kind === "prompt"
 
 export default class OmoPlugins extends View {
   init(_props, cx) {
+    this.claude = new ClaudeFeed("plugins");
+    const claudeView = localStorage.getItem("claudeView");
+    this.claudeView = CLAUDE_VIEWS.some(([id]) => id === claudeView) ? claudeView : "skills";
+    cx.timer.every(1000, (cx) => { const focus = panelShown("plugins") && claudeFocus(); if (focus) this.claude.read(focus, cx); });
     this.view = viewOf(localStorage.getItem("view") ?? "skills");
     // "session": the focused OmO session (all machines while none is focused); "all": every machine.
     this.scope = localStorage.getItem("scope") === "session" ? "session" : "all";
@@ -256,6 +262,7 @@ export default class OmoPlugins extends View {
     const { all, own, monitorTab } = panelFocus();
     const owners = () => (monitorTab ? monitorOwners(monitorTab, all, (address) => this.read(`dashboard/agents/${safe(address)}.json`, null, cx)) : []);
     for (const list of [() => own, owners]) for (const address of list()) {
+      if (aiIn(address, all).ai === "claude") continue;
       const [on, id] = address.includes("/") ? address.split("/") : [null, address];
       const live = liveSession(address, all.find(p => p.terminal === address), rel => this.read(rel, on, cx));
       if (live?.report.ssh) return { address, on, ...live };
@@ -274,7 +281,7 @@ export default class OmoPlugins extends View {
   }
 
   preview(skill, on, cx) {
-    if (!skill.path) return "No SKILL.md path was published for this skill.";
+    if (!skill.path) return skill.claude ? "This skill comes with Claude Code or your claude.ai account, so there is no file here to show." : "No SKILL.md path was published for this skill.";
     const key = `${on ?? ""}|${skill.path}`;
     if (!this.previews.has(key)) {
       this.previews.set(key, null);
@@ -370,13 +377,21 @@ export default class OmoPlugins extends View {
   render(cx) {
     const t = theme();
     const mono = settings().font_family ?? "JetBrains Mono";
-    const found = this.pick(cx);
-    const inv = this.scope === "all" || !found ? this.inventory(cx) : null;
+    const focus = claudeFocus();
+    const omo = focus?.focused ? null : this.pick(cx);
+    const claude = focus && !omo ? this.claude.read(focus, cx) : null;
+    const notice = claude && claudeNotice(focus, claude.data, claude.error);
+    const loaded = claude && !notice ? claude.data.plugins : null;
+    const found = loaded ? { claude: true, address: focus.address, on: focus.on, plugins: { sessionId: claude.data.session.sessionId, prompts: [], mcp: loaded.mcp,
+      skills: loaded.skills.map((s) => ({ ...s, scope: s.source, claude: true })) } } : omo;
+    const view = claude ? this.claudeView : this.view;
+    const show = (id) => { claude ? this.claudeView = id : this.view = id; localStorage.setItem(claude ? "claudeView" : "view", id); };
+    const inv = !claude && (this.scope === "all" || !found) ? this.inventory(cx) : null;
     const adding = this.adding && this.addingFor === slotOf(found, "");
     const card = v_flex().id("omo-plugins").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14);
     const p = inv ? null : found?.plugins;
     const counts = inv ? inv.counts : { skills: p?.skills?.length ?? 0, mcp: p?.mcp?.length ?? 0, prompts: p?.prompts?.length ?? 0 };
-    const listed = { skills: counts.skills + counts.prompts, mcp: counts.mcp };
+    const listed = { skills: counts.skills + counts.prompts, mcp: counts.mcp, plugins: loaded?.plugins.length ?? 0, agents: loaded?.agents.length ?? 0 };
     const mcpLook = (m) => {
       const status = String(m.status ?? "").toLowerCase();
       if (status === "disabled" || m.enabled === false) return { text: "disabled", color: t.dim, busy: false, state: "disabled" };
@@ -408,13 +423,18 @@ export default class OmoPlugins extends View {
       }));
     const failedJump = failedMcpCount > 0
       ? div().id("plugins-failed-jump").flex_none().px(7).h(22).flex().items_center().rounded(5).bg(t.ansi1 + "22").text_size(11.5).font_medium().text_color(t.ansi1).cursor_pointer()
-        .on_click((_e, cx) => { this.view = "mcp"; this.mcpFilter = "issues"; localStorage.setItem("view", "mcp"); cx.notify(); })
+        .on_click((_e, cx) => { show("mcp"); this.mcpFilter = "issues"; cx.notify(); })
         .child(`${failedMcpCount} failed`)
       : null;
     const header = h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(15).font_semibold().child("Plugins"))
       .child(div().flex_1().min_w(0))
-      .child(scopes);
+      .child(claude ? div().flex_none().text_size(12).text_color(t.dim).child("Claude Code") : scopes);
+    if (notice) {
+      return card.child(header).child(v_flex().p(14).gap(8)
+        .child(div().text_size(13).text_color(t.accent).child(`${focus.address} · ${focus.status ?? "connected"}`))
+        .child(div().text_size(12.5).text_color(t.dim).child(notice)));
+    }
     if (!p && !inv) {
       const { address, report, job } = found;
       const todo = job?.todo;
@@ -442,18 +462,18 @@ export default class OmoPlugins extends View {
       .on_click((_e, cx) => { this.scope = "session"; localStorage.setItem("scope", "session"); cx.notify(); })
       .child("Manage →");
     const tabs = h_flex().h(40).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
-      .children(VIEWS.map(([id, label]) => h_flex().id(`view-${id}`).h(28).px(10).gap(6).items_center().rounded(7).cursor_pointer()
-        .bg(this.view === id ? t.raised : t.background).text_size(13).font_medium().text_color(this.view === id ? t.foreground : t.dim)
-        .when(this.view === id, (el) => el.border_1().border_color(t.border))
+      .children((claude ? CLAUDE_VIEWS : VIEWS).map(([id, label]) => h_flex().id(`view-${id}`).h(28).px(claude ? 7 : 10).gap(claude ? 4 : 6).items_center().rounded(7).cursor_pointer()
+        .bg(view === id ? t.raised : t.background).text_size(claude ? 12.5 : 13).font_medium().text_color(view === id ? t.foreground : t.dim)
+        .when(view === id, (el) => el.border_1().border_color(t.border))
         .hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); })
+        .on_click((_e, cx) => { show(id); cx.notify(); })
         .child(label)
         .child(div().px(5).h(16).flex().items_center().rounded(4).bg(t.background).text_size(11).text_color(id === "mcp" && failedMcpCount > 0 ? t.ansi1 : t.dim).child(String(listed[id])))))
       .child(div().flex_1())
-      .when(this.view === "skills" && Boolean(failedJump), (el) => el.child(failedJump))
+      .when(view === "skills" && Boolean(failedJump) && !claude, (el) => el.child(failedJump))
       .when(this.view === "skills" && !failedJump && Boolean(inv) && offlineHosts > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi3).child(`${offlineHosts} offline`)))
       .when(this.view === "mcp" && Boolean(inv) && Boolean(found?.plugins), (el) => el.child(manageSessionBtn))
-      .when(this.view === "mcp" && !inv, (el) => el.child(addToggle));
+      .when(view === "mcp" && !inv && !claude, (el) => el.child(addToggle));
     const q = this.query.trim().toLowerCase();
     const match = (...texts) => !q || texts.some((x) => (x ?? "").toLowerCase().includes(q));
     const button = (id, label, onClick, look) => div().id(id).h(26).px(9).flex().flex_none().items_center().rounded(6).text_size(12).font_medium().cursor_pointer()
@@ -532,7 +552,7 @@ export default class OmoPlugins extends View {
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
             .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().font_family(mono).truncate().child(label))
             .when(prompt, (el) => el.child(div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(t.ansi5 + "22").text_size(10.5).text_color(t.ansi5).child("prompt")))
-            .when(!open, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
+            .when(!open && !claude, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
           .when(Boolean(e.item.description) || Boolean(e.item.scope), (el) => el.child(h_flex().pl(18).gap(6).items_center()
             .when(Boolean(e.item.description), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))
             .when(Boolean(e.item.scope) && !open, (el) => el.child(div().flex_none().px(5).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.dim).child(e.item.scope))))));
@@ -541,7 +561,8 @@ export default class OmoPlugins extends View {
         .when(open, (el) => withOutcome(el
           .when(Boolean(e.item.path), (el) => el.child(div().px(10).pl(28).pb(4).font_family(mono).text_size(11).text_color(t.dim).truncate().child(shortPath(e.item.path))))
           .child(h_flex().px(10).pb(8).gap(6).items_center().flex_wrap()
-            .child(button(`skill-add-${i}`, "Add to prompt", (_e, cx) => this.ask(found, e.key, body, labels, cx), "primary"))
+            .child(claude ? button(`skill-command-${i}`, `Copy /${e.name}`, (_e, cx) => { cx.write_to_clipboard(`/${e.name}`); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Copied; paste it into Claude Code" }); cx.notify(); }, "primary")
+              : button(`skill-add-${i}`, "Add to prompt", (_e, cx) => this.ask(found, e.key, body, labels, cx), "primary"))
             .when(Boolean(e.item.path), (el) => el.child(button(`skill-copy-${i}`, "Copy path", (_e, cx) => { cx.write_to_clipboard(e.item.path); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Path copied" }); cx.notify(); })))
             .when(Boolean(e.item.scope), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.raised).text_size(11).text_color(t.dim).child(e.item.scope)))),
           e.key, (o) => o.px(10).pb(8))
@@ -605,23 +626,33 @@ export default class OmoPlugins extends View {
         .when(Boolean(m.target), (el) => el.child(div().pl(15).text_size(12).font_family(mono).text_color(t.muted).truncate().child(m.target)))
         .when(Boolean(sourceLabel), (el) => el.child(div().pl(15).text_size(11).text_color(t.dim).truncate().child(sourceLabel)))
         .when(isFailed && Boolean(m.error), (el) => el.child(div().pl(15).text_size(12).text_color(t.ansi1).child(String(m.error))))
-        .child(h_flex().pl(15).pt(2).gap(6).items_center().flex_wrap()
+        .when(!claude, (el) => el.child(h_flex().pl(15).pt(2).gap(6).items_center().flex_wrap()
           .when(!confirming, (el) => el
             .child(button(`mcp-reconnect-${i}`, isFailed ? "Retry connect" : "Reconnect", (_e, cx) => send("reconnect", { pending: `Reconnecting ${m.name}…`, ok: `${m.name} reconnected`, fail: `Could not reconnect ${m.name}` }, cx), isFailed ? "primary" : undefined))
             .when(m.removable !== false, (el) => el.child(button(`mcp-remove-${i}`, "Remove", (_e, cx) => { this.confirm = slotOf(found, key); cx.notify(); }))))
           .when(confirming, (el) => el
             .child(div().text_size(12).text_color(t.ansi1).child("Remove?"))
             .child(button(`mcp-remove-yes-${i}`, "Remove", (_e, cx) => { this.confirm = null; send("remove", { pending: `Removing ${m.name}…`, ok: `${m.name} removed`, fail: `Could not remove ${m.name}` }, cx); }, "danger"))
-            .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); }))))
+            .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); })))))
         .when(Boolean(outcome(key)), (el) => el.child(outcome(key).pl(15)));
     });
     const mcp = () => [...(mcpFilterBar ? [mcpFilterBar] : []), ...(adding ? [addForm] : []), ...mcpRows()];
 
-    const list = this.view === "mcp" ? mcp() : [...(skillFilterBar ? [skillFilterBar] : []), ...skills()];
-    const empty = this.view === "mcp" ? filteredMcp.length === 0 && !adding : entries.length === 0;
+    const infoRow = (id, name, chips, text, on = true) => v_flex().id(id).mt(6).p(10).gap(4).rounded(9).border_1().border_color(t.border).bg(t.surface)
+      .child(h_flex().gap(7).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(on ? t.foreground : t.muted).child(name))
+        .children(chips.map(([label, color]) => div().flex_none().px(6).h(17).flex().items_center().rounded(4).bg(color + "22").text_size(10.5).text_color(color).child(label))))
+      .when(Boolean(text), (el) => el.child(div().text_size(12).text_color(t.muted).child(text)));
+    const claudeRows = view === "plugins"
+      ? (loaded?.plugins ?? []).filter((x) => match(x.name, x.source, x.description)).map((x, i) => infoRow(`plugin-${i}`, x.name,
+        [...(x.version ? [[String(x.version).split("+")[0], t.dim]] : []), [x.enabled ? "on" : "off", x.enabled ? t.ansi2 : t.dim]], [x.description, x.source].filter(Boolean).join(" · "), x.enabled))
+      : view === "agents" ? (loaded?.agents ?? []).filter((x) => match(x.name, x.description)).map((x, i) => infoRow(`agent-type-${i}`, x.name, [], x.description)) : null;
+    const list = claudeRows ?? (view === "mcp" ? mcp() : [...(skillFilterBar ? [skillFilterBar] : []), ...skills()]);
+    const empty = claudeRows ? claudeRows.length === 0 : view === "mcp" ? filteredMcp.length === 0 && !adding : entries.length === 0;
     const emptyMessage = q
       ? `Nothing matches "${this.query.trim()}"`
-      : this.view === "mcp"
+      : claudeRows ? (view === "plugins" ? "No plugins installed" : "Claude lists its agent types after the first message")
+      : view === "mcp"
         ? (allMcp.length === 0 ? "No MCP servers configured yet" : "No MCP servers match this filter")
         : (allEntries.length === 0 ? "Nothing here in this session" : "No items match this filter");
     const body = v_flex().id("plugins-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()

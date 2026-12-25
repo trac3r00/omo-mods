@@ -12,6 +12,10 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **Herdr.app: the OmO tab is now HUD, and the right panel follows Claude Code too.** Focus a pane running `claude` and **HUD**,
+  **Agents**, **Runners** and **Plugins** show that session: model, context, tokens, price and tasks; subagents and background
+  commands; each runner's Claude version and open sessions; skills, MCP servers, plugins and agent types. OmO panes look and work as
+  before, and your tab choices are kept.
 - **Secrets stay out of the conversation.** The new `redaction` module hides API keys, tokens, private keys and passwords in tool
   output from the model and the session file (background command notices only from the model). It is on by default and
   covers every tool; OmO's own setting covers `bash` only and starts off. Scripts keep the real value, and a marker cannot be
