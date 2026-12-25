@@ -356,18 +356,20 @@ and output parser. Unknown or ambiguous suffixes fail before execution.
 The manifest cannot register executables. Keep invocation, cancellation,
 selection and reporting shared.
 
-**Checker.** Use [TLA-ts](https://github.com/aidenybai/tla-ts) `tla@0.0.22`
-on real Node 24+ (`node` shims that invoke Bun fail host recording). Set
+**Checker.** Use [TLA-ts](https://github.com/aidenybai/tla-ts) `tla@0.0.24`
+(0.0.23 stops with `toBase64 is not a function` on Node 24) on real Node 24+ (`node` shims that invoke Bun fail host recording). Set
 `OMO_TLA_BIN` to the absolute path of a trusted `tla` executable in the
 environment that starts OmO and local CI. For a separate user-local install
 on a machine without a checker, one option is:
 
 ```sh
-npm install --prefix "$HOME/.omo/tools/tla-cli" --ignore-scripts --no-audit --no-fund tla@0.0.22
+npm install --prefix "$HOME/.omo/tools/tla-cli" --ignore-scripts --no-audit --no-fund tla@0.0.24
 export OMO_TLA_BIN="$HOME/.omo/tools/tla-cli/node_modules/.bin/tla"
 ```
 
-Without that variable, the dedicated layout is `~/.omo/tools/tla-0.0.22/`
+Without that variable or a managed version, the legacy layout is used. It keeps
+0.0.22, which skips `async` exports; `bun run unified-TLA --update tla-ts`
+installs the current one. The legacy layout is `~/.omo/tools/tla-0.0.22/`
 containing `node` (real executable or link), `tla/dist/cli.js` and its
 dependencies via `NODE_PATH` at that root. No automatic install or download.
 Models are inputs to an external process, not sandboxed code. Review them,
@@ -425,9 +427,16 @@ unrelated-path skip. No model choice depends on `async` keywords.
   no reported skipped exports. This says nothing about unstated properties.
 * `violation`: inspect the trace, replay it against the actual implementation,
   then fix the responsible model or implementation and rerun both checks.
-* `inconclusive`: missing checker, invalid input, skipped exports, incomplete
-  output, cancellation or a limit (30 seconds and 256 KiB per stream per
+* `inconclusive`: missing checker, invalid input, skipped exports, a clean
+  search of a TLA-ts model that uses `await`, incomplete output, cancellation or a limit (30 seconds and 256 KiB per stream per
   model). The CLI and CI reject both violations and inconclusive checks.
+
+**Models that await.** Before 0.0.23 TLA-ts skipped exported `async` functions.
+Now it calls them, but [as one step](https://www.tla-ts.com/docs/separate-models.md):
+no other action runs at the `await`, so two saves that overwrite each other pass.
+unified-TLA reports such a clean search as `inconclusive` and still reports a
+counterexample as `violation`. Export one function per part between the awaits.
+It reads the model file only, so do the same for async code the model imports.
 
 **Scope.** [The first model](../formal/subscription.tla.ts) has two logins,
 each included, exhausted or unproven, a ready/unready API and a subscription
