@@ -26,6 +26,9 @@ in the project's normal test location, a mutations file for the gate, and a
 report. Production code changes only when the user authorized fixes; otherwise
 a refuted invariant is a finding with its repro.
 
+A bug in a dependency has no fix commit here to replay: follow
+[references/upstream.md](references/upstream.md) instead.
+
 ## Safety: never touch the user's git state
 
 - Run only read-only git: `git log`, `git show`, `git diff`, `git blame`.
