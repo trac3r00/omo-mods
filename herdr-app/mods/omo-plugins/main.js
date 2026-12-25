@@ -12,7 +12,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } 
 import { appHome, home, machines, nextCommand, panes, readTextFile, settings, terminals, theme, window } from "herdr";
 import { remoteText, sendPanelRequest, liveSession, panelFocus, remoteNotice } from "./remote.js";
 import { keepWatching } from "./watch.js";
-import { aiIn, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
+import { aiIn, ClaudeControls, ClaudeFeed, claudeFocus, claudeNotice, panelShown, runClaudeProbe } from "./claude.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -24,6 +24,7 @@ const STALE_MS = 24 * 3600_000;
 const ANSWER_MS = 20_000;
 // How long a change queued during a turn waits for its final answer before the panel stops watching.
 const QUEUED_MS = 60 * 60_000;
+const INVENTORY_MS = 30_000;
 const VIEWS = [["skills", "Skills"], ["mcp", "MCP"]];
 const CLAUDE_VIEWS = [...VIEWS, ["plugins", "Plugins"], ["agents", "Agents"]];
 // The Prompts view folded into Skills: a remembered or key-bound "prompts" lands there.
@@ -168,6 +169,9 @@ const lists = (plugins, e) => (e.kind === "prompt"
 export default class OmoPlugins extends View {
   init(_props, cx) {
     this.claude = new ClaudeFeed("plugins");
+    this.controls = new ClaudeControls();
+    this.claudeHosts = new Map();
+    this.claudeScope = localStorage.getItem("claudeScope") === "all" ? "all" : "session";
     const claudeView = localStorage.getItem("claudeView");
     this.claudeView = CLAUDE_VIEWS.some(([id]) => id === claudeView) ? claudeView : "skills";
     cx.timer.every(1000, (cx) => { const focus = panelShown("plugins") && claudeFocus(); if (focus) this.claude.read(focus, cx); });
@@ -275,6 +279,57 @@ export default class OmoPlugins extends View {
     return null;
   }
 
+  claudeInventory(cx) {
+    const hosts = hostList();
+    for (const { name: on, layout } of hosts) {
+      const h = this.claudeHosts.get(on) ?? { at: 0, reading: 0 };
+      this.claudeHosts.set(on, h);
+      if (layout !== "ready" || Date.now() - h.at < INVENTORY_MS || Date.now() - h.reading < LOAD_MS * 2) continue;
+      h.reading = Date.now();
+      cx.spawn(async (cx) => {
+        try {
+          const next = await runClaudeProbe(on, { pids: [], view: "inventory", previous: h.stamp });
+          if (next.plugins) { h.data = next; h.stamp = next.stamp; }
+          h.error = null;
+        } catch (e) { h.error = e?.message ?? String(e); }
+        h.at = Date.now();
+        h.reading = 0;
+        cx.notify();
+      });
+    }
+    const sessions = hosts.map(({ name: on }) => ({ address: `claude@${on ?? "local"}`, on, id: "claude" }));
+    const inv = inventoryOf(hosts, sessions, (on) => {
+      const p = this.claudeHosts.get(on)?.data?.plugins;
+      return p && { updatedAt: Date.now(), skills: p.skills.map((s) => ({ ...s, claude: true })), prompts: [], mcp: p.mcp };
+    }, Date.now());
+    for (const h of inv.hosts) {
+      const { data, error } = this.claudeHosts.get(h.on) ?? {};
+      if (h.layout === "ready") h.notice = data ? data.installed ? null : "Claude Code has not been used here." : error ? `Could not read Claude Code here: ${error}` : "Reading Claude Code…";
+    }
+    return inv;
+  }
+
+  async claudeAction(found, body, cx) {
+    const { controls } = this, focus = found.claude;
+    if (body.action === "skill") { controls.insert(focus, `/${body.name} `, cx); return "In Claude's prompt, not sent (also on the clipboard)"; }
+    if (body.action === "plugin") {
+      await controls.cli(focus, found.cwd, ["plugin", body.on ? "enable" : "disable", body.id]);
+      return "Saved. Run /reload-plugins in Claude or start it again to use the change.";
+    }
+    if (body.op === "add") {
+      const { url, ...rest } = body.config;
+      await controls.cli(focus, found.cwd, ["mcp", "add-json", "-s", "user", body.name, JSON.stringify(url ? { type: "http", url, ...rest } : { type: "stdio", ...rest })]);
+      return `${body.name} added. It connects when Claude next starts.`;
+    }
+    if (body.op === "remove") {
+      await controls.cli(focus, found.cwd, ["mcp", "remove", "-s", { User: "user", Project: "project", "This folder": "local" }[body.source], body.name]);
+      return `${body.name} removed. This session keeps it until Claude starts again.`;
+    }
+    const said = await controls.command(focus, "/mcp", `${body.op} ${body.name}`, cx);
+    if (!/^(Reconnected|Turned)/.test(said)) throw new Error(said);
+    return said;
+  }
+
   inventory(cx) {
     const read = (on, id) => this.read(`dashboard/plugins/${safe(id)}.json`, on, cx);
     return inventoryOf(hostList(), omoSessions(typeof terminals === "function" ? terminals() ?? [] : [], panes() ?? []), read, Date.now());
@@ -297,6 +352,10 @@ export default class OmoPlugins extends View {
   // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
   // Only the session that is still focused (the same terminal and the same OmO session) is asked.
   ask(found, key, body, labels, cx, done) {
+    if (found?.claude) {
+      this.controls.act(found.claude, slotOf(found, key), labels, cx, () => this.claudeAction(found, body, cx), done);
+      return;
+    }
     const now = this.pick(cx);
     if (!found?.plugins?.sessionId || now?.address !== found.address || now?.plugins?.sessionId !== found.plugins.sessionId) return;
     key = slotOf(found, key);
@@ -340,7 +399,7 @@ export default class OmoPlugins extends View {
   }
 
   submitAdd(cx) {
-    const found = this.pick(cx);
+    const found = this.claudeFound ?? this.pick(cx);
     if (!found?.plugins) return;
     // A form opened for another session is closed, never sent to the one focused now.
     if (!this.adding || this.addingFor !== slotOf(found, "")) { this.adding = false; cx.notify(); return; }
@@ -382,11 +441,13 @@ export default class OmoPlugins extends View {
     const claude = focus && !omo ? this.claude.read(focus, cx) : null;
     const notice = claude && claudeNotice(focus, claude.data, claude.error);
     const loaded = claude && !notice ? claude.data.plugins : null;
-    const found = loaded ? { claude: true, address: focus.address, on: focus.on, plugins: { sessionId: claude.data.session.sessionId, prompts: [], mcp: loaded.mcp,
+    const found = loaded ? { claude: focus, cwd: claude.data.session.cwd, address: focus.address, on: focus.on, plugins: { sessionId: claude.data.session.sessionId, prompts: [], mcp: loaded.mcp,
       skills: loaded.skills.map((s) => ({ ...s, scope: s.source, claude: true })) } } : omo;
-    const view = claude ? this.claudeView : this.view;
+    const view = claude && (this.claudeScope !== "all" || this.claudeView === "skills" || this.claudeView === "mcp") ? this.claudeView : claude ? "skills" : this.view;
+    const setScope = (id) => { claude ? this.claudeScope = id : this.scope = id; localStorage.setItem(claude ? "claudeScope" : "scope", id); };
     const show = (id) => { claude ? this.claudeView = id : this.view = id; localStorage.setItem(claude ? "claudeView" : "view", id); };
-    const inv = !claude && (this.scope === "all" || !found) ? this.inventory(cx) : null;
+    this.claudeFound = loaded ? found : null;
+    const inv = claude ? this.claudeScope === "all" ? this.claudeInventory(cx) : null : this.scope === "all" || !found ? this.inventory(cx) : null;
     const adding = this.adding && this.addingFor === slotOf(found, "");
     const card = v_flex().id("omo-plugins").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14);
     const p = inv ? null : found?.plugins;
@@ -418,7 +479,7 @@ export default class OmoPlugins extends View {
           .bg(chosen ? t.raised : t.background).text_color(chosen ? t.foreground : t.dim)
           .when(off, (el) => el.tooltip("Focus a pane running OmO to see its session"))
           .when(!off, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
-            .on_click((_e, cx) => { this.scope = id; localStorage.setItem("scope", id); cx.notify(); }))
+            .on_click((_e, cx) => { setScope(id); cx.notify(); }))
           .child(label);
       }));
     const failedJump = failedMcpCount > 0
@@ -429,8 +490,9 @@ export default class OmoPlugins extends View {
     const header = h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(15).font_semibold().child("Plugins"))
       .child(div().flex_1().min_w(0))
-      .child(claude ? div().flex_none().text_size(12).text_color(t.dim).child("Claude Code") : scopes);
-    if (notice) {
+      .when(claude, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child("Claude Code")))
+      .child(scopes);
+    if (notice && !inv) {
       return card.child(header).child(v_flex().p(14).gap(8)
         .child(div().text_size(13).text_color(t.accent).child(`${focus.address} · ${focus.status ?? "connected"}`))
         .child(div().text_size(12.5).text_color(t.dim).child(notice)));
@@ -459,10 +521,10 @@ export default class OmoPlugins extends View {
     const manageSessionBtn = div().id("mcp-manage-session").h(26).px(8).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(11.5).font_medium()
       .bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Switch to Session view to add, reconnect, or remove MCP servers")
-      .on_click((_e, cx) => { this.scope = "session"; localStorage.setItem("scope", "session"); cx.notify(); })
+      .on_click((_e, cx) => { setScope("session"); cx.notify(); })
       .child("Manage →");
     const tabs = h_flex().h(40).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
-      .children((claude ? CLAUDE_VIEWS : VIEWS).map(([id, label]) => h_flex().id(`view-${id}`).h(28).px(claude ? 7 : 10).gap(claude ? 4 : 6).items_center().rounded(7).cursor_pointer()
+      .children((claude && !inv ? CLAUDE_VIEWS : VIEWS).map(([id, label]) => h_flex().id(`view-${id}`).h(28).px(claude ? 7 : 10).gap(claude ? 4 : 6).items_center().rounded(7).cursor_pointer()
         .bg(view === id ? t.raised : t.background).text_size(claude ? 12.5 : 13).font_medium().text_color(view === id ? t.foreground : t.dim)
         .when(view === id, (el) => el.border_1().border_color(t.border))
         .hover((s) => s.text_color(t.foreground))
@@ -473,7 +535,7 @@ export default class OmoPlugins extends View {
       .when(view === "skills" && Boolean(failedJump) && !claude, (el) => el.child(failedJump))
       .when(this.view === "skills" && !failedJump && Boolean(inv) && offlineHosts > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi3).child(`${offlineHosts} offline`)))
       .when(this.view === "mcp" && Boolean(inv) && Boolean(found?.plugins), (el) => el.child(manageSessionBtn))
-      .when(view === "mcp" && !inv && !claude, (el) => el.child(addToggle));
+      .when(view === "mcp" && !inv, (el) => el.child(addToggle));
     const q = this.query.trim().toLowerCase();
     const match = (...texts) => !q || texts.some((x) => (x ?? "").toLowerCase().includes(q));
     const button = (id, label, onClick, look) => div().id(id).h(26).px(9).flex().flex_none().items_center().rounded(6).text_size(12).font_medium().cursor_pointer()
@@ -495,7 +557,7 @@ export default class OmoPlugins extends View {
       .when(count !== undefined, (el) => el.child(div().text_size(10.5).text_color(active ? (color ?? t.muted) : t.dim).child(String(count))));
     // The answer to the last request made from a place, if any: a spinner while the session works, then ✓ or ✗ with why.
     const outcome = (key) => {
-      const o = this.outcomes.get(slotOf(found, key));
+      const o = found?.claude ? this.controls.note(found.claude, slotOf(found, key)) ?? this.outcomes.get(slotOf(found, key)) : this.outcomes.get(slotOf(found, key));
       if (!o) return null;
       const color = o.state === "bad" ? t.ansi1 : o.state === "ok" ? t.ansi2 : o.state === "queued" ? t.accent : t.dim;
       return h_flex().gap(6).items_start().text_size(12).text_color(color)
@@ -552,7 +614,7 @@ export default class OmoPlugins extends View {
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim))
             .child(div().flex_1().min_w(0).text_size(13.5).font_semibold().font_family(mono).truncate().child(label))
             .when(prompt, (el) => el.child(div().flex_none().px(5).h(17).flex().items_center().rounded(4).bg(t.ansi5 + "22").text_size(10.5).text_color(t.ansi5).child("prompt")))
-            .when(!open && !claude, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
+            .when(!open, (el) => el.child(miniBtn(`skill-use-${i}`, "Use", (_e, cx) => this.ask(found, e.key, body, labels, cx)).tooltip(prompt ? `Paste /${e.name} into OmO's prompt (not sent)` : `Add ${e.name} to OmO's prompt (not sent)`))))
           .when(Boolean(e.item.description) || Boolean(e.item.scope), (el) => el.child(h_flex().pl(18).gap(6).items_center()
             .when(Boolean(e.item.description), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).when(!open, (el) => el.truncate()).child(e.item.description)))
             .when(Boolean(e.item.scope) && !open, (el) => el.child(div().flex_none().px(5).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.dim).child(e.item.scope))))));
@@ -561,8 +623,7 @@ export default class OmoPlugins extends View {
         .when(open, (el) => withOutcome(el
           .when(Boolean(e.item.path), (el) => el.child(div().px(10).pl(28).pb(4).font_family(mono).text_size(11).text_color(t.dim).truncate().child(shortPath(e.item.path))))
           .child(h_flex().px(10).pb(8).gap(6).items_center().flex_wrap()
-            .child(claude ? button(`skill-command-${i}`, `Copy /${e.name}`, (_e, cx) => { cx.write_to_clipboard(`/${e.name}`); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Copied; paste it into Claude Code" }); cx.notify(); }, "primary")
-              : button(`skill-add-${i}`, "Add to prompt", (_e, cx) => this.ask(found, e.key, body, labels, cx), "primary"))
+            .child(button(`skill-add-${i}`, "Add to prompt", (_e, cx) => this.ask(found, e.key, body, labels, cx), "primary"))
             .when(Boolean(e.item.path), (el) => el.child(button(`skill-copy-${i}`, "Copy path", (_e, cx) => { cx.write_to_clipboard(e.item.path); this.outcomes.set(slotOf(found, e.key), { state: "ok", text: "Path copied" }); cx.notify(); })))
             .when(Boolean(e.item.scope), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.raised).text_size(11).text_color(t.dim).child(e.item.scope)))),
           e.key, (o) => o.px(10).pb(8))
@@ -613,7 +674,8 @@ export default class OmoPlugins extends View {
       const key = `mcp:${m.name}`;
       const confirming = this.confirm === slotOf(found, key);
       const isFailed = look.state === "failed";
-      const send = (op, labels, cx) => this.ask(found, key, { action: "mcp", op, name: m.name }, labels, cx);
+      const send = (op, labels, cx) => this.ask(found, key, { action: "mcp", op, name: m.name, source: m.source }, labels, cx);
+      const off = look.state === "disabled";
       const sourceLabel = m.source === "engine" ? "OmO engine" : m.source ? shortPath(m.source) : "";
       return v_flex().id(`mcp-${i}`).mt(6).p(10).gap(6).rounded(9).border_1()
         .border_color(confirming || isFailed ? t.ansi1 + "66" : t.border)
@@ -626,26 +688,30 @@ export default class OmoPlugins extends View {
         .when(Boolean(m.target), (el) => el.child(div().pl(15).text_size(12).font_family(mono).text_color(t.muted).truncate().child(m.target)))
         .when(Boolean(sourceLabel), (el) => el.child(div().pl(15).text_size(11).text_color(t.dim).truncate().child(sourceLabel)))
         .when(isFailed && Boolean(m.error), (el) => el.child(div().pl(15).text_size(12).text_color(t.ansi1).child(String(m.error))))
-        .when(!claude, (el) => el.child(h_flex().pl(15).pt(2).gap(6).items_center().flex_wrap()
+        .child(h_flex().pl(15).pt(2).gap(6).items_center().flex_wrap()
+          .when(!confirming && claude, (el) => el.child(button(`mcp-switch-${i}`, off ? "Turn on" : "Turn off", (_e, cx) => send(off ? "enable" : "disable", { pending: "Asking Claude Code…", ok: "", fail: "Could not change it" }, cx))))
           .when(!confirming, (el) => el
             .child(button(`mcp-reconnect-${i}`, isFailed ? "Retry connect" : "Reconnect", (_e, cx) => send("reconnect", { pending: `Reconnecting ${m.name}…`, ok: `${m.name} reconnected`, fail: `Could not reconnect ${m.name}` }, cx), isFailed ? "primary" : undefined))
             .when(m.removable !== false, (el) => el.child(button(`mcp-remove-${i}`, "Remove", (_e, cx) => { this.confirm = slotOf(found, key); cx.notify(); }))))
           .when(confirming, (el) => el
             .child(div().text_size(12).text_color(t.ansi1).child("Remove?"))
             .child(button(`mcp-remove-yes-${i}`, "Remove", (_e, cx) => { this.confirm = null; send("remove", { pending: `Removing ${m.name}…`, ok: `${m.name} removed`, fail: `Could not remove ${m.name}` }, cx); }, "danger"))
-            .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); })))))
+            .child(button(`mcp-remove-no-${i}`, "Keep", (_e, cx) => { this.confirm = null; cx.notify(); }))))
         .when(Boolean(outcome(key)), (el) => el.child(outcome(key).pl(15)));
     });
     const mcp = () => [...(mcpFilterBar ? [mcpFilterBar] : []), ...(adding ? [addForm] : []), ...mcpRows()];
 
-    const infoRow = (id, name, chips, text, on = true) => v_flex().id(id).mt(6).p(10).gap(4).rounded(9).border_1().border_color(t.border).bg(t.surface)
+    const infoRow = (id, name, chips, text, on = true, action = null) => v_flex().id(id).mt(6).p(10).gap(4).rounded(9).border_1().border_color(t.border).bg(t.surface)
       .child(h_flex().gap(7).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(on ? t.foreground : t.muted).child(name))
         .children(chips.map(([label, color]) => div().flex_none().px(6).h(17).flex().items_center().rounded(4).bg(color + "22").text_size(10.5).text_color(color).child(label))))
-      .when(Boolean(text), (el) => el.child(div().text_size(12).text_color(t.muted).child(text)));
+      .when(Boolean(text), (el) => el.child(div().text_size(12).text_color(t.muted).child(text)))
+      .when(Boolean(action), (el) => el.child(h_flex().pt(2).child(action)))
+      .when(Boolean(outcome(id)), (el) => el.child(outcome(id)));
     const claudeRows = view === "plugins"
-      ? (loaded?.plugins ?? []).filter((x) => match(x.name, x.source, x.description)).map((x, i) => infoRow(`plugin-${i}`, x.name,
-        [...(x.version ? [[String(x.version).split("+")[0], t.dim]] : []), [x.enabled ? "on" : "off", x.enabled ? t.ansi2 : t.dim]], [x.description, x.source].filter(Boolean).join(" · "), x.enabled))
+      ? (loaded?.plugins ?? []).filter((x) => match(x.name, x.source, x.description)).map((x) => infoRow(`plugin:${x.id}`, x.name,
+        [...(x.version ? [[String(x.version).split("+")[0], t.dim]] : []), [x.enabled ? "on" : "off", x.enabled ? t.ansi2 : t.dim]], [x.description, x.source].filter(Boolean).join(" · "), x.enabled,
+        button(`plugin-switch-${x.id}`, x.enabled ? "Turn off" : "Turn on", (_e, cx) => this.ask(found, `plugin:${x.id}`, { action: "plugin", id: x.id, on: !x.enabled }, { pending: "Saving…", ok: "", fail: "Could not change it" }, cx))))
       : view === "agents" ? (loaded?.agents ?? []).filter((x) => match(x.name, x.description)).map((x, i) => infoRow(`agent-type-${i}`, x.name, [], x.description)) : null;
     const list = claudeRows ?? (view === "mcp" ? mcp() : [...(skillFilterBar ? [skillFilterBar] : []), ...skills()]);
     const empty = claudeRows ? claudeRows.length === 0 : view === "mcp" ? filteredMcp.length === 0 && !adding : entries.length === 0;

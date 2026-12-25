@@ -12,6 +12,9 @@ private npm registry; the public npm package stopped at 0.3.0.
 
 ### Added
 
+- **Herdr.app: the Claude Code panels do what the OmO ones do.** Change model and effort; spawn, message, stop and watch agents;
+  start claude-mods teams, orchestrations and runner jobs; schedule a stop or pause; use skills, manage MCP servers and plugins; open
+  Claude on a runner; resume a session that ended. The effort shown is the one in use, also before the first reply.
 - **Herdr.app: the OmO tab is now HUD, and the right panel follows Claude Code too.** Focus a pane running `claude` and **HUD**,
   **Agents**, **Runners** and **Plugins** show that session: model, context, tokens, price and tasks; subagents and background
   commands; each runner's Claude version and open sessions; skills, MCP servers, plugins and agent types. OmO panes look and work as

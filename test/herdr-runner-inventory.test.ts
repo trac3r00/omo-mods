@@ -204,8 +204,9 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 	let onSearchChange: ((e: unknown, cx: unknown) => void) | null = null;
 	const store = new Map<string, string>();
 	const pane = { pane: "p", terminal: "t", tab: "tab", program: { key: "omo" } };
+	const ran: unknown[][] = [];
 	const Runners = runInNewContext(`${panelSource("omo-runners/main.js")}\nRunners`, {
-		focused: () => ({ tab: "tab", pane: "p", terminal: "t" }), panes: () => [pane], terminals: () => [],
+		run: (...args: unknown[]) => { ran.push(args); }, focused: () => ({ tab: "tab", pane: "p", terminal: "t" }), panes: () => [pane], terminals: () => [],
 		View: class {}, div: builder, svg: builder, v_flex: builder, h_flex: builder,
 		Input: { new: builder },
 		InputState: { new: () => ({ on(_ev: string, fn: (e: unknown, cx: unknown) => void) { onSearchChange = fn; }, value: () => searchVal, set_value(v: string) { searchVal = v; } }) },
@@ -243,6 +244,8 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 	const claude = draw();
 	for (const text of ["claude 2.1.358", "site", "Fix the login"]) expect(claude).toContain(text);
 	expect(claude).not.toContain("repo-0");
+	clicks.get("claude-open-c1")!(null, cx);
+	expect(ran).toEqual([["tab.new", { name: "Fix the login", argv: ["ssh", "-t", "omo-runner-01", expect.stringContaining("cd '/src/site' && exec claude --resume 'c1' --fork-session")] }]]);
 	clicks.get("toggle-all")!(null, cx);
 	pane.program.key = "omo";
 	expect(draw()).toContain("omo 5.1.164");

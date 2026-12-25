@@ -10,6 +10,7 @@ import { v_flex, h_flex, InputState, Input, TextView, Scrollbar, v_virtual_list,
 import { appHome, exec, focused, home, notify, panes, props, readTextFile, settings, theme, window as appWindow } from "herdr";
 import { remoteText, sendPanelRequest } from "./remote.js";
 import { keepWatching } from "./watch.js";
+import { ClaudeControls, ClaudeFeed, claudeFocus } from "./claude.js";
 
 // Polling stops while macOS hides the window (another Space, minimized, covered); the next tick after it shows again catches up.
 const windowHidden = () => appWindow()?.visible === false;
@@ -203,6 +204,9 @@ export default class OmoAgentView extends View {
     const p = props() ?? {};
     this.taskId = p.taskId ? String(p.taskId) : "";
     this.owner = p.owner ? String(p.owner) : null;
+    this.claude = p.claude ? String(p.claude) : null;
+    this.claudeFeed = new ClaudeFeed("feed", this.taskId);
+    this.controls = new ClaudeControls();
     this.on = p.machine ? String(p.machine) : null;
     this.dir = null;
     this.feed = null;
@@ -232,8 +236,10 @@ export default class OmoAgentView extends View {
     this.scroll = VirtualListScrollHandle.new();
     this.input = InputState.new({ placeholder: "Message this agent…" });
     this.input.on("submit", (_e, cx) => this.send(cx));
+    if (this.claude) this.owner = this.claude;
     cx.spawn(async (cx) => {
       this.dir = await dataDir(cx);
+      if (this.claude) { this.reload(cx); return; }
       await this.findOwner();
       cx.notify();
       this.reload(cx);
@@ -249,6 +255,7 @@ export default class OmoAgentView extends View {
     // Another machine's folder cannot be watched: it is read every 1.5 s while the agent runs, every 4.5 s after.
     cx.timer.every(POLL_MS, (cx) => {
       if (windowHidden()) return;
+      if (this.claude) { this.reload(cx); return; }
       this.ticks++;
       if (this.dir && (this.live() || (this.on && this.ticks % 3 === 0) || (!this.feed && this.ticks % 4 === 0))) this.reload(cx);
     });
@@ -282,6 +289,13 @@ export default class OmoAgentView extends View {
 
   reload(cx) {
     if (this.loading || !this.dir || !this.taskId) return;
+    if (this.claude) {
+      const focus = claudeFocus(this.claude);
+      if (!focus) return;
+      const { data } = this.claudeFeed.read(focus, cx);
+      if (data?.feed && data.feed !== this.feed) { this.adopt(data.feed); cx.notify(); }
+      return;
+    }
     this.loading = true;
     cx.spawn(async (cx) => {
       let changed = false;
@@ -306,6 +320,11 @@ export default class OmoAgentView extends View {
     });
   }
 
+  adopt(feed) {
+    this.noteState(this.feed?.state, feed.state);
+    this.feed = feed;
+  }
+
   // Finished or failed while this tab is not the one on screen (or the window is in the background): a toast that goes here.
   noteState(prev, next) {
     if (!prev || prev === next || (next !== "done" && next !== "failed")) return;
@@ -323,7 +342,18 @@ export default class OmoAgentView extends View {
     });
   }
 
+  askClaude(body, labels, cx, done) {
+    const focus = claudeFocus(this.claude), name = this.feed?.name ? `${this.taskId} ("${this.feed.name}")` : this.taskId;
+    if (!focus) { this.outcome = { state: "bad", text: "That Claude Code session is not running any more" }; cx.notify(); return; }
+    this.outcome = { state: "pending", text: labels.pending };
+    this.controls.act(focus, "agent", labels, cx, async () => {
+      await this.controls.say(focus, body.op === "message" ? `Pass this message to the background agent ${name} with SendMessage, word for word: ${body.text}` : `Stop the background agent ${name} now with TaskStop.`);
+      return body.op === "message" ? "Claude is passing it on" : "Asked Claude to stop it";
+    }, done);
+  }
+
   ask(body, labels, cx, done) {
+    if (this.claude) return this.askClaude(body, labels, cx, done);
     if (!this.owner) { this.outcome = { state: "bad", text: "No OmO session owns this task (no roster lists it)" }; cx.notify(); return; }
     this.outcome = { state: "pending", text: labels.pending };
     cx.spawn(async (cx) => {
@@ -498,6 +528,8 @@ export default class OmoAgentView extends View {
 
   render(cx) {
     const t = theme();
+    const claude = this.claude && this.claudeFeed.data?.feed;
+    if (claude && claude !== this.feed) this.adopt(claude);
     const now = Date.now();
     const mono = settings().font_family ?? "JetBrains Mono";
     const lh = this.lh || 20, lhm = this.lhm || 19;
@@ -641,7 +673,7 @@ export default class OmoAgentView extends View {
           .child(TextView.markdown(`inspect-${r.key}`, body || "_(empty)_").selectable(true)));
     })() : null;
 
-    const o = this.outcome;
+    const o = (this.claude && this.controls.note(claudeFocus(this.claude), "agent")) || this.outcome;
     const outcomeColor = o?.state === "bad" ? t.ansi1 : o?.state === "ok" ? t.ansi2 : t.dim;
     const composer = v_flex().flex_none().px(16).py(10).gap(8).border_t(1).border_color(t.border).bg(t.surface)
       .child(h_flex().gap(8).items_center()

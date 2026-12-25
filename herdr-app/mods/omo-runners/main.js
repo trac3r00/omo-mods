@@ -6,7 +6,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { appHome, exec, home, layout, machines, readTextFile, settings, theme, window } from "herdr";
+import { appHome, exec, home, layout, machines, readTextFile, run, settings, theme, window } from "herdr";
 import { remoteText } from "./remote.js";
 import { claudeFocus } from "./claude.js";
 
@@ -122,6 +122,9 @@ function ago(ms) {
 
 const omoVersion = (text) => /omo\s+(\S+)/.exec(String(text ?? ""))?.[1] ?? text ?? null;
 const repo = (cwd) => String(cwd ?? "").split("/").filter(Boolean).pop() ?? cwd;
+
+const quoted = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
+const claudeCommand = (s) => `PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; ${s ? `cd ${quoted(s.cwd)} && exec claude --resume ${quoted(s.id)} --fork-session` : "exec claude"}`;
 
 export default class Runners extends View {
   init(_props, cx) {
@@ -338,7 +341,8 @@ export default class Runners extends View {
       .when(frac !== null, (el) => el.child(meter(frac, level(frac))))
       .child(div().text_size(11.5).text_color(t.muted).child(text));
 
-    const sessionRow = (s) => v_flex().pl(8).py(5).gap(2)
+    const openClaude = (r, s) => run("tab.new", { name: s ? s.title || repo(s.cwd) : `Claude · ${r.name}`, argv: ["ssh", "-t", sshTarget(r), claudeCommand(s)] });
+    const sessionRow = (s, r) => v_flex().pl(8).py(5).gap(2)
       .child(h_flex().gap(6).items_center()
         .child(s.error ? div().w(12).flex_none().text_size(12).text_color(t.ansi1).child("✗")
           : s.live && s.status !== "idle" ? svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900)
@@ -347,7 +351,8 @@ export default class Runners extends View {
         .when(Boolean(s.workflow), (el) => el.child(chip(s.workflow, t.accent)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(s.title ?? ""))
         .when(s.todo?.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(`${s.todo.done}/${s.todo.total}`)))
-        .when(typeof s.lastAt === "number", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(now - s.lastAt)))))
+        .when(typeof s.lastAt === "number", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(now - s.lastAt))))
+        .when(claude && Boolean(r), (el) => el.child(miniBtn(`claude-open-${s.id}`, "Open a copy", () => openClaude(r, s)).tooltip("Continues this conversation in a new tab as its own session; the one running there stays as it is"))))
       .when(Boolean(s.error), (el) => el.child(div().pl(18).truncate().text_size(11.5).text_color(t.ansi1).child(s.error)))
       .when(!s.error && Boolean(s.last), (el) => el.child(div().pl(18).truncate().text_size(11.5).text_color(t.dim).child(s.last)));
 
@@ -410,7 +415,8 @@ export default class Runners extends View {
           .when(!s?.up, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child("Sessions appear once this host responds.")))
           .when(Boolean(s?.up), (el) => el
             .when(sessions.length === 0, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child(unknown ? "Refresh to look for Claude Code here. A connected machine needs the current omo-mods for that." : `No ${claude ? "open Claude Code" : "OmO"} sessions on this host`)))
-            .children(shownSessions.map(sessionRow))
+            .children(shownSessions.map((s) => sessionRow(s, routes.some((rt) => rt.on === null) ? r : null)))
+            .when(claude && Boolean(ver) && routes.some((rt) => rt.on === null), (el) => el.child(h_flex().pl(8).pt(4).child(miniBtn(`claude-new-${key}`, "New Claude here", () => openClaude(r, null)))))
             .when(sessions.length > SESSIONS_SHOWN, (el) => el.child(h_flex().pl(8).pt(3)
               .child(miniBtn(`more-${key}`, showAll ? "Show fewer" : `Show all ${sessions.length} sessions`, (_e, cx) => {
                 showAll ? this.expandedSessions.delete(key) : this.expandedSessions.add(key);

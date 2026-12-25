@@ -124,8 +124,8 @@ test.each(["remote.js", "watch.js", "claude.js"])("every installed panel can res
 	expect(machinesStore).toBeLessThan(written.indexOf(join("mods", "omo-machines", "main.js")));
 	const users = written.filter(path => path.endsWith(".js") && readFileSync(join(target, path), "utf8").includes(`from "./${name}"`)).sort();
 	const expected = name === "remote.js"
-		? ["omo-agent-view/main.js", "omo-agents/claude.js", "omo-agents/main.js", "omo-bots/session.js", "omo-changes/main.js", "omo-files/main.js", "omo-git/repo.js", "omo-plugins/claude.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-runners/claude.js", "omo-runners/main.js", "omo-session/claude.js", "omo-session/main.js", "omo-sidebar-agents/main.js"]
-		: name === "claude.js" ? ["omo-agents/main.js", "omo-plugins/main.js", "omo-runners/main.js", "omo-session/main.js"]
+		? ["omo-agent-view/claude.js", "omo-agent-view/main.js", "omo-agents/claude.js", "omo-agents/main.js", "omo-bots/session.js", "omo-changes/main.js", "omo-files/main.js", "omo-git/repo.js", "omo-plugins/claude.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-runners/claude.js", "omo-runners/main.js", "omo-session/claude.js", "omo-session/main.js", "omo-sidebar-agents/main.js"]
+		: name === "claude.js" ? ["omo-agent-view/main.js", "omo-agents/main.js", "omo-plugins/main.js", "omo-runners/main.js", "omo-session/main.js"]
 		: ["omo-agent-view/main.js", "omo-agents/main.js", "omo-bots/session.js", "omo-plugins/main.js", "omo-quota/main.js", "omo-session/main.js", "omo-sidebar-agents/main.js"];
 	expect(users).toEqual(expected.map(path => join("mods", path)));
 	for (const file of users) {
