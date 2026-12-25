@@ -154,6 +154,17 @@ reason (`slop-ok:`), as `correct` asks.
 `slop.mjs` is unbenchmarked as an agent aid. Its tests cover each rule, and
 19 of 19 mutations of its detectors were caught on 2026-12-17.
 
+## Delivery phrases and councils (2026-12-24)
+
+Read from [tstack](https://github.com/t3dotgg/tstack) at `b4260d8` (MIT, Theo
+Browne); mostly restated, with some short passages adapted. `full-send`, `full-stop`,
+`file-pr`, `babysit-pr`, `modernize`, `takeover`, `catch-up` and
+`leaving-pr-comments` went to `finish-pr`, `council` and `sol-loop` to
+`max-qa`. Left out: `pr-wait`, because OmO's `github` skill already waits
+on an exact head, and the T3 Code tools. Changed: "catch up" proposes closing
+and cleanup instead of doing them, and a project without hosted checks passes
+its gate locally.
+
 ## Assumptions and structural warnings
 
 [First Principles Thinking](https://fs.blog/first-principles/) separates

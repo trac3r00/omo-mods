@@ -3,7 +3,7 @@ name: reorient
 description: "Recover project context from memory, sessions, Git, PRs into one journal. Use for reorient or a project recap. Not for session search (coding-agent-sessions)."
 compatibility: "Instruction-only. Uses available identity-scoped memory, session, file, Git, and optional read-only forge interfaces."
 metadata:
-  version: "0.1.1"
+  version: "0.2.0"
   status: "unbenchmarked"
 ---
 
@@ -130,6 +130,12 @@ conflicting evidence visible beside the unresolved decision instead of picking a
 convenient story. List what memory or recaps omitted and claims lacking original
 support, or "none found within this run's coverage". Check the goal matrix against
 primary evidence, not only memory's leads.
+
+For "catch me up" on one old thread, first check on the live default branch
+whether its work is still needed: merged, fixed elsewhere, or overtaken. Say
+`DROP` with the evidence or `CONTINUE`, then what it is, where it stands,
+what is left and the one next step. Closing, posting and cleanup need their own
+approval. Rebasing its branch belongs to `finish-pr`.
 
 ## 4. Audit what might have been missed
 

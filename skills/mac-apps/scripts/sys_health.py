@@ -30,6 +30,16 @@ WINDOWS_PROCESSES = (
     "command=$_.Name}})"
 )
 
+WINDOWS_PROCESS_MEMORY = (
+    "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_PerfRawData_PerfProc_Process|"
+    "Where-Object{$_.IDProcess -gt 0 -and $_.Name -ne '_Total'}|"
+    "Sort-Object PrivateBytes -Descending|Select-Object -First {count}|ForEach-Object{@{"
+    "pid=$_.IDProcess;bytes=$_.PrivateBytes;command=$_.Name}})"
+)
+PROC = "/proc"
+UNITS = {"B": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+DETACHES_ITSELF = ("chrome_crashpad_handler", "crashpad_handler")
+
 
 class DiskReport(TypedDict):
     mount: str
@@ -56,11 +66,25 @@ class ProcessReport(TypedDict):
     command: str
 
 
+class ProcessMemoryReport(TypedDict):
+    pid: int
+    mem_mb: float
+    command: str
+
+
+class OrphanReport(TypedDict):
+    pid: int
+    age: str
+    command: str
+
+
 class HealthReport(TypedDict):
     disk: DiskReport | None
     memory: MemoryReport | None
     load: LoadReport | None
     top_processes: list[ProcessReport] | None
+    top_memory: list[ProcessMemoryReport] | None
+    orphans: list[OrphanReport] | None
     zombies: int | None
     alerts: list[str]
     status: NotRequired[Literal["unavailable"]]
@@ -229,6 +253,60 @@ def _zombies() -> int | None:
         return None
 
 
+def _largest(rows: list[tuple[int, int, str]], count: int) -> list[ProcessMemoryReport]:
+    rows.sort(key=lambda row: -row[1])
+    return [{"pid": pid, "mem_mb": round(size / 1e6, 1), "command": command[:80]} for pid, size, command in rows[:count]]
+
+
+def _top_memory(count: int) -> list[ProcessMemoryReport] | None:
+    """Memory each process holds, counting what is compressed or swapped out: resident size alone hides most of a leak."""
+    try:
+        if PLATFORM == "win32":
+            found = _cim(WINDOWS_PROCESS_MEMORY.replace("{count}", str(count)))
+            return _largest([(int(row["pid"]), int(row["bytes"]), str(row["command"]).split("#")[0]) for row in found], count)
+        if PLATFORM.startswith("linux"):
+            rows: list[tuple[int, int, str]] = []
+            for pid in filter(str.isdigit, os.listdir(PROC)):
+                try:
+                    with open(f"{PROC}/{pid}/status") as stream:
+                        status = dict(line.rstrip("\n").split(":", 1) for line in stream if ":" in line)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                held = sum(int(status.get(key, "0 kB").split()[0]) for key in ("VmRSS", "VmSwap"))
+                rows.append((int(pid), held * 1024, status["Name"].strip()))
+            return _largest(rows, count)
+        result = subprocess.run(
+            ["top", "-l", "1", "-o", "mem", "-n", str(count), "-stats", "pid,mem,command"],
+            capture_output=True, text=True, check=False,
+        )
+        found = re.findall(r"^(\d+)\*?\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s+(.+?)\s*$", result.stdout, re.MULTILINE)
+        if result.returncode or (count and not found):
+            return None
+        return _largest([(int(pid), int(float(size) * UNITS[unit]), command) for pid, size, unit, command in found], count)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _orphans() -> list[OrphanReport] | None:
+    """Processes whose parent and group leader are both gone: left behind, not started as a service of their own."""
+    if PLATFORM == "win32":
+        return []
+    try:
+        result = subprocess.run(["ps", "-eo", "pid,ppid,pgid,etime,comm"], capture_output=True, text=True, check=False)
+        rows = [line.split(None, 4) for line in result.stdout.splitlines()]
+        if result.returncode or not rows or rows[0][0] != "PID":
+            return None
+        rows = [row for row in rows[1:] if len(row) == 5]
+        alive = {row[0] for row in rows}
+        return [
+            {"pid": int(pid), "age": age, "command": command[:80]}
+            for pid, ppid, group, age, command in rows
+            if ppid == "1" and group not in alive and not command.endswith(DETACHES_ITSELF)
+        ]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def _finite_pct(value: str) -> float:
     """A threshold that can actually be compared; NaN or infinity would silently disable the check."""
     number = float(value)
@@ -258,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     memory = _memory()
     load = None if windows else _load()
     top_processes = _top_processes(args.top)
+    top_memory = _top_memory(args.top)
+    orphans = _orphans()
     zombies = _zombies()
     alerts: list[str] = []
     if disk is None:
@@ -272,6 +352,10 @@ def main(argv: list[str] | None = None) -> int:
         alerts.append("load unavailable")
     if top_processes is None:
         alerts.append("processes unavailable")
+    if top_memory is None:
+        alerts.append("process memory unavailable")
+    if orphans is None:
+        alerts.append("orphans unavailable")
     if zombies is None:
         alerts.append("zombies unavailable")
     elif zombies:
@@ -281,10 +365,12 @@ def main(argv: list[str] | None = None) -> int:
         "memory": memory,
         "load": load,
         "top_processes": top_processes,
+        "top_memory": top_memory,
+        "orphans": orphans,
         "zombies": zombies,
         "alerts": alerts,
     }
-    measured = (disk, memory, top_processes, zombies) if windows else (disk, memory, load, top_processes, zombies)
+    measured = [disk, memory, top_processes, top_memory, orphans, zombies, *([] if windows else [load])]
     unavailable = any(value is None for value in measured)
     if unavailable:
         report["status"] = "unavailable"
@@ -298,6 +384,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"load: {load['m1']} {load['m5']} {load['m15']}" if load else missing)
         for process in top_processes or []:
             print(f"  {process['pid']:>7} {process['cpu_pct']:>5.1f}%cpu {process['command']}")
+        for process in top_memory or []:
+            print(f"  {process['pid']:>7} {process['mem_mb']:>8.1f}MB {process['command']}")
+        for process in orphans or []:
+            print(f"  {process['pid']:>7} left behind {process['age']} ago {process['command']}")
         for alert in alerts:
             print(f"ALERT: {alert}")
     return 2 if unavailable else 1 if alerts else 0

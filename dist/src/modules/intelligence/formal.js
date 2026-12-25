@@ -84,6 +84,15 @@ function verdict(code, output) {
     }
     return { status: "inconclusive", detail: `exit ${code ?? "unknown"}; ${output.slice(0, 600) || "no completion evidence"}` };
 }
+function unsearchedAwait(source) {
+    const code = source.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/.*$/gm, "$1");
+    if (!/\bawait\b/.test(code))
+        return undefined;
+    return {
+        status: "inconclusive",
+        detail: "the model uses await: TLA-ts runs an async function as one step, so a race across it was not searched. Export one function per part between awaits",
+    };
+}
 const reactAdapter = `
 import { basename, dirname } from "node:path";
 const [, api, file, config] = process.argv;
@@ -127,7 +136,7 @@ const adapters = [
                 args.unshift(install.entry);
             return { executable: binary ?? install.node, args, nodePath: binary || install.active ? undefined : join(install.dir, "..") };
         },
-        parse: verdict,
+        parse: verdict, gap: unsearchedAwait,
     },
     {
         name: "react-tla", suffix: ".tla", variable: "OMO_REACT_TLA_NODE",
@@ -193,7 +202,8 @@ export async function checkModel(model, options) {
         return { status: "inconclusive", detail: `checker missing; set ${variable} to an absolute executable path` };
     if (result.failure)
         return { status: "inconclusive", detail: result.failure };
-    return adapter.parse(result.code, stripVTControlCharacters(`${result.stdout}\n${result.stderr}`).trim());
+    const checked = adapter.parse(result.code, stripVTControlCharacters(`${result.stdout}\n${result.stderr}`).trim());
+    return (checked.status === "bounded" && adapter.gap?.(readFileSync(file, "utf8"))) || checked;
 }
 function execute({ executable, args, env, root, signal, timeoutMs }) {
     return new Promise((done) => {

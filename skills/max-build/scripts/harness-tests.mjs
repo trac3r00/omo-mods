@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { availableParallelism } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { isTest } from "./harness-core.mjs";
+import { openLifeline, stopGroup } from "./harness-lifeline.mjs";
 
 export const DEFAULT_SECONDS = 120;
 const MAX_RECEIPTS = 1_000;
@@ -95,28 +96,20 @@ export function findTool(runner, root) {
   return existsSync(script) ? { id, argv: (path) => [node, script, ...(runner === "jest" ? ["--runTestsByPath"] : ["run"]), path] } : undefined;
 }
 
-function stop(child) {
-  if (!child.pid) return undefined;
-  if (process.platform === "win32") return spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true }).status === 0;
-  try {
-    return process.kill(-child.pid, "SIGKILL");
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error;
-    return false;
-  }
-}
+const stop = (child) => child.pid && stopGroup(child.pid);
 
 /** Test processes lead their own groups, so stopping this script does not stop them. */
 export function stopRunning() {
   for (const child of running) stop(child);
 }
 
-function execute(argv, root, milliseconds) {
+function execute(argv, root, milliseconds, lifeline) {
   return new Promise((done) => {
     const started = Date.now();
     const env = Object.fromEntries(Object.entries({ ...process.env, FORCE_COLOR: "0" }).filter(([name]) => !GIT_LOCATION.test(name) && name !== "NODE_TEST_CONTEXT" && (name !== "BUN_BE_BUN" || argv[0] === process.execPath)));
     const child = spawn(argv[0], argv.slice(1), { cwd: root, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     running.add(child);
+    if (child.pid) lifeline.started(child.pid);
     let output = "";
     let late = false;
     const keep = (chunk) => {
@@ -132,6 +125,7 @@ function execute(argv, root, milliseconds) {
     child.on("close", (code) => {
       clearTimeout(deadline);
       running.delete(child);
+      if (child.pid) lifeline.ended(child.pid);
       done({ status: late ? "unfinished" : code === 0 ? "passed" : "failed", ms: Date.now() - started, output });
     });
   });
@@ -170,9 +164,10 @@ export async function runTests(plan, { root, receiptFile, edited = new Set(), se
   const passed = {};
   const unproven = new Set();
   const together = wait.length > 1;
+  const lifeline = wait.length ? openLifeline() : undefined;
   const runOne = async (test, extra = {}) => {
     const left = until - Date.now();
-    const result = left > 0 ? await execute(test.argv, root, left) : { status: "unfinished", ms: 0, output: "" };
+    const result = left > 0 ? await execute(test.argv, root, left, lifeline) : { status: "unfinished", ms: 0, output: "" };
     if (result.status === "passed" && test.unchanged()) passed[test.key] = { path: test.path, at: Date.now(), ms: result.ms };
     if (result.status === "failed") unproven.add(test.key);
     else if (result.status === "passed") unproven.delete(test.key);
@@ -187,6 +182,7 @@ export async function runTests(plan, { root, receiptFile, edited = new Set(), se
   };
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, availableParallelism() >> 1)) }, work));
   if (together) for (const test of failed) if (Date.now() < until) await runOne(test, { unsteady: true });
+  lifeline?.close();
   if (Object.keys(passed).length || unproven.size) saveReceipts(receiptFile, passed, unproven);
   return plan.map((test) => results.get(test.path));
 }

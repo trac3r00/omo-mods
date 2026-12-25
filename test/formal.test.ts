@@ -170,6 +170,29 @@ echo "3 states generated, 3 distinct states found, 0 states left on queue."
 	expect(result.detail).toContain("generator");
 });
 
+posixTest("a clean search of a model that awaits cannot rule out a race, but its counterexample still counts", async () => {
+	const { root, put } = project();
+	const checker = (name: string, lines: string[], code: number) => {
+		const binary = join(root, name);
+		writeFileSync(binary, ["#!/bin/sh", ...lines.map(line => `echo "${line}"`), `exit ${code}`].join("\n"), { mode: 0o700 });
+		return binary;
+	};
+	const clean = checker("clean", ["Model checking completed. No error has been found.", "3 states generated, 3 distinct states found, 0 states left on queue."], 0);
+	const broken = checker("broken", ["Error: Invariant keepsBoth is violated.", "State 1: <Initial predicate>"], 12);
+	const whole = "let saved = 0;\nexport async function save() {\n\tconst seen = saved;\n\tawait null;\n\tsaved = seen + 1;\n}";
+	put(model, whole);
+	const result = await checkModel(model, { root, binary: clean });
+	expect(result.status).toBe("inconclusive");
+	expect(result.detail).toContain("await");
+	expect((await checkModel(model, { root, binary: broken })).status).toBe("violation");
+	for (const hidden of ['const key = "a//b"; await null;', 'const open = "/*";\nawait null;\nconst close = "*/";']) {
+		put(model, `export async function save() {\n${hidden}\n}`);
+		expect((await checkModel(model, { root, binary: clean })).status).toBe("inconclusive");
+	}
+	put(model, "// Split where save() would await.\n/* await */\nexport function beginSave() { return \"await\"; }\nexport function finishSave() {}");
+	expect((await checkModel(model, { root, binary: clean })).status).toBe("bounded");
+});
+
 test("missing, empty and unresponsive checkers cannot pass", async () => {
 	const { root } = project();
 	const binary = join(root, "checker");

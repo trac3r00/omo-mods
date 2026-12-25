@@ -19,7 +19,7 @@ const computeDirective = () => `Run eligible heavy commands and local CI on avai
 /** Fallback when no model answers: first match wins, so specific intents come before broad ones. */
 const RULES = [
     { pattern: /(?<!\b(?:a|the|city|town|local)\s)\bcouncil\b|\bsol[\s-]?loop\b/i, skill: "max-qa" },
-    { pattern: /\b(?:pr|pull request)\b|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
+    { pattern: /\b(?:pr|pull request|babysit)\b|\b(?:modernize|take\s?over|catch\s?up)\b.*\bbranch\b|\bfull[\s-]?send\b|^\s*full[\s-]?stop\b|(?:[.!?,;]\s*|[가-힣]\s+)full[\s-]?stop[.!]?\s*$|커밋|푸시|머지|마무리/i, skill: "finish-pr" },
     { pattern: /worktree|워크트리|브랜치\s*정리/i, skill: "finish-pr", mode: "cleanup" },
     { pattern: /dogfood|acceptance|release\s*(?:check|gate)|QA|검수|출시\s*점검/i, skill: "max-qa" },
     { pattern: /(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b).*(?:테스트|\btests?\b|회귀)|(?:테스트|\btests?\b|회귀).*(?:버그|오류|에러|제기된|신고|\b(?:bug|reported|complain\w*)\b)/isu, skill: "max-test", mode: "dogfood" },
@@ -32,7 +32,7 @@ const RULES = [
     { pattern: /screenshot|스크린샷|캡처|reminders?|calendar|캘린더|미리\s*알림|메모\s*앱|spotify|finder/i, skill: "mac-apps" },
     { pattern: /herdr|pane|패널|탭/i, skill: "herdr" },
     { pattern: /runner|러너|orchestrat|위임/i, skill: "orchestrations" },
-    { pattern: /recap|reorient|어디까지|맥락\s*복구/i, skill: "reorient" },
+    { pattern: /recap|reorient|\bcatch\sme\sup\b|어디까지|맥락\s*복구/i, skill: "reorient" },
     { pattern: /eli5|쉽게\s*설명|초등학생/i, skill: "eli5" },
     { pattern: /build|implement|migrat|refactor|만들어|구현|추가해|고쳐|마이그레이션|리팩터|설계|fix|bug|버그|feature|기능/i, skill: "max-build" },
 ];

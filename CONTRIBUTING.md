@@ -4,7 +4,7 @@
 
 Requirements: [Bun](https://bun.sh) 1.5+, Node.js 24+ and an OmO installation (its engine provides the
 extension's types). Full local CI also needs the [TLA-ts checker](docs/intelligence.md#unified-tla-bounded-verification).
-With `tla@0.0.22` installed separately, set `OMO_TLA_BIN` to its absolute executable path.
+With `tla@0.0.24` installed separately, set `OMO_TLA_BIN` to its absolute executable path.
 Use real Node, not a Bun `node` shim.
 
 ```sh
