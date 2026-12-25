@@ -185,7 +185,12 @@ export async function startHubServer(options: { port: number; sections: () => Re
 	if (lastError) throw lastError;
 	server.unref();
 	const url = `http://127.0.0.1:${boundPort}/#t=${token}`;
-	writeJsonAtomic(options.infoPath, { port: boundPort, token, pid: process.pid, url });
+	try {
+		writeJsonAtomic(options.infoPath, { port: boundPort, token, pid: process.pid, url });
+	} catch (error) {
+		await closeServer(server, connections);
+		throw error;
+	}
 	return {
 		url,
 		port: boundPort,
@@ -225,8 +230,8 @@ export class Hub {
 
 	async close(): Promise<void> {
 		const running = this.running;
-		this.running = undefined;
 		const [started] = await Promise.allSettled([running]);
 		if (started.status === "fulfilled") await started.value?.close();
+		if (this.running === running) this.running = undefined;
 	}
 }
