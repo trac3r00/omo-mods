@@ -203,7 +203,9 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 	let searchVal = "";
 	let onSearchChange: ((e: unknown, cx: unknown) => void) | null = null;
 	const store = new Map<string, string>();
+	const pane = { pane: "p", terminal: "t", tab: "tab", program: { key: "omo" } };
 	const Runners = runInNewContext(`${panelSource("omo-runners/main.js")}\nRunners`, {
+		focused: () => ({ tab: "tab", pane: "p", terminal: "t" }), panes: () => [pane], terminals: () => [],
 		View: class {}, div: builder, svg: builder, v_flex: builder, h_flex: builder,
 		Input: { new: builder },
 		InputState: { new: () => ({ on(_ev: string, fn: (e: unknown, cx: unknown) => void) { onSearchChange = fn; }, value: () => searchVal, set_value(v: string) { searchVal = v; } }) },
@@ -232,6 +234,19 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 
 	expect(draw()).toContain("omo-runner-01");
 	expect(drawn.join("\n")).toContain("1/2 up · 1 down · 1 live");
+
+	pane.program.key = "claude";
+	expect(draw()).toContain("Claude Code not checked · Refresh");
+	const [host] = (panel.hosts as Map<string, { statuses: Record<string, unknown>[] }>).get("")!.statuses;
+	host!.claude = { version: "2.1.358", sessions: [{ id: "c1", cwd: "/src/site", title: "Fix the login", status: "idle", live: true, lastAt: now }] };
+	clicks.get("toggle-all")!(null, cx);
+	const claude = draw();
+	for (const text of ["claude 2.1.358", "site", "Fix the login"]) expect(claude).toContain(text);
+	expect(claude).not.toContain("repo-0");
+	clicks.get("toggle-all")!(null, cx);
+	pane.program.key = "omo";
+	expect(draw()).toContain("omo 5.1.164");
+
 	clicks.get("runner-filter-issues")!(null, cx);
 	const issuesText = draw();
 	expect(issuesText).toContain("omo-runner-02");

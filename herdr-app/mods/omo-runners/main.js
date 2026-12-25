@@ -8,6 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { appHome, exec, home, layout, machines, readTextFile, settings, theme, window } from "herdr";
 import { remoteText } from "./remote.js";
+import { claudeFocus } from "./claude.js";
 
 const DATA_REL = ".omo/agent/omo-mods";
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long it is started again.
@@ -252,13 +253,15 @@ export default class Runners extends View {
     const t = theme();
     const mono = (typeof settings === "function" ? settings()?.font_family : null) ?? "JetBrains Mono";
     const now = Date.now();
+    const claude = Boolean(claudeFocus());
+    const sessionsOf = (s) => (claude ? s?.claude?.sessions : s?.sessions) ?? [];
     const groups = this.targets().map((on) => ({ on, h: this.host(on) })).filter(({ h }) => h.runners.length > 0);
     const entries = inventory(groups, this.localName, on => this.ready(on));
     const all = entries.map(row => row.status);
     const up = all.filter((s) => s?.up).length, down = all.filter((s) => s && !s.up).length;
-    const totalLive = entries.reduce((n, row) => n + (row.status?.sessions ?? []).filter((s) => s.live).length, 0);
-    const hasIssue = (row) => Boolean((row.status && !row.status.up) || row.status?.error || (row.status?.sessions ?? []).some((s) => Boolean(s.error)));
-    const hasLive = (row) => (row.status?.sessions ?? []).some((s) => s.live);
+    const totalLive = entries.reduce((n, row) => n + sessionsOf(row.status).filter((s) => s.live).length, 0);
+    const hasIssue = (row) => Boolean((row.status && !row.status.up) || row.status?.error || sessionsOf(row.status).some((s) => Boolean(s.error)));
+    const hasLive = (row) => sessionsOf(row.status).some((s) => s.live);
     const liveHosts = entries.filter(hasLive).length;
     const issueHosts = entries.filter(hasIssue).length;
     const probing = groups.some(({ h }) => this.busy(h.probingSince, PROBE_MS + LOAD_MS));
@@ -278,6 +281,7 @@ export default class Runners extends View {
     }
     const header = h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(15).font_semibold().child("Runners"))
+      .when(claude, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child("Claude Code")))
       .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(down > 0 ? t.ansi1 : totalLive > 0 ? t.working : t.dim)
         .child(summaryParts.join(" · ")))
       .when(groups.length > 0, (el) => el.child(div().id("refresh").h(26).px(9).gap(5).flex().flex_none().items_center().rounded(6).text_size(12).font_medium().cursor_pointer()
@@ -299,7 +303,7 @@ export default class Runners extends View {
       if (!q) return true;
       const fields = [row.r.name, row.r.host, row.r.ip, row.status?.hostname, row.type,
         ...row.routes.map((rt) => rt.on ?? "local"),
-        ...(row.status?.sessions ?? []).flatMap((s) => [repo(s.cwd), s.title, s.workflow, s.error])];
+        ...sessionsOf(row.status).flatMap((s) => [repo(s.cwd), s.title, s.workflow, s.error])];
       return fields.some((v) => String(v ?? "").toLowerCase().includes(q));
     };
     const matchesFilter = (row) => this.filter === "all" || (this.filter === "live" && hasLive(row)) || (this.filter === "issues" && hasIssue(row));
@@ -337,7 +341,7 @@ export default class Runners extends View {
     const sessionRow = (s) => v_flex().pl(8).py(5).gap(2)
       .child(h_flex().gap(6).items_center()
         .child(s.error ? div().w(12).flex_none().text_size(12).text_color(t.ansi1).child("✗")
-          : s.live ? svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900)
+          : s.live && s.status !== "idle" ? svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900)
           : div().size(7).m(2).flex_none().rounded(4).border(1.5).border_color(t.dim))
         .child(div().flex_none().text_size(12.5).font_semibold().text_color(s.error ? t.ansi1 : s.live ? t.foreground : t.muted).child(repo(s.cwd)))
         .when(Boolean(s.workflow), (el) => el.child(chip(s.workflow, t.accent)))
@@ -351,7 +355,7 @@ export default class Runners extends View {
       const open = this.open.has(key);
       const color = !s ? t.dim : s.up && !s.error ? t.ansi2 : t.ansi1;
       const matchesSession = (x) => Boolean(q) && [repo(x.cwd), x.title, x.workflow, x.error].some((v) => String(v ?? "").toLowerCase().includes(q));
-      const sessions = (s?.sessions ?? []).slice().sort((a, b) => Number(matchesSession(b)) - Number(matchesSession(a)) || Number(Boolean(b.live)) - Number(Boolean(a.live)) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
+      const sessions = sessionsOf(s).slice().sort((a, b) => Number(matchesSession(b)) - Number(matchesSession(a)) || Number(Boolean(b.live)) - Number(Boolean(a.live)) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
       const live = sessions.filter((x) => x.live).length;
       const sessionErrs = sessions.filter((x) => Boolean(x.error)).length;
       const stale = s && now - s.checkedAt > STALE_MS;
@@ -362,7 +366,8 @@ export default class Runners extends View {
       const readyRoutes = routes.filter((rt) => this.ready(rt.on));
       const checkHost = (_e, cx) => readyRoutes.forEach((rt) => this.refresh(rt.on, cx));
       const hostProbing = readyRoutes.some((rt) => this.busy(this.host(rt.on).probingSince, PROBE_MS + LOAD_MS));
-      const ver = s?.up ? omoVersion(s.omoVersion) : null;
+      const ver = !s?.up ? null : claude ? s.claude?.version : omoVersion(s.omoVersion);
+      const unknown = claude && !s?.claude;
       const showAll = this.expandedSessions.has(key);
       const shownSessions = showAll ? sessions : sessions.slice(0, SESSIONS_SHOWN);
       const routePills = routes.map((route) => div().px(5).py(1).rounded(4).bg(t.raised).text_size(10.5)
@@ -384,7 +389,8 @@ export default class Runners extends View {
             .child(stat("load", s.cores ? s.load1 / s.cores : null, `${s.load1?.toFixed(1) ?? "?"}/${s.cores ?? "?"}`))
             .child(stat("mem", mem, s.availMb !== undefined ? `${(s.availMb / 1024).toFixed(0)} GB free` : "?")))
           .child(h_flex().gap(5).items_center().flex_wrap()
-            .child(div().text_size(11).text_color(ver ? t.dim : t.ansi3).child(ver ? `omo ${ver}` : "omo missing"))
+            .child(div().text_size(11).text_color(ver || unknown ? t.dim : t.ansi3)
+              .child(ver ? `${claude ? "claude" : "omo"} ${ver}` : unknown ? "Claude Code not checked · Refresh" : claude ? "claude missing" : "omo missing"))
             .when(Boolean(s.hostname && shortName(s.hostname) !== shortName(r.name)), (el) => el.child(div().text_size(11).text_color(t.dim).child(`· ${s.hostname}`)))
             .when(showRoutes, (el) => el.children(routePills)))
           .when(Boolean(s.error), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(s.error)))))
@@ -403,7 +409,7 @@ export default class Runners extends View {
             .when(readyRoutes.length > 0, (el) => el.child(miniBtn(s?.up ? `recheck-${key}` : `check-${key}`, hostProbing ? "Checking…" : s?.up ? "Check" : s ? "Retry check" : "Check now", checkHost, s && !s.up ? "primary" : undefined))))
           .when(!s?.up, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child("Sessions appear once this host responds.")))
           .when(Boolean(s?.up), (el) => el
-            .when(sessions.length === 0, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child("No OmO sessions on this host")))
+            .when(sessions.length === 0, (el) => el.child(div().pl(8).py(3).text_size(12).text_color(t.dim).child(unknown ? "Refresh to look for Claude Code here. A connected machine needs the current omo-mods for that." : `No ${claude ? "open Claude Code" : "OmO"} sessions on this host`)))
             .children(shownSessions.map(sessionRow))
             .when(sessions.length > SESSIONS_SHOWN, (el) => el.child(h_flex().pl(8).pt(3)
               .child(miniBtn(`more-${key}`, showAll ? "Show fewer" : `Show all ${sessions.length} sessions`, (_e, cx) => {

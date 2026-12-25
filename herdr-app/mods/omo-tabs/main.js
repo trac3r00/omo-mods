@@ -8,7 +8,7 @@ const PANELS = [
   ["files", "Files", "mods/files/file.svg"],
   ["changes", "Changes", "mods/changes/changes.svg"],
   ["git", "Git", "mods/workspace-chrome/git-branch.svg"],
-  ["omo", "OmO", "mods/omo-tabs/list-checks.svg"],
+  ["omo", "HUD", "mods/omo-tabs/list-checks.svg"],
   ["quota", "Quota", "mods/omo-tabs/gauge.svg"],
   ["omo-agents", "Agents", "mods/omo-tabs/bot.svg"],
   ["runners", "Runners", "mods/omo-tabs/server.svg"],
@@ -175,15 +175,17 @@ export default class Tabs extends View {
     return null;
   }
 
-  // An OmO pane seen for the first time (a launch, or the first frame after Herdr starts) opens the OmO panel once.
   /** @param {import("gpui-kit").Context} cx */
   revealOmo(space, shown, panel, body, cx) {
     if (!space || !panel || this.pending) return;
-    const fresh = panes().filter(p => (p.program?.key === "omo" || p.app === "omo") && shown.some(tab => tab.id === p.tab) && !this.omoPanes.has(p.pane));
+    const isOmo = p => p.program?.key === "omo" || p.app === "omo";
+    const isClaude = p => !isOmo(p) && (p.program?.key === "claude" || /^claude(-code)?$/.test(p.app ?? ""));
+    const seenAs = p => isClaude(p) ? `${p.pane}|claude` : p.pane;
+    const fresh = panes().filter(p => (isOmo(p) || isClaude(p)) && shown.some(tab => tab.id === p.tab) && !this.omoPanes.has(seenAs(p)));
     const runner = this.runnerPane(space, cx);
     if (runner) fresh.push(runner);
     if (fresh.length === 0) return;
-    for (const p of fresh) this.omoPanes.add(p.pane);
+    for (const p of fresh) this.omoPanes.add(seenAs(p));
     if (!panel.hidden && body?.active === "omo") return;
     run("layout.select", { stack: "panel-body", child: "omo" });
     run("layout.show", { id: "panel" });

@@ -219,8 +219,8 @@
     },
     "panel_omo": {
       "kind": "switch",
-      "label": "OmO tab",
-      "description": "Show the OmO tab in the right panel.",
+      "label": "HUD tab",
+      "description": "Show the HUD tab (the focused OmO or Claude Code session) in the right panel.",
       "default": true
     },
     "panel_quota": {

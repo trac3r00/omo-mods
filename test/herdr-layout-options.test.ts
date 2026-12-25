@@ -57,7 +57,7 @@ function host() {
 	const body = { id: "panel-body", active: "changes" };
 	const panel = { id: "panel", hidden: false, children: [body] };
 	const space = { id: "s", name: "delta", active: true, tabs: [{ id: "t", name: "Shell" }] };
-	const panes: { pane: string; tab: string; app: string }[] = [];
+	const panes: { pane: string; tab: string; app?: string; program?: { key: string } }[] = [];
 	const helper = { address: "child", parent: "parent", state: "live", status: "idle" };
 	const cx = { spawn() {}, timer: { after() {}, every() {} }, stop_propagation() {}, notify() {} };
 	function element() {
@@ -125,6 +125,21 @@ test("each switch removes just its button; hiding the active tab selects the fir
 	expect(h.commands).toEqual([]);
 	h.click("panel-git");
 	expect(h.commands).toEqual([["layout.select", { stack: "panel-body", child: "git" }], ["layout.show", { id: "panel" }]]);
+});
+
+test("starting OmO or Claude Code opens the HUD once, also when Claude starts in a pane that ran OmO", () => {
+	const h = host();
+	h.panel.hidden = true;
+	const render = h.view("tabs", "Tabs");
+	const opened = () => { render(); return h.commands.some(([name, args]) => name === "layout.select" && (args as { child: string }).child === "omo"); };
+	expect(opened()).toBe(false);
+	expect(h.text).toContain("HUD");
+	h.panes.push({ pane: "p", tab: "t", app: "omo" });
+	expect(opened()).toBe(true);
+	expect(opened()).toBe(false);
+	h.panes[0] = { pane: "p", tab: "t", program: { key: "claude" } };
+	expect(opened()).toBe(true);
+	expect(opened()).toBe(false);
 });
 
 test("a saved OmO panel and a new OmO pane cannot reopen a disabled tab", () => {
