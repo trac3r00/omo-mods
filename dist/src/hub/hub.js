@@ -192,11 +192,22 @@ export class Hub {
     async open(tab) {
         if (!this.dataDir)
             throw new Error("hub not configured yet");
-        this.running ??= await startHubServer({ port: this.port, sections: () => this.sections, infoPath: join(this.dataDir, "web.json") });
-        return tab ? `${this.running.url}&tab=${tab}` : this.running.url;
+        const starting = this.running ??= startHubServer({ port: this.port, sections: () => this.sections, infoPath: join(this.dataDir, "web.json") });
+        try {
+            const { url } = await starting;
+            return tab ? `${url}&tab=${tab}` : url;
+        }
+        catch (error) {
+            if (this.running === starting)
+                this.running = undefined;
+            throw error;
+        }
     }
     async close() {
-        await this.running?.close();
+        const running = this.running;
         this.running = undefined;
+        const [started] = await Promise.allSettled([running]);
+        if (started.status === "fulfilled")
+            await started.value?.close();
     }
 }

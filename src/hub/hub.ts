@@ -195,7 +195,7 @@ export async function startHubServer(options: { port: number; sections: () => Re
 
 export class Hub {
 	private readonly sections = new Map<string, HubSection>();
-	private running: RunningHub | undefined;
+	private running: Promise<RunningHub> | undefined;
 	private dataDir: string | undefined;
 	private readonly port: number;
 
@@ -213,12 +213,20 @@ export class Hub {
 
 	async open(tab?: string): Promise<string> {
 		if (!this.dataDir) throw new Error("hub not configured yet");
-		this.running ??= await startHubServer({ port: this.port, sections: () => this.sections, infoPath: join(this.dataDir, "web.json") });
-		return tab ? `${this.running.url}&tab=${tab}` : this.running.url;
+		const starting = this.running ??= startHubServer({ port: this.port, sections: () => this.sections, infoPath: join(this.dataDir, "web.json") });
+		try {
+			const { url } = await starting;
+			return tab ? `${url}&tab=${tab}` : url;
+		} catch (error) {
+			if (this.running === starting) this.running = undefined;
+			throw error;
+		}
 	}
 
 	async close(): Promise<void> {
-		await this.running?.close();
+		const running = this.running;
 		this.running = undefined;
+		const [started] = await Promise.allSettled([running]);
+		if (started.status === "fulfilled") await started.value?.close();
 	}
 }
