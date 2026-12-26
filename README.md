@@ -8,8 +8,19 @@ git clone https://github.com/trac3r00/agent-mods.git
 cd agent-mods
 ./install.sh
 ./agent-mods status
+./agent-mods doctor
+./agent-mods omo --version
+./agent-mods claude status
 ./agent-mods update
 ```
+
+`status` reports installed adapters (`none`, `omo`, `claude`, or `both`).
+`doctor [--json]` checks both CLIs, device sign-in, and installed mods without
+sending a prompt. It exits nonzero if no adapter is installed or an installed
+adapter fails a check. Device sign-in does not prove model access.
+`omo` and `claude` forward arguments to the existing mod commands, not to
+the AI chat clients. On Windows use `.\agent-mods.cmd` from this folder
+for these checks and commands; installation and updates remain platform-specific.
 
 For unattended installation pass `omo`, `claude`, or `both` to `./install.sh`.
 The `agent-mods` launcher in `~/.local/bin` updates the checkout once by
