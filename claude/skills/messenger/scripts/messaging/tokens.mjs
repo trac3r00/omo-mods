@@ -50,8 +50,8 @@ export class FileTokens {
 		if (this.platform !== "linux") return undefined;
 		const args = ["lookup", "service", OMO_SERVICE, "account", service];
 		const found = await this.run({ command: "secret-tool", args }).catch(error => {
-			if (error.code !== "ENOENT") throw error;
-			return undefined;
+			if (error instanceof MessagingError || error?.code === "ENOENT" || error?.constructor === Error) return undefined;
+			throw error;
 		});
 		return found?.code === 0 && found.stdout ? copyCommand(`secret-tool ${args.join(" ")} | base64 -d`, service) : undefined;
 	}

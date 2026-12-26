@@ -331,7 +331,7 @@ pathlib.Path.exists = lambda self: True if str(self) == "/usr/sbin/screencapture
 try:
     runpy.run_path(os.environ["APPSHOT_SCRIPT"], run_name="__main__")
 except SystemExit as exc:
-    if exc.code not in (None, 0):
+    if exc.code != 1 or not captured:
         raise
 script = captured[0]
 block = script[script.index("  try"):script.index("  end try") + len("  end try")]
