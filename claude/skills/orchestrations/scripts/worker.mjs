@@ -6,7 +6,10 @@ import { workerArgs } from "./runner-policy.mjs";
 
 export function finish(dir, result) {
   let response;
-  try { response = JSON.parse(result.stdout); } catch { /* interrupted or malformed output */ }
+  try { response = JSON.parse(result.stdout); } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    response = { is_error: true, result: result.error?.message || result.stderr || "missing Claude result" };
+  }
   const failed = result.status !== 0 || response?.is_error !== false || typeof response.result !== "string";
   const text = failed ? `STATUS: failed\n${response?.result || result.error?.message || result.stderr || "missing Claude result"}` : response.result;
   writeFileSync(join(dir, "result.json"), result.stdout || "", { mode: 0o600 });

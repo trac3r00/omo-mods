@@ -32,14 +32,11 @@ test("no token or malformed page id sends no request", async (t) => {
 });
 
 test("a redirect never forwards the Notion credential to another host", async (t) => {
-  // Given: an API endpoint attempts to send this request to another server.
   const target = await api(t, () => ({ body: { results: [] } }));
   const origin = await api(t, () => ({ status: 302, headers: { Location: `${target.base}/leak` }, body: {} }));
 
-  // When: the helper searches with an authorized token.
   const result = await readNotion({ query: "topic", token: "fixture", base: origin.base });
 
-  // Then: the redirect fails closed and the target receives no request.
   assert.equal(result.status, "network_error");
   assert.equal(origin.calls.length, 1);
   assert.deepEqual(target.calls, []);
@@ -47,16 +44,13 @@ test("a redirect never forwards the Notion credential to another host", async (t
 });
 
 test("title search returns candidates but does not claim page content", async (t) => {
-  // Given: Notion's title-search endpoint returns a matching page.
   const wire = await api(t, () => ({ body: { results: [{
     object: "page", id: PAGE, url: "https://www.notion.so/example", last_edited_time: "2026-09-01T00:00:00Z",
     properties: { "Project Name": { type: "title", title: [{ plain_text: "Design " }, { plain_text: "decision" }] } },
   }], has_more: true } }));
 
-  // When: a narrow title is searched.
   const result = await readNotion({ query: "design decision", token: "fixture", base: wire.base });
 
-  // Then: the request is versioned, scoped to page titles, and no excerpt is inferred.
   assert.equal(result.status, "candidates");
   assert.equal(result.incomplete, true);
   assert.deepEqual(result.candidates.map((item) => item.id), [PAGE]);
@@ -68,15 +62,12 @@ test("title search returns candidates but does not claim page content", async (t
 });
 
 test("page read returns only actual block excerpts with IDs and edit times", async (t) => {
-  // Given: a shared page and one text block in the real REST response shape.
   const wire = await api(t, (req) => req.url.startsWith("/v1/pages/")
     ? { body: { object: "page", id: PAGE, url: "https://www.notion.so/example", last_edited_time: "2026-09-02T00:00:00Z" } }
     : { body: { results: [{ id: BLOCK, type: "paragraph", paragraph: { rich_text: [{ plain_text: "The actual decision" }] }, has_children: true, last_edited_time: "2026-09-03T00:00:00Z" }], has_more: false } });
 
-  // When: one chosen page is read.
   const result = await readNotion({ page: PAGE, token: "fixture", base: wire.base });
 
-  // Then: returned text is sourced to a real block, not title or page metadata.
   assert.equal(result.status, "ready");
   assert.equal(result.sourceId, PAGE);
   assert.equal(result.sourceUrl, "https://www.notion.so/example");
@@ -110,13 +101,10 @@ test("UUID casing does not change page identity and different IDs still fail", a
 
 test("archived or trashed pages are not read further", async (t) => {
   for (const flag of ["is_archived", "archived", "in_trash"]) {
-    // Given: page metadata marks the requested page unavailable.
     const wire = await api(t, () => ({ body: { object: "page", id: PAGE, [flag]: true } }));
 
-    // When: a page read is attempted.
     const result = await readNotion({ page: PAGE, token: "fixture", base: wire.base });
 
-    // Then: the block endpoint is not requested.
     assert.equal(result.status, "no_content");
     assert.deepEqual(wire.calls.map(({ path }) => path), [`/v1/pages/${PAGE}`]);
   }

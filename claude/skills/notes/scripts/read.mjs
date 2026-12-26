@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Minimal read-only Notion REST fallback. Node >=24; no packages or disk writes.
 import { isMain } from "./is-main.mjs";
 
 const API = "https://api.notion.com";
@@ -45,7 +44,6 @@ async function request(base, token, path, body) {
   }
 }
 
-// base is injectable for isolated wire-level tests; the CLI always uses Notion's official API.
 export async function readNotion({ query, page, block, token, base = API } = {}) {
   if (!token) return result("no_credential");
   if ([query, page, block].filter(Boolean).length !== 1

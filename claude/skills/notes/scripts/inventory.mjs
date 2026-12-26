@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Read-only, metadata-only eligibility check. Node >=24; no network or packages.
 import { lstat, open, opendir, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
@@ -74,7 +73,6 @@ export async function inventory({ app, vault } = {}) {
     const { path, depth } = queue.shift();
     scannedDirs++;
     try {
-      // A queued directory might have been replaced since its parent was visited.
       const current = await lstat(path);
       if (!current.isDirectory() || !(await sameRealPath(path))
         || (path !== root && !path.startsWith(`${root}${sep}`))) {
@@ -94,7 +92,6 @@ export async function inventory({ app, vault } = {}) {
           try {
             const info = await lstat(full);
             if (!info.isFile() || !info.size || !(info.mode & 0o444)) continue;
-            // O_NOFOLLOW also protects the interval between enumeration and opening.
             const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW);
             await handle.close();
             notes.push({ path: relative(root, full).split(sep).join("/"), bytes: info.size, modifiedAt: info.mtime.toISOString() });

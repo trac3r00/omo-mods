@@ -1,17 +1,6 @@
 #!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
 
-# ─── How to run ───
-# 1. Install uv (if not installed):
 #      curl -LsSf https://astral.sh/uv/install.sh | sh
-# 2. Run directly (no venv, no pip install needed):
-#      uv run spotify.py --json status
-# 3. Or make executable and run:
-#      chmod +x spotify.py && ./spotify.py --json status
-# ──────────────────
 
 """Read and control Spotify.app through AppleScript.
 
@@ -35,7 +24,6 @@ sys.dont_write_bytecode = True
 
 TAB: Final = "character id 9"
 JsonValue: TypeAlias = str | int | float | bool | None | list[str] | list[dict[str, str | int]] | dict[str, "JsonValue"]
-# Reading status must not launch Spotify, and a player with no loaded track has no current-track fields.
 STATUS_BODY: Final = f"""if application "Spotify" is not running then
 set answerText to my b64("not running")
 else
@@ -152,7 +140,6 @@ def status() -> dict[str, JsonValue]:
     try:
         lines = run_script(STATUS_BODY)
     except SkillError as error:
-        # A track change mid-read is retried once; a second change is reported, never merged.
         if "(9901)" not in str(error):
             raise
         lines = run_script(STATUS_BODY)
@@ -176,7 +163,6 @@ def status() -> dict[str, JsonValue]:
             "track_name": text(fields[1]),
             "artist": text(fields[2]),
             "album": text(fields[3]),
-            # AppleScript "as text" uses the system decimal separator (e.g. "153,5").
             "duration_ms": int(float(fields[4].replace(",", "."))) if fields[4] else None,
             "position_seconds": float(fields[5].replace(",", ".")) if fields[5] else None,
             "spotify_url": text(fields[6]),
@@ -246,8 +232,6 @@ def execute(args: argparse.Namespace) -> dict[str, JsonValue]:
             return {"volume": status()["volume"]}
         if not 0 <= args.value <= 100:
             raise SkillError("volume must be between 0 and 100", 2)
-        # Spotify stores some values one step low (set 50 reads 49), and a read inside the same script can be
-        # stale, so check a separate status read and compensate once by +1 when it is short.
         setter = 'tell application "Spotify" to set sound volume to ((item 1 of argv) as integer)'
         result = mutation("volume", setter, str(args.value))
         actual = result["status"]["volume"] if isinstance(result["status"], dict) else None
@@ -278,7 +262,6 @@ def emit(result: dict[str, JsonValue], as_json: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run the Spotify CLI."""
     arguments = list(sys.argv[1:] if argv is None else argv)
-    # --json is a global flag only before "--"; after it, every token is positional data.
     end = arguments.index("--") if "--" in arguments else len(arguments)
     as_json = "--json" in arguments[:end]
     arguments = [argument for argument in arguments[:end] if argument != "--json"] + arguments[end:]

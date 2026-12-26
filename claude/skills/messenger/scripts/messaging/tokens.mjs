@@ -49,7 +49,10 @@ export class FileTokens {
 	async omoCopyCommand(service) {
 		if (this.platform !== "linux") return undefined;
 		const args = ["lookup", "service", OMO_SERVICE, "account", service];
-		const found = await this.run({ command: "secret-tool", args }).catch(() => undefined);
+		const found = await this.run({ command: "secret-tool", args }).catch(error => {
+			if (error.code !== "ENOENT") throw error;
+			return undefined;
+		});
 		return found?.code === 0 && found.stdout ? copyCommand(`secret-tool ${args.join(" ")} | base64 -d`, service) : undefined;
 	}
 }
@@ -70,13 +73,10 @@ export class Keychain {
 	}
 	async set(service, input) {
 		const token = parseToken(service, input);
-		// security's interactive command mode accepts stdin, keeping the secret out of argv.
-		// parseToken excludes quotes, whitespace and command separators.
 		const result = await this.run({
 			command: "/usr/bin/security", args: ["-i"],
 			input: `add-generic-password -U -s ${SERVICE}.${service} -a claude-mods -w "${token}"\n`,
 		});
-		// One command per invocation: security exits with that command's status.
 		if (result.code !== 0) {
 			throw new MessagingError("keychain", "Keychain login failed. Unlock your login keychain and try again.");
 		}

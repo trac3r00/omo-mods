@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
-# How to run: python3 skills/moffice/scripts/moffice.py apps --json
 """Drive installed Microsoft Office apps on macOS or Windows."""
 
 from __future__ import annotations

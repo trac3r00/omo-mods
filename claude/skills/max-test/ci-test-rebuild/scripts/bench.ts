@@ -1,13 +1,6 @@
 #!/usr/bin/env bun
-// bench: snapshot local check timings and bloat metrics, then compare two
-// snapshots as a before/after table with gates.
 //
-//   bun bench.ts snap --out FILE [--cwd DIR] [--runs N] [--warmup N] [--timeout SEC] --cmd 'label=command' ...
-//   bun bench.ts compare BEFORE AFTER [--allow-fewer-tests LABEL]... [--tolerance PCT]
 //
-// snap runs each command with `sh -c` in --cwd (default .), N timed runs after
-// warmup, and reads repo metrics from package.json and `git ls-files`.
-// No network. Exit codes: 0 ok, 1 compare gate failed, 2 usage, 3 runtime error.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -128,7 +121,6 @@ export function renderTable(rows: Row[]): string {
 
 class UsageError extends Error {}
 
-// Git exports these inside hooks; inherited, they make git ignore `cwd` and act on another repository.
 const GIT_LOCATION_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_QUARANTINE_PATH"];
 const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_LOCATION_VARS.includes(k)));
 

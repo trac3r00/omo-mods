@@ -23,7 +23,6 @@ function capacity(plan, cases, spent, stage) {
   return { stage, reserve, limits, allowed: limits.length === 0 };
 }
 
-// Replay the append-only ledger. Never trust a candidate's reported winner or totals.
 export function replay(plan, rows, lock, report) {
   validate(plan);
   report.usage = usage(rows);

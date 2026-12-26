@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// qa checklist ledger gate. Zero dependencies.
-//   node checklist.mjs init <ledger.md> --title "<title>"
-//   node checklist.mjs check <ledger.md> [--root <dir>] [--strict-ideal]
-// Exit 0: every item checked with evidence that resolves, every gap closed. Exit 1: one line per failure.
-// Exit 2: usage error. Ledger format: see ../MODE.md, "The ledger".
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +26,6 @@ export function skeleton(title) {
 `;
 }
 
-// Blank out HTML comments and fenced blocks so examples are never parsed, keeping line numbers.
 function visibleLines(text) {
   const lines = text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, "")).split("\n");
   let fenced = false;

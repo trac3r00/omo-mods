@@ -20,14 +20,11 @@ function fixture(t) {
 }
 
 test("app absence blocks even an explicitly named nonempty vault", async (t) => {
-  // Given: an accessible note but no app installation.
   const box = fixture(t);
   writeFileSync(join(box.vault, "note.md"), "A real note");
 
-  // When: inventory runs against an absent app.
   const result = await inventory({ app: join(box.root, "missing.app"), vault: box.vault });
 
-  // Then: note metadata is not surfaced.
   assert.equal(result.status, "app_absent");
   assert.deepEqual(result.notes, []);
 });
@@ -50,16 +47,13 @@ test("missing vault configuration and empty vault cannot grant knowledge access"
 });
 
 test("nonempty note is a bounded metadata candidate, not a text excerpt", async (t) => {
-  // Given: a configured root containing a real Markdown note and an irrelevant file.
   const box = fixture(t);
   mkdirSync(join(box.vault, "Projects"));
   writeFileSync(join(box.vault, "Projects", "decision.md"), "Choose the portable format");
   writeFileSync(join(box.vault, "token.txt"), "not a note");
 
-  // When: the inventory checks filesystem metadata.
   const result = await inventory({ app: box.app, vault: box.vault });
 
-  // Then: only one relative path and metadata appear, never note text.
   assert.equal(result.status, "candidates");
   assert.deepEqual(result.notes.map(({ path }) => path), ["Projects/decision.md"]);
   assert.equal(result.notes[0].bytes, 26);
@@ -68,15 +62,12 @@ test("nonempty note is a bounded metadata candidate, not a text excerpt", async 
 });
 
 test("the installed helper CLI emits machine-readable candidate metadata", (t) => {
-  // Given: a fake installation and a single explicit vault with one note.
   const box = fixture(t);
   writeFileSync(join(box.vault, "named.md"), "fixture content");
 
-  // When: the public CLI is invoked as a separate Node process.
   const run = spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/inventory.mjs", import.meta.url)),
     "--app", box.app, "--vault", box.vault], { encoding: "utf8", timeout: 5_000 });
 
-  // Then: exit status and JSON identify a candidate, without copying note text.
   assert.equal(run.status, 0);
   const result = JSON.parse(run.stdout);
   assert.equal(result.status, "candidates");
@@ -102,7 +93,6 @@ test("inaccessible, relative, and symlink-root vault paths fail closed", async (
 });
 
 test("symlinked notes and directories cannot escape the selected vault", async (t) => {
-  // Given: a real note and two links to content outside the vault.
   const box = fixture(t);
   const outside = join(box.root, "outside");
   mkdirSync(outside);
@@ -111,10 +101,8 @@ test("symlinked notes and directories cannot escape the selected vault", async (
   symlinkSync(join(outside, "secret.md"), join(box.vault, "escape.md"));
   symlinkSync(outside, join(box.vault, "shortcut"), "dir");
 
-  // When: inventory scans the vault.
   const result = await inventory({ app: box.app, vault: box.vault });
 
-  // Then: neither link is followed.
   assert.equal(result.status, "candidates");
   assert.deepEqual(result.notes.map(({ path }) => path), ["safe.md"]);
   assert.equal(result.skippedSymlinks, 2);

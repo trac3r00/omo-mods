@@ -120,7 +120,6 @@ function mutate(command, flags, state) {
     const evidence = fingerprint(flags.evidence);
     requireThat(outcome !== "completed" || Boolean(flags.artifact ?? state.artifactUrl),
       "artifact_required", "Completed operations require an artifact URL");
-    // A not-applied reconciliation records evidence but makes no artifact/chat changes.
     if (outcome === "completed") {
       requireThat(!state.artifactUrl || !flags.artifact || flags.artifact === state.artifactUrl,
         "artifact_mismatch", "A run cannot change its artifact identity; start a linked run for another artifact");
@@ -158,7 +157,6 @@ function main() {
   if (command === "status") return view(JSON.parse(readFileSync(path, "utf8")));
   if (command === "init") mkdirSync(run, { recursive: true });
   const lock = join(run, ".lock");
-  // Only the process that successfully creates this lock may remove it.
   const fd = openSync(lock, "wx");
   let temporary;
   try {

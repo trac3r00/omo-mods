@@ -6,7 +6,6 @@ export class DiscordClient {
 	http;
 	verified = false;
 	constructor(token, fetcher) {
-		// Deliberately no user authorization scheme or self-bot path.
 		this.http = new Http("https://discord.com/api/v10/", `Bot ${token}`, fetcher);
 	}
 	async verifyBot() {

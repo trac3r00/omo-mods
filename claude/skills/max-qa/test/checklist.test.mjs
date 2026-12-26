@@ -9,7 +9,6 @@ const SCRIPT = join(import.meta.dirname, "../checklist/scripts/checklist.mjs");
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
 
-// A project root with two evidence files, and the ledger written inside it.
 function project(ledger, files = { "src/a.ts": "one\ntwo\nthree\n", "README.md": "# r\n" }) {
   const root = mkdtempSync(join(tmpdir(), "qa-checklist-"));
   dirs.push(root);

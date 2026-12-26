@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Vaultwarden / Bitwarden vault access for agents, over the official bw CLI.
-// Secrets never go on a command line, never print unless asked (--reveal), and the session key lives in a 0600 file.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,7 +9,7 @@ import { secretStore } from "./secret-store.mjs";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SELF = fileURLToPath(import.meta.url);
 const SERVICE = "claude-mods-vaultwarden";
-const FORMAT = "vw1:"; // Keychain values are base64 behind this prefix: "security -w" prints non-ASCII values as ambiguous hex.
+const FORMAT = "vw1:";
 const SECRETS = [
   ["client_id", "BW_CLIENTID", "API key client_id"],
   ["client_secret", "BW_CLIENTSECRET", "API key client_secret"],
@@ -20,7 +18,7 @@ const SECRETS = [
 const NEEDS_UNLOCK = /vault is locked|not logged in|unauthenticated|session key/i;
 const WINDOWS = process.platform === "win32";
 const LOCK_WAIT_MS = 60_000;
-const EMPTY_LOCK_STALE_MS = 5_000; // a holder writes its pid right after creating the lock; an older empty lock is from a crash
+const EMPTY_LOCK_STALE_MS = 5_000;
 
 export function sessionFile() {
   if (process.env.VW_SESSION_FILE) return process.env.VW_SESSION_FILE;
@@ -94,7 +92,6 @@ function hostOf(value) {
 }
 const serverHost = (url) => hostOf(url || "https://vault.bitwarden.com");
 
-// ---- Keychain ----
 const secrets = () => process.platform === "darwin" || process.env.VW_SECURITY_BIN ? undefined : secretStore({ service: SERVICE, dir: join(dirname(sessionFile()), "secrets") });
 const security = (args, input) => run(process.env.VW_SECURITY_BIN || "security", args, { input });
 const account = (host, name) => host + "/" + name;
@@ -126,7 +123,7 @@ async function storeSecrets(host, values) {
     return { ok: true };
   }
   const lines = SECRETS.map(([name]) => "add-generic-password -U -s " + SERVICE + " -a " + account(host, name) + " -l " + SERVICE + "-" + name + " -w " + FORMAT + Buffer.from(values[name], "utf8").toString("base64")).join("\n") + "\n";
-  const r = await security(["-i"], lines); // stdin, not argv: other processes cannot read the values from ps
+  const r = await security(["-i"], lines);
   for (const [name] of SECRETS) {
     const back = await storedSecret(host, name);
     if (back.error || back.value !== values[name]) return fail("keychain_error", "Could not store " + name + " in the Keychain: " + (back.error?.detail ?? why(r)));
@@ -134,7 +131,6 @@ async function storeSecrets(host, values) {
   return { ok: true };
 }
 
-// ---- One process at a time repairs the CLI: every bw unlock cancels all earlier session keys. ----
 function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 }
@@ -142,8 +138,12 @@ function alive(pid) {
 function changed(dir, ms) {
   return new Promise((resolve) => {
     let watcher;
-    const timer = setTimeout(() => { watcher?.close(); resolve(); }, ms); // backstop if the release happened before the watch began
-    try { watcher = watch(dir, () => { clearTimeout(timer); watcher.close(); resolve(); }); } catch { /* the timer re-checks */ }
+    const timer = setTimeout(() => { watcher?.close(); resolve(); }, ms);
+    try { watcher = watch(dir, () => { clearTimeout(timer); watcher.close(); resolve(); }); }
+    catch (error) {
+      if (error.code === "ENOENT") { clearTimeout(timer); resolve(); }
+      else if (!["ENOSPC", "EMFILE", "ENOSYS"].includes(error.code)) { clearTimeout(timer); throw error; }
+    }
   });
 }
 
@@ -174,7 +174,6 @@ async function withLock(fn) {
   try { return await fn(); } finally { rmSync(file, { force: true }); }
 }
 
-// ---- State ----
 async function bwStatus() {
   const r = await bw(["status"]);
   if (r.code === 127) return missing();
@@ -214,7 +213,6 @@ async function loginAndUnlock(st, host, get) {
   return { ok: true, status: "unlocked", recovered };
 }
 
-// Bring the vault to "unlocked" without any prompt. Safe to call before every use and from parallel processes.
 export function ensure() {
   return withLock(async () => {
     const st = await bwStatus();
@@ -225,12 +223,12 @@ export function ensure() {
   });
 }
 
-let pendingInput = ""; // keystrokes typed or pasted past the previous prompt's Enter
+let pendingInput = "";
 
 function promptHidden(label) {
   return new Promise((resolve, reject) => {
     const { stdin, stderr } = process;
-    stdin.setRawMode(true); // before the prompt, so nothing typed after it is echoed
+    stdin.setRawMode(true);
     stdin.setEncoding("utf8");
     stderr.write(label + ": ");
     let value = "";
@@ -278,7 +276,7 @@ export async function setup() {
   try { for (const [name, , label] of SECRETS) values[name] = await promptHidden(label); } catch { return fail("cancelled", "Setup cancelled; nothing stored."); }
   if (SECRETS.some(([name]) => !values[name])) return fail("invalid_input", "Every value is required; nothing stored.");
   return withLock(async () => {
-    if (st.status !== "unauthenticated") await bw(["logout"]); // prove the API key itself, not an older login
+    if (st.status !== "unauthenticated") await bw(["logout"]);
     rmSync(sessionFile(), { force: true });
     const proved = await loginAndUnlock({ status: "unauthenticated" }, host, async (name) => ({ value: values[name] }));
     if (!proved.ok) return { ...proved, detail: proved.detail + " Nothing stored." };
@@ -287,7 +285,6 @@ export async function setup() {
   });
 }
 
-// User fallback without stored secrets: prompt for the master password once (bw prints its prompt on stderr).
 export async function unlock() {
   const done = await ensure();
   if (done.ok || done.status !== "needs_user" || !process.stdin.isTTY) return done;
@@ -327,7 +324,6 @@ export async function configure(url) {
   return r.code === 0 ? { ok: true, status: "configured", serverUrl: url } : fail("bw_error", why(r));
 }
 
-// Run a vault command; on a locked or logged-out CLI repair once through ensure() and retry.
 async function vault(args) {
   let r = await bw(args);
   if (r.code === 127) return { error: missing() };
@@ -350,7 +346,7 @@ function hostMatches(item, url) {
   if (!want) return false;
   return (item.login?.uris ?? []).some((u) => {
     const have = hostOf(u.uri ?? "");
-    return have && (have === want || want.endsWith("." + have)); // a login saved for a parent domain covers its subdomains, never the reverse
+    return have && (have === want || want.endsWith("." + have));
   });
 }
 
@@ -366,7 +362,6 @@ export async function search(query, { url } = {}) {
   return r.ok ? { ok: true, status: "found", count: r.items.length, items: r.items.map(summary) } : r;
 }
 
-// One login with its secrets, for in-process use (a script): fill fields with it, never print it.
 export async function getLogin(ref, { url, anyUri = false } = {}) {
   let item;
   if (UUID.test(ref ?? "")) {
@@ -417,7 +412,6 @@ function copyWithClear(value, seconds) {
     copy.on("error", (error) => resolve(fail("copy_failed", error.message)));
     copy.on("close", (code) => {
       if (code !== 0) return resolve(fail("copy_failed", bin + " exited " + code));
-      // A detached clearer holds the value on stdin (not argv) and empties the clipboard only if it still holds it.
       const clearer = spawn(process.execPath, ["-e", "let v='';process.stdin.on('data',d=>v+=d).on('end',()=>setTimeout(()=>{const{execFileSync:x}=require('child_process'),[c,p]=JSON.parse(process.argv[1]);if(x(p[0],p.slice(1),{windowsHide:true}).toString()===v)x(c[0],c.slice(1),{input:'',windowsHide:true})}," + seconds * 1000 + "))", JSON.stringify([tool.copy, tool.paste])], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
       clearer.stdin.end(value);
       clearer.unref();

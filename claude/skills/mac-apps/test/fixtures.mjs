@@ -111,12 +111,7 @@ export function runCase(script, fixture) {
     timeout: 5000,
     env: { ...process.env, SYS_HEALTH_FIXTURE: JSON.stringify(fixture.input) },
   });
-  let report = null;
-  try {
-    report = JSON.parse(run.stdout);
-  } catch {
-    // An uncaught baseline exception is captured as an observed failure.
-  }
+  const report = run.stdout.trim() ? JSON.parse(run.stdout) : null;
   return { exitCode: run.status, report, stderr: run.stderr.slice(0, 600), stdout: run.stdout.slice(0, 1000) };
 }
 

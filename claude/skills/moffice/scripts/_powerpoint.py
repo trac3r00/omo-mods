@@ -33,7 +33,6 @@ def _request(slides: list[tuple[str, str]]) -> list[dict[str, str]]:
 
 
 def _open(file: Path) -> str:
-    # PowerPoint's `open` returns nothing; the guard above makes the name unique, so take it by name.
     return guard(file, "presentations") + f"""            open (POSIX file (item 1 of argv))
             set ownedDoc to presentation {text(file.name)}
 """
@@ -62,7 +61,6 @@ def powerpoint(args: argparse.Namespace) -> dict[str, str | int | list[dict[str,
 """
         for index in range(len(slides)):
             body += _add_slide(index * 2 + 2, index * 2 + 3)
-        # Saving to a new path renames the open presentation, so re-take it by its new name.
         body += f"""            save ownedDoc in (POSIX file (item 1 of argv)) as save as Open XML presentation
             set ownedDoc to presentation {text(file.name)}
             close ownedDoc saving no

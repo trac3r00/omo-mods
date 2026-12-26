@@ -1,5 +1,3 @@
-// Each pair is one case after averaging matched repeats. Resample whole groups,
-// keeping both arms together and weighting each case equally in the estimate.
 const draws = 4000;
 
 function randomIndex(seed) {
@@ -28,7 +26,6 @@ function difference(sum, metric) {
   const ratio = metric === "costPerSuccess";
   const before = sum.left / (ratio ? sum.leftScore : sum.count);
   const after = sum.right / (ratio ? sum.rightScore : sum.count);
-  // Score differences use a fixed precision so 0.99 - 1 meets a 0.01 margin.
   const gain = metric === "score" ? scoreDelta(after - before) : before - after;
   const quality = scoreDelta((sum.rightScore - sum.originalScore) / sum.count);
   return { before, after, gain, quality };

@@ -39,7 +39,6 @@ const report = { version: 1 };
 try {
   process.exitCode = main(report);
 } catch (error) {
-  // Neither input text nor protected file contents belong in diagnostics.
   const invalid = error instanceof Invalid;
   Object.assign(report, {
     decision: "invalid", confirmed: false, next: [],

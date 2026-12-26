@@ -1,4 +1,3 @@
-// Run from the evaluator's workspace. Keep the lock outside the optimizer's write scope.
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";

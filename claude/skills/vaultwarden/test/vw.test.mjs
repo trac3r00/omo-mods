@@ -13,7 +13,6 @@ const MAC = process.platform === "darwin";
 const WINDOWS = process.platform === "win32";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/vw.mjs", import.meta.url));
-// Fake secrets are made per run so no literal credential sits in the source; the non-ASCII part covers the Keychain encoding.
 const PASSWORD = "mäster " + randomUUID();
 const CLIENT_ID = "user." + randomUUID();
 const CLIENT_SECRET = randomUUID();
@@ -31,7 +30,6 @@ const ITEMS = [
   { id: "44444444-4444-4444-8444-444444444444", type: 2, name: "GitHub note", notes: "not a login" },
 ];
 
-// Stand-in for bw with the real CLI's contract: argv, env, JSON shapes, and "each unlock cancels earlier session keys".
 const FAKE_BW = [
   "#!/usr/bin/env node",
   "const fs = require('fs');",
@@ -58,7 +56,6 @@ const FAKE_BW = [
   "die('unexpected ' + a.join(' '));",
 ].join("\n");
 
-// Stand-in for macOS security: find/delete by -s/-a, and "-i" reading add-generic-password lines on stdin.
 const FAKE_SECURITY = [
   "#!/usr/bin/env node",
   "const fs = require('fs');",

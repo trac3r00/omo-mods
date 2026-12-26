@@ -1,8 +1,11 @@
 import { realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-// True when the module at metaUrl is the script node was invoked with.
 export async function isMain(metaUrl) {
-  const invokedPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
+  if (!process.argv[1]) return false;
+  const invokedPath = await realpath(process.argv[1]).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
   return invokedPath === await realpath(fileURLToPath(metaUrl));
 }

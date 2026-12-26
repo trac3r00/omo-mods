@@ -1,17 +1,6 @@
 #!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
 
-# ─── How to run ───
-# 1. Install uv (if not installed):
 #      curl -LsSf https://astral.sh/uv/install.sh | sh
-# 2. Run directly (no venv, no pip install needed):
-#      uv run finder.py --json selection
-# 3. Or make executable and run:
-#      chmod +x finder.py && ./finder.py --json selection
-# ──────────────────
 
 """Read and control Finder.app through AppleScript and xattr.
 
@@ -92,11 +81,9 @@ end run"""
 
 def path_arg(value: str, *, directory: bool = False, follow_links: bool = True) -> Path:
     """Resolve a required path and report missing targets as app errors."""
-    # Path("") means the current directory; an empty operand must never become a Finder target.
     if not value.strip():
         raise SkillError("path must be a nonempty argument", 2)
     if not follow_links:
-        # Destructive commands act on the named entry itself: a symlink must not redirect them to its target.
         path = Path(value).expanduser().absolute()
         if not path.is_symlink() and not path.exists():
             raise SkillError(f"path not found: {path}")
@@ -239,7 +226,6 @@ end tell"""
         if not args.yes:
             raise SkillError("trash requires --yes", 2)
         if path.is_symlink():
-            # Finder's alias coercion follows symlinks and would trash the target; NSFileManager moves the link itself.
             run_script(
                 "set fileURL to current application's NSURL's fileURLWithPath:(item 1 of argv)\n"
                 "set {didTrash, trashError} to current application's NSFileManager's defaultManager()'s "

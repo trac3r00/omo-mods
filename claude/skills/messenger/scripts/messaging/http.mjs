@@ -15,7 +15,6 @@ export class Http {
 		for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
 		let response;
 		try {
-			// A deadline and no automatic POST retries.
 			response = await this.fetcher(url.href, {
 				method: request.body ? "POST" : "GET",
 				headers: { Authorization: this.authorization, "Content-Type": "application/json", "User-Agent": "claude-mods messaging" },
@@ -29,7 +28,6 @@ export class Http {
 			return json(await response.text());
 		} catch (error) {
 			if (error instanceof MessagingError) throw error;
-			// Never surface a fetch implementation's error: it may contain Authorization.
 			throw new MessagingError("transport", "Messaging request failed or timed out. If sending, check the chat before drafting again; delivery may have occurred.");
 		}
 	}

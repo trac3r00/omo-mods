@@ -35,7 +35,6 @@ export async function apiCommand(context, operation) {
 		}
 		case "send":
 			return drafts.locked(async () => {
-				// No name resolution before approval: only the canonical ID printed by draft is accepted.
 				await drafts.approved(scope, operation.chat, operation.text);
 				api.validate(operation.text);
 				const chat = await api.resolve(operation.chat);

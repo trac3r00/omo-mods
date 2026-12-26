@@ -10,7 +10,6 @@ from ._office import OfficeError, decode, destination, existing, guard, text
 
 
 def _open(file: Path) -> str:
-    # Word's `open` returns nothing; the guard above makes the name unique, so take it by name.
     return guard(file, "documents") + f"""            open (POSIX file (item 1 of argv)) add to recent files false
             set ownedDoc to document {text(file.name)}
 """
@@ -25,7 +24,6 @@ def word(args: argparse.Namespace) -> dict[str, str | int]:
         body = guard(file, "documents") + """            set ownedDoc to make new document
 """
         if args.title:
-            # A visible first-line heading (Heading 1), plus the document's Title property.
             body += """            set content of text object of ownedDoc to ((item 3 of argv) & return & (item 2 of argv))
             set style of paragraph 1 of ownedDoc to style heading1
             set style of paragraph 2 of ownedDoc to style normal

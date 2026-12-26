@@ -197,7 +197,6 @@ if (process.argv.includes("--receipt")) {
     for (const [index, entry] of cases.slice(6).entries()) {
       const result = runCase(entry);
       assert.equal(result.exit, 0, `${entry.id}: ${result.stderr}`);
-      // The native tool writes a private temp file; only a verified capture is published to --out.
       assert.deepEqual(result.calls.at(-1), ["/usr/sbin/screencapture", ...flags[index], "<TMP>"]);
       assert.match(result.stdout, /captured: <OUT> \(7 bytes\)/);
       assert.equal(result.published, "fixture");
@@ -206,13 +205,10 @@ if (process.argv.includes("--receipt")) {
 
   test("a capture that writes no new file is a failure, not a success", () => {
     for (const id of ["no_output", "stale_output"]) {
-      // Given: screencapture exits 0 but writes nothing (with and without an older file at --out).
       const result = runCase({ id, argv: ["--screen", "--out", "fixture.png"] });
-      // Then: no success receipt, and the old file is never reported as the new capture.
       assert.equal(result.exit, 1, id);
       assert.equal(result.stdout, "", id);
       assert.match(result.stderr, /no new capture/, id);
-      // And an older file at --out is left exactly as it was.
       assert.equal(result.published, id === "stale_output" ? "old capture" : null, id);
     }
   });
@@ -319,7 +315,6 @@ print(json.dumps({"code": code, "dirs": seen}))
   });
 
   test("the real enumeration script turns a per-process failure into an E record (native, no app)", { skip: process.platform !== "darwin" }, () => {
-    // Capture the exact AppleScript the helper sends, then run its per-process try block with a forced failure.
     const probe = spawnSync(python, ["-B", "-c", String.raw`
 import json, os, runpy, subprocess, sys
 real = subprocess.run
@@ -335,8 +330,9 @@ real_exists = pathlib.Path.exists
 pathlib.Path.exists = lambda self: True if str(self) == "/usr/sbin/screencapture" else real_exists(self)
 try:
     runpy.run_path(os.environ["APPSHOT_SCRIPT"], run_name="__main__")
-except SystemExit:
-    pass
+except SystemExit as exc:
+    if exc.code not in (None, 0):
+        raise
 script = captured[0]
 block = script[script.index("  try"):script.index("  end try") + len("  end try")]
 block = block.replace("set winCount to count of windows of p", 'error "boom"')
@@ -354,15 +350,12 @@ print(json.dumps({"code": result.returncode, "out": result.stdout.strip(), "err"
     assert.equal(result.exit, 0);
     assert.deepEqual(JSON.parse(result.stdout), {
       windows: [{ app: "Test Window", info: "1 window(s)" }],
-      // Records are framed by the ASCII record separator, so a multi-line error stays one record.
       skipped: [{ app: "Locked App", error: "Not authorized\n(-1743)" }],
     });
   });
 
   test("stdout mode (--out -) never emits a stale file as the capture", () => {
-    // Given: an old file literally named "-" and a capture that writes nothing.
     const result = runCase({ id: "stale_output", argv: ["--region", "--out", "-"] });
-    // Then: failure, and none of the old bytes reach stdout.
     assert.equal(result.exit, 1);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /no new capture/);

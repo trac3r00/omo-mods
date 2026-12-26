@@ -146,7 +146,6 @@ export async function messagingCommand(service, argv, io = runtime()) {
 		}
 		return 0;
 	} catch (error) {
-		// CLI boundary: only our credential-free diagnostics reach the terminal.
 		emit({ error: error instanceof MessagingError ? error.message : "Messaging operation failed. Check local file permissions and setup; if sending, check delivery before retrying.", code: error instanceof MessagingError ? error.code : "io" }, argv.includes("--json"));
 		return 1;
 	}

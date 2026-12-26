@@ -1,6 +1,5 @@
 import { MessagingError } from "./types.mjs";
 
-// This package has no runtime schema dependency; keep narrowing at I/O boundaries.
 export function record(value) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
 		throw new MessagingError("response", "Expected an object in messaging data.");

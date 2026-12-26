@@ -206,7 +206,6 @@ def capture_window(app_name: str, output: str) -> tuple[bool, str]:
     return True, output
 
 
-# The macOS binaries behind the platform boundary; the env overrides let the CLI contract run with stand-ins off macOS.
 CAPTURE = os.environ.get("APPSHOT_SCREENCAPTURE", "/usr/sbin/screencapture")
 OSASCRIPT = os.environ.get("APPSHOT_OSASCRIPT", "osascript")
 
@@ -218,7 +217,6 @@ def list_windows() -> tuple[list[dict[str, str]], list[dict[str, str]], str | No
         except (OSError, ValueError, KeyError) as error:
             return [], [], str(error)
         return [{"app": app, "info": f"{count} window(s)"} for app, count in counts.items()], [], None
-    # Fields are joined with the ASCII unit separator, which cannot occur in a process name.
     script = """set sep to (ASCII character 31)
 tell application "System Events"
 set winList to {}
@@ -244,7 +242,6 @@ end tell"""
         return [], [], result.stderr.strip() or "window enumeration failed"
     windows: list[dict[str, str]] = []
     skipped: list[dict[str, str]] = []
-    # Records are framed by the ASCII record separator, so a multi-line error message stays one record.
     for line in (result.stdout or "").rstrip("\n").split("\x1e"):
         kind, _, rest = line.partition("\x1f")
         app, _, detail = rest.partition("\x1f")
@@ -341,7 +338,6 @@ def run_cli(argv: list[str] | None) -> int:
             if shutil.which("powershell.exe") is None:
                 raise Unavailable("powershell.exe not found; Windows PowerShell 5.1 is required")
     if args.list:
-        # "is not None": an explicit empty value is still a conflicting argument.
         if args.screen or args.region or args.app is not None or args.out is not None:
             parser.error("--list cannot be combined with --screen, --app, --region, or --out")
         windows, skipped, error = list_windows()
@@ -368,11 +364,7 @@ def run_cli(argv: list[str] | None) -> int:
     if args.out != "-" and Path(args.out).is_dir():
         parser.error(f"--out must be a file path, not a directory: {args.out}")
 
-    # The native tool writes a private temp file, so a zero exit with no output, a stale file at --out, or a
-    # concurrent run sharing the same path can never be reported as this invocation's capture.
     suffix = Path(args.out).suffix if args.out != "-" and Path(args.out).suffix else ".png"
-    # Beside --out, publication is an atomic same-filesystem rename; stdout mode uses the system temp dir.
-    # The parent of the entry itself (a symlinked --out is replaced, not followed), so os.replace stays on one filesystem.
     parent = None if args.out == "-" else str(Path(args.out).absolute().parent.resolve())
     with tempfile.TemporaryDirectory(prefix="appshot-capture-", dir=parent) as private:
         capture = str(Path(private) / f"capture{suffix}")

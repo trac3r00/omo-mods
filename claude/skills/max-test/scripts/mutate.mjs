@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Mutation gate: proves a test command can fail. For each mutation, `find` must occur exactly once in `file`; it is
-// replaced, the command runs, and a non-zero exit (or a timeout) counts as killed. The file is then restored from the
-// original bytes and checked by sha256 before the next mutation. Restore also runs on SIGINT, SIGTERM and exceptions.
-//   node mutate.mjs <mutations.json> --cmd "<test command>" [--timeout <seconds>]
-// mutations.json: [{ "file": "src/x.ts", "find": "a < b", "replace": "a <= b", "note": "boundary" }]
-// Paths resolve from the current directory; the command runs there through sh -c, in its own process group.
-// Exit 0: every mutant killed and every file restored. 1: a survivor or a failed restore. 2: usage or input error
-// (missing or non-unique find, command failing on unmutated code). 130/143: interrupted, after restoring.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -66,8 +58,8 @@ function loadMutations(path) {
   });
 }
 
-let child; // the running command, killed with its process group on interrupt
-let active; // { path, original } while a file holds a mutant
+let child;
+let active;
 
 function runCmd(cmd, timeoutSec) {
   return new Promise((done) => {
@@ -98,12 +90,11 @@ function killGroup() {
   }
   try {
     process.kill(-child.pid, "SIGKILL");
-  } catch {
-    // the group already exited
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
   }
 }
 
-// Writes the original bytes back and proves them by sha256; returns an error message or undefined.
 function restore() {
   if (!active) return undefined;
   const { path, original, backup } = active;

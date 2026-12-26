@@ -224,7 +224,6 @@ def app_pid(bundle_id: str) -> int | None:
 def application(pid: int) -> Element:
     app = Element(AXUIElementCreateApplication(pid))
     AXUIElementSetMessagingTimeout(app.ref, 3.0)
-    # Catalyst and SwiftUI apps build their full tree only for assistive clients that ask.
     app.set_attr("AXManualAccessibility", kCFBooleanTrue)
     return app
 
@@ -269,7 +268,7 @@ def _post_mouse(kind: int, x: float, y: float) -> None:
 
 
 def click(x: float, y: float) -> None:
-    _post_mouse(5, x, y)  # move first so apps that track hover see the pointer
+    _post_mouse(5, x, y)
     time.sleep(0.05)
     _post_mouse(1, x, y)
     time.sleep(0.05)
@@ -283,8 +282,6 @@ _SCROLL_POINT_DX = 97
 
 
 def scroll(x: float, y: float, dx: int, dy: int, steps: int = 20) -> None:
-    # Continuous, phased (trackpad-style) events: iPhone Mirroring ignores plain wheel ticks,
-    # and a mouse drag reaches the phone as a stationary long press instead of a swipe.
     _post_mouse(5, x, y)
     time.sleep(0.05)
     step_x, step_y = round(dx / steps), round(dy / steps)

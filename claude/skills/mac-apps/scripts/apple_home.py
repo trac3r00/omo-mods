@@ -145,8 +145,6 @@ class Home:
         return label
 
     def _settle(self, previous: tuple[str, ...]) -> None:
-        # The title flips ~0.3s before the old view's tiles are torn down, so wait for the tile
-        # set to move off the previous view and then hold still; revisiting a view keeps its set.
         started = time.monotonic()
         last: tuple[str, ...] | None = None
         steady = 0

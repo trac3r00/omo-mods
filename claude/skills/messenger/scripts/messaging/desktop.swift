@@ -1,8 +1,6 @@
 import AppKit
 import ApplicationServices
 
-// Native AX avoids System Events' slow, fragile Electron traversal. The helper
-// ships as source; desktop.mjs compiles it on demand with Apple's toolchain.
 struct Request: Decodable {
     let service: String
     let action: String
@@ -78,7 +76,6 @@ func run(_ request: Request) throws {
     let app = AXUIElementCreateApplication(running.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 2)
     if request.action != "probe" {
-        // Electron sometimes exposes only its shell until screen-reader support is enabled.
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
     }
@@ -115,7 +112,6 @@ func run(_ request: Request) throws {
             guard AXUIElementSetAttributeValue(box, kAXValueAttribute as CFString, text as CFString) == .success else {
                 throw Failure(message: "This compose box does not support AX text entry. Nothing was sent; use token login.")
             }
-            // Electron may reject/normalize AXValue asynchronously: exact readback is required for approval.
             guard string(box, kAXValueAttribute) == text else {
                 throw Failure(message: "The compose box did not accept the exact draft. Nothing was sent.")
             }
@@ -136,7 +132,6 @@ func run(_ request: Request) throws {
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: false) else {
                 throw Failure(message: "Cannot create Enter event. Nothing was sent.")
             }
-            // PID-targeted Enter only; never global keystrokes, button searches or automatic retries.
             down.postToPid(running.processIdentifier)
             up.postToPid(running.processIdentifier)
             print("{\"status\":\"submitted\",\"sent\":null}")

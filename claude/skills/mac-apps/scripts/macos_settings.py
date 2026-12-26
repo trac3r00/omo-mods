@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.12"
-# dependencies = []
-# ///
-# How to run: python3 scripts/macos_settings.py --json status
 """Read and change common macOS settings without synthetic input.
 
 Exit codes: 0 success, 1 app/state error, 2 usage, permission or non-macOS.

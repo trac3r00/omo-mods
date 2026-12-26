@@ -101,7 +101,6 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
         )
         return {"status": "written", "file": str(file), "sheet": args.sheet, "range": args.range}
     if action == "new":
-        # `save workbook as` renames the open workbook, so the pre-save reference no longer resolves.
         body = f"""            set ownedDoc to make new workbook
             save workbook as ownedDoc filename (item 1 of argv) file format Excel XML file format
             set ownedDoc to workbook {text(file.name)}
@@ -135,8 +134,6 @@ def excel(args: argparse.Namespace) -> dict[str, str | int | list[str] | list[li
             body += f"            set cellsToRead to range {text(args.range.upper())} of sh\n"
         else:
             body += "            set cellsToRead to used range of sh\n"
-        # Excel rejects iterating `rows`/`cells` references, so fetch the value grid in one call
-        # and walk the plain AppleScript lists (a single cell comes back as a bare value).
         body += """            set grid to value of cellsToRead
             if class of grid is not list then set grid to {{grid}}
             set resultRows to {my b64(name of sh)}

@@ -28,9 +28,7 @@ export async function openURL(url) {
 		if (result.code !== 0) throw new MessagingError("open", "Slack desktop could not open that deep link.");
 		return;
 	}
-	// WSL without a Linux opener uses the Windows one.
 	const windows = process.platform === "win32" || (process.env.WSL_DISTRO_NAME !== undefined && !onPath("xdg-open"));
 	const [command, args] = windows ? ["rundll32.exe", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-	// The URL is also printed, so a computer without an opener only skips this step.
 	spawn(command, args, { stdio: "ignore", detached: true }).once("error", () => undefined).unref();
 }

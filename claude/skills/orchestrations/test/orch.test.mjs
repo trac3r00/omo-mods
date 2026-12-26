@@ -19,7 +19,6 @@ function scratch(t) {
   return root;
 }
 
-// HOME points nowhere, so no test reads the real runner configuration.
 const NO_HOME = join(tmpdir(), "orchestrations-test-no-home");
 
 function orch(args, env = {}) {
@@ -341,7 +340,6 @@ posixTest("computeVia runners get no AI job: not probed, placed from metrics, or
   assert.equal(existsSync(join(run, "a", "launch.json")), false);
 });
 
-// Without the hook's GIT_DIR/GIT_WORK_TREE, which would point every call at the repository being pushed.
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k)));
 const git = (cwd, ...args) => {
   const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", env: { ...cleanEnv, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
@@ -349,7 +347,6 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
-// Fake SSH and Claude, real Git snapshots and patch application.
 function runnerWorld(t, { bare = false } = {}) {
   const root = scratch(t);
   const repo = join(root, "repo");

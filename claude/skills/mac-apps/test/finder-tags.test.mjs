@@ -73,9 +73,7 @@ async function outcome(t, scenario) {
 }
 
 test("tag reads preserve names from valid Finder metadata", async (t) => {
-  // Given/When: the real CLI reads known metadata at the OS boundary.
   const result = await outcome(t, "present");
-  // Then: color suffixes are removed, not the tag names.
   assert.equal(result.exit, 0);
   assert.deepEqual(result.result.tags, ["alpha", "beta"]);
 });
@@ -113,22 +111,18 @@ test("an unconfirmed Trash request does not reach Finder", async (t) => {
 });
 
 test("an empty Trash target is rejected instead of resolving to the current directory", async (t) => {
-  // Given/When: a confirmed Trash request whose path argument is empty, e.g. an unset shell variable.
   const result = await outcome(t, "trash-empty");
-  // Then: it is a usage error and Finder is never asked to delete anything.
   assert.equal(result.exit, 2);
   assert.equal(typeof result.result.error, "string");
 });
 
 test("trashing a symlink moves the link itself through NSFileManager, never Finder's alias", async (t) => {
-  // Given: a disposable file and a symlink to it.
   const dir = await mkdtemp(join(tmpdir(), "finder-symlink-test-"));
   t.after(() => rm(dir, { recursive: true }));
   const target = join(dir, "target.txt");
   const link = join(dir, "link.txt");
   await writeFile(target, "target");
   await symlink(target, link);
-  // When: the real CLI trashes the link and then the regular file, with the script runner replaced by a recorder.
   const recorder = String.raw`
 import contextlib, importlib.util, io, json, sys
 from unittest.mock import patch
@@ -150,13 +144,11 @@ print(json.dumps(out))
 `;
   const { stdout } = await run("python3", ["-B", "-c", recorder, helper, link, target], { timeout: 10_000 });
   const [linked, regular] = JSON.parse(stdout);
-  // Then: the link path goes to NSFileManager; Finder's alias coercion would follow it to the target.
   assert.equal(linked.exit, 0);
   assert.equal(linked.seen.length, 1);
   assert.equal(linked.seen[0].args[0].endsWith("link.txt"), true, JSON.stringify(linked.seen));
   assert.equal(linked.seen[0].nsfilemanager, true);
   assert.equal(linked.seen[0].finder_delete, false);
-  // And: a regular file keeps the Finder path.
   assert.equal(regular.exit, 0);
   assert.equal(regular.seen[0].finder_delete, true);
   assert.equal(regular.seen[0].nsfilemanager, false);

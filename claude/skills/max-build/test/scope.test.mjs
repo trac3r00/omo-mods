@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/scope.mjs", import.meta.url));
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
-// The user's global git config (hooks, signing, excludes) must not change what these repos look like.
 const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 
 function repo(t) {

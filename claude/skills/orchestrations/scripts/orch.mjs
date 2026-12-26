@@ -10,13 +10,9 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { SECRET_PATH, SECRET_TEXT } from "./secret-files.mjs";
 
-// The models allowed to orchestrate. Matched on the model id after its provider prefix and before a
-// ":<thinking>" suffix, as a whole word, so "claude-fable-5-1" and "cpa/gpt-6.3-astra:high" pass while
-// "fabled-7b" and "astra-proxy/claude-haiku-4" do not.
 const BIG = /(?:^|[-_.])(astra|fable|mythos)(?:$|[-_.])/i;
 const JOB_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const STATES = ["done", "blocked", "failed"];
-// Started from a git hook or alias, GIT_DIR and GIT_WORK_TREE may name another repository than --cwd's.
 for (const key of Object.keys(process.env)) if (/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE)$/.test(key)) delete process.env[key];
 
 const fail = (code, message) => {
@@ -60,8 +56,6 @@ function herdr(args) {
   return r.stdout;
 }
 
-// The orchestrator's own pane and space. Herdr's defaults follow what the window shows, which may be
-// another project's space, so children are always placed relative to the orchestrator's own terminal.
 function ownPlace() {
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) fail(3, "Herdr is not available here (no HC_TERMINAL_ID): launch this job as a local child instead");
@@ -102,7 +96,6 @@ function onMachine(target, argv, { input, timeout = 120, binary = false } = {}) 
 }
 const must = (r, what) => r.code === 0 ? r.out : fail(4, `${what} failed: ${r.err || `exit ${r.code}`}`);
 
-// A git runner for the repository holding cwd, including a bare repository with a separate work tree.
 function repo(cwd) {
   const q = (args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).stdout?.trim() ?? "";
   const gitDir = q(["rev-parse", "--absolute-git-dir"]);
@@ -118,8 +111,6 @@ function repo(cwd) {
   return { root, git, base };
 }
 
-// One commit of the working tree as it is now (tracked and untracked files, minus ignored ones and the
-// orchestrator's own state), written to a bundle. The person's index, branches and stash are untouched.
 function snapshot(cwd, job, bundle) {
   const { git } = repo(cwd);
   const scratch = mkdtempSync(join(tmpdir(), "orch-index-"));
@@ -257,7 +248,6 @@ cat ../changes.patch`;
   const files = [...patch.matchAll(/^diff --git (.+)$/gm)].map(m => m[1].split(" b/")[0].replace(/^a\//, ""));
   if (files.length === 0) console.log(`EMPTY ${f.job}: the job changed no files`);
   else if (!f.release || f.apply) {
-    // git apply resolves the patch's paths against the process's directory, even with --work-tree.
     const { base, root } = repo(l.cwd);
     const check = spawnSync("git", [...base, "apply", "--check", patchPath], { cwd: root, encoding: "utf8" });
     if (check.status !== 0) fail(5, `PATCH ${patchPath} (${files.join(", ")}) does not apply to ${l.cwd}: ${check.stderr.trim()}`);
@@ -276,7 +266,6 @@ cat ../changes.patch`;
   }
 }
 
-// ---- Placement: this computer while it has room, else the runner with the most room.
 
 function localMetrics() {
   let freePct;
@@ -290,13 +279,13 @@ function localMetrics() {
   } else freePct = Math.round((100 * freemem()) / totalmem());
   let working = 0;
   const ls = spawnSync("claude", ["agents", "--json"], { encoding: "utf8", timeout: 20000 });
-  try { working = JSON.parse(ls.stdout).filter(t => t.status === "busy" || t.state === "working").length; } catch { /* older CLI */ }
+  if (ls.status === 0 && ls.stdout?.trim().startsWith("[")) {
+    const agents = JSON.parse(ls.stdout);
+    working = agents.filter(t => t.status === "busy" || t.state === "working").length;
+  }
   return { cores: cpus().length, load: loadavg()[0], ...(freePct !== undefined ? { freePct } : {}), working };
 }
 
-// Runners are often containers (Proxmox LXC), where /proc/loadavg is the whole host's load. The CPU the runner
-// itself uses comes from its cgroup: CPU-microseconds spent over one second = cores busy. Without a cgroup
-// counter, fall back to the load average.
 const PROBE = `nproc; cut -d' ' -f1 /proc/loadavg; awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; if [ -d "$HOME/.mods-worker-slot" ]; then echo 1; else pgrep -xc claude || true; fi
 u() { awk '/^usage_usec/{print $2}' /sys/fs/cgroup/cpu.stat 2>/dev/null; }
 a=$(u); if [ -n "$a" ]; then sleep 1; b=$(u); awk -v a="$a" -v b="$b" 'BEGIN{printf "%.2f\\n", (b-a)/1000000}'; fi`;
@@ -383,8 +372,6 @@ function launch(f) {
     call = { argv: ["herdr-app", "do", "tab.new", JSON.stringify({ name, space: place.space, folder: worktree, argv, focus: false })] };
   } else {
     const pane = place.pane;
-    // Herdr moves focus to a new split. Hand it back to the pane the person was looking at, which may be in
-    // another space, not to the orchestrator's pane.
     const focused = f["dry-run"] ? "<focused pane>" : JSON.parse(herdr(["status"])).focused_pane;
     call = { argv: ["herdr-app", "do", "pane.split", JSON.stringify({ direction: "right", pane, argv })], ...(focused ? { restoreFocus: ["herdr-app", "do", "pane.focus", JSON.stringify({ pane: focused })] } : {}) };
   }
@@ -409,8 +396,6 @@ function readJobs(run) {
   });
 }
 
-// Herdr renames a space after the folders of the terminals in it, so a child started in the orchestrator's
-// space renames it. Put back the name each launch recorded. Best effort: no Herdr, no change.
 function keepSpaceNames(run) {
   const want = new Map();
   for (const e of readdirSync(run, { withFileTypes: true })) {
@@ -444,9 +429,6 @@ async function status(f) {
     console.log(open ? `PENDING ${open}/${jobs.length}` : `ALL_REPORTED ${jobs.length}/${jobs.length}`);
     process.exit(open ? 1 : 0);
   }
-  // For Monitor: one line per new or changed report, then a final line. A malformed report counts as
-  // reported once it reads the same on two polls (a child may still be writing it), so the orchestrator wakes
-  // and sends that job back instead of waiting forever; if the child then fixes it, the new state is reported.
   const deadline = Date.now() + Number(f.timeout ?? 7200) * 1000;
   const said = new Map();
   let lastText = new Map();

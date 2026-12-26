@@ -15,7 +15,6 @@ after(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-// A fixture project: lib.mjs under test, check.mjs as the test command, mutations.json for the gate.
 function project(lib, check, mutations) {
   const dir = mkdtempSync(join(tmpdir(), "max-test-mutate-"));
   roots.push(dir);

@@ -9,8 +9,6 @@ import { test } from "node:test";
 const skillDir = fileURLToPath(new URL("..", import.meta.url));
 const python = process.platform === "win32" ? "python" : "python3";
 
-// Drives the real CLI; only the AppleScript boundary (`run`) and the app inventory are replaced.
-// The fake `run` performs the file effect Office would have, on whatever path it is handed.
 const probe = String.raw`
 import json, os, pathlib, subprocess, sys
 sys.dont_write_bytecode = True
@@ -77,7 +75,6 @@ function runCli({ argv, mode, prepare }) {
 test("create is staged in Office's container, then published to the real path", () => {
   const result = runCli({ argv: ["word", "create", "<DOCS>/new.docx", "--text", "Hello"], mode: "create" });
   assert.equal(result.code, 0, JSON.stringify(result));
-  // Office only ever touched the staged copy, never the user's folder (no sandbox prompt).
   assert.ok(result.calls[0].args[0].startsWith(result.stage), result.calls[0].args[0]);
   assert.deepEqual(result.files, { "new.docx": "created by office" });
   assert.equal(result.output.file, join(result.docs, "new.docx"));
@@ -134,8 +131,6 @@ test("create never overwrites an existing file and never calls Office", () => {
   assert.deepEqual(result.files, { "book.xlsx": "mine" });
 });
 
-// Exercises the real transport with osascript replaced: a hang must be reported as a hang, not as a
-// permission denial, and an app the helper launched must be asked to quit.
 const timeoutProbe = String.raw`
 import json, os, subprocess, sys
 sys.dont_write_bytecode = True

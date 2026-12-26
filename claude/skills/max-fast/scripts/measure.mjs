@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Proof gate for max-fast. Zero dependencies, Node >= 22.
-//   measure.mjs --cmd "<benchmark>" --runs N [--metric <regex>] [--out file.json]
-//   measure.mjs loc --root <dir> --glob <pattern> [--glob ...] [--out file.json]
-//   measure.mjs compare before.json after.json --min-gain <x> [--invariant "<cmd>"] [--higher]
-// compare prints a JSON verdict and exits 0 only when the gain is >= x, exceeds 3x the larger MAD,
-// both sides were measured the same way, and the invariant command exits 0. Usage errors exit 2.
 import { spawnSync } from "node:child_process";
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
@@ -75,7 +69,6 @@ export function loc(root, globs) {
   return { kind: "loc", root, glob: globs, files, ...summary([lines]) };
 }
 
-// Fields that must match before a gain counts: a different command, machine or file set proves nothing.
 function mismatches(before, after) {
   if (before.kind !== after.kind) return ["different-kind"];
   const reasons = [];

@@ -96,7 +96,10 @@ try {
       }
     }
   }
-} catch {}
+} catch (error) {
+  if (!(error instanceof SyntaxError)) throw error;
+  process.exitCode = 1;
+}
 ' 2>/dev/null || true)"
     fi
     if [ -n "$MATCH" ]; then

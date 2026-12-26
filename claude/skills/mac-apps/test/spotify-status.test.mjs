@@ -11,7 +11,6 @@ const run = promisify(execFile);
 const helper = process.env.SPOTIFY_HELPER ?? fileURLToPath(new URL("../scripts/spotify.py", import.meta.url));
 const dictionaryFixture = fileURLToPath(new URL("./fixtures/SpotifyCompileFixture.app", import.meta.url));
 
-// Drives the real CLI and status parser; only the AppleScript boundary returns a controlled payload.
 const probe = String.raw`
 import base64, contextlib, importlib.util, io, json, sys
 from unittest.mock import patch
@@ -66,15 +65,12 @@ test("a stopped app is reported as not running without player fields", async () 
 });
 
 test("a comma-decimal locale still yields a numeric position", async () => {
-  // Given: AppleScript coerces real numbers with the system's comma decimal separator.
   const { exit, result } = await status("comma-locale");
-  // Then: the position parses instead of failing the whole status read.
   assert.equal(exit, 0);
   assert.equal(result.position_seconds, 153.5);
   assert.equal(result.duration_ms, 310000);
 });
 
-// Runs the rendered no-track handler from STATUS_BODY through osascript (no Spotify involved).
 const handlerProbe = String.raw`
 import importlib.util, subprocess, sys
 spec = importlib.util.spec_from_file_location("spotify_probe", sys.argv[1])
@@ -102,9 +98,7 @@ async function handler(errorNumber) {
 
 test("the no-track handler compiles, clears partial fields, and swallows only missing-track errors", { skip: process.platform !== "darwin" }, async () => {
   for (const missing of [-1728, -1700]) {
-    // Given: a track field was read before the current track vanished.
     const result = await handler(missing);
-    // Then: no error, and no stale metadata survives.
     assert.equal(result.code, 0, `${missing}: ${result.text}`);
     assert.equal(result.text, "name=", String(missing));
   }
@@ -248,8 +242,6 @@ print(result.returncode)
   assert.notEqual(stdout.trim(), "0");
 });
 
-// Runs the real rendered status script natively with Spotify's properties replaced by controlled getters, so
-// track transitions happen at exact points. No application is referenced.
 const scenarioProbe = String.raw`
 import base64, importlib.util, json, subprocess, sys
 from unittest.mock import patch
@@ -324,17 +316,12 @@ async function scenario(urls, states) {
 }
 
 test("status never combines state and metadata from different track snapshots (native, controlled getters)", { skip: process.platform !== "darwin" }, async () => {
-  // A steady track: state and metadata agree.
   assert.deepEqual(await scenario(["spotify:track:B"], ["playing"]), { ok: true, state: "playing", name: "Song spotify:track:B", url: "spotify:track:B" });
-  // Paused A switches to playing B before the first URL read: the guarded state belongs to B.
   assert.deepEqual(await scenario(["spotify:track:B"], ["paused", "playing"]), { ok: true, state: "playing", name: "Song spotify:track:B", url: "spotify:track:B" });
-  // The track disappears before the first URL read: the state is re-sampled after the handler.
   assert.deepEqual(await scenario(["ABSENT"], ["playing", "stopped"]), { ok: true, state: "stopped", name: "", url: "" });
-  // Absent, then B appears before the post-handler state read: churn, never a mixed success.
   const churn = await scenario(["ABSENT", "spotify:track:B"], ["stopped", "playing"]);
   assert.equal(churn.ok, false);
   assert.match(churn.error, /9901/);
-  // Spotify IDs are case-sensitive: a change only in letter case is a different track.
   const caseOnly = await scenario(["spotify:track:aB", "spotify:track:Ab"], ["playing"]);
   assert.equal(caseOnly.ok, false);
   assert.match(caseOnly.error, /9901/);

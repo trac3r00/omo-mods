@@ -25,7 +25,6 @@ export class SlackClient {
 				}[path] ?? "the scope required by this Slack method");
 				throw new MessagingError("missing_scope", `Slack needs ${scope}. Add that scope to the Slack app, reinstall it, then run ${CLI} slack login again.`);
 			}
-			// Only known codes enter output; a malicious response must not echo a token.
 			const known = ["missing_scope", "not_allowed_token_type", "invalid_auth", "token_revoked", "channel_not_found", "not_in_channel", "ratelimited"];
 			throw new MessagingError(known.includes(code) ? code : "slack_api", `Slack rejected the request (${known.includes(code) ? code : "API error"}). Check scopes, channel membership and token status.`);
 		}

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Freezes a max-build run's orders and edit scope, then fails any change or report that leaves them.
-// Usage:
-//   scope.mjs init  --slug S --order "<user's words>"... [--path GLOB]... [--git-dir D --work-tree W]
-//   scope.mjs amend --slug S --path GLOB --reason "<why>"
-//   scope.mjs check --slug S [--report FILE]
-// Exit 0 ok, 1 offenders (one per stderr line), 2 usage or setup error.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,7 +21,6 @@ function top(config) {
 
 const head = (config) => git(config, "rev-parse", "--verify", "-q", "HEAD")?.trim() || null;
 
-// Porcelain v1 -z: "XY path\0", and renames/copies add "orig\0" after the entry.
 function dirtyPaths(config) {
   const out = git(config, "status", "--porcelain=v1", "-uall", "-z");
   if (out === null) throw new UsageError("git status failed");
@@ -58,7 +51,6 @@ function hash(root, path) {
   }
 }
 
-// "**" crosses directories, "*" and "?" stay inside one, a trailing "/" means everything below.
 function globToRegExp(glob) {
   let source = "";
   const g = glob.replace(/^\.\//, "").replace(/\/$/, "/**");
@@ -74,7 +66,6 @@ function globToRegExp(glob) {
 
 const words = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
 
-// A line answers its order only if it quotes the order's opening words, so swapped answers fail.
 function reportOffenders(text, orders) {
   const count = orders.length;
   const offenders = [];

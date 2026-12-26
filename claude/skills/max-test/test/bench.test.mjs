@@ -9,7 +9,6 @@ import { compare, isConfigFile, sumBunTestSummaries } from "../ci-test-rebuild/s
 const SEED = 0xbe7c;
 const CASES = 300;
 const BENCH = join(import.meta.dirname, "../ci-test-rebuild/scripts/bench.ts");
-// Hooks export GIT_DIR and friends; fixture git commands must not inherit them and write into the host repo.
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX|QUARANTINE_PATH)$/.test(k)));
 
 function rng(seed) {
