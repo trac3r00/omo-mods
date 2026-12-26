@@ -5,19 +5,15 @@ if [ -L "$self" ]; then self=$(readlink "$self"); fi
 root=$(cd "$(dirname "$self")" && pwd -P)
 bin=$HOME/.local/bin
 omo=${OMO_MODS_BIN_DIR:-$bin}/omo-mods
-plugin=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/mods
 fail() { echo "agent-mods: $*" >&2; exit 1; }
-usage='Usage: agent-mods install [omo|claude|both] | update | status'
-has_omo() { [ -x "$omo" ] && grep -Fq '/dist/bin/omo-mods.js' "$omo"; }
-has_claude() { [ -L "$plugin" ] && grep -Eq '"name"[[:space:]]*:[[:space:]]*"claude-mods"' "$plugin/package.json"; }
-selected() {
-	if has_omo; then
-		if has_claude; then echo both; else echo omo; fi
-	elif has_claude; then echo claude
-	else echo none; fi
-}
+usage='Usage: agent-mods install [omo|claude|both] | update | status | doctor [--json] | omo <args...> | claude <args...>'
+case "${1:-}" in -h|--help) echo "$usage"; exit 0 ;; esac
+if command -v bun >/dev/null 2>&1; then runtime=bun
+elif command -v node >/dev/null 2>&1; then runtime=node
+else fail "Bun or Node.js is required."; fi
+selected() { "$runtime" "$root/agent-mods.mjs" status; }
 case "${1:-}" in
-	status) [ $# = 1 ] || fail "$usage"; selected; exit 0 ;;
+	status|doctor|omo|claude) exec "$runtime" "$root/agent-mods.mjs" "$@" ;;
 	install)
 		[ $# -le 2 ] || fail "$usage"
 		mode=${2:-}
@@ -34,7 +30,6 @@ case "${1:-}" in
 			exec "$root/agent-mods" install "$mode"
 		fi
 		echo "No tracking branch; refreshing from $root." ;;
-	-h|--help) echo "$usage"; exit 0 ;;
 	*) fail "$usage" ;;
 esac
 case "$mode" in
@@ -48,7 +43,9 @@ if [ -e "$bin/agent-mods" ] || [ -L "$bin/agent-mods" ]; then
 fi
 if [ "$mode" != claude ]; then
 	command -v omo >/dev/null || fail "Install OmO first."
-	if [ -e "$omo" ]; then has_omo || fail "Unrecognized launcher: $omo"; fi
+	if [ -e "$omo" ]; then
+		case "$(selected)" in omo|both) ;; *) fail "Unrecognized launcher: $omo" ;; esac
+	fi
 fi
 if [ "$mode" != omo ]; then
 	command -v claude >/dev/null || fail "Install Claude Code first."
