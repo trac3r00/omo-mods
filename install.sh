@@ -9,7 +9,14 @@ set -eu
 # shellcheck disable=SC3040 # pipefail where the shell has it (bash, zsh, dash 0.5.11+).
 (set -o pipefail) 2>/dev/null && set -o pipefail
 
-REPO="${OMO_MODS_REPO:-trac3r00/omo-mods}"
+if [ "${AGENT_MODS_BUNDLED:-}" != 1 ] && [ -f "$0" ]; then
+	bundle=$(cd "$(dirname "$0")" && pwd -P)
+	case "${1:-}" in
+		''|omo|claude|both|1|2|3)
+			if [ -x "$bundle/agent-mods" ]; then exec "$bundle/agent-mods" install "$@"; fi ;;
+	esac
+fi
+REPO="${OMO_MODS_REPO:-trac3r00/agent-mods}"
 REF="${OMO_MODS_REF:-main}"
 DIR="${OMO_MODS_DIR:-$HOME/.omo/mods/omo-mods}"
 BIN_DIR="${OMO_MODS_BIN_DIR:-$HOME/.local/bin}"
@@ -83,7 +90,10 @@ clone() {
 	die "could not clone $REPO ($REF). For a private repository run 'gh auth login' first, or set up an SSH key for GitHub."
 }
 
-if [ -e "$DIR/.git" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if [ "${AGENT_MODS_BUNDLED:-}" = 1 ]; then
+	DIR=$(cd "$(dirname "$0")" && pwd -P)
+	say "using bundled component at $DIR"
+elif [ -e "$DIR/.git" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
 	say "updating $DIR"
 	# A development checkout may keep core.bare=true with its files beside .git; name the work tree on every call.
 	if [ "$(git -C "$DIR" config --bool core.bare 2>/dev/null)" = true ]; then
@@ -130,6 +140,7 @@ else
 fi
 
 mkdir -p "$BIN_DIR"
+[ ! -L "$BIN_DIR/omo-mods" ] || die "refusing to overwrite a linked launcher"
 shell_quote() {
 	printf "'"
 	printf '%s' "$1" | sed "s/'/'\\\\''/g"

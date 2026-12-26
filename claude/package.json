@@ -1,0 +1,27 @@
+{
+  "name": "claude-mods",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Work skills for Claude Code, and OMO sessions, memory and settings that continue in it.",
+  "type": "module",
+  "license": "MIT",
+  "author": "trac3r00 (https://github.com/trac3r00)",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "claude-mods": "./bin/claude-mods"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "claude plugin validate .",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:skills": "node --test \"skills/**/test/*.test.mjs\"",
+    "test:claude": "node --test test/real-claude.e2e.ts",
+    "check": "bun lint --no-script && npm run typecheck && npm run validate && npm test && npm run test:skills && npm run test:claude"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

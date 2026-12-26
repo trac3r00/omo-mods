@@ -1,8 +1,28 @@
+# agent-mods
+
+Install OmO mods, Claude Code mods, or both from this repository. You need
+Bun and the host apps you select. On macOS or Linux:
+
+```sh
+git clone https://github.com/trac3r00/agent-mods.git
+cd agent-mods
+./install.sh
+./agent-mods status
+./agent-mods update
+```
+
+For unattended installation pass `omo`, `claude`, or `both` to `./install.sh`.
+The `agent-mods` launcher in `~/.local/bin` updates the checkout once by
+fast-forward and refreshes installed components only. Keep this folder in
+place. Existing OmO package paths and the `omo-mods` command remain supported.
+See [Claude Code setup](claude/README.md) for session transfer and settings.
+The standalone download commands below install OmO only.
+
 <p align="center">
   <img src="docs/images/dashboard-usage.png" alt="omo-mods dashboard: quota-aware account routing" width="880">
 </p>
 
-# omo-mods
+## OmO
 
 **Mods for [OmO](https://github.com/code-yeongyu/oh-my-openagent), the terminal coding agent**. It is not a fork and not a separate app: it loads into your OmO as one package of independent modules that share a dashboard, a status line and a CLI. Install it, and OmO gains quota-aware account routing, a browser and phone chat on OmO's own session host, a Herdr control room, parallel worktree agents, phone alerts, a stuck-turn watchdog, pause and timers with laptop power safety, messaging from the terminal, and reviewed runtime repairs that survive OmO updates.
 
