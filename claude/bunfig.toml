@@ -1,0 +1,19 @@
+[lint]
+maxWarnings = 0
+reportUnusedDisableDirectives = true
+
+[lint.rules]
+"eqeqeq" = ["error", "smart"]
+"import/no-cycle" = ["error", { allowUnsafeDynamicCyclicDependency = true }]
+"no-empty" = ["error", { allowEmptyCatch = false }]
+"no-misleading-character-class" = ["error", { allowEscape = true }]
+"prefer-const" = "error"
+"@typescript-eslint/await-thenable" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-this-alias" = ["error", { allowedNames = ["self"] }]
+"@typescript-eslint/only-throw-error" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = ["error", { considerDefaultExhaustiveForUnions = true }]
+# Terminal output is parsed here, so escape bytes in patterns are intended.
+"no-control-regex" = "off"

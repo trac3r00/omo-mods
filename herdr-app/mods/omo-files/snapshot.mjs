@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { basename, extension } from "./paths.js";
 
 // Base64 grows 4/3: 5 MiB of media is under 6.7 MiB of reply, inside an 8 MiB remote stdout budget.
-export const LIMITS = { text: 1 << 20, media: 5 << 20 };
+export const LIMITS = { text: 1 << 20, media: 5 << 20, video: 32 << 20 };
 export const MAX_STDOUT = 8 << 20;
 /** Safe media extensions and the bytes they must start with, at an offset. @type {Record<string, [number, string]>} */
 const MEDIA = { png: [0, "89504e470d0a1a0a"], jpg: [0, "ffd8ff"], jpeg: [0, "ffd8ff"], gif: [0, "47494638"], bmp: [0, "424d"], webp: [8, "57454250"], pdf: [0, "255044462d"] };
@@ -31,7 +31,14 @@ try:
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode): sys.exit('Only regular files can be opened.')
     reply = dict(path=path)
-    if mode == 'read':
+    if mode == 'video':
+        offset, chunk = map(int, sys.argv[4:6])
+        if info.st_size > limit: sys.exit('The file is too large to copy.')
+        os.lseek(fd, offset, os.SEEK_SET)
+        reply.update(size=info.st_size, version=str((info.st_dev, info.st_ino, info.st_mtime_ns)),
+                     data=base64.b64encode(os.read(fd, chunk)).decode('ascii'))
+        if os.fstat(fd).st_mtime_ns != info.st_mtime_ns: sys.exit('The file changed during transfer.')
+    elif mode == 'read':
         if info.st_size > limit: sys.exit('The file is too large to copy.')
         chunks, size = [], 0
         while size <= limit:
@@ -95,6 +102,29 @@ function parseReply(stdout, limit) {
   return reply;
 }
 
+/** @param {(argv:string[])=>Promise<string>} runRemote @param {string[]} argv */
+async function readVideo(runRemote, argv) {
+  const chunks = [];
+  let offset = 0, version, size;
+  do {
+    const reply = parseReply(await runRemote([...argv, String(offset), String(LIMITS.media)]), LIMITS.media);
+    if (typeof reply.size !== "number" || !Number.isSafeInteger(reply.size) || reply.size < 12 ||
+        reply.size > LIMITS.video || typeof reply.version !== "string" || typeof reply.data !== "string") {
+      throw new Error("Invalid media reply.");
+    }
+    if (offset && (reply.version !== version || reply.size !== size)) throw new Error("The file changed during transfer.");
+    version = reply.version;
+    size = reply.size;
+    const bytes = Buffer.from(reply.data, "base64");
+    if (bytes.length !== Math.min(LIMITS.media, size - offset) || bytes.toString("base64") !== reply.data) {
+      throw new Error("Incomplete video transfer.");
+    }
+    chunks.push(bytes);
+    offset += bytes.length;
+  } while (offset < size);
+  return Buffer.concat(chunks, size);
+}
+
 /** @typedef {{ command: string, args: string[], close: () => Promise<void>, copy: boolean, snapshot?: string }} PreparedFile */
 
 /**
@@ -114,8 +144,9 @@ export async function prepareFile({ path, line, column, targets, runRemote, edit
     || !targets.every((target) => typeof target === "string" && target && !BAD_CHARS.test(target)))) throw new Error("The SSH targets are not valid.");
   if (typeof runRemote !== "function") throw new Error("runRemote is required.");
   line = position(line); column = line ? position(column) : null;
-  const ext = extension(path), media = Object.hasOwn(MEDIA, ext), limit = media ? LIMITS.media : LIMITS.text;
-  /** @param {"stat" | "read"} mode */
+  const ext = extension(path), video = !windows && ext === "mp4";
+  const media = video || Object.hasOwn(MEDIA, ext), limit = video ? LIMITS.video : media ? LIMITS.media : LIMITS.text;
+  /** @param {"stat" | "read" | "video"} mode */
   const python = (mode) => ["python3", "-c", PYTHON, mode, String(limit), Buffer.from(path, "utf8").toString("hex")];
 
   const source = SOURCE.has(ext);
@@ -133,12 +164,17 @@ export async function prepareFile({ path, line, column, targets, runRemote, edit
   const argv = windows
     ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(powershell(path.replaceAll("/", "\\"), limit), "utf16le").toString("base64")]
     : python("read");
-  const { data } = parseReply(await runRemote(argv), limit);
-  if (typeof data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || data.length % 4) throw new Error("The remote reply is not valid.");
-  const bytes = Buffer.from(data, "base64");
+  let bytes;
+  if (video) {
+    bytes = await readVideo(runRemote, python("video"));
+  } else {
+    const { data } = parseReply(await runRemote(argv), limit);
+    if (typeof data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || data.length % 4) throw new Error("The remote reply is not valid.");
+    bytes = Buffer.from(data, "base64");
+  }
   if (bytes.length > limit) throw new Error("The file is too large to copy.");
   if (media) {
-    const [offset, magic] = MEDIA[ext];
+    const [offset, magic] = video ? /** @type {[number,string]} */ ([4, "66747970"]) : MEDIA[ext];
     if (bytes.subarray(offset, offset + magic.length / 2).toString("hex") !== magic) throw new Error("The file does not contain the media its name says.");
   } else if (bytes.includes(0)) throw new Error("This binary file cannot be copied as text.");
 

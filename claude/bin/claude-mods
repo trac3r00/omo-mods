@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+self=$0
+while [ -L "$self" ]; do
+	target=$(readlink "$self")
+	case "$target" in
+		/*) self=$target ;;
+		*) self=$(dirname "$self")/$target ;;
+	esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P)
+if command -v bun >/dev/null 2>&1; then
+	exec bun "$root/src/cli.ts" "$@"
+fi
+if command -v node >/dev/null 2>&1 && node -e 'const [a, b] = process.versions.node.split("."); process.exit(a > 22 || (a == 22 && b >= 18) ? 0 : 1)'; then
+	exec node "$root/src/cli.ts" "$@"
+fi
+echo "claude-mods needs Bun or Node.js 22.18 or newer: https://bun.sh or https://nodejs.org" >&2
+exit 1

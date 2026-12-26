@@ -1,0 +1,25 @@
+{
+  "name": "mods",
+  "displayName": "claude-mods",
+  "version": "0.1.0",
+  "description": "Work skills for Claude Code, and OMO sessions, memory and settings that continue in it.",
+  "author": {
+    "name": "trac3r00"
+  },
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "omo",
+    "session",
+    "resume",
+    "migration"
+  ],
+  "userConfig": {
+    "slop_gate": {
+      "type": "boolean",
+      "title": "Check edits for leftovers",
+      "description": "After each edit, tell Claude about skipped tests, empty catch blocks, TODO stubs and narrating comments it just added.",
+      "default": true
+    }
+  }
+}

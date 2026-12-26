@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+self=$0
+if [ -L "$self" ]; then self=$(readlink "$self"); fi
+root=$(cd "$(dirname "$self")" && pwd -P)
+bin=$HOME/.local/bin
+omo=${OMO_MODS_BIN_DIR:-$bin}/omo-mods
+plugin=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/mods
+fail() { echo "agent-mods: $*" >&2; exit 1; }
+usage='Usage: agent-mods install [omo|claude|both] | update | status'
+has_omo() { [ -x "$omo" ] && grep -Fq '/dist/bin/omo-mods.js' "$omo"; }
+has_claude() { [ -L "$plugin" ] && grep -Eq '"name"[[:space:]]*:[[:space:]]*"claude-mods"' "$plugin/package.json"; }
+selected() {
+	if has_omo; then
+		if has_claude; then echo both; else echo omo; fi
+	elif has_claude; then echo claude
+	else echo none; fi
+}
+case "${1:-}" in
+	status) [ $# = 1 ] || fail "$usage"; selected; exit 0 ;;
+	install)
+		[ $# -le 2 ] || fail "$usage"
+		mode=${2:-}
+		if [ -z "$mode" ]; then
+			printf 'Install: 1) OmO  2) Claude Code  3) Both\nChoose [1/2/3]: '
+			read -r mode || fail "$usage"
+		fi ;;
+	update)
+		[ $# = 1 ] || fail "$usage"
+		mode=$(selected)
+		[ "$mode" != none ] || { echo "No installed components."; exit 0; }
+		if [ -e "$root/.git" ] && git -C "$root" rev-parse --verify '@{u}' >/dev/null 2>&1; then
+			git -C "$root" pull --ff-only
+			exec "$root/agent-mods" install "$mode"
+		fi
+		echo "No tracking branch; refreshing from $root." ;;
+	-h|--help) echo "$usage"; exit 0 ;;
+	*) fail "$usage" ;;
+esac
+case "$mode" in
+	1|omo) mode=omo ;;
+	2|claude) mode=claude ;;
+	3|both) mode=both ;;
+	*) fail "$usage" ;;
+esac
+if [ -e "$bin/agent-mods" ] || [ -L "$bin/agent-mods" ]; then
+	[ "$(readlink "$bin/agent-mods")" = "$root/agent-mods" ] || fail "Existing agent-mods launcher belongs to another location."
+fi
+if [ "$mode" != claude ]; then
+	command -v omo >/dev/null || fail "Install OmO first."
+	if [ -e "$omo" ]; then has_omo || fail "Unrecognized launcher: $omo"; fi
+fi
+if [ "$mode" != omo ]; then
+	command -v claude >/dev/null || fail "Install Claude Code first."
+fi
+mkdir -p "$bin"
+if [ ! -L "$bin/agent-mods" ]; then ln -s "$root/agent-mods" "$bin/agent-mods"; fi
+if [ "$mode" != claude ]; then AGENT_MODS_BUNDLED=1 sh "$root/install.sh"; fi
+if [ "$mode" != omo ]; then sh "$root/claude/install.sh"; fi
+echo "Installed: $(selected). To refresh installed components: agent-mods update"

@@ -30,6 +30,26 @@ function fixture() {
 	return { home, temp, calls, base };
 }
 
+posixTest("MP4 files larger than one hc reply open intact as video, never text", async () => {
+	const { home, base, calls } = fixture();
+	const video = Buffer.alloc(6_520_373);
+	video.writeUInt32BE(24);
+	video.write("ftypisom", 4);
+	video[video.length - 1] = 42;
+	writeFileSync(join(home, "film.mp4"), video);
+	const request = { ...base, path: "~/film.mp4", targets: ["box"] };
+	const result = await prepareFile(request);
+	try {
+		expect(calls.length).toBeGreaterThan(1);
+		expect(result.snapshot.endsWith(".mp4")).toBe(true);
+		expect(result.args).toEqual([result.snapshot]);
+		expect(readFileSync(result.snapshot).equals(video)).toBe(true);
+	} finally { await result.close(); }
+	expect(existsSync(result.snapshot)).toBe(false);
+	writeFileSync(join(home, "film.mp4"), "not a movie");
+	await expect(prepareFile(request)).rejects.toThrow(/media/);
+});
+
 posixTest("ordinary documents never request VS Code even when Remote SSH is installed", async () => {
 	const { home, base } = fixture();
 	for (const name of ["README.md", "notes.txt", "report.html", "events.log", "table.csv", "unknown.blob"]) {

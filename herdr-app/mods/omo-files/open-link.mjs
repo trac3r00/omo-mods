@@ -28,6 +28,10 @@ async function run(command, args) {
     const { stdout } = await execute(command, args, { timeout: 12000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     return stdout;
   } catch (error) {
+    const stderr = error instanceof Error && "stderr" in error ? String(error.stderr) : "";
+    for (const message of ["The file is too large to copy.", "Only regular files can be opened.", "The file changed during transfer."]) {
+      if (stderr.split(/\r?\n/).includes(message)) throw new Error(message);
+    }
     // execFile's default message contains the entire command, possibly including a private URL.
     const killed = error instanceof Error && "killed" in error && error.killed;
     throw new Error(`${killed ? "Timed out running" : "Could not run"} ${command}. Check the connection and retry.`);

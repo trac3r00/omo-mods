@@ -1,0 +1,7 @@
+{
+  "runners": [
+    { "name": "worker1", "host": "worker1", "user": "worker" },
+    { "name": "builder", "host": "builder", "user": "worker", "computeOnly": true }
+  ],
+  "heavy": { "minMinutes": 20, "maxParallelLocal": 3, "workflows": ["build", "test", "ci"] }
+}
