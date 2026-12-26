@@ -345,6 +345,7 @@ export default class Runners extends View {
       const argv = ["ssh", "-t", sshTarget(r), claudeCommand(s)];
       if (!r.on) return run("tab.new", { name: s ? s.title || repo(s.cwd) : `Claude · ${r.name}`, argv });
       this.launchError = null;
+      cx.notify();
       cx.spawn(async (cx) => {
         try {
           const result = await hc(["run", "--on", r.on, "--bg", "--json", "--no-parent", "--no-notify", ...argv]);

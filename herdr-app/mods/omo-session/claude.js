@@ -584,7 +584,7 @@ export class ClaudeControls {
     const clear = `const {execFileSync:hc}=require("node:child_process");
 const id=process.argv[1], screen=JSON.parse(hc("hc",["read","--json",id],{encoding:"utf8",timeout:5000}));
 if(screen.complete && new RegExp(${JSON.stringify(EMPTY_PROMPT)}).test(screen.text)) hc("hc",["send","--json",id,"/goal clear"],{timeout:30000});`;
-    const script = 'while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; kill -0 "$2" 2>/dev/null || exit 0; hc interrupt --json "$3" || exit 1; [ "$4" = pause ] && exit 0; runtime=$(command -v bun || command -v node) || exit 1; exec "$runtime" -e "$5" "$3"';
+    const script = 'export PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; while [ "$(date +%s)" -lt "$1" ]; do sleep 2; done; kill -0 "$2" 2>/dev/null || exit 0; hc interrupt --json "$3" || exit 1; [ "$4" = pause ] && exit 0; runtime=$(command -v bun || command -v node) || exit 1; exec "$runtime" -e "$5" "$3"';
     await hcOk(["run", "--bg", "--rm", "--no-parent", "--no-notify", "--json", ...(focus.on ? ["--on", focus.on] : []), "--label", `hud.timer=${kind}`, "--label", `hud.for=${localId(focus.address)}`,
       "--label", `hud.pid=${focus.pids[0]}`, "--label", `hud.due=${due}`, "--label", `hud.set=${Date.now()}`, "sh", "-c", script, "sh", String(Math.ceil(due / 1000)), String(focus.pids[0]), localId(focus.address), kind, clear]);
   }

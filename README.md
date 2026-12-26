@@ -725,7 +725,7 @@ The **omo-main** layout's right panel gains six tabs beside **Files** and **Chan
 
 **Team**, **Orchestrate** and **Runner** need claude-mods installed in Claude Code. **Orchestrate** and **Runner** plan only on Astra, Fable or Mythos, and **Runner** also needs claude-mods' own runner setup.
 
-A click that needs Claude types into its prompt as you would: Claude does the work and uses your plan. It checks for a visibly empty prompt before submitting. If the prompt is occupied or unreadable, clear it and retry. Avoid typing during delivery: screen inspection and submission are separate operations. In a tab with both, the focused pane decides. A Claude Code reached over `ssh` in a pane shows only its status.
+A click that needs Claude types into its prompt as you would: Claude does the work and uses your plan. It checks for a visibly empty prompt before submitting. If you have a draft, send it yourself or save it before clearing the prompt. If the panel cannot read the prompt, inspect the terminal before retrying. Avoid typing during delivery: screen inspection and submission are separate operations. In a tab with both, the focused pane decides. A Claude Code reached over `ssh` in a pane shows only its status.
 
 In **Agents**, describe a task and click **Spawn** to start a background subagent in the focused session. Click its row to open the live monitor, or expand the chevron to message or stop it. **Handoffs** shows that session’s runner work; choose **All machines → Runners** for the full inventory.
 
