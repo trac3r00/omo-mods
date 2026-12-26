@@ -204,15 +204,19 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 	let onSearchChange: ((e: unknown, cx: unknown) => void) | null = null;
 	const store = new Map<string, string>();
 	const pane = { pane: "p", terminal: "t", tab: "tab", program: { key: "omo" } };
+	const ran: unknown[][] = [];
+	const launches: string[][] = [];
+	const connected: { name: string; layout: string }[] = [];
 	const Runners = runInNewContext(`${panelSource("omo-runners/main.js")}\nRunners`, {
-		focused: () => ({ tab: "tab", pane: "p", terminal: "t" }), panes: () => [pane], terminals: () => [],
+		run: (...args: unknown[]) => { ran.push(args); }, focused: () => ({ tab: "tab", pane: "p", terminal: "t" }), panes: () => [pane], terminals: () => [],
 		View: class {}, div: builder, svg: builder, v_flex: builder, h_flex: builder,
 		Input: { new: builder },
 		InputState: { new: () => ({ on(_ev: string, fn: (e: unknown, cx: unknown) => void) { onSearchChange = fn; }, value: () => searchVal, set_value(v: string) { searchVal = v; } }) },
 		appHome: () => "/app", home: () => "/home", settings: () => ({ font_family: "JetBrains Mono" }),
 		layout: () => ({ id: "panel", hidden: false, children: [{ id: "panel-body", active: "runners" }] }),
 		theme: () => new Proxy({}, { get: () => "#111111" }), window: () => ({ visible: true, platform: "macos" }),
-		machines: () => [], readTextFile: async () => { throw new Error("ENOENT"); },
+		machines: () => connected, readTextFile: async () => { throw new Error("ENOENT"); },
+		hc: async (args: string[]) => { launches.push(args); return { code: 0, stdout: JSON.stringify({ address: "t9" }) }; },
 		exec: async () => ({ code: 0, stdout: "[]", stderr: "" }),
 		localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } },
 		Date: class extends Date { static now() { return now; } },
@@ -243,6 +247,24 @@ test("runners panel filters live/issues, searches, expands/collapses, copies SSH
 	const claude = draw();
 	for (const text of ["claude 2.1.358", "site", "Fix the login"]) expect(claude).toContain(text);
 	expect(claude).not.toContain("repo-0");
+	clicks.get("claude-open-c1")!(null, cx);
+	expect(ran).toEqual([["tab.new", { name: "Fix the login", argv: ["ssh", "-t", "omo-runner-01", expect.stringContaining("cd '/src/site' && exec claude --resume 'c1' --fork-session")] }]]);
+	connected.push({ name: "hub", layout: "ready" });
+	const hosts = panel.hosts as Map<string, unknown>;
+	hosts.set("hub", { runners: [r1], pveHost: "pve1", statuses: [{ ...host, checkedAt: now }] });
+	draw();
+	const pending: Promise<void>[] = [];
+	const remoteCx = { ...cx, spawn(fn: (context: unknown) => Promise<void>) { pending.push(fn(cx)); } };
+	clicks.get("claude-open-c1")!(null, remoteCx);
+	clicks.get([...clicks.keys()].find((key) => key.startsWith("claude-new-"))!)!(null, remoteCx);
+	await Promise.all(pending);
+	expect(launches).toHaveLength(2);
+	for (const args of launches) expect(args.slice(0, 3)).toEqual(["run", "--on", "hub"]);
+	expect(launches[0]?.at(-1)).toContain("--fork-session");
+	expect(launches[1]?.at(-1)).not.toContain("--resume");
+	expect(ran.at(-1)).toEqual(["terminal.keep", { terminal: "hub/t9", place: "tab" }]);
+	connected.pop();
+	hosts.delete("hub");
 	clicks.get("toggle-all")!(null, cx);
 	pane.program.key = "omo";
 	expect(draw()).toContain("omo 5.1.164");

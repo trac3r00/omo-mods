@@ -718,12 +718,14 @@ The **omo-main** layout's right panel gains six tabs beside **Files** and **Chan
 
 <a id="claude-code-in-herdrapp"></a>**Claude Code:** start `claude` in a pane and the same tabs show that session. No plugin or hook is needed; the pane's process leads to the session file Claude Code keeps for it, here and on connected Herdr machines (they need Bun or Node.js).
 
-- **HUD:** title, model and effort, state, permission mode, branch, folder, session ID, version, context as a meter, requests, cache hit, tokens, what the session costs at API prices, and its task list. Newer Claude models work without a task list.
-- **Agents:** the session's subagents with type, model, state, tokens and last step, and its background commands and monitors.
-- **Runners:** the same hosts with their Claude Code version and the Claude sessions open there.
-- **Plugins:** the skills, MCP servers (with their state in this session), plugins and agent types Claude has. MCP arguments, headers and variables are never shown.
+- **HUD:** title, state, permission mode, branch, folder, session ID, version, context as a meter, requests, cache hit, tokens, what the session costs at API prices, its task list, goal and how long it has been quiet. Click the model name to change the model and effort; Claude Code also keeps the choice as its default for new sessions. After Claude ends, **Resume in a new tab** opens that conversation again. Newer Claude models work without a task list.
+- **Agents:** describe a task, choose **Agent**, **Team**, **Orchestrate** or **Runner** and click **Spawn**. Running agents have **Monitor**, **Message** and **Stop**; teams and orchestrations show each part with its state. **Handoffs** lists runner jobs with **Pull** and **Retry**. **Timers** stops Claude (and clears its goal only if its prompt is visibly empty) or pauses it after a time you set.
+- **Runners:** the same hosts with their Claude Code version and open Claude sessions. **New Claude here** starts one there; **Open a copy** continues a session in a new tab and leaves the running one alone.
+- **Plugins:** skills, MCP servers with their state in this session, plugins and agent types, for this session or for every machine. **Use** puts a skill in Claude's prompt without sending it. Servers reconnect, turn on and turn off in the running session; an added server connects when Claude next starts. MCP arguments, headers and variables are never shown.
 
-These views only read. Change the model, stop an agent or manage MCP servers in Claude Code itself (`/model`, `/mcp`). In a tab with both, the focused pane decides. A Claude Code reached over `ssh` in a pane shows only its status.
+**Team**, **Orchestrate** and **Runner** need claude-mods installed in Claude Code. **Orchestrate** and **Runner** plan only on Astra, Fable or Mythos, and **Runner** also needs claude-mods' own runner setup.
+
+A click that needs Claude types into its prompt as you would: Claude does the work and uses your plan. It checks for a visibly empty prompt before submitting. If you have a draft, send it yourself or save it before clearing the prompt. If the panel cannot read the prompt, inspect the terminal before retrying. Avoid typing during delivery: screen inspection and submission are separate operations. In a tab with both, the focused pane decides. A Claude Code reached over `ssh` in a pane shows only its status.
 
 In **Agents**, describe a task and click **Spawn** to start a background subagent in the focused session. Click its row to open the live monitor, or expand the chevron to message or stop it. **Handoffs** shows that session’s runner work; choose **All machines → Runners** for the full inventory.
 

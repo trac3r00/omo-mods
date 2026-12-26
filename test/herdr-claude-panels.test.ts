@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -30,12 +30,13 @@ function claudeHome(rows: Row[], files: Record<string, unknown> = {}) {
 	const write = (path: string, value: unknown) => {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		writeFileSync(join(root, path), typeof value === "string" ? value : Array.isArray(value) ? value.map((row) => `${JSON.stringify(row)}\n`).join("") : JSON.stringify(value));
+		if (path.endsWith("/start.json")) utimesSync(join(root, path), AT / 1000, AT / 1000);
 	};
 	write("config/sessions/42.json", { pid: 42, sessionId: SESSION, cwd, status: "busy", version: "2.1.358", startedAt: AT, name: "work-1" });
 	write(`${project}.jsonl`, rows);
 	for (const [path, value] of Object.entries(files)) write(path.replace("$PROJECT", project), value);
-	const read = (view: string, previous?: string) => {
-		const run = Bun.spawnSync([process.execPath, "-e", PROBE, "--", JSON.stringify({ pids: [7, 42], view, previous })], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(root, "config") } });
+	const read = (view: string, previous?: string, extra: Row = {}) => {
+		const run = Bun.spawnSync([process.execPath, "-e", PROBE, "--", JSON.stringify({ pids: [7, 42], view, previous, ...extra })], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(root, "config") } });
 		expect(run.stderr.toString()).toBe("");
 		return JSON.parse(run.stdout.toString());
 	};
@@ -52,20 +53,59 @@ test("the HUD counts a request once, sizes the context from Claude's own catalog
 		reply("m2", 9, { type: "text", text: "b" }, 900),
 		{ ...reply("side", 10, { type: "text", text: "helper" }, 5_000), isSidechain: true },
 	], {
-		"config/cache/model-catalog/x-cc.json": { fetchedAt: 1, catalog: { config: { models: [{ id: "claude-opus-5-6", name: "Opus 5.6", runtime: { max_input_tokens: 200_000 } }] } } },
+		"config/cache/model-catalog/x-cc.json": { fetchedAt: 1, catalog: { config: { models: [{ id: "claude-opus-5-6", name: "Opus 5.6", runtime: { max_input_tokens: 200_000 }, thinking: { effort_options: [{ id: "high" }] } }] } } },
 		[`config/tasks/${SESSION}/2.json`]: { id: "2", subject: "Add tests", activeForm: "Adding tests", status: "in_progress" },
 		[`config/tasks/${SESSION}/10.json`]: { id: "10", subject: "Ship", status: "pending" },
 	});
 	const first = home.read("hud");
 	expect(first.session).toMatchObject({ sessionId: SESSION, cwd: home.cwd, status: "busy" });
 	expect(first.hud).toMatchObject({
-		title: "Fix the login", mode: "auto", modelName: "Opus 5.6", effort: "high", cost: 1.5, costFresh: false,
+		title: "Fix the login", mode: "auto", model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "high", cost: 1.5, costFresh: false,
 		context: { tokens: 1005, window: 200_000 }, totals: { requests: 2, input: 20, output: 10, cacheRead: 1000, cacheWrite: 180, latestCacheHitRate: 90 },
 		tasks: [{ content: "Adding tests", status: "in_progress" }, { content: "Ship", status: "pending" }],
 	});
 	expect(home.read("hud", first.stamp)).toEqual({ stamp: first.stamp });
 	home.write(`config/tasks/${SESSION}/10.json`, { id: "10", subject: "Ship", status: "completed" });
 	expect(home.read("hud", first.stamp).hud.tasks[1].status).toBe("completed");
+});
+
+const said = (seconds: number, name: string, args: string, out: string): Row[] => [`<command-name>${name}</command-name><command-args>${args}</command-args>`, `<local-command-stdout>${out}</local-command-stdout>`]
+	.map((content) => ({ type: "user", timestamp: at(seconds), message: { role: "user", content } }));
+const CATALOG = { "config/cache/model-catalog/x-cc.json": { fetchedAt: 1, catalog: { config: { models: ["Opus", "Sonnet"].map((family) => ({
+	id: `claude-${family.toLowerCase()}-5-6`, name: `${family} 5.6`, short_name: family, runtime: { max_input_tokens: 1_000_000 }, thinking: { effort_options: [{ id: "medium" }, { id: "high" }] } })) } } },
+	"config/settings.json": { model: "opus", effortLevel: "medium", modelSettings: { "claude-opus-5-6": { effortLevel: "high" } } } };
+
+test("model and effort are the ones in use before the first reply and after each change", () => {
+	const fresh = claudeHome([], CATALOG);
+	expect(fresh.read("hud").hud).toMatchObject({ model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "high" });
+	expect(fresh.read("hud", undefined, { argv: ["claude", "--model", "sonnet", "--effort=low"] }).hud).toMatchObject({ model: "claude-sonnet-5-6", effort: "low" });
+	const changed = claudeHome([reply("m1", 1, { type: "text", text: "a" }, 1), ...said(2, "/model", "claude-sonnet-5-6", "Set model to \u001b[1mSonnet 5.6\u001b[22m and saved as your default for new sessions")], CATALOG);
+	expect(changed.read("hud").hud).toMatchObject({ model: "claude-sonnet-5-6", effort: "medium" });
+	const last = claudeHome([reply("m1", 1, { type: "text", text: "a" }, 1), ...said(3, "/effort", "medium", "Set effort level to medium (saved as your default for new sessions): Balanced")], CATALOG).read("hud");
+	expect(last.hud).toMatchObject({ model: "claude-opus-5-6", effort: "medium" });
+	expect(last.said).toMatchObject([{ name: "/effort", args: "medium" }]);
+});
+
+test("a goal follows Claude's own notices and disappears when it is cleared", () => {
+	const rows = [...said(1, "/goal", "ship it", "Goal set: ship it"), { type: "system", subtype: "informational", timestamp: at(2), content: "Goal paused · usage limit reached" }];
+	expect(claudeHome(rows).read("hud").hud.goal).toMatchObject({ objective: "ship it", status: "paused", startedAt: AT + 1000 });
+	expect(claudeHome([...rows, ...said(3, "/goal", "clear", "Goal cleared: ship it")]).read("hud").hud.goal).toBeNull();
+});
+
+test("teams, orchestrations and runner jobs come from the run folders claude-mods writes", () => {
+	const mods = "config/skills/mods", run = "work/.claude/mods/orchestrations/login";
+	const { work } = claudeHome([], {
+		[`${mods}/.claude-plugin/plugin.json`]: { name: "mods" }, [`${mods}/skills/swarm/SKILL.md`]: "x", [`${mods}/skills/orchestrations/SKILL.md`]: "x",
+		"work/.claude/mods/swarm/dates/plan.json": { goal: "Parse dates", units: [{ id: "parse", goal: "Parser" }, { id: "print", goal: "Printer" }] }, "work/.claude/mods/swarm/dates/start.json": {},
+		"$PROJECT/subagents/agent-w1.jsonl": [{ type: "user", timestamp: at(60), message: { role: "user", content: "TASK: Parser\n\nSteps" } }],
+		[`${run}/api/brief.md`]: "b", [`${run}/api/launch.json`]: { where: "local", model: "haiku" },
+		[`${run}/ui/brief.md`]: "b", [`${run}/ui/launch.json`]: { where: "runner", machine: "r1", model: "haiku", remoteDir: "/r/ui", startedAt: at(1) }, [`${run}/ui/report.md`]: "STATUS: failed\nno tests",
+	}).read("agents");
+	expect(work.commands).toEqual({ team: "/mods:swarm", orchestrate: "/mods:orchestrations" });
+	expect(work.dags.map((d: Row) => `${d.kind} ${d.name} ${d.state}`).sort()).toEqual(["orchestration login failed", "team Parse dates running"]);
+	expect(work.dags.find((d: Row) => d.kind === "team").nodes).toMatchObject([{ id: "parse", state: "running", taskId: "w1" }, { id: "print", state: "queued" }]);
+	expect(work.agents).toMatchObject([{ id: "w1", dagNodeId: "parse" }]);
+	expect(work.runners).toMatchObject([{ job: "ui", run: "login", host: "r1", live: false, failed: true }]);
 });
 
 test("agents and background commands end by Claude's own record, and work of an earlier process is not running", () => {
@@ -96,14 +136,17 @@ test("plugins list what the session loaded, and no MCP argument, header, variabl
 			web: { type: "http", url: "https://user:SECRET-USER@host.test/SECRET-PATH?k=SECRET-QUERY", headers: { Authorization: "SECRET-HEADER" } },
 		} },
 		"config/skills/mine/SKILL.md": "---\nname: mine\ndescription: My skill\n---\nbody",
+		"config/skills/typed/SKILL.md": "---\ndescription: Only typed\ndisable-model-invocation: true\n---\n",
 		"config/skills/unused/SKILL.md": "---\ndescription: Not loaded\n---\n",
 		"config/settings.json": { enabledPlugins: { "tool@shop": true, "off@shop": false } },
 		"config/plugins/installed_plugins.json": { plugins: { "tool@shop": [{ scope: "user", installPath: "/nowhere/tool", version: "1.0" }], "off@shop": [{ scope: "user", installPath: "/nowhere/off", version: "2.0" }] } },
 	});
 	const snapshot = home.read("plugins");
 	expect(JSON.stringify(snapshot)).not.toContain("SECRET");
-	expect(snapshot.plugins.skills).toMatchObject([{ name: "mine", description: "My skill", source: "User" }, { name: "tool:go", description: "Goes", path: null, source: "Plugin · tool" }]);
+	expect(snapshot.plugins.skills).toMatchObject([{ name: "mine", description: "My skill", source: "User" }, { name: "tool:go", description: "Goes", path: null, source: "Plugin · tool" }, { name: "typed", description: "Only typed" }]);
 	expect(snapshot.plugins.mcp).toMatchObject([{ name: "files", target: "npx", status: "connected" }, { name: "web", target: "host.test", status: "failed", error: "timed out" }]);
+	home.write("config/.claude.json", { mcpServers: { added: { command: "/bin/new" } } });
+	expect(home.read("plugins", snapshot.stamp).plugins.mcp.map((server: Row) => server.name)).toContain("added");
 	expect(snapshot.plugins.plugins.map((p: Row) => [p.name, p.enabled])).toEqual([["tool", true], ["off", false]]);
 });
 
@@ -176,15 +219,14 @@ function panel(mod: string, name: string, active: string, snapshot: Row) {
 }
 
 const session = { sessionId: SESSION, cwd: "/home/me/work", status: "idle", version: "2.1.358", startedAt: AT };
-const HUD = { stamp: "1", session, hud: { title: "Fix the login", tasks: [], modelName: "Opus 5.6", effort: "high", mode: "auto", cost: 1.5, costFresh: true, lastAt: AT, branch: "main", host: "mac",
+const HUD = { stamp: "1", session, hud: { title: "Fix the login", tasks: [], model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "high", models: [], goal: null, progressAt: AT, mode: "auto", cost: 1.5, costFresh: true, lastAt: AT, branch: "main", host: "mac",
 	context: { tokens: 50_000, window: 200_000 }, totals: { requests: 3, input: 1, output: 2, cacheRead: 3, cacheWrite: 4, latestCacheHitRate: 90 } } };
 
 test("the HUD shows the focused Claude session and leaves OmO panes to the OmO view", async () => {
 	const h = panel("omo-session", "OmoSession", "omo", HUD);
 	const claude = await h.draw();
-	for (const text of ["Claude Code", "Fix the login", "Opus 5.6 · high", "25%", "2.1.358", "$1.50"]) expect(claude).toContain(text);
+	for (const text of ["Claude Code", "Fix the login", "Opus 5.6", "· high", "25%", "2.1.358", "$1.50"]) expect(claude).toContain(text);
 	expect(claude).not.toContain("omo://");
-	expect(h.clicks.has("model-toggle")).toBe(false);
 	expect(h.probes[0]).toMatchObject({ pids: [42, 41], view: "hud" });
 
 	h.state.panes = [CLAUDE, OMO];
@@ -204,33 +246,21 @@ test("a Claude that waits for folder trust says so instead of showing another se
 	expect(await h.draw()).toContain("trust this folder");
 });
 
-test("Agents shows Claude's helpers without the controls only OmO answers", async () => {
-	const h = panel("omo-agents", "OmoAgents", "omo-agents", { stamp: "1", session, work: {
-		agents: [{ id: "a1", name: "Scan repo", agent: "Explore", state: "running", depth: 0, startedAt: AT, tokens: 105, file: "/home/me/a1.jsonl" }],
-		jobs: [{ id: "b1", kind: "command", description: "Watch log", startedAt: AT, state: "running" }, { id: "b2", kind: "command", description: "Check", startedAt: AT, state: "failed" }] } });
-	const text = await h.draw();
-	for (const part of ["Claude Code agents", "Scan repo", "Watch log", "Check", "1 live · 1 ended"]) expect(text).toContain(part);
-	for (const id of ["spawn-agent", "sa-qstop-a1", "sa-qmsg-a1", "sa-qopen-a1", "view-runners", "view-automations"]) expect(h.clicks.has(id)).toBe(false);
-	h.clicks.get("sa-a1")!({}, h.cx);
-	expect(await h.draw()).toContain("~/a1.jsonl");
-	expect(h.clicks.has("stop-a1")).toBe(false);
+test("team and orchestration commands can come from separate enabled plugins", () => {
+	const home = claudeHome([], {
+		"config/skills/one/.claude-plugin/plugin.json": { name: "one" },
+		"config/skills/one/skills/swarm/SKILL.md": "x",
+		"config/skills/two/.claude-plugin/plugin.json": { name: "two" },
+		"config/skills/two/skills/orchestrations/SKILL.md": "x",
+	});
+	expect(home.read("agents").work.commands).toEqual({ team: "/one:swarm", orchestrate: "/two:orchestrations" });
 });
 
-test("Plugins shows Claude's own tabs, copies a skill as a command and offers no OmO server controls", async () => {
-	const h = panel("omo-plugins", "OmoPlugins", "plugins", { stamp: "1", session, plugins: {
-		skills: [{ name: "mods:max-build", description: "Build", source: "Plugin · mods", path: null }], mcp: [{ name: "web", kind: "http", target: "host.test", source: "User", status: "failed", error: "timed out" }],
-		plugins: [{ name: "mods", source: "skills folder", version: "0.1.0", enabled: true, description: "Work skills" }], agents: [{ name: "Explore", description: "Search" }] } });
-	expect(await h.draw()).toContain("mods:max-build");
-	expect(h.clicks.has("skill-use-0")).toBe(false);
-	h.clicks.get("skill-head-0")!({}, h.cx);
-	await h.draw();
-	h.clicks.get("skill-command-0")!({}, h.cx);
-	expect(h.copied).toEqual(["/mods:max-build"]);
-	h.clicks.get("view-mcp")!({}, h.cx);
-	expect(await h.draw()).toContain("timed out");
-	for (const id of ["mcp-add-toggle", "mcp-reconnect-0", "mcp-remove-0", "scope-all"]) expect(h.clicks.has(id)).toBe(false);
-	h.clicks.get("view-plugins")!({}, h.cx);
-	expect(await h.draw()).toContain("Work skills · skills folder");
-	h.clicks.get("view-agents")!({}, h.cx);
-	expect(await h.draw()).toContain("Explore");
+test("All machines notices changes to MCP servers in CLAUDE_CONFIG_DIR", () => {
+	const home = claudeHome([]);
+	const before = home.read("inventory");
+	home.write("config/.claude.json", { mcpServers: { added: { command: "/bin/new" } } });
+	const after = home.read("inventory", before.stamp);
+	expect(after.plugins.mcp.map((item: Row) => item.name)).toContain("added");
+	expect(home.read("inventory", after.stamp)).toEqual({ stamp: after.stamp });
 });

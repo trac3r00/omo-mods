@@ -10,7 +10,7 @@ import { appHome, exec, home, nextCommand, panes, readTextFile, run as appRun, s
 import { liveSession, panelFocus, remoteNotice, remoteText, sendPanelRequest } from "./remote.js";
 import { keepWatching } from "./watch.js";
 import { runnerProbe } from "./dashboard.js";
-import { aiIn, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
+import { aiIn, ClaudeControls, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -185,15 +185,19 @@ const explain = (error) => (/unknown panel action/i.test(error ?? "") ? "this se
 const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
   .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
 
+const CLAUDE_QUIET_MIN = 15;
 function claudeHud(focus, { session, hud }) {
   const waiting = focus.status === "blocked" || /wait|block/i.test(session.status ?? "");
   const busy = focus.status === "working" || (session.status && session.status !== "idle");
   const { context } = hud;
   return {
-    claude: true, address: focus.address, on: focus.on, id: session.sessionId, owner: null, plugins: null,
+    claude: focus, address: focus.address, on: focus.on, id: session.sessionId, owner: null,
+    plugins: { current: { provider: "Claude", model: hud.model, thinking: hud.effort },
+      models: hud.models.map((m) => ({ provider: "Claude", id: m.id, name: m.name, levels: m.levels, reasoning: m.levels.length > 0, contextWindow: m.contextWindow })) },
+    watchdog: { mode: "running", busy: busy && !waiting, minutes: CLAUDE_QUIET_MIN, lastProgressAt: hud.progressAt ?? Date.now(), stalled: Boolean(busy && !waiting && hud.progressAt && Date.now() - hud.progressAt > CLAUDE_QUIET_MIN * 60_000) },
     hud: {
       ...hud, sessionId: session.sessionId, sessionName: hud.title || "Claude Code session", cwd: session.cwd, version: session.version,
-      model: hud.modelName ?? (hud.configured ? `${hud.configured} (default)` : "No reply yet"), thinking: hud.effort, lastRunAt: hud.lastAt, todos: hud.tasks.length ? [{ name: "Tasks", tasks: hud.tasks }] : [],
+      model: hud.modelName ?? "Claude's default model", thinking: hud.effort, lastRunAt: hud.lastAt, todos: hud.tasks.length ? [{ name: "Tasks", tasks: hud.tasks }] : [],
       now: waiting ? "waiting for your answer" : busy ? "working" : "idle",
       context: context && { tokens: context.tokens, window: context.window, percent: context.window ? context.tokens / context.window * 100 : null },
       statuses: { ...(hud.mode ? { permissions: hud.mode } : {}) },
@@ -204,6 +208,8 @@ function claudeHud(focus, { session, hud }) {
 export default class OmoSession extends View {
   init(_props, cx) {
     this.claude = new ClaudeFeed("hud");
+    this.controls = new ClaudeControls();
+    this.claudeSeen = parseJson(localStorage.getItem("claude.sessions")) ?? {};
     cx.timer.every(1000, (cx) => { const focus = panelShown("omo") && claudeFocus(); if (focus) this.claude.read(focus, cx); });
     this.picker = false;
     this.pickerQuery = "";
@@ -366,10 +372,52 @@ export default class OmoSession extends View {
     });
   }
 
+  rememberClaude(focus, { session, hud }) {
+    const known = this.claudeSeen[focus.address];
+    if (!hud.lastAt || known?.sessionId === session.sessionId) return;
+    delete this.claudeSeen[focus.address];
+    this.claudeSeen[focus.address] = { sessionId: session.sessionId, cwd: session.cwd, title: hud.title };
+    for (const key of Object.keys(this.claudeSeen).slice(0, -40)) delete this.claudeSeen[key];
+    localStorage.setItem("claude.sessions", JSON.stringify(this.claudeSeen));
+  }
+
+  claudeToResume() {
+    const { f, all, address } = panelFocus();
+    const saved = this.claudeSeen[address];
+    return saved && aiIn(address, all).shell ? { ...saved, address, space: f.space } : null;
+  }
+
+  async chooseClaude(found, m, level, cx) {
+    const focus = found.claude, now = found.plugins.current;
+    if (m.id !== now.model) {
+      const said = await this.controls.command(focus, "/model", m.id, cx);
+      if (!/^Set model to/.test(said)) throw new Error(said);
+    }
+    if (level && (m.id !== now.model || level !== now.thinking)) {
+      const said = await this.controls.command(focus, "/effort", level, cx);
+      if (!/^Set effort level to/.test(said)) throw new Error(said);
+    }
+  }
+
   // Switches the model, then (once the session confirms it) the effort; the note under the picker tells how it went.
   choose(found, m, level, cx) {
     const name = m.name ?? m.id;
     const label = level ? `${name} · ${level}` : name;
+    if (found.claude) {
+      if (this.pickerNote?.tone === "pending") return;
+      this.pickerNote = { text: `Switching to ${label}…`, tone: "pending" };
+      cx.notify();
+      cx.spawn(async (cx) => {
+        try {
+          await this.chooseClaude(found, m, level, cx);
+          this.pickerNote = { text: `Switched to ${label}. Claude Code also keeps it as the default for new sessions.`, tone: "ok" };
+          this.picker = false;
+          this.expanded = null;
+        } catch (e) { this.pickerNote = { text: `Could not switch to ${label}: ${e?.message ?? e}`, tone: "bad" }; }
+        cx.notify();
+      });
+      return;
+    }
     this.pickerNote = { text: `Switching to ${label}…`, tone: "pending" };
     cx.notify();
     cx.spawn(async (cx) => {
@@ -516,6 +564,8 @@ export default class OmoSession extends View {
     const claude = focus && !omo ? this.claude.read(focus, cx) : null;
     const notice = claude && claudeNotice(focus, claude.data, claude.error);
     const found = claude && !notice ? claudeHud(focus, claude.data) : omo;
+    if (found?.claude) this.rememberClaude(focus, claude.data);
+    const lost = found || notice ? null : this.claudeToResume();
     const mono = settings().font_family ?? "JetBrains Mono";
     const card = v_flex().id("omo-session").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14.5);
     const nowDate = new Date();
@@ -527,6 +577,22 @@ export default class OmoSession extends View {
         .child(v_flex().p(16).gap(8)
           .child(div().text_color(t.accent).child(`${focus.address} · ${focus.status ?? "connected"}`))
           .child(div().text_size(13).text_color(t.dim).child(notice)));
+    }
+    if (lost) {
+      const opened = this.reopened === lost.sessionId;
+      return card.child(v_flex().p(16).gap(12)
+        .child(div().text_size(16).font_semibold().child("Previous Claude Code session"))
+        .when(Boolean(lost.title), (el) => el.child(selectable("resume-title", lost.title)))
+        .child(selectable("resume-cwd", lost.cwd))
+        .child(div().text_size(12).text_color(t.dim).child(selectable("resume-id", lost.sessionId)))
+        .child(div().id("resume-session").rounded(8).p(10).bg(t.raised)
+          .when(!opened, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => {
+            if (this.reopened === lost.sessionId || this.claudeToResume()?.sessionId !== lost.sessionId) return;
+            appRun("tab.new", { space: lost.space, folder: lost.cwd, argv: ["claude", "--resume", lost.sessionId] });
+            this.reopened = lost.sessionId;
+            cx.notify();
+          }))
+          .child(opened ? "Opened in a new tab" : "Resume in a new tab")));
     }
     if (found?.report && !found.hud && (!found.job || found.source)) {
       const { report, address } = found;
@@ -622,7 +688,7 @@ export default class OmoSession extends View {
     const ref = !found.claude && launcher && refId && (!via || runnerName)
       ? `omo://${encodeURIComponent(launcher)}${runnerName ? `/${encodeURIComponent(runnerName)}` : ""}/${receipt ? "job" : "session"}/${encodeURIComponent(refId)}`
       : null;
-    const watchdog = found.source ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
+    const watchdog = found.source || found.claude ? found.watchdog : sessionId ? this.readFile(`control/watchdog/${safe(sessionId)}.json`, on, cx, via) : null;
     const statuses = Object.fromEntries(Object.entries(hud.statuses ?? {}).map(([k, v]) => [k.trim(), String(v ?? "").replace(/\s+/g, " ").trim()]).filter(([k, v]) => k && v));
     const extra = Object.entries(statuses).filter(([k]) => !HIDDEN_STATUS.has(k) && !(k === "omo-mods.guard" && !/⚠|error|fail/i.test(statuses[k])));
 
@@ -646,8 +712,7 @@ export default class OmoSession extends View {
         .child(div().size(44).flex_none().rounded(10).bg(pane?.program?.tile ?? t.raised).flex().items_center().justify_center().child(pic))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(17).font_semibold().truncate().child(hud.sessionName || "OmO session"))
-          .when(Boolean(found.claude), row => row.child(div().text_size(12.5).text_color(t.dim).truncate().child([hud.model, hud.thinking].filter(Boolean).join(" · "))))
-          .when(!receipt && !found.claude, row => row.child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
+          .when(!receipt, row => row.child(h_flex().id("model-toggle").gap(6).items_center().text_size(12.5).text_color(this.picker ? t.foreground : t.dim).cursor_pointer()
             .hover((st) => st.text_color(t.foreground))
             .on_click((_e, cx) => { this.togglePicker(); cx.notify(); })
             .child(div().truncate().child(hud.model ?? "?"))
@@ -665,11 +730,11 @@ export default class OmoSession extends View {
     const models = this.picker ? plugins?.models ?? [] : [];
     const current = plugins?.current ?? {};
     const currentLevel = current.thinking ?? hud.thinking ?? null;
-    const levels = Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : [];
     const isCurrent = (m) => current.provider === m.provider && current.model === m.id;
     // Under an opened model: its effort levels (reasoning models), else one Use button; the current pair is marked.
     const efforts = (m) => {
       const mkey = `${m.provider}/${m.id}`;
+      const levels = m.levels ?? (Array.isArray(plugins?.thinkingLevels) ? plugins.thinkingLevels : []);
       const withLevels = Boolean(m.reasoning) && levels.length > 0;
       return h_flex().px(10).pt(2).pb(10).gap(6).flex_wrap().items_center()
         .when(withLevels, (el) => el
@@ -736,7 +801,7 @@ export default class OmoSession extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.pickerSearch).h_full().w_full().text_size(13.5).text_color(t.foreground)))
       .child(v_flex().id("picker-list").h(listHeight).min_h(0).flex_none().overflow_y_scrollbar().mode("always").px(6).pb(8)
         .on_scroll_wheel((_e, cx) => cx.stop_propagation())
-        .when(models.length === 0, (el) => el.child(div().p(10).text_size(12.5).text_color(t.dim).child("This session has not published its models yet (restart it on the current omo-mods).")))
+        .when(models.length === 0, (el) => el.child(div().p(10).text_size(12.5).text_color(t.dim).child(found.claude ? "Claude Code has not saved its model list yet. Open /model in Claude once." : "This session has not published its models yet (restart it on the current omo-mods).")))
         .when(models.length > 0 && matches.length === 0, (el) => el.child(div().p(10).text_size(12.5).text_color(t.dim).child(`No model matches “${this.pickerQuery.trim()}”`)))
         .children(groups)
         .when(hidden > 0, (el) => el.child(div().px(8).pt(8).pb(2).text_size(12).text_color(t.dim).child(`${hidden} more match · narrow the search to see them`))));
@@ -747,7 +812,7 @@ export default class OmoSession extends View {
       .when(Boolean(ref), el => el.child(field(receipt ? "Job Ref" : "Session Ref", ref, { mono: true, color: t.muted })))
       .child(field("Last run", typeof lastRunAt === "number" ? `${ago(now - lastRunAt)} · ${clockText(new Date(lastRunAt))}` : state === "working" ? "running now" : "?"))
       .child(field("Machine", `${host ?? "?"} · ${address}${zone() ? ` · ${zone()}` : ""}`, { color: t.muted }))
-      .when(Boolean(found.claude), el => el.child(field("Claude Code", hud.version ?? "?", { color: t.muted })))
+      .when(Boolean(found.claude), el => el.child(field("Resume", `claude --resume ${sessionId}`, { mono: true, color: t.muted })).child(field("Claude Code", hud.version ?? "?", { color: t.muted })))
       .when(!receipt && !found.claude, el => el.child(field("OmO", `${hud.omoVersion ?? "?"}${hud.omoUpdateVersion ? `  →  ${hud.omoUpdateVersion} available` : ""}`, { color: hud.omoUpdateVersion ? t.ansi3 : t.muted })));
 
     const ctxPct = typeof hud.context?.percent === "number" ? hud.context.percent : null;
@@ -867,8 +932,8 @@ export default class OmoSession extends View {
       .child(header(hud.provider ?? ""))
       .child(v_flex().id("omo-session-body").flex_1().min_h(0).px(16).pb(18).overflow_y_scrollbar()
         .child(hero)
-        .when(this.picker && !receipt && !found.claude, (el) => el.child(picker))
-        .when(Boolean(this.pickerNote) && !receipt && !found.claude, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
+        .when(this.picker && !receipt, (el) => el.child(picker))
+        .when(Boolean(this.pickerNote) && !receipt, (el) => el.child(h_flex().pt(6).gap(6).items_start().text_size(12.5).text_color(this.pickerNote.tone === "bad" ? t.ansi1 : this.pickerNote.tone === "ok" ? t.ansi2 : t.dim)
           .child(this.pickerNote.tone === "pending" ? svg(SPINNER).size(12).mt(3).flex_none().spin(900) : div().flex_none().child(this.pickerNote.tone === "ok" ? "✓" : "✗"))
           .child(div().flex_1().min_w(0).child(this.pickerNote.text))))
         .child(where).when(!receipt, el => el.child(usage).child(todoView)).child(goalView).child(watchdogView).child(statusView));

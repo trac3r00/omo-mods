@@ -11,7 +11,7 @@ import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { appHome, home, nextCommand, panes, props, readTextFile, run, settings, theme, window } from "herdr";
 import { remoteText, sendPanelRequest, liveSession, panelFocus, remoteNotice } from "./remote.js";
 import { keepWatching } from "./watch.js";
-import { aiIn, ClaudeFeed, claudeFocus, claudeNotice, panelShown } from "./claude.js";
+import { aiIn, ClaudeControls, ClaudeFeed, claudeFocus, claudeLaunch, claudeNotice, openClaudeMonitor, panelShown } from "./claude.js";
 
 // A host read Herdr dropped (a mod reload can strand one) never settles; after this long the file is read again.
 const LOAD_MS = 10_000;
@@ -86,12 +86,18 @@ const clock = (ms) => { const d = new Date(ms); return `${d.getHours() % 12 || 1
 const monitorOwners = (tab, all, slotsOf) => [...new Set(all.filter((p) => p.terminal && p.tab !== tab && !p.terminal.includes("/")).map((p) => p.terminal))]
   .filter((address) => slotsOf(address)?.slots?.some((slot) => slot.tabId === tab));
 
-function claudeWork(focus, { session, work }) {
+const CLAUDE_LAUNCH = [
+  ["agent", "Agent", "One background subagent in this session"],
+  ["team", "Team", "Splits the task into parts for a team of small agents and checks each one (claude-mods swarm)"],
+  ["orchestrate", "Orchestrate", "Plans the task, runs isolated Claude jobs in their own worktrees and merges what passes (claude-mods orchestrations)"],
+  ["runner", "Runner", "Hands the task to Claude Code on a runner (claude-mods orchestrations)"],
+];
+function claudeWork(focus, { session, work }, timers) {
   const waiting = focus.status === "blocked" || /wait|block/i.test(session.status ?? "");
   return {
-    claude: true, address: focus.address, on: focus.on, id: session.sessionId, automations: null,
+    claude: focus, commands: work.commands, model: work.model, address: focus.address, on: focus.on, id: session.sessionId, automations: { sessionId: session.sessionId, items: timers },
     hud: { sessionId: session.sessionId, sessionName: session.name || "Claude Code session", now: waiting ? "waiting for your answer" : session.status === "idle" ? "idle" : "working" },
-    roster: { sessionId: session.sessionId, subagents: work.agents, dags: [], runners: [] },
+    roster: { sessionId: session.sessionId, subagents: work.agents, dags: work.dags, runners: work.runners.map((r) => ({ ...r, canPull: !r.live && !r.released })) },
     jobs: { sessionId: session.sessionId, jobs: work.jobs.map(({ state, kind, ...job }) => ({ ...job, kind: kind === "monitor" ? "monitor" : "background",
       ...(state === "running" ? {} : { ended: state, endedAt: job.endedAt ?? job.startedAt }) })) },
   };
@@ -100,6 +106,9 @@ function claudeWork(focus, { session, work }) {
 export default class OmoAgents extends View {
   init(_props, cx) {
     this.claude = new ClaudeFeed("agents");
+    this.controls = new ClaudeControls();
+    const launch = localStorage.getItem("claudeLaunch");
+    this.launchKind = CLAUDE_LAUNCH.some(([id]) => id === launch) ? launch : "agent";
     cx.timer.every(1000, (cx) => { const focus = !windowHidden() && (this.pin || panelShown("omo-agents")) && claudeFocus(this.pin); if (focus) this.claude.read(focus, cx); });
     this.cache = new Map();
     this.stale = new Set();
@@ -208,8 +217,46 @@ export default class OmoAgents extends View {
     return null;
   }
 
+  /** The session the panel shows: the OmO one, or the Claude Code one with its focus and why it cannot be read. */
+  shown(cx) {
+    const focus = claudeFocus(this.pin);
+    const omo = focus?.focused ? null : this.pick(cx);
+    if (!focus || omo) return { found: omo, focus: null, notice: null };
+    const { data, error } = this.claude.read(focus, cx);
+    const notice = claudeNotice(focus, data, error);
+    return { found: notice ? null : claudeWork(focus, data, this.controls.timers(focus)), focus, notice };
+  }
+
+  async claudeAction(found, body) {
+    const { claude: focus, roster } = found, { controls } = this;
+    const named = (id) => { const a = roster.subagents.find((s) => s.id === id); return a?.name ? `${id} ("${a.name}")` : id; };
+    if (body.action === "automation") {
+      if (body.op === "cancel") await controls.cancelTimer(body.automationId);
+      else await controls.addTimer(focus, body.kind, body.minutes);
+      return null;
+    }
+    if (body.action === "runner") {
+      const r = roster.runners.find((x) => x.id === body.runnerId);
+      if (!r || !found.commands.orchestrate) throw new Error("needs claude-mods and the job's run folder");
+      const what = body.op === "pull" ? "Collect this finished job, review its patch against the brief and show me the result before applying anything" : "Give this job a corrected brief and launch it again under a new id";
+      await controls.say(focus, `${found.commands.orchestrate} ${what}: job ${r.job} of run .claude/mods/orchestrations/${r.run}`);
+      return "Asked Claude; it answers in its terminal";
+    }
+    if (body.op === "spawn") { await controls.say(focus, claudeLaunch(found.commands, this.launchKind, body.text, found.model)); return this.launchKind === "agent" ? "Asked Claude to start it" : "Sent; Claude plans it first, then its parts show below"; }
+    if (body.op === "message") { await controls.say(focus, `Pass this message to the background agent ${named(body.taskId)} with SendMessage, word for word: ${body.text}`); return "Claude is passing it on"; }
+    await controls.say(focus, `Stop the background agent ${named(body.taskId)} now with TaskStop.`);
+    return "Asked Claude to stop it";
+  }
+
+  askClaude(found, key, body, labels, cx, done) {
+    const okey = slotOf(found, key);
+    if (this.outcomes.get(okey)?.state === "pending") return;
+    this.controls.act(found.claude, okey, labels, cx, async () => (await this.claudeAction(found, body)) ?? labels.ok, done);
+  }
+
   // Sends one request and keeps its outcome under `key` (the place that asked): pending, then the session's answer.
   ask(found, key, body, labels, cx, done) {
+    if (found.claude) return this.askClaude(found, key, body, labels, cx, done);
     if (!sameSessionRef(found, this.pick(cx))) return;
     const okey = slotOf(found, key);
     this.outcomes.set(okey, { state: "pending", text: labels.pending });
@@ -266,7 +313,7 @@ export default class OmoAgents extends View {
   }
 
   launchDraft(cx) {
-    const found = this.pick(cx);
+    const { found } = this.shown(cx);
     const roster = found?.roster;
     if (!found || !roster?.sessionId) return;
     const scope = `${found.address}:${roster.sessionId}`;
@@ -293,7 +340,7 @@ export default class OmoAgents extends View {
   }
 
   message(key, taskId, cx) {
-    const found = this.pick(cx);
+    const { found } = this.shown(cx);
     const state = this.inputs.get(key);
     const text = state?.value().trim() ?? "";
     if (!found || !text) return;
@@ -301,7 +348,7 @@ export default class OmoAgents extends View {
   }
 
   runnerMessage(key, id, cx) {
-    const found = this.pick(cx);
+    const { found } = this.shown(cx);
     const state = this.inputs.get(key);
     const text = state?.value().trim() ?? "";
     if (!found || !text) return;
@@ -311,6 +358,10 @@ export default class OmoAgents extends View {
   // Opens the task's monitor tab: through the session (agent open) when it answers within a few seconds, else from here
   // (an older omo-mods build has no such action, or the session is busy).
   openMonitor(found, key, name, taskId, cx) {
+    if (found.claude) {
+      cx.spawn((cx) => openClaudeMonitor(found.claude, taskId, name || taskId, cx));
+      return;
+    }
     if (!taskId || !sameSessionRef(found, this.pick(cx))) return;
     const okey = slotOf(found, `agent:${key}`);
     const here = () => run("tab.new", { name: name || taskId, mod: "omo-agent-view", props: { taskId, owner: found.id, machine: found.on } });
@@ -329,7 +380,7 @@ export default class OmoAgents extends View {
   }
 
   submitAutomation(cx) {
-    const found = this.pick(cx);
+    const { found } = this.shown(cx);
     if (!found?.roster) return;
     const minutes = Number(this.addMinutes.value().trim());
     if (!(minutes > 0) || minutes > 7 * 24 * 60) { this.addError = "Minutes must be a number above 0 (up to a week)"; cx.notify(); return; }
@@ -341,23 +392,20 @@ export default class OmoAgents extends View {
   render(cx) {
     const t = theme();
     const now = Date.now();
-    const focus = claudeFocus(this.pin);
-    const omo = focus?.focused ? null : this.pick(cx);
-    const claude = focus && !omo ? this.claude.read(focus, cx) : null;
-    const notice = claude && claudeNotice(focus, claude.data, claude.error);
-    const found = claude && !notice ? claudeWork(focus, claude.data) : omo;
-    const view = claude ? "agents" : this.view;
+    const { found, focus, notice } = this.shown(cx);
+    const claude = Boolean(focus);
+    const view = this.view;
     const card = v_flex().id("omo-agents").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(14);
     const header = (badges = {}) => h_flex().h(46).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border)
       .child(h_flex().h(28).flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden().text_size(12)
-        .children(VIEWS.filter(([id]) => !claude || id === "agents").map(([id, label]) => {
+        .children(VIEWS.map(([id, label]) => {
           const n = badges[id] ?? 0;
           const active = view === id;
           return h_flex().id(`view-${id}`).px(7).gap(4).h_full().items_center().cursor_pointer()
             .bg(active ? t.raised : t.background).text_color(active ? t.foreground : t.dim).font_semibold()
             .hover((st) => st.text_color(t.foreground))
             .on_click((_e, cx) => { this.view = id; localStorage.setItem("view", id); cx.notify(); })
-            .child(claude ? "Claude Code agents" : label)
+            .child(label)
             .when(n > 0, (el) => el.child(div().px(4).h(15).flex().items_center().rounded(4)
               .bg(active ? t.working + "28" : t.raised).text_size(10.5).text_color(active ? t.working : t.muted).child(String(n))));
         })));
@@ -397,9 +445,10 @@ export default class OmoAgents extends View {
       .text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.ansi1 : t.muted)
       .hover((s) => s.bg(look === "primary" ? t.accent : look === "danger" ? t.ansi1 + "36" : t.hover).text_color(look === "primary" ? t.accent_foreground ?? t.background : look === "danger" ? t.ansi1 : t.foreground))
       .on_click((e, cx) => { cx?.stop_propagation?.(); onClick(e, cx); }).child(label);
-    const hasOutcome = (key) => this.outcomes.has(slotOf(found, key));
+    const said = (key) => (claude ? this.controls.note(focus, slotOf(found, key)) : this.outcomes.get(slotOf(found, key)));
+    const hasOutcome = (key) => Boolean(said(key));
     const outcome = (key) => {
-      const o = this.outcomes.get(slotOf(found, key));
+      const o = said(key);
       if (!o) return null;
       const color = o.state === "bad" ? t.ansi1 : o.state === "ok" ? t.ansi2 : o.state === "queued" ? t.accent : t.dim;
       return h_flex().gap(6).items_start().text_size(12).text_color(color)
@@ -456,7 +505,7 @@ export default class OmoAgents extends View {
       showView("agents")(_e, cx);
     };
     const nodeState = (st) => (/run|active|start/i.test(st) ? "running" : /done|complete|succe/i.test(st) ? "done" : /fail|error/i.test(st) ? "failed" : /cancel|skip/i.test(st) ? "cancelled" : "queued");
-    const dagLive = (d) => !d.endedAt && !/done|complete|failed|cancel/i.test(d.state ?? "");
+    const dagLive = (d) => !d.endedAt && !/done|complete|failed|cancel|planned/i.test(d.state ?? "");
     const dagFraction = (d) => (typeof d.progress === "number" ? Math.min(1, Math.max(0, d.progress)) : (d.nodes ?? []).length ? d.nodes.filter((n) => nodeState(n.state) === "done").length / d.nodes.length : null);
     const running = allSubagents.filter((s) => s.state === "running").length;
     const subRunning = subagents.filter((s) => s.state === "running").length;
@@ -470,7 +519,7 @@ export default class OmoAgents extends View {
     const tabBadges = { agents: running + liveDags + liveJobs, runners: liveRunners, automations: waitingAutos };
 
     const work = [
-      ...allSubagents.filter((s) => s.state === "running").map((s, i) => ({ id: `sa-${s.id ?? i}`, glyph: "◆", label: s.name || s.id, frac: fraction(s), text: s.progressLabel, open: claude ? (_e, cx) => this.toggleRow(s.id, null, cx) : s.id ? (_e, cx) => this.openMonitor(found, s.id, s.name, s.id, cx) : showView("agents") })),
+      ...allSubagents.filter((s) => s.state === "running").map((s, i) => ({ id: `sa-${s.id ?? i}`, glyph: "◆", label: s.name || s.id, frac: fraction(s), text: s.progressLabel, open: s.id ? (_e, cx) => this.openMonitor(found, s.id, s.name, s.id, cx) : showView("agents") })),
       ...dags.filter(dagLive).map((d) => ({ id: `dag-${d.id}`, glyph: "◇", label: d.name ?? d.id, frac: dagFraction(d), text: d.progressLabel, open: showView("agents") })),
       ...jobs.filter((j) => j.endedAt === undefined).map((j, i) => ({ id: `job-${i}`, glyph: KIND[j.kind]?.[1] ?? "·", label: j.description, frac: fraction(j), text: j.progressLabel, open: showJobs(j) })),
       ...runners.filter((r) => r.live).map((r, i) => ({ id: `rn-${r.id ?? i}`, glyph: "⇅", label: r.name || r.id, frac: fraction(r), text: r.progressLabel, open: showView("runners") })),
@@ -527,7 +576,7 @@ export default class OmoAgents extends View {
         .child(field("Usage", [typeof s?.tokens === "number" ? `${compact(s.tokens)} tokens` : null, typeof s?.cost === "number" ? `$${s.cost.toFixed(2)}` : null].filter(Boolean).join(" · ") || "?"))
         .child(field("Time", s?.startedAt ? `${clock(s.startedAt)} · ${s.endedAt ? `ran ${span(s.endedAt - s.startedAt)}, ${span(now - s.endedAt)} ago` : `${span(now - s.startedAt)} elapsed`}` : "?"))
         .when(Boolean(claude && s?.file), (el) => el.child(field("Transcript", String(s.file).replace(home(), "~"))))
-        .when(Boolean(taskId) && !claude, (el) => el
+        .when(Boolean(taskId), (el) => el
           .when(this.inputs.has(key), (el) => el.child(h_flex().pt(4).gap(6).items_center()
             .child(div().id(`msg-${key}`).flex_1().min_w(0).h(30).px(9).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -679,17 +728,17 @@ export default class OmoAgents extends View {
             .when(logOpen && logLines > 0, (el) => el.child(div().h(Math.min(240, logLines * 19 + 20)).rounded(7).border_1().border_color(t.border).bg(t.background).px(9).py(4).font_family(mono).text_size(12)
               .child(TextView.markdown(`log-${key}`, code(String(r.logTail).replace(/\n$/, ""))).selectable(true).scrollable(true)))))
           .when(Boolean(r.id), (el) => el
-            .when(Boolean(r.live) && this.inputs.has(key), (el) => el.child(h_flex().pt(4).gap(6).items_center()
+            .when(Boolean(r.live) && this.inputs.has(key) && !claude, (el) => el.child(h_flex().pt(4).gap(6).items_center()
               .child(div().id(`msg-${key}`).flex_1().min_w(0).h(30).px(9).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
                 .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
                 .child(Input.new(this.inputs.get(key)).h_full().w_full().text_size(12.5).text_color(t.foreground)))
               .child(button(`send-${key}`, "Send", (_e, cx) => this.runnerMessage(key, r.id, cx), "primary"))))
             .child(h_flex().pt(2).gap(6).items_center().flex_wrap()
-              .child(button(`open-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" })))
+              .when(!claude, (el) => el.child(button(`open-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" }))))
               .when(r.canPull === true, (el) => el.child(button(`pull-${key}`, "Pull", send("pull", { pending: "Pulling…", ok: "Pulled", fail: "Could not pull" }))))
               .when(r.canResume === true, (el) => el.child(button(`resume-${key}`, "Resume", send("resume", { pending: "Resuming…", ok: "Resume requested", fail: "Could not resume" }))))
               .when(!r.live, (el) => el.child(button(`retry-${key}`, "Retry", send("retry", { pending: "Retrying…", ok: "Retry requested", fail: "Could not retry" }), isBad ? "primary" : undefined)))
-              .child(button(`log-${key}`, "Refresh log", (_e, cx) => { this.logs.add(key); send("log", { pending: "Fetching the log tail…", ok: "Log tail refreshed", fail: "Could not fetch the log" })(_e, cx); }))))
+              .when(!claude, (el) => el.child(button(`log-${key}`, "Refresh log", (_e, cx) => { this.logs.add(key); send("log", { pending: "Fetching the log tail…", ok: "Log tail refreshed", fail: "Could not fetch the log" })(_e, cx); })))))
           .when(hasOutcome(okey), (el) => el.child(outcome(okey)));
       };
       const rows = sorted.map((r, i) => {
@@ -701,10 +750,10 @@ export default class OmoAgents extends View {
         const sub = [r.branch, r.model, r.cwd ? String(r.cwd).replace(home(), "~") : null, heartbeat(r)].filter(Boolean);
         const quickActions = !open && Boolean(r.id) ? [
           isBad && !r.live ? miniBtn(`rn-qretry-${key}`, "Retry", send("retry", { pending: "Retrying…", ok: "Retry requested", fail: "Could not retry" }), "primary") : null,
-          r.live ? miniBtn(`rn-qopen-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" })) : null,
+          r.live && !claude ? miniBtn(`rn-qopen-${key}`, "Open", send("open", { pending: "Opening…", ok: "Opened", fail: "Could not open" })) : null,
           r.canPull === true ? miniBtn(`rn-qpull-${key}`, "Pull", send("pull", { pending: "Pulling…", ok: "Pulled", fail: "Could not pull" })) : null,
           r.canResume === true ? miniBtn(`rn-qresume-${key}`, "Resume", send("resume", { pending: "Resuming…", ok: "Resume requested", fail: "Could not resume" })) : null,
-          r.live && !isBad ? miniBtn(`rn-qmsg-${key}`, "Message", (_e, cx) => this.openMessage(key, r.id, cx, "runner")) : null,
+          r.live && !isBad && !claude ? miniBtn(`rn-qmsg-${key}`, "Message", (_e, cx) => this.openMessage(key, r.id, cx, "runner")) : null,
         ].filter(Boolean) : [];
         return v_flex().id(`${key}-wrap`).mt(6)
           .child(v_flex().id(key).px(10).py(8).gap(4).rounded(9).border_1()
@@ -742,7 +791,7 @@ export default class OmoAgents extends View {
           .when(hosts.length > 0, (el) => el.child(h_flex().gap(5).flex_wrap().children(hostChips))))
         .child(section("HANDOFF SESSIONS", `${live} live · ${runners.length - live} idle`, "runners"))
         .when(!this.folded.has("runners"), (el) => el
-          .when(runners.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No runner handoffs yet. Delegated runner sessions appear here with host, branch and progress.")))
+          .when(runners.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child(claude ? "No runner jobs yet. In Agents, choose Runner and describe the task." : "No runner handoffs yet. Delegated runner sessions appear here with host, branch and progress.")))
           .children(rows));
       return card.child(header(tabBadges)).child(body);
     }
@@ -778,20 +827,20 @@ export default class OmoAgents extends View {
           .border_color(open ? t.accent + "66" : failed ? t.ansi1 + "55" : live ? t.working + "44" : t.border)
           .bg(open ? t.accent + "12" : failed ? t.ansi1 + "0d" : live ? t.working + "0c" : t.surface)
           .cursor_pointer().hover((st) => st.bg(t.hover))
-          .tooltip(s.id && !claude ? "Open live monitor tab" : "Toggle details")
-          .on_click((_e, cx) => (s.id && !claude ? this.openMonitor(found, key, s.name, s.id, cx) : this.toggleRow(key, claude ? null : s.id, cx)))
+          .tooltip(s.id ? "Open live monitor tab" : "Toggle details")
+          .on_click((_e, cx) => (s.id ? this.openMonitor(found, key, s.name, s.id, cx) : this.toggleRow(key, s.id, cx)))
           .child(h_flex().gap(7).items_center()
             .when(nest > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child("└")))
             .child(stateIcon(s.state))
             .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(failed ? t.ansi1 : live ? t.foreground : t.muted).child(s.name || s.id))
             .when(Boolean(elapsed), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(elapsed)))
-            .child(chevron(`sa-chev-${key}`, open, (_e, cx) => this.toggleRow(key, claude ? null : s.id, cx), 0)))
+            .child(chevron(`sa-chev-${key}`, open, (_e, cx) => this.toggleRow(key, s.id, cx), 0)))
           .child(h_flex().pl(nest > 0 ? 30 : 20).gap(6).items_center()
             .when(Boolean(s.agent), (el) => el.child(chip(s.agent, t.ansi5, 130)))
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(meta))
             .children([meter(fraction(s), s.progressLabel, s.state === "running", 40)].filter(Boolean)))
           .when(Boolean(s.activity), (el) => el.child(div().pl(nest > 0 ? 30 : 20).text_size(12).text_color(failed ? t.ansi1 : t.muted).truncate().child(s.activity)))
-          .when(!open && live && Boolean(s.id) && !claude, (el) => el.child(h_flex().pl(nest > 0 ? 30 : 20).pt(2).gap(5).items_center().flex_wrap()
+          .when(!open && live && Boolean(s.id), (el) => el.child(h_flex().pl(nest > 0 ? 30 : 20).pt(2).gap(5).items_center().flex_wrap()
             .on_click((_e, cx) => cx?.stop_propagation?.())
             .child(miniBtn(`sa-qopen-${key}`, "Monitor", (_e, cx) => this.openMonitor(found, key, s.name, s.id, cx)))
             .child(miniBtn(`sa-qmsg-${key}`, "Message", (_e, cx) => this.openMessage(key, s.id, cx, "agent")))
@@ -811,8 +860,8 @@ export default class OmoAgents extends View {
       const failed = /fail/i.test(d.state ?? "") || nodes.some((n) => nodeState(n.state) === "failed");
       return v_flex().id(`dag-${d.id}`).mt(6).p(10).gap(6).rounded(9).border_1().border_color(live ? t.working + "55" : t.border).bg(live ? t.working + "0c" : t.surface)
         .child(h_flex().gap(7).items_center()
-          .child(live ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900) : div().w(13).flex_none().text_size(13).text_color(failed ? t.ansi1 : t.ansi2).child(failed ? "✗" : "✓"))
-          .child(chip("⋈ DAG", t.ansi5))
+          .child(live ? svg(SPINNER).size(13).flex_none().text_color(t.working).spin(900) : div().w(13).flex_none().text_size(13).text_color(failed ? t.ansi1 : d.state === "planned" ? t.dim : t.ansi2).child(failed ? "✗" : d.state === "planned" ? "◌" : "✓"))
+          .child(chip(d.kind ?? "⋈ DAG", t.ansi5))
           .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().child(d.name ?? d.id))
           .child(div().flex_none().text_size(11.5).text_color(t.dim).child(d.startedAt ? (d.endedAt ? `${span(d.endedAt - d.startedAt)} · ${span(now - d.endedAt)} ago` : span(now - d.startedAt)) : d.state ?? "")))
         .when(nodes.length > 0, (el) => el
@@ -914,7 +963,14 @@ export default class OmoAgents extends View {
     const body = v_flex().id("agents-body").flex_1().min_h(0).px(12).pb(16).overflow_y_scrollbar()
       .child(strip)
       .child(sessionRow)
-      .when(Boolean(roster.sessionId) && !this.draft.resetting && !claude, el => el
+      .when(Boolean(roster.sessionId) && !this.draft.resetting, el => el
+        .when(claude, (el) => el.child(h_flex().mt(8).gap(5).items_center().flex_wrap().children(CLAUDE_LAUNCH.map(([id, label, about]) => {
+          const active = this.launchKind === id, missing = id !== "agent" && !(id === "team" ? found.commands.team : found.commands.orchestrate);
+          return div().id(`launch-${id}`).h(24).px(8).flex().items_center().rounded(6).cursor_pointer().text_size(12).font_medium()
+            .border_1().border_color(active ? t.accent + "88" : t.border).bg(active ? t.accent + "20" : t.background).text_color(active ? t.accent : missing ? t.dim : t.muted)
+            .tooltip(missing ? `${about}. Needs claude-mods: run its install.sh, then start Claude again.` : about)
+            .on_click((_e, cx) => { this.launchKind = id; localStorage.setItem("claudeLaunch", id); cx.notify(); }).child(label);
+        }))))
         .child(h_flex().mt(8).gap(6).items_center()
           .child(div().id(`new-task-${scope}`).flex_1().min_w(0).h(32).px(9).flex().items_center().rounded(8).border_1().border_color(t.border).bg(t.surface).cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -931,10 +987,10 @@ export default class OmoAgents extends View {
       .when(this.jobsFirst === scope, el => el.child(background))
       .child(section("SUBAGENTS", `${subRunning} running · ${subagents.length - subRunning} done`, "sub"))
       .when(!this.folded.has("sub"), (el) => el
-        .when(subagents.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child(claude ? "No subagents in this session yet." : "No subagents yet. Type a task above and press Spawn.")))
+        .when(subagents.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child("No subagents yet. Type a task above and press Spawn.")))
         .when(subagents.length > 0 && visibleSubagents.length === 0, (el) => el.child(div().px(6).text_size(12.5).text_color(t.dim).child(`No ${this.filter} subagents.`)))
         .children(agentRows))
-      .when(dags.length > 0, (el) => el.child(section("DAG RUNS", `${liveDags} running · ${dags.length - liveDags} finished`, "dag"))
+      .when(dags.length > 0, (el) => el.child(section(claude ? "TEAMS AND ORCHESTRATIONS" : "DAG RUNS", `${liveDags} running · ${dags.length - liveDags} ${claude ? "not running" : "finished"}`, "dag"))
         .when(!this.folded.has("dag"), (el) => el.children(dagCards)))
       .when(this.jobsFirst !== scope, el => el.child(background));
 
